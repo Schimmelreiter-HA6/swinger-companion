@@ -1,0 +1,40 @@
+# Bestandsaufnahme JOYclub ↔ Poppen (0.18, Stand 12.12.2026)
+
+Zeilen beziehen sich auf `swinger-companion.user.js` nach 0.17.0. „Kern“ = schon gemeinsam.
+Drift = Abweichung zwischen den früher getrennten Skripten; Maßstab sind die Grundsatzentscheidungen.
+
+| Funktion | Kern | JOYclub | Poppen | Drift / Anmerkung |
+|---|---|---|---|---|
+| Regeln, Grenzen, Bezeichnungen | SC.Regeln (290) | globalToJoy, eigene Grenzen `jaf_own` (5186) | limitsOf (19492) | JOYclub-Eigenständigkeit bleibt (Grundsatz) |
+| Einstufung | SC.Regeln.einstufen (477) | judge → Kern (5853) | classify → Kern (19534) | schon gemeinsam |
+| Typ → Gruppe | – | groupOfType/unLabelType (5786) | groupOf | Adapter: Typ-Codes |
+| Whitelist manuell | s.whitelist (Namen mit pf, Präfixe, Gruppen) | CONFIG.WHITELIST nach Begründung (`jaf_settings`) | Kern + Editor (23406) | **Drift:** JOYclub liest die gemeinsame Whitelist nicht (Einträge ohne Plattform und Präfixe gelten dort nicht) |
+| Whitelist automatisch | Haushalt, Fickliste | Freunde/„persönlich bekannt“, Moderatoren, VIP/Party (5421, 11225) | Mitarbeiter, Freunde, Favoriten, Gruppen-Leitung, verwaltete Gruppen mit Schonfrist, Events (19503) | Adapter liefert Gründe; Kern entscheidet Reihenfolge |
+| Gedächtnis aller Kandidaten | – | 5642 | Mitglieder-Gesamtliste (18948) | |
+| Geburtszeiträume, Sternzeichen | – | 6603, 6621 | 19576 | |
+| Typwechsel | – | 6664 | – | gehört in den Kern |
+| Vormerkliste (knapp unter Grenze) | – | 6852 | 19966 | |
+| Grenzen altern mit mir | SC.Regeln.altern | 14650 | 19845 | |
+| Warteliste, Hintergrundblockieren | SC.Warteliste | 7707, 16541 | 20111–20264 | |
+| Ignorierliste: Abgleich, Limit, Verdrängung | – | 6463, 11598, 12658 | Schnittstellen der Blockierliste (20010) | JOYclub-Limit 1000 als Fähigkeit |
+| Scans: Interaktionen | SC.Scans | „Mögen mich“ 12961, 10894 | Likes/Sticker/Nachrichten/Feed (20264–20405) | |
+| Scans: Besucher | SC.Scans | 12961 | 20405 | |
+| Scans: Party/Event | – | Event-Seite 7887, Hintergrund 10159 | Event-Knopf 29142 | Partys synchronisieren (9260) in den Kern |
+| Scans: Gruppen | – | Opa-Scan 7227 | 20523–20806 | |
+| Scans: Suche | – | 5709, 12077 | 20806 | |
+| Moppel-Vermessung | (teils) | – | 24413–24734 | JOYclub: Figur-Zusatzwerte; Fähigkeit „Vermessen über Suchfilter“ |
+| Karten, Markierung | SC.Karte | Karten/Gäste | 21144, 21584 | schon großteils gemeinsam |
+| Fickliste | SC.FL | 15889 | 22692 | schon gemeinsam |
+| Notizen | – | 6140, 7845 | 19558 | |
+| Menüs, Einstellungsseite | – | 14367–15889 | 22639–23406 | Bedienelemente im Stil der Plattform |
+| Textvorlagen, Termine | – | 17165 | 25286–26220 | |
+| Kontobindung, Tab-Sperre | – | 17834, 5390 | 19763, 19007 | |
+| Gedächtnis verschlüsselt, Rettungsanker | – | 4325 | 18785, 28965 | |
+| Rekorder | SC.Dbg | 3958, 11011 | 19220, 19337 | |
+| Sicherung, Import | – | 6922, 6994, 7071 | 25983 | |
+| Sonderseiten (Wartung, Abmeldung, Login) | – | 4820, 10165, 11190 | 24831 | |
+| Prüflauf, Selbsttest | SC.pruefung | 17038 | 28045 | |
+| Unsichtbar-Modus | – | 11416 | (Premium „Besuch verbergen“ 21945) | Fähigkeit |
+| Beitrittsanfragen | – | – | 23891–27806 | Fähigkeit „Gruppen verwalten“ |
+| Wer ignoriert mich | – | 16975 | – | |
+| Freigaben privater Alben | – | 16618 | – | |
