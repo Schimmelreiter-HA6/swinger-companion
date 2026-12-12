@@ -80,3 +80,23 @@ test('JOYclub: eigene Grenzen bleiben (Regeln.fuer liefert JOYclubs Einstellunge
   });
   assert.ok(r.hatGruppen);
 });
+
+test('Geburtszeiträume im Kern: Zeitraum, Eingrenzen, Widerspruch, Sternzeichen, Jahr', async () => {
+  const r = await page.evaluate(() => {
+    const G = window.__SC.Geburt;
+    const t1 = new Date(2026, 5, 15), t2 = new Date(2026, 9, 1);
+    const a = G.zeitraum(40, t1), b = G.zeitraum(40, t2);
+    const e = G.einrechnen(a, b);
+    return {
+      a, e, widerspruch: G.einrechnen(a, G.zeitraum(30, t1)), schnittNull: G.schnitt(a, G.zeitraum(30, t1)),
+      stern: G.sternzeichen(e, 'löwe'), falsch: G.sternzeichen(e, 'Steinbock'), jahr: G.jahrText(e), alter: G.alterHeute(e, new Date(2026, 11, 12)),
+    };
+  });
+  assert.deepEqual(r.a, { lo: '1985-06-16', hi: '1986-06-15' });
+  assert.deepEqual(r.e, { lo: '1985-10-02', hi: '1986-06-15' });
+  assert.deepEqual(r.widerspruch, { lo: '1995-06-16', hi: '1996-06-15' }, 'widersprüchlich: neu beginnen');
+  assert.equal(r.schnittNull, null);
+  assert.deepEqual(r.stern, r.e, 'Löwe passt nicht in den Zeitraum: ignoriert');
+  assert.deepEqual(r.falsch, { lo: '1985-12-21', hi: '1986-01-21', sign: 'Steinbock' });
+  assert.equal(r.jahr, '1985/86'); assert.equal(r.alter, 40);
+});

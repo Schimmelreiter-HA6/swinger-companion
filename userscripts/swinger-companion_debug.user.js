@@ -655,6 +655,49 @@ const __scGM = (() => {
   // Reine Marken und Kopien gehen sofort. Daten gehen nur, wenn ihre Übernahme belegt ist; sonst bleiben sie,
   // es gibt eine Warnung und den Menüpunkt „Altdaten sichern und löschen“ (Datei herunterladen, dann löschen).
   // Kann mit dem nächsten großen Umbau entfallen.
+  // 0.18 (Framework, Schritt 2): Geburtszeiträume für alle Plattformen (vorher je eine Kopie in JOYclub und Poppen).
+  //  Aus „Alter a am Tag t“ folgt: Geburtstag liegt in (t − (a+1) Jahre, t − a Jahre]. Jede Sichtung grenzt ein.
+  SC.Geburt = (() => {
+    const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    function zeitraum(alter, t = new Date()) {
+      const y = t.getFullYear(), m = t.getMonth(), d = t.getDate();
+      return { lo: isoDay(new Date(y - alter - 1, m, d + 1)), hi: isoDay(new Date(y - alter, m, d)) };
+    }
+    // Schnitt zweier Zeiträume; widersprüchlich → null
+    const schnitt = (a, b) => { if (!a || !a.lo) return b; if (!b || !b.lo) return a; const lo = a.lo > b.lo ? a.lo : b.lo; const hi = a.hi < b.hi ? a.hi : b.hi; return lo <= hi ? { lo, hi } : null; };
+    // neue Sichtung einrechnen; widersprüchlich (z. B. Alter geändert) → neu beginnen
+    const einrechnen = (alt, neu) => schnitt(alt, neu) || neu;
+    const jahr = (y) => ({ lo: `${y}-01-01`, hi: `${y}-12-31` });
+    function jahrText(p) { if (!p || !p.lo) return ''; const y1 = +p.lo.slice(0, 4), y2 = +p.hi.slice(0, 4); return y1 === y2 ? String(y1) : `${y1}/${String(y2).slice(-2)}`; }
+    function alterHeute(p, heute = new Date()) {
+      if (!p || !p.hi) return null;
+      const [y, m, d] = p.hi.split('-').map(Number);
+      let a = heute.getFullYear() - y; if (heute < new Date(heute.getFullYear(), m - 1, d)) a--;
+      return a;
+    }
+    // Sternzeichen grenzt ein (Grenztage ±1 Tag); passt es nicht in den Zeitraum, wird es ignoriert
+    const ZEICHEN = { Widder: [3, 21, 4, 20], Stier: [4, 21, 5, 20], Zwillinge: [5, 21, 6, 21], Krebs: [6, 22, 7, 22], 'Löwe': [7, 23, 8, 23],
+      Jungfrau: [8, 24, 9, 23], Waage: [9, 24, 10, 23], Skorpion: [10, 24, 11, 22], 'Schütze': [11, 23, 12, 21], Steinbock: [12, 22, 1, 20],
+      Wassermann: [1, 21, 2, 19], Fische: [2, 20, 3, 20] };
+    const nz = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const zeichenName = (t) => Object.keys(ZEICHEN).find((k) => nz(k) === nz(t)) || '';
+    function sternzeichen(r, zeichen) {
+      const z = ZEICHEN[zeichenName(zeichen)];
+      if (!z || !r || !r.lo || !r.hi) return r;
+      const lo = Date.parse(r.lo), hi = Date.parse(r.hi);
+      let a = null, b = null;
+      for (let y = +r.lo.slice(0, 4) - 1; y <= +r.hi.slice(0, 4) + 1; y++) {
+        const s0 = new Date(y, z[0] - 1, z[1] - 1).getTime();
+        const e0 = new Date(z[2] < z[0] ? y + 1 : y, z[2] - 1, z[3] + 1).getTime();
+        const x0 = Math.max(s0, lo), x1 = Math.min(e0, hi);
+        if (x0 <= x1) { a = a == null ? x0 : Math.min(a, x0); b = b == null ? x1 : Math.max(b, x1); }
+      }
+      if (a == null) return r;
+      return { lo: isoDay(new Date(a)), hi: isoDay(new Date(b)), sign: zeichenName(zeichen) };
+    }
+    return Object.freeze({ isoDay, zeitraum, schnitt, einrechnen, jahr, jahrText, alterHeute, ZEICHEN, zeichenName, sternzeichen });
+  })();
+
   SC.aufraeumen = (() => {
     const FLAG = 'sc_aufgeraeumt_090';
     // Daten: [Schlüssel …] und die Prüfung, dass ihr Inhalt übernommen wurde
@@ -6685,39 +6728,15 @@ const __scGM = (() => {
       // Jede weitere Sichtung grenzt den Zeitraum ein; liegen beide Grenzen im selben Jahr, ist das Geburtsjahr exakt.
       // Pro Konto eine Liste „persons“ – bei Paaren (Paar, Männer-Paar, Frauen-Paar …) zwei Einträge in Kartenreihenfolge.
       const K_ACCOUNTS = 'jaf_accounts'; // { path: { name, url, type, persons: [{ lo, hi }], first, last } }
-      const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      function birthRange(age, t = new Date()) {
-        const y = t.getFullYear(), m = t.getMonth(), d = t.getDate();
-        return { lo: isoDay(new Date(y - age - 1, m, d + 1)), hi: isoDay(new Date(y - age, m, d)) };
-      }
-      function mergeRange(old, cur) {
-        if (!old || !old.lo || !old.hi) return cur;
-        const lo = old.lo > cur.lo ? old.lo : cur.lo;
-        const hi = old.hi < cur.hi ? old.hi : cur.hi;
-        return lo <= hi ? { lo, hi } : cur; // widersprüchlich (z. B. Alter geändert) → neu beginnen
-      }
+      // 0.18 (Framework): Rechnung im Kern (SC.Geburt)
+      const isoDay = SC.Geburt.isoDay;
+      const birthRange = SC.Geburt.zeitraum;
+      const mergeRange = SC.Geburt.einrechnen;
       const getAccounts = () => gmGet(K_ACCOUNTS, {});
 
       // ---------- Sternzeichen → Geburtszeitraum eingrenzen ----------
-      // Grenztage großzügig ±1 Tag. Passt das Sternzeichen nicht in den Zeitraum, wird es ignoriert.
-      const ZODIAC = { Widder: [3, 21, 4, 20], Stier: [4, 21, 5, 20], Zwillinge: [5, 21, 6, 21], Krebs: [6, 22, 7, 22], 'Löwe': [7, 23, 8, 23],
-        Jungfrau: [8, 24, 9, 23], Waage: [9, 24, 10, 23], Skorpion: [10, 24, 11, 22], 'Schütze': [11, 23, 12, 21], Steinbock: [12, 22, 1, 20],
-        Wassermann: [1, 21, 2, 19], Fische: [2, 20, 3, 20] };
-      const zodiacName = (t) => Object.keys(ZODIAC).find((k) => norm(k) === norm(t)) || '';
-      function applyZodiac(r, sign) {
-        const z = ZODIAC[zodiacName(sign)];
-        if (!z || !r || !r.lo || !r.hi) return r;
-        const lo = Date.parse(r.lo), hi = Date.parse(r.hi);
-        let a = null, b = null;
-        for (let y = +r.lo.slice(0, 4) - 1; y <= +r.hi.slice(0, 4) + 1; y++) {
-          const s0 = new Date(y, z[0] - 1, z[1] - 1).getTime();
-          const e0 = new Date(z[2] < z[0] ? y + 1 : y, z[2] - 1, z[3] + 1).getTime();
-          const x0 = Math.max(s0, lo), x1 = Math.min(e0, hi);
-          if (x0 <= x1) { a = a == null ? x0 : Math.min(a, x0); b = b == null ? x1 : Math.max(b, x1); }
-        }
-        if (a == null) return r; // keine Überschneidung → Sternzeichen ignorieren
-        return { lo: isoDay(new Date(a)), hi: isoDay(new Date(b)), sign: zodiacName(sign) };
-      }
+      // 0.18 (Framework): Rechnung im Kern (SC.Geburt)
+      const ZODIAC = SC.Geburt.ZEICHEN, zodiacName = SC.Geburt.zeichenName, applyZodiac = SC.Geburt.sternzeichen;
       // Sternzeichen aus dem Steckbrief: Einzelprofil → [Zeichen]; Paar → je Person { g: universal-gender, age, sign }
       // (die Steckbriefe stehen doppelt im DOM – erstes Vorkommen zählt)
       function profileSigns(doc = document, ages = []) {
@@ -19651,20 +19670,9 @@ const __scGM = (() => {
     const isOpaNote = (note) => !!parseNote(note);
 
     // ---------- Geburtszeiträume ----------
-    function birthRange(age, when = new Date()) {
-      const hi = new Date(when.getFullYear() - age, when.getMonth(), when.getDate());
-      const lo = new Date(when.getFullYear() - age - 1, when.getMonth(), when.getDate() + 1);
-      return { lo: isoDay(lo), hi: isoDay(hi) };
-    }
-    const intersect = (a, b) => { if (!a) return b; if (!b) return a; const lo = a.lo > b.lo ? a.lo : b.lo; const hi = a.hi < b.hi ? a.hi : b.hi; return lo <= hi ? { lo, hi } : null; };
-    const yearRange = (y) => ({ lo: `${y}-01-01`, hi: `${y}-12-31` });
-    function yearText(p) { if (!p) return ''; const y1 = +p.lo.slice(0, 4), y2 = +p.hi.slice(0, 4); return y1 === y2 ? String(y1) : `${y1}/${String(y2).slice(-2)}`; }
-    function ageToday(p, today = new Date()) {
-      if (!p) return null;
-      const [y, m, d] = p.hi.split('-').map(Number);
-      let a = today.getFullYear() - y; if (today < new Date(today.getFullYear(), m - 1, d)) a--;
-      return a;
-    }
+    // 0.18 (Framework): Rechnung im Kern (SC.Geburt)
+    const birthRange = SC.Geburt.zeitraum, intersect = SC.Geburt.schnitt, yearRange = SC.Geburt.jahr;
+    const yearText = SC.Geburt.jahrText, ageToday = SC.Geburt.alterHeute;
 
     // =====================================================================================
     // Mitglieder-Wissen: aus jeder Quelle nebenbei merken
