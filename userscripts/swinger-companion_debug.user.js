@@ -3389,7 +3389,16 @@ const __scGM = (() => {
       }
       return st;
     }
-    return Object.freeze({ lauf, opfer, sichten });
+    // 0.18 (Framework): Typwechsel eines Profils (z. B. Mann → Paar). Nur vom Skript Gesperrte werden neu beurteilt:
+    //  trifft die Regel nicht mehr → entsperren; trifft sie mit anderer Bezeichnung → Notiz anpassen; sonst nichts.
+    //  e = { vomSkript, trifft, wortAlt, wortNeu } → 'nichts' | 'entsperren' | 'notiz'
+    function typwechsel(e) {
+      if (!e || !e.vomSkript) return 'nichts';
+      if (!e.trifft) return 'entsperren';
+      return e.wortAlt && e.wortNeu && e.wortAlt !== e.wortNeu ? 'notiz' : 'nichts';
+    }
+    const typwechselText = (von, nach) => `Typ geändert: ${von} → ${nach}`;   // ein Wortlaut für Gedächtnis und Fickliste
+    return Object.freeze({ lauf, opfer, sichten, typwechsel, typwechselText });
   })();
 
   // Gehört die gemeinsame Ablage diesem Browser? Ja, wenn jede in den Textvorlagen eingetragene Eigentümer-Kennung
@@ -7060,7 +7069,7 @@ const __scGM = (() => {
         gmSet(K_TYPE_Q, q.slice(-500));
         setTimeout(() => { typeChangeRun().catch(() => {}); }, 3000);
       }
-      const typeWhy = (c) => `Typ geändert: ${c.from} → ${c.to}`;
+      const typeWhy = (c) => SC.Blockieren.typwechselText(c.from, c.to);
       function typeChangeRecord(c) {
         const why = typeWhy(c);
         // Gedächtnis
@@ -7114,7 +7123,8 @@ const __scGM = (() => {
         const srcs = [...new Set(Object.keys((a && a.srcs) || {}).concat([e.source, m && m.src]).filter((x) => x && x !== 'Sync'))];
         const bs = isWhiteMember(cand) ? null : bestSource(cand, srcs.length ? srcs : [ALTBESTAND]);
         const url = e.url || location.origin + c.path;
-        if (!bs) {
+        const was = SC.Blockieren.typwechsel({ vomSkript: true, trifft: !!bs, wortAlt: kindLabel(entryKind(e)), wortNeu: bs ? kindLabel(bs.j.kind) : '' });   // 0.18: Entscheidung im Kern
+        if (was === 'entsperren') {
           if (CONFIG.DRY_RUN) { console.log('[Alter-Filter] Testlauf: würde entsperren (Typ gewechselt)', e.name); return; }
           const r = await bgUnignore(idOf(c.path));
           if (!r || !r.ok) throw new Error('Entsperren fehlgeschlagen');
@@ -7123,7 +7133,7 @@ const __scGM = (() => {
           console.log('[Alter-Filter] entsperrt: Typ gewechselt', e.name, c.from, '→', c.to);
           return;
         }
-        if (kindLabel(bs.j.kind) !== kindLabel(entryKind(e))) {
+        if (was === 'notiz') {
           if (CONFIG.DRY_RUN) return;
           const r = await actJob({ path: c.path, url, name: e.name, action: 'sync', kind: bs.j.kind, source: e.source || bs.src, ts: e.ts || Date.now(), block: false }, 'Typwechsel');
           if (r && r.result === 'note') { const L2 = getLog(); if (L2[c.path]) { L2[c.path].kind = bs.j.kind; gmSet(K_LOG, L2); } }
@@ -20120,12 +20130,18 @@ const __scGM = (() => {
       const tc = m.typeChanged; if (!tc) return;
       const name = (g) => (g || []).map((c) => TYPE_NAMES[c] || c).join(' + ');
       log(`Typwechsel: ${m.nick} ${name(tc.from)} → ${name(tc.to)}`);
-      try {
-        SC.FL.vermerk('poppen', m.uid, `Typ geändert am ${deDate(new Date(tc.at))}: ${name(tc.from)} → ${name(tc.to)}`);
-      } catch (e) { /* Fickliste später */ }
-      if (m.blk && m.blk.opa && !m.unblk) {
-        const c = classify(Object.assign({}, m, { g: tc.to }), m.blk.src || 'suche');
-        if (!c.ignore && !dry()) { try { await unblockOne(m); log(`Typwechsel: ${m.nick} entsperrt (Regel passt nicht mehr)`); } catch (e) { warn('Typwechsel entsperren', e); } }
+      // 0.18: ein Wortlaut für Gedächtnis und Fickliste (wie JOYclub); der Archiv-Stand trägt das Datum selbst
+      try { SC.FL.vermerk('poppen', m.uid, SC.Blockieren.typwechselText(name(tc.from), name(tc.to))); } catch (e) { /* Fickliste später */ }
+      const vomSkript = !!(m.blk && m.blk.opa && !m.unblk);
+      const neu = Object.assign({}, m, { g: tc.to });
+      const c = vomSkript ? classify(neu, m.blk.src || 'suche') : null;
+      const alt = vomSkript ? ((parseNote(m.blk.note) || {}).word || '') : '';
+      const was = SC.Blockieren.typwechsel({ vomSkript, trifft: !!(c && c.ignore), wortAlt: alt, wortNeu: vomSkript ? noteWord(neu) : '' });
+      if (was === 'entsperren' && !dry()) { try { await unblockOne(m); log(`Typwechsel: ${m.nick} entsperrt (Regel passt nicht mehr)`); } catch (e) { warn('Typwechsel entsperren', e); } }
+      // 0.18 (Drift zu JOYclub behoben): trifft die Regel mit anderer Bezeichnung, die Notiz anpassen
+      if (was === 'notiz' && !dry()) {
+        const text = makeNote(neu, m.blk.src, new Date(m.blk.at || now()));
+        try { await BL.note(m.uid, text); await Members.update(m.uid, (x) => { if (x.blk) x.blk.note = text; }); log(`Typwechsel: ${m.nick} Notiz angepasst`); } catch (e) { warn('Typwechsel Notiz', e); }
       }
       await Members.update(m.uid, (x) => { delete x.typeChanged; });
     }
