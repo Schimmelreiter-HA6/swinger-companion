@@ -370,9 +370,12 @@ test('Fickliste JOYclub am PC: in #page unter der Menüleiste, nicht über die g
   const r = await page.evaluate(() => {
     window.__SC.FL.liste('joyclub');
     const l = document.getElementById('sc-fl-liste');
-    return { eltern: l && l.parentElement.id, menue: getComputedStyle(document.getElementById('main_navigation')).display, inhalt: getComputedStyle(document.querySelector('#page .row')).display, growl: getComputedStyle(document.getElementById('j_growl_root_container')).display };
+    const sr = l && l.shadowRoot;
+    return { eltern: l && l.parentElement.id, menue: getComputedStyle(document.getElementById('main_navigation')).display, inhalt: getComputedStyle(document.querySelector('#page .row')).display, growl: getComputedStyle(document.getElementById('j_growl_root_container')).display,
+      // 0.18 (test6 J1/J3): Karten wie Poppen, Überschrift „Fickliste“, kein Schließen-Knopf
+      karten: l.classList.contains('karten'), titel: sr.querySelector('h2').textContent.trim(), zu: !!sr.querySelector('.zu') };
   });
-  assert.deepEqual(r, { eltern: 'page', menue: 'block', inhalt: 'none', growl: 'block' });
+  assert.deepEqual(r, { eltern: 'page', menue: 'block', inhalt: 'none', growl: 'block', karten: true, titel: 'Fickliste', zu: false });
   await ctx.close();
 });
 

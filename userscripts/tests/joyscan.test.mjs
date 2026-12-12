@@ -136,13 +136,13 @@ test('0.15.3: Quallen-Liste als Karten in der Seite – Bild, Alter, Ort, Entfer
   assert.equal(r.kopfPos, 'sticky');
   await page.setViewportSize({ width: 400, height: 800 });
   const ort = await page.evaluate(() => { const cs = getComputedStyle(document.getElementById('jaf-qu-liste').shadowRoot.querySelector('.ort')); return [cs.whiteSpace, cs.getPropertyValue('-webkit-line-clamp')]; });
-  assert.deepEqual(ort, ['normal', '2'], 'Ort mobil zweizeilig');
+  assert.equal(ort[0], 'nowrap', 'Ort einzeilig (0.18 test6 J8: kein Umbruch mitten in einer Angabe)');
   assert.equal(r.seite, 'none', 'Seiteninhalt versteckt, solange die Liste offen ist');
   assert.equal(r.k.length, 2);
   assert.deepEqual(r.k.map((x) => x.nick), ['Frau301', 'Frau302'], 'höherer BMI zuerst');
   assert.equal(r.k[0].href, 'https://www.joyclub.de/profile/301.frau301.html');
-  assert.match(r.k[0].info, /^\S.* · 44 Jahre ✔$/, 'Stufenwort (oder Typ) · Alter als Pille · verifiziert');
-  assert.equal(r.k[0].ort, 'Teststadt · 12 km');
+  assert.match(r.k[0].info, /^\S.* · 44 (Jahre|J\.) · 12( km)? ✔$/, 'Stufenwort (oder Typ) · Alter als Pille · Entfernung · verifiziert');
+  assert.equal(r.k[0].ort, 'Teststadt');
   assert.equal(r.k[0].img, 'https://image-user.example.de/301/480/a.jpg?cache=1', 'kleinste Fassung ab 480 px');
   assert.equal(r.k[1].img, '', 'Systembild = kein Foto, Platzhalter bleibt');
   assert.match(r.k[0].bmi, /58,8/);

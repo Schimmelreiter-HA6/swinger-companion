@@ -14438,6 +14438,7 @@ const __scGM = (() => {
         .bild { position: relative; aspect-ratio: 1 / 1; background: #2e3236; display: flex; align-items: center; justify-content: center; font-size: 56px; color: #6b7177; }
         .bild img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
         .pillen { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; z-index: 1; max-width: calc(100% - 20px); }
+        .apille { display: inline-block; height: 20px; padding: 0 7px; border-radius: 999px; font: 700 12px/20px JC-ProximaNovaSoft, system-ui, sans-serif; background: #5a5f66; color: #fff; vertical-align: middle; }
         .pille { height: 24px; box-sizing: border-box; padding: 2px 8px; border-radius: 16px; font: 700 12px/20px JC-ProximaNovaSoft, system-ui, sans-serif; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,.45); }
         .text { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
         .nick { font-weight: 700; font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -14456,11 +14457,16 @@ const __scGM = (() => {
         .fzeile { flex-basis: 100%; display: flex; align-items: center; gap: 10px; margin-top: 8px; }
         .fzeile .zahl { font-size: 13px; opacity: .7; margin-left: auto; }
         .filter[hidden] { display: none; }
+        .sortz { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+        .sortp.an { background: #c71b1b; border-color: #c71b1b; color: #fff; }
         .kopf { flex-wrap: wrap; }
         .karte[hidden] { display: none; }
         @media (max-width: 600px) { .raster { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } h1 { font-size: 24px; }
           .text .nick { font-size: 16px; }
-          .text .ort { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-height: 2.7em; } }`;
+          .text .ort { white-space: nowrap; } }
+        .info { display: flex; align-items: center; gap: 0; min-width: 0; white-space: nowrap; }
+        .info .wort { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+        .info .apille { flex: none; } .info .km { flex: none; }`;
       let quOffen = null;
       const QU_HASH = '#sc-quallen';
       // nach „Zurück“ aus einem Profil: Liste wieder öffnen
@@ -14538,8 +14544,9 @@ const __scGM = (() => {
         //  nur verifiziert, Sortierung. Stufe/Typ/Nick/Sortierung bauen die Liste neu; Alter, Umkreis und „verifiziert“ greifen,
         //  sobald die Profildaten einer Karte da sind. Die Auswahl bleibt für die Sitzung gemerkt.
         const F_KEY = 'sc_qu_filter';
-        let F = { st: [1, 2, 3], typ: ['w', 'm', 'p', 'x'], q: '', amin: '', amax: '', km: '', ver: false, sort: 'stufe' };
+        let F = { st: [1, 2, 3], typ: ['w', 'm', 'p', 'x'], q: '', amin: '', amax: '', km: '', ver: false, sort: 'bmi' };
         try { F = Object.assign(F, JSON.parse(sessionStorage.getItem(F_KEY) || '{}')); } catch (e) { /* Standard */ }
+        if (!['bmi', 'neu', 'nick'].includes(F.sort)) F.sort = 'bmi';   // 0.18 (test6 J9): wie Poppen kein „Nach Stufe“, BMI zuerst
         const fMerk = () => { try { sessionStorage.setItem(F_KEY, JSON.stringify(F)); } catch (e) { /* egal */ } };
         const typKurz = (t) => (/paar/i.test(t || '') ? 'p' : /frau/i.test(t || '') ? 'w' : /mann/i.test(t || '') ? 'm' : 'x');
         const filter = mk('div', 'filter');
@@ -14559,27 +14566,30 @@ const __scGM = (() => {
         km.value = F.km; km.addEventListener('change', () => { F.km = km.value; fMerk(); nachFiltern(); });
         const ver = chip('nur ✔', F.ver, () => { F.ver = !F.ver; });
         ver.addEventListener('click', () => nachFiltern(), true);
-        const sort = mk('select');
-        for (const [v, t] of [['stufe', 'Sortierung: Stufe'], ['bmi', 'BMI'], ['neu', 'zuletzt vermessen'], ['nick', 'Nick A–Z']]) { const o = mk('option', '', t); o.value = v; sort.append(o); }
-        sort.value = F.sort; sort.addEventListener('change', () => { F.sort = sort.value; fMerk(); neu(); });
+        // 0.18 (test6 J9): Sortierung als Pillen wie auf Poppens Quallen-Seite (aktive gefüllt), immer sichtbar
+        const sortZeile = mk('div', 'sortz');
+        const sortMalen = () => sortZeile.replaceChildren(...[['bmi', 'BMI'], ['neu', 'Zuletzt vermessen'], ['nick', 'A–Z']].map(([v, t]) => {
+          const b = mk('button', 'chip sortp' + (F.sort === v ? ' an' : ''), t); b.type = 'button';
+          b.addEventListener('click', () => { F.sort = v; fMerk(); sortMalen(); neu(); }); return b; }));
+        sortMalen();
         const anzahl = mk('span', 'zahl', '');
-        filter.append(mk('span', 'trenn'), suche, zahlFeld('Alter ab', 'amin'), zahlFeld('bis', 'amax'), km, ver, sort);
+        filter.append(mk('span', 'trenn'), suche, zahlFeld('Alter ab', 'amin'), zahlFeld('bis', 'amax'), km, ver);
         // 0.17 (test3): Filter hinter einem Knopf (Kopf war mobil ~336 px hoch; Fire TV brauchte 14× ↓ bis zur ersten Karte)
         const fZeile = mk('div', 'fzeile');
-        const fKnopf = mk('button', 'chip', 'Filter'); fKnopf.type = 'button';
+        const fKnopf = mk('button', 'chip', 'Suchfilter'); fKnopf.type = 'button';
         const fAktiv = () => (F.st.length < 3 ? 1 : 0) + (F.typ.length < 4 ? 1 : 0) + (F.q ? 1 : 0) + (F.amin || F.amax ? 1 : 0) + (F.km ? 1 : 0) + (F.ver ? 1 : 0);
-        const fBeschr = () => { const n = fAktiv(); fKnopf.textContent = `Filter${n ? ' (' + n + ')' : ''} ${F.offen ? '▴' : '▾'}`; fKnopf.classList.toggle('an', !!n); filter.hidden = !F.offen; };
+        const fBeschr = () => { const n = fAktiv(); fKnopf.textContent = `Suchfilter${n ? ' (' + n + ')' : ''} ${F.offen ? '▴' : '▾'}`; fKnopf.classList.toggle('an', !!n); filter.hidden = !F.offen; };
         fKnopf.addEventListener('click', () => { F.offen = !F.offen; fMerk(); fBeschr(); setTimeout(() => { try { host.style.setProperty('--sc-top', oben() + 'px'); } catch (e) { /* egal */ } }, 0); });
         filter.addEventListener('click', () => setTimeout(fBeschr, 0)); filter.addEventListener('change', () => setTimeout(fBeschr, 0)); filter.addEventListener('input', () => setTimeout(fBeschr, 350));
         fZeile.append(fKnopf, anzahl);
-        kopf.append(fZeile, filter);
+        kopf.append(fZeile, filter, sortZeile);
         fBeschr();
         const raster = mk('div', 'raster');
         sr.append(kopf, raster);
         try { scrollTo(0, 0); } catch (e) { /* egal */ }
         // 0.17 (Fire TV): Pfeiltasten in die Karten (vorher sprang ↓ ab „Schließen“ in die Seite daneben); nach „Zurück“ aus
         //  einem Profil wieder auf der zuletzt geöffneten Karte
-        try { SC.pfeilNav(host, sr, { schluessel: 'qu_joyclub', erst: knopf, verzoegerung: 600 }); } catch (e) { /* egal */ }
+        try { SC.pfeilNav(host, sr, { schluessel: 'qu_joyclub', erst: fKnopf, verzoegerung: 600 }); } catch (e) { /* egal */ }
         if (!zeilen.length) { raster.replaceWith(mk('p', 'leer', 'Noch keine Einträge. Der ' + SC.pfPlus('joyclub') + '-Scan sucht im Hintergrund, sobald „Moppel-Liebhaber“ an ist.')); return; }
         const ctx = { white: whiteList(), acc: getAccounts(), blocked: blockedIdMap() };
         const karten = new Map();   // uid → Füller
@@ -14615,9 +14625,27 @@ const __scGM = (() => {
               alter.hidden = true; mp.hidden = true;
               SC.Karte.aufbau({ farb, w: Object.assign({}, SC.Karte.wissen('joyclub', uid), { moppel: z.s }),
                 rahmen: { host: a, radius: '16px', gestrichelt: !!st.dashed },
-                stapel: [{ host: bild, ecke: 'or', abstand: 10, inhalt: ['alter', 'moppel', 'fick'], alter: v.ages.join('+') }] });
+                stapel: [{ host: bild, ecke: 'or', abstand: 10, inhalt: ['moppel', 'fick'] }] });
+              // wie die freigegebene Quallen-Seite auf Poppen: Stufenwort statt Geschlecht, Alter als Pille in der Altersfarbe
+              const vis = !st.none && st.group && CONFIG.GROUPS[st.group] && CONFIG.GROUPS[st.group].visual && st.j && st.j.stage;
+              const wort = vis ? CONFIG.GROUPS[st.group].names.one[st.j.stage - 1] : zeichen(z.typ, v.gender);
+              const ap = mk('span', 'apille', `${v.ages.join('/')} Jahre`);
+              if (farb) { ap.style.background = farb.alter; ap.style.color = farb.alterText; }
+              // 0.18 (test6 J7/J8): eine Infozeile wie Poppen „Fotze · 46 J. · 83 km“; passt sie nicht, erst „J.“, dann ohne „km“
+              const kmT = v.distance != null ? `${Math.round(v.distance)} km` : '';
+              const km = kmT ? mk('span', 'km', kmT) : null;
+              const ws = mk('span', 'wort', wort);
+              info.replaceChildren(ws, document.createTextNode(' · '), ap, ...(km ? [document.createTextNode(' · '), km] : []), ...(v.verified ? [document.createTextNode(' ✔')] : []));
+              const passen = () => {
+                if (!info.isConnected || !info.clientWidth) return;
+                ap.textContent = `${v.ages.join('/')} Jahre`; if (km) km.textContent = kmT;
+                if (info.scrollWidth > info.clientWidth + 1) ap.textContent = `${v.ages.join('/')} J.`;
+                if (km && info.scrollWidth > info.clientWidth + 1) km.textContent = String(Math.round(v.distance));
+              };
+              requestAnimationFrame(passen);
+              if (typeof ResizeObserver === 'function' && !info.__scRo) { info.__scRo = new ResizeObserver(() => passen()); info.__scRo.observe(info); }
             }
-            ort.textContent = [v.area, v.distance != null ? `${Math.round(v.distance)} km` : ''].filter(Boolean).join(' · ');
+            ort.textContent = v.area || '';   // 0.18 (test6 J8): Entfernung steht in der Infozeile, der Ort einzeilig
             if (v.avatar) { const img = mk('img'); img.loading = 'lazy'; img.alt = ''; img.addEventListener('error', () => img.remove()); img.src = v.avatar; bild.dataset.src = v.avatar; bild.prepend(img); }
           });
           return uid;
@@ -14646,7 +14674,7 @@ const __scGM = (() => {
           if (F.ver && v.verified === false) return false;
           return true;
         };
-        const zaehlen = () => { const sichtbar = [...raster.children].filter((k) => !k.hidden).length; anzahl.textContent = pos < liste.length ? `${sichtbar} geladen · ${liste.length} passend von ${zeilen.length}` : `${sichtbar} von ${zeilen.length}`; };
+        const zaehlen = () => { const sichtbar = [...raster.children].filter((k) => !k.hidden).length; anzahl.textContent = `${liste.length} Treffer`; };   // 0.18 (test6 J9): wie Poppen nur die Trefferzahl
         const nachFiltern = () => { for (const k of raster.children) k.hidden = !datenPasst(k.__v); zaehlen(); };
         const naechstes = async () => {
           if (laedt || pos >= liste.length || quOffen !== zu) return;
@@ -14671,7 +14699,7 @@ const __scGM = (() => {
           lauf++; laedt = false; pos = 0;
           karten.clear(); raster.replaceChildren();
           liste = sortiert(zeilen.filter(passt));
-          if (!liste.length) { anzahl.textContent = `0 von ${zeilen.length}`; return; }
+          if (!liste.length) { anzahl.textContent = "0 Treffer"; return; }
           naechstes();
         }
         try { beob = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) naechstes(); }, { rootMargin: '0px 0px 1200px 0px' }); beob.observe(marke); } catch (e) { /* ohne Beobachter: nur das erste Paket */ }
