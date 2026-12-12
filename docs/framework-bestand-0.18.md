@@ -8,8 +8,8 @@ Drift = Abweichung zwischen den früher getrennten Skripten; Maßstab sind die G
 | Regeln, Grenzen, Bezeichnungen | SC.Regeln (290) | globalToJoy, eigene Grenzen `jaf_own` (5186) | limitsOf (19492) | JOYclub-Eigenständigkeit bleibt (Grundsatz) |
 | Einstufung | SC.Regeln.einstufen (477) | judge → Kern (5853) | classify → Kern (19534) | schon gemeinsam |
 | Typ → Gruppe | – | groupOfType/unLabelType (5786) | groupOf | Adapter: Typ-Codes |
-| Whitelist manuell | s.whitelist (Namen mit pf, Präfixe, Gruppen) | CONFIG.WHITELIST nach Begründung (`jaf_settings`) | Kern + Editor (23406) | **Drift:** JOYclub liest die gemeinsame Whitelist nicht (Einträge ohne Plattform und Präfixe gelten dort nicht) |
-| Whitelist automatisch | Haushalt, Fickliste | Freunde/„persönlich bekannt“, Moderatoren, VIP/Party (5421, 11225) | Mitarbeiter, Freunde, Favoriten, Gruppen-Leitung, verwaltete Gruppen mit Schonfrist, Events (19503) | Adapter liefert Gründe; Kern entscheidet Reihenfolge |
+| Whitelist manuell | s.whitelist (Namen mit pf, Präfixe, Gruppen) | CONFIG.WHITELIST nach Begründung (`jaf_settings`) | Kern + Editor (23406) | **Drift behoben (0.18 Schritt 1):** JOYclub las die gemeinsame Whitelist nicht; jetzt Kern für alle, JOYclub-Einträge mit Plattform joyclub übernommen |
+| Whitelist automatisch | Haushalt, Fickliste | Freunde/„persönlich bekannt“, Moderatoren, VIP/Party (5421, 11225) | Mitarbeiter, Freunde, Favoriten, Gruppen-Leitung, verwaltete Gruppen mit Schonfrist, Events (19503) | **0.18 Schritt 1:** `SC.Regeln.whitelistGrund` + Adapter `whitelistAuto` (JOYclub, Poppen) |
 | Gedächtnis aller Kandidaten | – | 5642 | Mitglieder-Gesamtliste (18948) | |
 | Geburtszeiträume, Sternzeichen | – | 6603, 6621 | 19576 | |
 | Typwechsel | – | 6664 | – | gehört in den Kern |

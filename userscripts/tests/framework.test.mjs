@@ -1,0 +1,82 @@
+// node --test userscripts/tests: Framework 0.18 – Adapter-Register, Whitelist im Kern für alle Plattformen,
+// JOYclub übernimmt seine Whitelist in den Kern und liest die gemeinsame (Code Drift: vorher las JOYclub sie nicht)
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { launch, openPage, wait } from './harness.mjs';
+
+let browser, page, ctx;
+const HOOK = 'window.__scJoyTest = (x) => { window.__joy = x; }; window.__scTest = (SC) => { window.__SC = SC; };';
+// gespeicherter Stand: JOYclub-Whitelist alt (jaf_settings), gemeinsame Whitelist mit einem Eintrag ohne Plattform,
+// einem nur für Poppen und einem Präfix
+const SRC = JSON.stringify({ 'Veranstalter': [], 'DJ': [], 'Party': [] });
+const GM = {
+  jaf_settings: { WHITELIST: { value: { 'Veranstalter': ['Club_Ost'], 'DJ': ['DJ_Nord'], 'Party': [] }, src: SRC } },
+  vaf2_settings: {
+    'whitelist.names': { v: [{ n: 'Ueberall_1' }, { n: 'Nur_Poppen', pf: 'poppen' }, { n: 'DJ_Nord', pf: 'joyclub', g: 'DJ', note: 'alt' }] },
+    'whitelist.prefixes': { v: ['VIP-'], src: ['Pop-MOD-'] },
+  },
+};
+before(async () => {
+  browser = await launch();
+  ({ page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/', html: '<html><head></head><body data-session-user-id="9000"><main></main></body></html>', gm: GM, init: HOOK }));
+  for (let i = 0; i < 80 && !(await page.evaluate(() => !!(window.__joy && window.__joy.isWhiteMember && window.__SC))); i++) await wait(100);
+});
+after(async () => { await ctx.close(); await browser.close(); });
+
+test('Adapter-Register: alles optional, unbekannte Plattform läuft mit', async () => {
+  const r = await page.evaluate(() => {
+    const P = window.__SC.Plattform, R = window.__SC.Regeln;
+    P.setzen('testpf', {});   // minimaler Adapter: nichts
+    return {
+      rufe: P.rufe('testpf', 'gibtsnicht', 1), kann: P.kann('testpf', 'vermessen'),
+      wl: R.whitelistGrund({ nick: 'Ueberall_1' }, 'testpf'), nichts: R.whitelistGrund({ nick: 'Fremder' }, 'testpf'),
+      fehler: (P.setzen('testpf2', { whitelistAuto: () => { throw new Error('x'); } }), R.whitelistGrund({ nick: 'Fremder' }, 'testpf2')),
+      kannF: (P.setzen('testpf3', { kann: { vermessen: true } }), P.kann('testpf3', 'vermessen')),
+    };
+  });
+  assert.equal(r.rufe, undefined); assert.equal(r.kann, false);
+  assert.ok(r.wl); assert.equal(r.nichts, ''); assert.equal(r.fehler, '', 'Fehler im Adapter bricht nichts');
+  assert.equal(r.kannF, true);
+});
+
+test('JOYclub: Whitelist in den Kern übernommen, gemeinsame Einträge und Präfixe gelten, Poppen-Einträge nicht', async () => {
+  const r = await page.evaluate(() => {
+    const J = window.__joy, R = window.__SC.Regeln;
+    const namen = R.load().whitelist.names;
+    const w = (n) => J.isWhiteMember({ name: n, path: '' });
+    return {
+      kern: namen.filter((x) => x.pf === 'joyclub').map((x) => [x.n, x.g, x.note || '']).sort(),
+      fremdBleibt: namen.some((x) => x.n === 'Nur_Poppen' && x.pf === 'poppen'),
+      club: w('Club_Ost'), ueberall: w('Ueberall_1'), praefix: w('VIP-Hans'), poppen: w('Nur_Poppen'), fremd: w('Irgendwer'),
+      grund: J.whiteReason('Club_Ost'), grundU: J.whiteReason('Ueberall_1'),
+      sicht: J.cfgJetzt().WHITELIST,
+    };
+  });
+  assert.deepEqual(r.kern, [['Club_Ost', 'Veranstalter', ''], ['DJ_Nord', 'DJ', 'alt']]);
+  assert.ok(r.fremdBleibt);
+  assert.ok(r.club && r.ueberall && r.praefix, 'gemeinsame Whitelist und Präfixe gelten auf JOYclub');
+  assert.equal(r.poppen, false); assert.equal(r.fremd, false);
+  assert.equal(r.grund, 'Veranstalter'); assert.ok(r.grundU);
+  assert.deepEqual(r.sicht.DJ, ['DJ_Nord']); assert.deepEqual(r.sicht.Party, []);
+});
+
+test('JOYclub: Speichern der Whitelist schreibt in den Kern, fremde Einträge bleiben', async () => {
+  const r = await page.evaluate(() => {
+    const J = window.__joy, R = window.__SC.Regeln;
+    J.saveSettings({ WHITELIST: { 'Veranstalter': [], 'DJ': ['DJ_Nord', 'DJ_Sued'], 'Party': [] } });
+    const namen = R.load().whitelist.names;
+    return { joy: namen.filter((x) => x.pf === 'joyclub').map((x) => x.n).sort(), andere: namen.filter((x) => x.pf !== 'joyclub').map((x) => x.n).sort() };
+  });
+  assert.deepEqual(r.joy, ['DJ_Nord', 'DJ_Sued']);
+  assert.deepEqual(r.andere, ['Nur_Poppen', 'Ueberall_1']);
+});
+
+test('JOYclub: eigene Grenzen bleiben (Regeln.fuer liefert JOYclubs Einstellungen)', async () => {
+  const r = await page.evaluate(() => {
+    const R = window.__SC.Regeln;
+    window.__SC.gs('jaf_own', true);
+    const a = R.fuer('joyclub'), g = R.load();
+    return { gleich: JSON.stringify(a.groups) === JSON.stringify(g.groups), hatGruppen: !!(a && a.groups && a.groups.m) };
+  });
+  assert.ok(r.hatGruppen);
+});

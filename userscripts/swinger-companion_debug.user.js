@@ -287,6 +287,23 @@ const __scGM = (() => {
   // „vaf2_settings“ (nur Abweichungen vom Quelltext: { pfad: { v, src } }), damit bestehende Werte bleiben.
   // JOYclub kann wegen der 1000er-Grenze eigene Grenzen und Blockiereinstellungen haben (Schalter „jaf_own“);
   // Bezeichnungen, Moppel-Liebhaber, „Grenzen altern mit mir“ und AWO-Faktor kommen auch dann von hier.
+  // 0.18 (Framework, docs/framework-0.18.md): Adapter je Plattform. Das Framework fragt nur über dieses Register;
+  //  alles ist optional: fehlt eine Methode, liefert rufe() undefined, fehlt eine Fähigkeit, gilt „kann nicht“.
+  //  Neue Methoden und Fähigkeiten brechen so keinen bestehenden Adapter.
+  SC.Plattform = (() => {
+    const A = {};
+    const setzen = (pf, teile) => { A[pf] = Object.assign({}, A[pf] || {}, teile || {}); return A[pf]; };
+    const holen = (pf) => A[pf] || {};
+    const kann = (pf, faehigkeit) => { const k = holen(pf).kann; return !!(k && (typeof k === 'function' ? k(faehigkeit) : k[faehigkeit])); };
+    function rufe(pf, methode, ...args) {
+      const f = holen(pf)[methode];
+      if (typeof f !== 'function') return undefined;
+      try { return f(...args); } catch (e) { try { SC.Dbg && SC.Dbg.add(pf, 'Fehler', { msg: 'Adapter ' + methode + ': ' + String(e && e.message || e) }); } catch (e2) { /* egal */ } return undefined; }
+    }
+    const liste = () => Object.keys(A);
+    return Object.freeze({ setzen, holen, kann, rufe, liste });
+  })();
+
   SC.Regeln = (() => {
     const K = 'vaf2_settings';
     const SRC_KEYS = ['interaktionen', 'besucher', 'party', 'gruppen', 'suche'];
@@ -307,6 +324,9 @@ const __scGM = (() => {
       },
       awo: { quota: { m: [33, 66, 95], w: [95, 95, 95], p: [90, 90, 90] }, weight: [67, 0, 33] },
       moppel: { on: false, bmi: [25, 40, 45], labels: ['Kurvig', 'Kurvige', 'Üppig', 'Üppige', 'XXL', 'XXL'], radius: 100, types: ['m', 'w'] },
+      // 0.18: Whitelist im Kern (vorher nur Poppen; JOYclub hatte eine eigene): Namen { n, g (Gruppe), pf (nur diese
+      //  Plattform; ohne = alle), note, at }, Gruppen, Präfixe
+      whitelist: { names: [], groups: [], prefixes: ['Pop-MOD-'] },
       warnYears: 1,
       watch: true,
       on: true,                     // Hauptschalter „Opa-Schutz aktiv“ (alle Plattformen)
@@ -354,7 +374,8 @@ const __scGM = (() => {
       for (const [p, e] of Object.entries(stored)) {
         if (!e || typeof e !== 'object' || !('v' in e)) continue;
         const d = p in flatDef ? flatDef[p] : getPath(def, p);
-        if (d !== undefined && !same(d, e.src)) continue;
+        // eigene Whitelist-Namen und -Gruppen gelten immer (kein Werkswert im Quelltext, gespeichert teils ohne src)
+        if (d !== undefined && !same(d, e.src) && p !== 'whitelist.names' && p !== 'whitelist.groups') continue;
         setPath(s, p, clone(e.v));
       }
       s.on = lokalAn(s.on !== false);
@@ -458,8 +479,20 @@ const __scGM = (() => {
     // 0.17 (Grundsatz 12.12.): Regeln, die auf einer Plattform tatsächlich gelten – die Plattform meldet sie über ihren
     //  Adapter (JOYclub: bei „Eigene Einstellungen für JOYclub“ genau diese), sonst die gemeinsamen
     const anbieter = {};
-    const fuer = (pf) => { try { return (anbieter[pf] && anbieter[pf]()) || load(); } catch (e) { return load(); } };
-    const anbieterSetzen = (pf, fn) => { anbieter[pf] = fn; };
+    const fuer = (pf) => { try { return SC.Plattform.rufe(pf, 'regeln') || (anbieter[pf] && anbieter[pf]()) || load(); } catch (e) { return load(); } };
+    const anbieterSetzen = (pf, fn) => { anbieter[pf] = fn; SC.Plattform.setzen(pf, { regeln: fn }); };
+    // 0.18 (Framework): Whitelist-Grund für alle Plattformen. x = { nick, uid, …beliebige Felder für den Adapter }.
+    //  Reihenfolge: Haushalt und eigene Whitelist (Kern) → Fickliste → automatische Gründe der Plattform (Adapter
+    //  „whitelistAuto“: Freunde, Favoriten, Moderatoren, Mitarbeiter …). Ergebnis: Begründung oder ''.
+    let _lk = { t: 0, s: null };   // kurzer Zwischenspeicher: Listen prüfen tausende Einträge hintereinander
+    const loadKurz = () => { const t = Date.now(); if (!_lk.s || t - _lk.t > 1000) _lk = { t, s: load() }; return _lk.s; };
+    function whitelistGrund(x, pf, s = loadKurz()) {
+      x = x || {};
+      const m = aufWhitelist(x.nick, pf, s);
+      if (m) return m;
+      if (x.uid) { try { if (SC.FL && SC.FL.uidsMitStatus(pf).has(String(x.uid))) return 'Fickliste'; } catch (e) { /* ohne Fickliste */ } }
+      return SC.Plattform.rufe(pf, 'whitelistAuto', x, s) || '';
+    }
     // 0.17: Bezeichnungen einer Gruppe [eins, viele] × Stufe 1–3; im Ruhrgebiet „Oppa“/„Omma“ (Stufe 3)
     function bezeichnungen(gk, s = load(), ruhr = false) {
       const l = [...((s.groups[gk] && s.groups[gk].labels) || DEFAULTS.groups[gk].labels)];
@@ -612,7 +645,7 @@ const __scGM = (() => {
       SC.gs('sc_umst_visuell', SC.now());
       return n;
     }
-    return { K, merge, altern, shift, umstellungVisuell, SRC_KEYS, LIM_KEYS, GROUP_KEYS, aufraeumen, einstufen, bezeichnungen, fuer, anbieterSetzen, aufWhitelist, haushalt, imHaushalt, WL_PF, AGE_MIN, AGE_MAX, AGE_AUS, DEFAULTS, clone, same, flatten, getPath, setPath, load, save, patch, normalize, openTop, ignTop, isOn, setOn, ohneAn, K_AN, onChange };
+    return { K, merge, altern, shift, umstellungVisuell, SRC_KEYS, LIM_KEYS, GROUP_KEYS, aufraeumen, einstufen, bezeichnungen, fuer, anbieterSetzen, aufWhitelist, whitelistGrund, haushalt, imHaushalt, WL_PF, AGE_MIN, AGE_MAX, AGE_AUS, DEFAULTS, clone, same, flatten, getPath, setPath, load, save, patch, normalize, openTop, ignTop, isOn, setOn, ohneAn, K_AN, onChange };
   })();
 
   // =====================================================================
@@ -5339,6 +5372,7 @@ const __scGM = (() => {
           if (!SETTING_KEYS.includes(k)) continue;
           const val = JSON.parse(JSON.stringify(v));
           if (k === 'GROUPS' && isRuhr()) ruhrNames(val, true);
+          if (k === 'WHITELIST') { try { wlNachKern(val); } catch (e) { /* Kern nicht beschreibbar */ } }   // 0.18: Kern maßgeblich
           st[k] = { value: val, src: JSON.stringify(SOURCE_DEFAULTS[k]) };
         }
         gmSet(K_SETTINGS, st);
@@ -5347,6 +5381,42 @@ const __scGM = (() => {
       const SOURCE_LABELS = { Likes: 'Interaktionen', Besucher: 'Profilbesucher', Party: 'Partygäste', Gruppen: 'Gruppen', Suche: 'Mitgliedersuche', Sync: 'Synchronisation' };
       const SOURCE_TIPS = { Likes: 'Mitglieder, die ein „Gefällt mir“ oder einen Kommentar hinterlassen haben', Besucher: 'Profilbesucher',
         Party: 'Mitglieder, die auf denselben Partys angemeldet sind wie Du', Gruppen: 'Mitglieder aus denselben Gruppen wie Du', Suche: 'Mitgliedersuche', Sync: 'Synchronisation' };
+      // 0.18 (Framework): die eigene Whitelist liegt im Kern (gemeinsam mit allen Plattformen). Einmalig werden die
+      //  JOYclub-Einträge dorthin übernommen (Gruppe = Begründung, Plattform joyclub). Danach ist der Kern maßgeblich;
+      //  CONFIG.WHITELIST ist nur noch die Sicht der JOYclub-Einstellungsseite darauf und schreibt beim Speichern zurück.
+      const WL_PF = 'joyclub', K_WL_KERN = 'jaf_wl_kern';
+      const wlKernNamen = (st = SC.Regeln.load()) => ((st.whitelist && st.whitelist.names) || []).map((x) => (typeof x === 'string' ? { n: x } : x)).filter((x) => x && x.n);
+      function wlNachKern(gruppiert) {
+        const st = SC.Regeln.load();
+        const alt = wlKernNamen(st), fremd = alt.filter((x) => x.pf !== WL_PF);
+        const groups = new Set((st.whitelist && st.whitelist.groups) || []);
+        const neu = [];
+        for (const [g, list] of Object.entries(gruppiert || {})) {
+          for (const n of list || []) {
+            if (!n || fremd.some((x) => !x.pf && norm(x.n) === norm(n))) continue;   // gilt schon überall
+            const vorher = alt.find((x) => x.pf === WL_PF && norm(x.n) === norm(n));
+            neu.push(Object.assign({}, vorher || { at: Date.now() }, { n, g, pf: WL_PF }));
+            if (g) groups.add(g);
+          }
+        }
+        SC.Regeln.patch({ 'whitelist.names': fremd.concat(neu), 'whitelist.groups': [...groups] });
+      }
+      function wlAusKern() {
+        const out = {};
+        for (const g of Object.keys(CONFIG.WHITELIST || {})) out[g] = [];
+        for (const x of wlKernNamen()) if (x.pf === WL_PF) (out[x.g || 'Whitelist'] = out[x.g || 'Whitelist'] || []).push(x.n);
+        return out;
+      }
+      try {
+        if (!gmGet(K_WL_KERN, 0)) {
+          const zuNeh = {};
+          for (const [g, list] of Object.entries(CONFIG.WHITELIST || {})) zuNeh[g] = list || [];
+          for (const x of wlKernNamen()) if (x.pf === WL_PF) (zuNeh[x.g || 'Whitelist'] = zuNeh[x.g || 'Whitelist'] || []).includes(x.n) || zuNeh[x.g || 'Whitelist'].push(x.n);
+          wlNachKern(zuNeh);
+          gmSet(K_WL_KERN, 1);
+        }
+        CONFIG.WHITELIST = wlAusKern();
+      } catch (e) { /* Kern nicht lesbar: bisherige JOYclub-Liste gilt */ }
       // Whitelist als Liste { name, reason }
       const WHITELIST = Object.entries(CONFIG.WHITELIST).flatMap(([reason, names]) => names.map((name) => ({ name, reason })));
 
@@ -5506,8 +5576,10 @@ const __scGM = (() => {
       }
       // 0.16: Konten des Haushalts zählen immer als Whitelist
       // 0.17: Fickliste zählt als Whitelist
-      const isWhiteMember = (c, white = whiteList()) => white.includes(norm(c.name)) || whiteIds().has(idOf(c.path || c.url)) || SC.Regeln.imHaushalt(c.name, 'joyclub', idOf(c.path || c.url))
-        || (() => { try { const id = idOf(c.path || c.url); return !!id && SC.FL.uidsMitStatus('joyclub').has(String(id)); } catch (e) { return false; } })();
+      // 0.18 (Framework): Haushalt, eigene Whitelist aller Plattformen (auch Einträge ohne Plattform und Präfixe – vorher
+      //  las JOYclub sie nicht, Code Drift) und Fickliste aus dem Kern; die automatischen JOYclub-Gründe liefert der Adapter
+      const isWhiteMember = (c, white = whiteList()) => white.includes(norm(c.name)) || whiteIds().has(idOf(c.path || c.url))
+        || !!SC.Regeln.whitelistGrund({ nick: c.name, uid: idOf(c.path || c.url) }, 'joyclub');
       // allgemeiner Eintrag: Begründung + optional Party (VIP-Gast / Party-Freischaltung)
       function addWhiteEntry(m, reason, party) {
         if (inOwnWhite(m.name)) return;
@@ -5547,10 +5619,18 @@ const __scGM = (() => {
         gmSet(K_WHITE, w);
         return isNew;
       }
+      SC.Plattform.setzen('joyclub', {
+        whitelistAuto: (x) => {
+          const w = getDynWhite(), k = norm(x.nick);
+          const e = w[k] || (x.uid ? Object.values(w).find((d) => String(d.id || idOf(d.url)) === String(x.uid)) : null);
+          return e ? dynReasons(e).join('; ') : '';
+        },
+      });
       function whiteReason(name) {
         const k = norm(name);
         const reasons = WHITELIST.filter((e) => norm(e.name) === k).map((e) => e.reason);
         if (SC.Regeln.imHaushalt(name)) reasons.push('Haushalt');
+        else if (!reasons.length) { const r = SC.Regeln.aufWhitelist(name, 'joyclub'); if (r) reasons.push(r); }
         const d = getDynWhite()[k];
         if (d) reasons.push(...dynReasons(d));
         return reasons.join('; ');
@@ -18540,7 +18620,7 @@ const __scGM = (() => {
             } },
         ],
       });
-      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ quallenListe, uiAvatarUrl, apiGuests, apiMyJoy, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, quallenListe, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)) });   // nur für die Tests
+      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ quallenListe, uiAvatarUrl, apiGuests, apiMyJoy, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, quallenListe, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings });   // nur für die Tests
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __jafMain, { once: true });
       else __jafMain();
@@ -19501,11 +19581,6 @@ const __scGM = (() => {
     const srcKeyOf = (src) => (SRC_KEYS.includes(src) ? src : (NOTE_SOURCES[src] || 'suche'));
 
     // ---------- Whitelist ----------
-    function manualWhite(nick, s = S()) {
-      const n = norm(nick);
-      if (!n) return '';
-      return R.aufWhitelist(nick, 'poppen', s);      // 0.10.0: je Plattform (Kern)
-    }
     // automatische Whitelist: Mitarbeiter, Freunde, Favoriten, Gruppen-Leitungen, verwaltete Gruppen (mit Schonfrist)
     function autoWhite(m, s = S()) {
       if (!m) return '';
@@ -19527,7 +19602,9 @@ const __scGM = (() => {
       }
       return '';
     }
-    const whiteReason = (m, nick) => manualWhite(nick || (m && m.nick)) || autoWhite(m);
+    // 0.18 (Framework): Reihenfolge und Haushalt/Whitelist/Fickliste im Kern; der Adapter liefert die automatischen Gründe
+    SC.Plattform.setzen('poppen', { whitelistAuto: (x) => autoWhite(x.m || x) });
+    const whiteReason = (m, nick) => R.whitelistGrund({ nick: nick || (m && m.nick), uid: m && m.uid, m }, 'poppen', S());
     // 0.17: Favoriten & Freunde (mit Fickliste): alle auf der Whitelist
     SC.Karte.alleWhitelistSetzen(() => /^\/(favourite|friends)(\/|$)/.test(location.pathname) && !/(^|\.)(joyclub|xhamster|eronity)\./.test(location.hostname));
 
