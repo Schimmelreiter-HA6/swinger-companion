@@ -12429,7 +12429,7 @@ const __scGM = (() => {
         const mo = (SC.Regeln.load() || {}).moppel || {};
         const b = Array.isArray(mo.bmi) && mo.bmi.length === 3 ? mo.bmi.map(Number) : [...SC.Regeln.DEFAULTS.moppel.bmi];   // 0.10.0: Werkswerte aus dem Kern
         const l = Array.isArray(mo.labels) && mo.labels.length >= 5 ? mo.labels : ['Mollig', 'Mollige', 'Mastschwein', 'Mastschweine', 'Qualle', 'Quallen'];
-        return { on: mo.on !== false, b, l: [l[0], l[2], l[4]] };
+        return { on: !!mo.on, b, l: [l[0], l[2], l[4]] };   // 0.18: Schalter wie überall (Werkswert aus; vorher JOYclub ohne gespeicherten Wert an)
       }
       const FIG_MODES = new Proxy({}, {
         get(_, k) { const c = figCfg(); const m = { mollig: { label: c.l[0], min: c.b[0], hide: 0 }, mastschwein: { label: c.l[1], min: c.b[1], hide: c.b[1] }, qualle: { label: c.l[2], min: c.b[2], hide: c.b[2] } }; return m[k]; },
@@ -24647,14 +24647,8 @@ const __scGM = (() => {
     const mopOn = (s = S()) => !!mop(s).on;
     const mopLabel = (st, plural = false, s = S()) => (st <= 0 ? MOP_STAGE0 : (mop(s).labels[(st - 1) * 2 + (plural ? 1 : 0)] || ''));
     // Stufe 0–3 nach BMI; −1 = unter „Plus-Size“ (keine Einstufung)
-    function mopStage(bmi, s = S()) {
-      if (!(bmi > 0)) return -1;
-      const b = mop(s).bmi;
-      if (bmi >= b[2]) return 3;
-      if (bmi >= b[1]) return 2;
-      if (bmi >= b[0]) return 1;
-      return 0;
-    }
+    // 0.18 (Framework, Schritt 9): Rechnung im Kern (SC.Scans.moppelStufe) – eine Stufenrechnung für alle Plattformen
+    const mopStage = (bmi, s = S()) => SC.Scans.moppelStufe(bmi, s);
     const FIG_RENAME = { Kurvig: 'Mollig' };
 
     function renameTextNodes(root) {
@@ -35688,8 +35682,7 @@ const __scGM = (() => {
     const QU_SEX = { w: 'Frau', p: 'Paar', m: 'Mann' };
     const QU_KB = { 10: 'Mollig', 11: 'Übergewichtig' };
     function quStufe(x, s = R.load()) {
-      const b = (s.moppel && s.moppel.bmi) || SC.Regeln.DEFAULTS.moppel.bmi;
-      if (x.bmi) return x.bmi >= b[2] ? 3 : x.bmi >= b[1] ? 2 : x.bmi >= b[0] ? 1 : 0;
+      if (x.bmi) return SC.Scans.moppelStufe(x.bmi, s);   // 0.18 (Framework): Rechnung im Kern
       return x.kb >= 10 ? 1 : 0;   // 0.15: ohne echten BMI höchstens die niedrigste Stufe (vorher Übergewichtig = 2)
     }
     // still (0.14, Hintergrundscan): Ziele nach dem eigenen Typ (SC.Scans.moppelZiele), mit eigener PLZ im Umkreis von 150 km

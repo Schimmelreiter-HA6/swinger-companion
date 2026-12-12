@@ -219,3 +219,12 @@ test('Sichten im Kern: unklar, Whitelist, vormerken, schon gesperrt, einreihen, 
   assert.equal(r.b.notQueued, 2);
   assert.deepEqual(r.vm, ['n', 'n']); assert.deepEqual(r.q, ['i', 'd']);
 });
+
+test('Moppel-Stufe im Kern: eine Rechnung, Grenzen aus den Regeln', async () => {
+  const r = await page.evaluate(() => {
+    const S = window.__SC.Scans, R = window.__SC.Regeln;
+    const s = R.merge(R.DEFAULTS, { moppel: { bmi: [30, 35, 40] } });
+    return [0, 29.9, 30, 35, 41].map((b) => S.moppelStufe(b, s));
+  });
+  assert.deepEqual(r, [-1, 0, 1, 2, 3]);
+});
