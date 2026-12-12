@@ -6730,7 +6730,7 @@ const __scGM = (() => {
 
       // Moderator: eigene „Alter Sack … geblockt/blockiert …“-Zeilen entfernen, Whitelist-Zeile ergänzen
       async function writeModeratorNote(group) {
-        return writeWhitelistNote(CONFIG.MOD_NOTE_TEXT.replace('{gruppe}', group));
+        return writeWhitelistNote(SC.Notiz.text(CONFIG.MOD_NOTE_TEXT, { gruppe: group }));
       }
       async function writeWhitelistNote(line, force = false) {
         const ed = await openNoteEditor();
@@ -8289,10 +8289,10 @@ const __scGM = (() => {
         addWhiteEntry(info, reason, (party.search || party.kind) ? null : party);
         removeWhitelistedFromWatch();
         const jobs = gmGet(K_NOTEJOBS, {});
-        const line = party.kind === 'Besucher' ? CONFIG.VISIT_NOTE_TEXT.replace('{datum}', party.date)
-          : party.kind === 'Likes' ? CONFIG.LIKE_NOTE_TEXT.replace('{datum}', party.date)
-            : party.search ? CONFIG.SEARCH_NOTE_TEXT.replace('{datum}', party.date)
-              : CONFIG.PARTY_NOTE_TEXT.replace('{party}', party.name).replace('{datum}', party.date);
+        const line = party.kind === 'Besucher' ? SC.Notiz.text(CONFIG.VISIT_NOTE_TEXT, { datum: party.date })
+          : party.kind === 'Likes' ? SC.Notiz.text(CONFIG.LIKE_NOTE_TEXT, { datum: party.date })
+            : party.search ? SC.Notiz.text(CONFIG.SEARCH_NOTE_TEXT, { datum: party.date })
+              : SC.Notiz.text(CONFIG.PARTY_NOTE_TEXT, { party: party.name, datum: party.date });
         jobs[info.id] = { line, name: info.name, created: Date.now() };
         gmSet(K_NOTEJOBS, jobs);
         if (w) w.location.href = info.url; else location.href = info.url;
@@ -8846,7 +8846,7 @@ const __scGM = (() => {
               if (!u.ok) { out.push(`${g.name}: ${u.msg}`); continue; }
               const logPath = Object.keys(getLog()).find((p) => idOf(p) === String(g.id)) || g.path;
               markUnblocked(logPath, info, `Whitelist: ${CONFIG.PARTY_REASON}`);
-              queue.push(Object.assign({}, info, { ages: [], action: 'note', line: CONFIG.PARTY_NOTE_TEXT.replace('{party}', party.name).replace('{datum}', party.date) }));
+              queue.push(Object.assign({}, info, { ages: [], action: 'note', line: SC.Notiz.text(CONFIG.PARTY_NOTE_TEXT, { party: party.name, datum: party.date }) }));
               await sleep(rand(800, 1600));
             }
             addWhiteEntry(info, CONFIG.PARTY_REASON, party);
@@ -10313,7 +10313,7 @@ const __scGM = (() => {
         if (orgs.length) { removeWhitelistedFromWatch(); evLog(`${party.name}: Veranstalter auf der Whitelist: ${orgs.map((m) => m.name).join(', ')}`); }
         // Notiz der entsperrten Veranstalter (nur bekannte Mitgliederprofile) wird im Ignorier-Lauf dieser Party angepasst
         const orgNotes = orgUnblocked.map((m) => ({ path: m.path, url: m.url, name: m.name, id: m.id, ages: [], action: 'note',
-          line: CONFIG.ORGANIZER_NOTE_TEXT.replace('{party}', party.name) }));
+          line: SC.Notiz.text(CONFIG.ORGANIZER_NOTE_TEXT, { party: party.name }) }));
 
         // 1. VIP-Gäste aus dem Veranstaltungstext
         const vips = new Map();
@@ -12377,7 +12377,7 @@ const __scGM = (() => {
                   st.unblocked++;
                   const logPath = Object.keys(getLog()).find((p) => idOf(p) === String(m.id));
                   if (logPath) { markUnblocked(logPath, m, `Whitelist: ${CONFIG.ORGANIZER_REASON}`);
-                    noteJobs.push({ path: logPath, url: location.origin + logPath, name: m.name, id: m.id, ages: [], action: 'note', line: CONFIG.ORGANIZER_NOTE_TEXT.replace('{party}', party.name) }); }
+                    noteJobs.push({ path: logPath, url: location.origin + logPath, name: m.name, id: m.id, ages: [], action: 'note', line: SC.Notiz.text(CONFIG.ORGANIZER_NOTE_TEXT, { party: party.name }) }); }
                   note(`${m.name}: Veranstalter – entsperrt`);
                 } else {
                   note(`${m.name}: Veranstalter – Entsperren fehlgeschlagen (${u.msg})`);
@@ -13904,7 +13904,7 @@ const __scGM = (() => {
                   st.unblocked++;
                   const logPath = Object.keys(getLog()).find((p) => idOf(p) === String(m.id || idOf(m.path))) || m.path;
                   markUnblocked(logPath, m, `Moderator der Gruppe ${cur.name}`);
-                  noteJobs.push({ path: m.path, url: m.url, name: m.name, ages: [], action: 'note', line: CONFIG.MOD_NOTE_TEXT.replace('{gruppe}', cur.name) });
+                  noteJobs.push({ path: m.path, url: m.url, name: m.name, ages: [], action: 'note', line: SC.Notiz.text(CONFIG.MOD_NOTE_TEXT, { gruppe: cur.name }) });
                 }
               }
             }
