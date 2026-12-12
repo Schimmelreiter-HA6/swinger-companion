@@ -106,3 +106,6 @@ nächsten; Ende = ab „Kern: Debug-Version“.
     weggefiltert – gleiches Ergebnis).
 11. JOYclub ClubMail-Liste über SC.Quelle.lesen (maxPersonen, Stopptag einschließlich). Drift: dieselbe Person aus
     zwei Gesprächen nur einmal; am ersten zu alten Gespräch Schluss statt Seite zu Ende lesen und danach filtern.
+12. Blättern im Kern (SC.Quelle.blaettern): Poppen eigene Gruppen, Gruppenmitglieder (Liste und Verwaltung),
+    Freunde/Favoriten, offene Beitrittsanfragen, Ignorierliste, Event-Teilnehmer, Event-Suche, Event-Gäste;
+    JOYclub Gästeliste (GraphQL). Kein Verhaltensunterschied gewollt; Schleifenschutz überall gleich.

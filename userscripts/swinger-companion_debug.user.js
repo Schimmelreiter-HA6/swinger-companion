@@ -3262,7 +3262,24 @@ const __scGM = (() => {
       if (!abgebrochen && o.stand) o.stand.set({ newest, complete: true });
       return { gelesen, personen: seen.size, newest, abgebrochen };
     }
-    return Object.freeze({ lesen });
+    // Einfaches Blättern ohne Zeitmarke (Gruppenlisten, Freunde, Mitglieder einer Gruppe …):
+    //  o = { start (Standard 1), holen(cursor) → { …, weiter }, seite(d, nr, cursor) (async; false = aufhören),
+    //        stop(), maxSeiten (Standard 100000), pause() (zwischen Seiten) } → Anzahl gelesener Seiten.
+    //  Schluss, wenn weiter fehlt oder gleich der aktuellen Seite ist (Schleifenschutz).
+    async function blaettern(o) {
+      const stop = o.stop || (() => false);
+      let c = o.start === undefined ? 1 : o.start, nr = 0;
+      for (let guard = 0; guard < (o.maxSeiten || 100000) && !stop(); guard++) {
+        const d = (await o.holen(c)) || {};
+        nr++;
+        if ((await o.seite(d, nr, c)) === false) break;
+        if (!d.weiter || d.weiter === c) break;
+        c = d.weiter;
+        if (o.pause) await o.pause();
+      }
+      return nr;
+    }
+    return Object.freeze({ lesen, blaettern });
   })();
 
   // 0.18 (Framework, Schritt 6): Suchplanung für alle Plattformen. Eine Gruppe wird von alt nach jung durchsucht.
@@ -11148,19 +11165,17 @@ const __scGM = (() => {
       }
       async function apiGuestsGraph(eventId, gender = 'alle', onProgress) {
         const out = [];
-        let after = null;
-        for (let guard = 0; guard < 100; guard++) {
-          const pagination = after ? { first: 200, after } : { first: 200 };
-          const r = await api2('POST', '/graph/', { operationName: 'GetEventGuestListQuery', query: GUESTS_Q, variables: { eventId: Number(eventId), registrationGenders: [], pagination, ageRestriction: 'FSK18' } });
-          const g = r && r.data && r.data.eventAttendeeAdministration && r.data.eventAttendeeAdministration.getEventGuestsByRelevance;
-          if (!g || !g.guests) throw new Error((g && g.message) || (r && r.errors && r.errors[0] && r.errors[0].message) || 'Gästeliste nicht lesbar');
-          for (const ed of g.guests.edges || []) if (ed && ed.node) out.push(guestCard(ed.node));
-          if (onProgress) onProgress(out.length);
-          const pi = g.guests.pageInfo || {};
-          if (!pi.hasNextPage || !pi.endCursor || pi.endCursor === after) break;
-          after = pi.endCursor;
-          await sleep(rand(250, 600));
-        }
+        await SC.Quelle.blaettern({ start: null, maxSeiten: 100, pause: () => sleep(rand(250, 600)),   // 0.18: gemeinsames Blättern
+          holen: async (after) => {
+            const pagination = after ? { first: 200, after } : { first: 200 };
+            const r = await api2('POST', '/graph/', { operationName: 'GetEventGuestListQuery', query: GUESTS_Q, variables: { eventId: Number(eventId), registrationGenders: [], pagination, ageRestriction: 'FSK18' } });
+            const g = r && r.data && r.data.eventAttendeeAdministration && r.data.eventAttendeeAdministration.getEventGuestsByRelevance;
+            if (!g || !g.guests) throw new Error((g && g.message) || (r && r.errors && r.errors[0] && r.errors[0].message) || 'Gästeliste nicht lesbar');
+            const pi = g.guests.pageInfo || {};
+            return { g, weiter: pi.hasNextPage ? pi.endCursor : null };
+          },
+          seite: ({ g }) => { for (const ed of g.guests.edges || []) if (ed && ed.node) out.push(guestCard(ed.node)); if (onProgress) onProgress(out.length); },
+        });
         return out;
       }
       // ClubMail-Unterhaltungen (Mitglieder) seitenweise; null = Seitenweg
@@ -20311,15 +20326,10 @@ const __scGM = (() => {
       // ganze Liste lesen (30 je Seite)
       async all(onPage) {
         const out = [];
-        let page = 1;
-        for (let guard = 0; guard < 100000; guard++) {
-          const d = await BL.page(page);
-          const l = (d && d.list) || [];
-          out.push(...l);
-          if (onPage && onPage(out.length, page, l) === false) break;
-          if (!l.length || !d.next_page || d.next_page === page) break;
-          page = d.next_page;
-        }
+        await SC.Quelle.blaettern({
+          holen: async (page) => { const d = await BL.page(page); const l = (d && d.list) || []; return { l, weiter: l.length && d.next_page }; },
+          seite: ({ l }, nr, page) => { out.push(...l); if (onPage && onPage(out.length, page, l) === false) return false; },
+        });
         return out;
       },
       async find(nick) {
@@ -20668,14 +20678,10 @@ const __scGM = (() => {
     const validUid = (u) => u && /^\d+$/.test(String(u.uid || '')) && !u.is_blurry && !/^\S\*{3,}$/.test(u.nickname || '');
     async function readFF(kind, ctx) {
       const out = [];
-      let page = 1;
-      for (let guard = 0; guard < 1000 && !(ctx && ctx.stop && ctx.stop()); guard++) {
-        const d = await apiPost(FF[kind].path, { sort: 'online', page });
-        const l = (d && d.users) || [];
-        for (const u of l) { if (validUid(u)) out.push(u); else warn(`${FF[kind].label}: Eintrag ohne gültige uid übersprungen`, u && Object.keys(u)); }
-        if (!l.length || !d.next_page || d.next_page === page) break;
-        page = d.next_page;
-      }
+      await SC.Quelle.blaettern({ maxSeiten: 1000, stop: () => !!(ctx && ctx.stop && ctx.stop()),
+        holen: async (page) => { const d = await apiPost(FF[kind].path, { sort: 'online', page }); const l = (d && d.users) || []; return { l, weiter: l.length && d.next_page }; },
+        seite: ({ l }) => { for (const u of l) { if (validUid(u)) out.push(u); else warn(`${FF[kind].label}: Eintrag ohne gültige uid übersprungen`, u && Object.keys(u)); } },
+      });
       return out;
     }
     async function markFF(kind, users, { complete = false, ctx = null } = {}) {
@@ -20744,14 +20750,10 @@ const __scGM = (() => {
     // ---------- Gruppen ----------
     async function myGroups(subset) {
       const out = [];
-      let page = 1;
-      for (let guard = 0; guard < 200; guard++) {
-        const d = await apiGet('group/my', { _version: 2, page, subset, limit: 25, ...(subset === 'managed' ? { sort: 'pending_count' } : {}) });
-        const l = (d && d.cms_list) || [];
-        out.push(...l.map((g) => ({ cms: String(g.cms_id), name: g.name, url: g.profile_url, count: g.attendee_count || 0, pending: g.pending_count || 0, role: g.creator_status || '', subset })));
-        if (!l.length || !d.next_page || d.next_page === page) break;
-        page = d.next_page;
-      }
+      await SC.Quelle.blaettern({ maxSeiten: 200,
+        holen: async (page) => { const d = await apiGet('group/my', { _version: 2, page, subset, limit: 25, ...(subset === 'managed' ? { sort: 'pending_count' } : {}) }); const l = (d && d.cms_list) || []; return { l, weiter: l.length && d.next_page }; },
+        seite: ({ l }) => { out.push(...l.map((g) => ({ cms: String(g.cms_id), name: g.name, url: g.profile_url, count: g.attendee_count || 0, pending: g.pending_count || 0, role: g.creator_status || '', subset }))); },
+      });
       return out;
     }
     async function loadGroups() {
@@ -20765,36 +20767,34 @@ const __scGM = (() => {
       return G.get('groups');
     }
     async function groupMembers(cms, ctx, onPage) {
-      let page = 1, n = 0, meta = null;
+      let n = 0, meta = null;
       ctx = ctx || { stop: () => false };
-      for (let guard = 0; guard < 100000 && !ctx.stop(); guard++) {
-        const d = await apiGet('group/attendee/list', { _version: 2, page, cms_id: cms, limit: 30 });
-        const l = (d && d.users) || [];
-        if (!meta) meta = { total: d.total || 0, invisible: d.invisible_count || 0, masked: 0 };
-        n += l.length;
-        const valid = l.map(normUser).filter(Boolean);
-        meta.masked += l.length - valid.length;
-        // nur verschleierte Mitglieder: Gruppe nicht einsehbar, nicht weiter blättern
-        if (page === 1 && l.length && !valid.length) { meta.hidden = true; break; }
-        await onPage(valid, page, meta);
-        if (!l.length || !d.next_page || d.next_page === page) break;
-        page = d.next_page;
-      }
+      await SC.Quelle.blaettern({ stop: () => ctx.stop(),
+        holen: async (page) => { const d = await apiGet('group/attendee/list', { _version: 2, page, cms_id: cms, limit: 30 }); const l = (d && d.users) || []; return { d, l, weiter: l.length && d.next_page }; },
+        seite: async ({ d, l }, nr, page) => {
+          if (!meta) meta = { total: d.total || 0, invisible: d.invisible_count || 0, masked: 0 };
+          n += l.length;
+          const valid = l.map(normUser).filter(Boolean);
+          meta.masked += l.length - valid.length;
+          // nur verschleierte Mitglieder: Gruppe nicht einsehbar, nicht weiter blättern
+          if (page === 1 && l.length && !valid.length) { meta.hidden = true; return false; }
+          await onPage(valid, page, meta);
+        },
+      });
       return { n, meta };
     }
     // Verwaltungsliste einer eigenen Gruppe (unverschleiert). Mit keyword = Namenssuche.
     async function manageMembers(cms, ctx, onPage, { keyword = '', sort = 'last_joined' } = {}) {
-      let page = 1, n = 0, meta = null;
+      let n = 0, meta = null;
       ctx = ctx || { stop: () => false };
-      for (let guard = 0; guard < 100000 && !ctx.stop(); guard++) {
-        const d = await apiPost('group/attendee/manage/list', { cms_id: cms, page, limit: 30, keyword, sort }, { _version: 2 });
-        const l = (d && d.users) || [];
-        if (!meta) meta = { total: d.total || 0 };
-        n += l.length;
-        await onPage(l.map(normUser).filter(Boolean), page, meta);
-        if (!l.length || !d.next_page || d.next_page === page) break;
-        page = d.next_page;
-      }
+      await SC.Quelle.blaettern({ stop: () => ctx.stop(),
+        holen: async (page) => { const d = await apiPost('group/attendee/manage/list', { cms_id: cms, page, limit: 30, keyword, sort }, { _version: 2 }); const l = (d && d.users) || []; return { d, l, weiter: l.length && d.next_page }; },
+        seite: async ({ d, l }, nr, page) => {
+          if (!meta) meta = { total: d.total || 0 };
+          n += l.length;
+          await onPage(l.map(normUser).filter(Boolean), page, meta);
+        },
+      });
       return { n, meta };
     }
     // „Besonders böse Popsters“ aus den Einstellungen: User-IDs und Nicknames getrennt
@@ -27920,14 +27920,11 @@ const __scGM = (() => {
 
     // ---------- offene Anfragen über die Schnittstelle ----------
     async function gaPending(cms) {
-      const out = []; let page = 1;
-      for (let guard = 0; guard < 50; guard++) {
-        const d = await apiGet('group/attendee/specific/pending/list', { _version: 2, cms_id: cms, page, limit: 100, sort: 'last_joined' });
-        const l = (d && d.users) || [];
-        out.push(...l);
-        if (!l.length || !d.next_page || d.next_page === page) break;
-        page = d.next_page;
-      }
+      const out = [];
+      await SC.Quelle.blaettern({ maxSeiten: 50,
+        holen: async (page) => { const d = await apiGet('group/attendee/specific/pending/list', { _version: 2, cms_id: cms, page, limit: 100, sort: 'last_joined' }); const l = (d && d.users) || []; return { l, weiter: l.length && d.next_page }; },
+        seite: ({ l }) => { out.push(...l); },
+      });
       return out;
     }
     async function gaWhitelist(cms, u) {
@@ -29315,33 +29312,31 @@ const __scGM = (() => {
     onApi(/^event\/(attendee|bookmark)\/list$/, (d) => seenMany(((d && d.users) || []).filter(validUid), 'Events', { images: false }));
 
     async function evtList(kind, cms, ctx, onUsers) {
-      let page = 1, n = 0, total = 0, invisible = 0;
-      for (let guard = 0; guard < 500 && !ctx.stop(); guard++) {
-        const d = await apiGet(`event/${kind}/list`, { _version: 2, cms_id: cms, page, limit: 30 });
-        const l = ((d && d.users) || []).filter(validUid);
-        total = (d && d.total) || total; invisible = (d && d.invisible_count) || invisible;
-        n += l.length;
-        if (l.length) await onUsers(l);
-        if (!d || !d.next_page || d.next_page === page) break;
-        page = d.next_page;
-        await sleep(400);
-      }
+      let n = 0, total = 0, invisible = 0;
+      await SC.Quelle.blaettern({ maxSeiten: 500, stop: () => ctx.stop(), pause: () => sleep(400),
+        holen: async (page) => { const d = await apiGet(`event/${kind}/list`, { _version: 2, cms_id: cms, page, limit: 30 }); return { d, weiter: d && d.next_page }; },
+        seite: async ({ d }) => {
+          const l = ((d && d.users) || []).filter(validUid);
+          total = (d && d.total) || total; invisible = (d && d.invisible_count) || invisible;
+          n += l.length;
+          if (l.length) await onUsers(l);
+        },
+      });
       return { n, total, invisible };
     }
     async function evtAll(ctx) {
       const geo = G.get('mygeo', null);
       const out = [];
-      let page = 1;
-      for (let guard = 0; guard < 200 && !ctx.stop(); guard++) {
-        const body = { sort: ['status', 'start_date', 'highlight'], order: ['desc', 'asc', 'desc'], category: EVT_CATS, limit: 20, page };
-        if (geo && geo.city) body.location = { city: geo.city };      // ohne „distance“ = weltweit
-        const d = await apiPost('event/search', body, { _version: 2 });
-        const l = (d && d.cms_list) || [];
-        out.push(...l);
-        if (!l.length || !d.next_page || d.next_page === page) break;
-        page = d.next_page;
-        await sleep(400);
-      }
+      await SC.Quelle.blaettern({ maxSeiten: 200, stop: () => ctx.stop(), pause: () => sleep(400),
+        holen: async (page) => {
+          const body = { sort: ['status', 'start_date', 'highlight'], order: ['desc', 'asc', 'desc'], category: EVT_CATS, limit: 20, page };
+          if (geo && geo.city) body.location = { city: geo.city };      // ohne „distance“ = weltweit
+          const d = await apiPost('event/search', body, { _version: 2 });
+          const l = (d && d.cms_list) || [];
+          return { l, weiter: l.length && d.next_page };
+        },
+        seite: ({ l }) => { out.push(...l); },
+      });
       return out;
     }
     // Opa-Scan-Quelle „Partygäste“: alle Events weltweit (poppen hat nur wenige), je „Gehe“ + „Vielleicht“
@@ -29531,9 +29526,9 @@ const __scGM = (() => {
     const GAST_TYP = (g) => { const x = (g || []).slice().sort().join(''); return { m: 'Mann', w: 'Frau', mw: 'Paar', mm: 'Männerpaar', ww: 'Frauenpaar' }[x] || (x ? 'Divers' : ''); };
     async function evtGaeste(cms) {
       const out = [];
-      for (let page = 1, guard = 0; guard < 40; guard++) {
-        const d = await apiGet('group/attendee/list', { _version: 2, page, cms_id: String(cms).replace(/^poppen:/, ''), limit: 30 });
-        const l = (d && d.users) || [];
+      await SC.Quelle.blaettern({ maxSeiten: 40, pause: () => sleep(600),
+        holen: async (page) => { const d = await apiGet('group/attendee/list', { _version: 2, page, cms_id: String(cms).replace(/^poppen:/, ''), limit: 30 }); const l = (d && d.users) || []; return { l, weiter: l.length && d.next_page }; },
+        seite: ({ l }) => {
         for (const u of l) {
           const n = normUser(u);
           const roh = Array.isArray(u.gender) ? u.gender.filter(Boolean) : u.gender_string ? (u.gender_string === 'p' ? ['w', 'm'] : [u.gender_string]) : [];
@@ -29541,10 +29536,8 @@ const __scGM = (() => {
           if (n && n.nick) out.push({ n: n.nick, t: GAST_TYP(n.g), a: ages, l: 'https://www.poppen.de' + pathOfName(n.nick) });
           else out.push({ t: GAST_TYP(roh), a: ages, anon: true });
         }
-        if (!l.length || !d.next_page || d.next_page === page) break;
-        page = d.next_page;
-        await sleep(600);
-      }
+        },
+      });
       return out;
     }
     async function scKalender() {

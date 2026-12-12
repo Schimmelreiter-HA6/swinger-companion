@@ -259,3 +259,17 @@ test('Quellen lesen im Kern: Folgelauf hört an der gelesenen Marke auf, erster 
   assert.deepEqual(r.max.pers, ['a', 'b'], 'max zählt Einträge in jedem Lauf');
   assert.equal(r.max.res.gelesen, 4);
 });
+
+test('Blättern im Kern: bis keine Folgeseite, Schleifenschutz, false = aufhören, stop', async () => {
+  const r = await page.evaluate(async () => {
+    const Q = window.__SC.Quelle;
+    const weiter = { 1: 2, 2: 3, 3: null };
+    const lauf = async (o = {}) => { const seiten = []; const n = await Q.blaettern({ holen: async (c) => ({ weiter: o.kreis ? c : weiter[c] }), seite: (d, nr, c) => { seiten.push(c); if (o.bis && c === o.bis) return false; }, ...o }); return { n, seiten }; };
+    return { voll: await lauf(), kreis: await lauf({ kreis: true }), bis: await lauf({ bis: 2 }), stop: await lauf({ stop: () => true }), max: await lauf({ maxSeiten: 2 }) };
+  });
+  assert.deepEqual(r.voll.seiten, [1, 2, 3]);
+  assert.deepEqual(r.kreis.seiten, [1], 'gleiche Folgeseite → Schluss');
+  assert.deepEqual(r.bis.seiten, [1, 2]);
+  assert.equal(r.stop.n, 0);
+  assert.deepEqual(r.max.seiten, [1, 2]);
+});
