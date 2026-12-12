@@ -143,6 +143,12 @@ test('0.15.3: Quallen-Liste als Karten in der Seite – Bild, Alter, Ort, Entfer
   assert.ok(k1.wortGanz, 'test7 K1: Stufenwort nicht abgeschnitten (erst „J.“, dann ohne „km“)');
   assert.equal(k1.iso, 'isolate', 'test7 K2: Kartenrahmen bleiben unter dem klebenden Kopf');
   assert.equal(k1.sep, '5px', 'test7 K1: Abstand um „·“');
+  // test8 K1-Rest: sehr schmale Karte → erst „J.“, dann ohne „km“, dann Entfernung und Häkchen weg; das Wort bleibt ganz
+  await page.evaluate(() => { document.getElementById('jaf-qu-liste').style.width = '300px'; });
+  await page.waitForTimeout(300);
+  const k1b = await page.evaluate(() => { const i = document.getElementById('jaf-qu-liste').shadowRoot.querySelector('.info'); const w = i.querySelector('.wort');
+    return { wortGanz: w.scrollWidth <= w.clientWidth + 1, km: i.querySelector('.km').hidden, alter: i.querySelector('.apille').textContent }; });
+  assert.ok(k1b.wortGanz, 'Stufenwort ganz'); assert.equal(k1b.km, true, 'Entfernung weg'); assert.match(k1b.alter, / J\.$/);
   assert.equal(r.seite, 'none', 'Seiteninhalt versteckt, solange die Liste offen ist');
   assert.equal(r.k.length, 2);
   assert.deepEqual(r.k.map((x) => x.nick), ['Frau301', 'Frau302'], 'höherer BMI zuerst');

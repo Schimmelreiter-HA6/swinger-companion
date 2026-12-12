@@ -14471,6 +14471,7 @@ const __scGM = (() => {
         .info > * { flex: none; }
         .info .sep { margin: 0 5px; }
         .info .ok { margin-left: 5px; }
+        .info > [hidden] { display: none; }
         /* 0.18 (test7 K1): das Stufenwort wird nie zuerst gekürzt – erst „J.“, dann ohne „km“; nur wenn es dann noch nicht passt */
         .info .wort { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }`;
       let quOffen = null;
@@ -14642,13 +14643,18 @@ const __scGM = (() => {
               const km = kmT ? mk('span', 'km', kmT) : null;
               const ws = mk('span', 'wort', wort);
               const sep = () => mk('span', 'sep', '·');   // 0.18 (test7 K1): Trenner als eigene Elemente mit Abstand (Leerzeichen gehen in flex verloren)
-              info.replaceChildren(ws, sep(), ap, ...(km ? [sep(), km] : []), ...(v.verified ? [mk('span', 'ok', '✔')] : []));
+              const kmSep = km ? sep() : null, okEl = v.verified ? mk('span', 'ok', '✔') : null;
+              info.replaceChildren(ws, sep(), ap, ...(km ? [kmSep, km] : []), ...(okEl ? [okEl] : []));
               const passen = () => {
                 if (!info.isConnected || !info.clientWidth) return;
                 ws.style.flexShrink = '0';   // messen, als dürfte das Wort nicht schrumpfen
-                ap.textContent = `${v.ages.join('/')} Jahre`; if (km) km.textContent = kmT;
-                if (info.scrollWidth > info.clientWidth + 1) ap.textContent = `${v.ages.join('/')} J.`;
-                if (km && info.scrollWidth > info.clientWidth + 1) km.textContent = String(Math.round(v.distance));
+                ap.textContent = `${v.ages.join('/')} Jahre`; if (km) { km.textContent = kmT; km.hidden = false; kmSep.hidden = false; } if (okEl) okEl.hidden = false;
+                const zuLang = () => info.scrollWidth > info.clientWidth + 1;
+                if (zuLang()) ap.textContent = `${v.ages.join('/')} J.`;
+                if (km && zuLang()) km.textContent = String(Math.round(v.distance));
+                // 0.18 (test8, K1-Rest): danach Entfernung ganz weg, dann das Häkchen – das Stufenwort zuletzt
+                if (km && zuLang()) { km.hidden = true; kmSep.hidden = true; }
+                if (okEl && zuLang()) okEl.hidden = true;
                 ws.style.flexShrink = '';
               };
               requestAnimationFrame(passen);
