@@ -21,6 +21,10 @@ Rahmen dessen, was die Plattform kann. xHamster und EroNity bekommen später den
      Favoriten, Gruppen, Event-Gäste, Suche, Posteingang, Benachrichtigungen), Ignorierliste.
    - Schreiben: ignorieren/entsperren, Notiz, Gruppenanfragen annehmen/ablehnen.
    - Seiten: Erkennen der Seitenart, Anker für Menü, Karten, Profilkopf; Bedienelemente im Stil der Plattform.
+   - Suche (Nutzer 12.12.2026): `suche.zeigtIgnorierte` (liefert die Suche auch schon Ignorierte/Blockierte? xHamster
+     und JOYclub: ja), `suche.trefferMax` (Obergrenze der Treffer je Suche; xHamster rund 1200), `suche.schritte`
+     (wie sich eine Suche verkleinern lässt: Alter, Land …). Der Suchscan des Frameworks teilt eine Suche damit selbst
+     in kleinere Schritte, bis jede unter der Obergrenze bleibt.
    - Typen und Geschlechter: Codes der Plattform → Gruppen m/w/p (inkl. Trans-Typen nach Nutzers Zuordnung).
 3. **Plattformeigenes ohne Gegenstück gibt es im Grundsatz nicht.** Auch scheinbar eigene Funktionen gehören ins
    Framework, wenn andere Plattformen sie haben könnten. Beispiel: „Partys synchronisieren“ (bisher nur JOYclub) kommt

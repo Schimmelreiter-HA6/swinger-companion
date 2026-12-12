@@ -1,0 +1,41 @@
+// node --test userscripts/tests: xHamster-Opa-Scan systematisch (Nutzer 12.12.): je Gruppe von alt nach jung ein Alter
+// nach dem anderen und je Land einzeln, damit jede Einzelsuche unter rund 1200 Treffern bleibt
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { launch, openPage, wait } from './harness.mjs';
+
+let browser, page, ctx;
+before(async () => {
+  browser = await launch();
+  ({ page, ctx } = await openPage(browser, { url: 'https://xhamster.com/', init: 'window.__scXhTest = (x) => { window.__xh = x; };' }));
+  for (let i = 0; i < 80 && !(await page.evaluate(() => !!window.__xh)); i++) await wait(100);
+});
+after(async () => { await ctx.close(); await browser.close(); });
+
+test('Reihenfolge: Alter 99 → Grenze, je Alter alle Länder einzeln, dann nächste Gruppe; Seiten zuerst', async () => {
+  const r = await page.evaluate(() => {
+    const X = window.__xh;
+    const st = { plan: [{ gender: 'male', minAge: 97 }, { gender: 'couple', minAge: 98 }], countries: ['de', 'at', 'ch'], pi: 0, ci: 0, page: 1, url: '' };
+    const schritte = [];
+    const url0 = new URL(X.oscanUrl(st));
+    schritte.push(`${st.plan[st.pi].gender} ${url0.searchParams.get('minAge')}-${url0.searchParams.get('maxAge')} ${url0.pathname}`);
+    X.oscanWeiter(st, 'https://xhamster.com/dating/de/2?x=1');
+    schritte.push(`seite ${st.page}`);
+    let n = 0;
+    while (st.pi < st.plan.length && n++ < 50) {
+      X.oscanWeiter(st, '');
+      if (st.pi >= st.plan.length) break;
+      const u = new URL(X.oscanUrl(st));
+      schritte.push(`${st.plan[st.pi].gender} ${u.searchParams.get('minAge')}-${u.searchParams.get('maxAge')} ${u.pathname}`);
+    }
+    return schritte;
+  });
+  assert.deepEqual(r, [
+    'male 99-99 /dating/de', 'seite 2',
+    'male 99-99 /dating/at', 'male 99-99 /dating/ch',
+    'male 98-98 /dating/de', 'male 98-98 /dating/at', 'male 98-98 /dating/ch',
+    'male 97-97 /dating/de', 'male 97-97 /dating/at', 'male 97-97 /dating/ch',
+    'couple 99-99 /dating/de', 'couple 99-99 /dating/at', 'couple 99-99 /dating/ch',
+    'couple 98-98 /dating/de', 'couple 98-98 /dating/at', 'couple 98-98 /dating/ch',
+  ]);
+});

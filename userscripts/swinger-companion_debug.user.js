@@ -5672,6 +5672,8 @@ const __scGM = (() => {
         return isNew;
       }
       SC.Plattform.setzen('joyclub', {
+        // 0.18 (Nutzer 12.12.): die Mitgliedersuche zeigt auch Ignorierte; Obergrenze der Treffer noch nicht ermittelt
+        suche: { zeigtIgnorierte: true, trefferMax: null },
         whitelistAuto: (x) => {
           const w = getDynWhite(), k = norm(x.nick);
           const e = w[k] || (x.uid ? Object.values(w).find((d) => String(d.id || idOf(d.url)) === String(x.uid)) : null);
@@ -32909,11 +32911,31 @@ const __scGM = (() => {
         });
       },
     });
+    // 0.18 (Nutzer 12.12.): systematisch – eine Suche liefert höchstens rund 1200 Treffer. Darum je Gruppe von alt nach
+    //  jung ein Alter nach dem anderen (minAge = maxAge) und je Land einzeln, damit jede Einzelsuche unter dieser Grenze
+    //  bleibt und nach und nach alle Kandidaten gefunden werden.
+    const OSCAN_ALT = 99;
+    // 0.18 (Framework, Nutzer 12.12.): Eigenschaften der Suche für den Scan – die Suche liefert auch schon blockierte
+    //  Mitglieder, und eine Suche endet bei rund 1200 Treffern; der Scan muss dann in kleineren Schritten suchen
+    SC.Plattform.setzen('xhamster', { suche: { zeigtIgnorierte: true, trefferMax: 1200, schritte: ['alter', 'land'] } });
+    // nächste Seite; sonst nächstes Land, dann nächstjüngeres Alter, dann nächste Gruppe
+    function oscanWeiter(st, next) {
+      if (next && st.page < 200) { st.page++; st.url = next; return st; }
+      st.page = 1; st.url = ''; st.ci++;
+      if (st.ci >= st.countries.length) {
+        st.ci = 0; st.age = (st.age == null ? OSCAN_ALT : st.age) - 1;
+        const pl = st.plan[st.pi];
+        if (!pl || st.age < pl.minAge) { st.age = OSCAN_ALT; st.pi++; }
+      }
+      return st;
+    }
+    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ oscanUrl, oscanWeiter }); } catch (e) { /* nur Tests */ }
     function oscanUrl(st) {
       if (st.url) return st.url;
       const pl = st.plan[st.pi];
       const c = st.countries[st.ci];
-      const q = new URLSearchParams({ gender: pl.gender, maxAge: '99', minAge: String(pl.minAge), sort: 'activity' });
+      if (st.age == null) st.age = OSCAN_ALT;
+      const q = new URLSearchParams({ gender: pl.gender, maxAge: String(st.age), minAge: String(st.age), sort: 'activity' });
       return `${location.origin}/dating${c ? '/' + c : ''}?${q}`;
     }
     let oscanBusy = false;
@@ -32945,9 +32967,11 @@ const __scGM = (() => {
             continue;
           }
           if (st.pi >= st.plan.length) { oscanDone(st, 'fertig'); break; }
+          // 0.18: ein laufender Scan aus der Zeit vor der systematischen Suche fängt bei seiner Gruppe mit Alter 99 neu an
+          if (st.age == null) { st.age = OSCAN_ALT; st.url = ''; st.page = 1; st.ci = 0; }
           const pl = st.plan[st.pi];
           const url = oscanUrl(st);
-          { const t = `${st.mode === 'dry' ? 'Nur einlesen' : 'Blockieren'}: ${pl.gender} ab ${pl.minAge}, ${st.countries[st.ci] || 'alle Länder'}, Seite ${st.page} · ${st.hits} Treffer · ${st.done} blockiert`; uiStatus(`${OW()}-Scan – ${t}`); xhLaufText(t, (st.pi + st.ci / Math.max(1, st.countries.length)) / Math.max(1, st.plan.length)); }
+          { const t = `${st.mode === 'dry' ? 'Nur einlesen' : 'Blockieren'}: ${pl.gender} ${st.age} Jahre (bis ${pl.minAge}), ${st.countries[st.ci] || 'alle Länder'}, Seite ${st.page} · ${st.hits} Treffer · ${st.done} blockiert`; uiStatus(`${OW()}-Scan – ${t}`); xhLaufText(t, (st.pi + st.ci / Math.max(1, st.countries.length)) / Math.max(1, st.plan.length)); }
           let html = '';
           try {
             const res = await W.fetch(url, { credentials: 'include' });
@@ -33010,10 +33034,8 @@ const __scGM = (() => {
           if (!gm(K.oscan, null)) { uiStatus(`${OW()}-Scan angehalten.`); break; }
           if (st.mode === 'block' && st.done >= st.max) { oscanDone(st, `Höchstzahl ${st.max} erreicht`); break; }
           const next = users.length ? nextPageUrl(html, st.page) : '';
-          if (next && st.page < 200) { st.page++; st.url = next; } else {
-            st.page = 1; st.url = ''; st.ci++;
-            if (st.ci >= st.countries.length) { st.ci = 0; st.pi++; }
-          }
+          if (st.page >= 200 && next) recEvent('Opa-Scan: Seitenende erreicht', { info: `${pl.gender} ${st.age} ${st.countries[st.ci] || 'alle'}` });
+          oscanWeiter(st, next);
           gs(K.oscan, st);
           await sleep(2500 + Math.random() * 3000);
         }
