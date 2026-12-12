@@ -14427,14 +14427,16 @@ const __scGM = (() => {
       //  bis zur Leiste der Seite ab (sonst liefen Karten über dem klebenden Kopf durch); Pillen gestapelt oben rechts
       //  (Alter, darunter die Moppel-Stufe in Grün ohne BMI – der BMI steht im Hinweis), statt links und rechts überlappend
       const QU_CSS = `:host { all: initial; display: block; box-sizing: border-box; width: 100%; max-width: 100vw; overflow-x: clip; padding: 0 12px; font: 15px/1.35 JC-ProximaNovaSoft, system-ui, sans-serif; color: #fff; }
-        .kopf { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin: 0 -12px 16px; padding: 8px 12px; position: sticky; top: var(--sc-top, 0px); z-index: 2; background: var(--sc-hg, #131518); }
-        .kopf::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: var(--sc-top, 0px); background: var(--sc-hg, #131518); }
+        .kopf { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin: 0 0 16px; padding: 8px 0; position: sticky; top: var(--sc-top, 0px); z-index: 20; background: var(--sc-hg, #131518); }
+        /* 0.18 (test7 K2/K3): deckend auch nach oben bis zur Leiste und seitlich bis an den Rand, ohne negativen Rand (der Text blieb gescrollt am Bildschirmrand) */
+        .kopf::before { content: ""; position: absolute; left: -12px; right: -12px; bottom: 100%; height: var(--sc-top, 0px); background: var(--sc-hg, #131518); }
+        .kopf::after { content: ""; position: absolute; left: -12px; right: -12px; top: 0; bottom: 0; background: var(--sc-hg, #131518); z-index: -1; }
         h1 { font: 700 28px/1.2 JC-ProximaNovaSoft, system-ui, sans-serif; margin: 0 0 4px; }
         .stand { font-size: 13px; opacity: .7; }
         .zu { flex: none; border: 0; border-radius: 999px; background: #c71b1b; color: #fff; font: 700 15px system-ui, sans-serif; padding: 8px 18px; cursor: pointer; }
         .zu:focus-visible, .karte:focus-visible { outline: 3px solid #ffb74d; outline-offset: 2px; }
         .raster { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
-        .karte { position: relative; display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; background: #1f2124; color: inherit; text-decoration: none; }
+        .karte { position: relative; display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; background: #1f2124; color: inherit; text-decoration: none; isolation: isolate; }   /* 0.18 (test7 K2): Rahmen nicht über dem klebenden Kopf */
         .bild { position: relative; aspect-ratio: 1 / 1; background: #2e3236; display: flex; align-items: center; justify-content: center; font-size: 56px; color: #6b7177; }
         .bild img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
         .pillen { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; z-index: 1; max-width: calc(100% - 20px); }
@@ -14465,8 +14467,12 @@ const __scGM = (() => {
           .text .nick { font-size: 16px; }
           .text .ort { white-space: nowrap; } }
         .info { display: flex; align-items: center; gap: 0; min-width: 0; white-space: nowrap; }
-        .info .wort { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
-        .info .apille { flex: none; } .info .km { flex: none; }`;
+        .info { overflow: hidden; }
+        .info > * { flex: none; }
+        .info .sep { margin: 0 5px; }
+        .info .ok { margin-left: 5px; }
+        /* 0.18 (test7 K1): das Stufenwort wird nie zuerst gekürzt – erst „J.“, dann ohne „km“; nur wenn es dann noch nicht passt */
+        .info .wort { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }`;
       let quOffen = null;
       const QU_HASH = '#sc-quallen';
       // nach „Zurück“ aus einem Profil: Liste wieder öffnen
@@ -14635,12 +14641,15 @@ const __scGM = (() => {
               const kmT = v.distance != null ? `${Math.round(v.distance)} km` : '';
               const km = kmT ? mk('span', 'km', kmT) : null;
               const ws = mk('span', 'wort', wort);
-              info.replaceChildren(ws, document.createTextNode(' · '), ap, ...(km ? [document.createTextNode(' · '), km] : []), ...(v.verified ? [document.createTextNode(' ✔')] : []));
+              const sep = () => mk('span', 'sep', '·');   // 0.18 (test7 K1): Trenner als eigene Elemente mit Abstand (Leerzeichen gehen in flex verloren)
+              info.replaceChildren(ws, sep(), ap, ...(km ? [sep(), km] : []), ...(v.verified ? [mk('span', 'ok', '✔')] : []));
               const passen = () => {
                 if (!info.isConnected || !info.clientWidth) return;
+                ws.style.flexShrink = '0';   // messen, als dürfte das Wort nicht schrumpfen
                 ap.textContent = `${v.ages.join('/')} Jahre`; if (km) km.textContent = kmT;
                 if (info.scrollWidth > info.clientWidth + 1) ap.textContent = `${v.ages.join('/')} J.`;
                 if (km && info.scrollWidth > info.clientWidth + 1) km.textContent = String(Math.round(v.distance));
+                ws.style.flexShrink = '';
               };
               requestAnimationFrame(passen);
               if (typeof ResizeObserver === 'function' && !info.__scRo) { info.__scRo = new ResizeObserver(() => passen()); info.__scRo.observe(info); }

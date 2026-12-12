@@ -137,11 +137,17 @@ test('0.15.3: Quallen-Liste als Karten in der Seite – Bild, Alter, Ort, Entfer
   await page.setViewportSize({ width: 400, height: 800 });
   const ort = await page.evaluate(() => { const cs = getComputedStyle(document.getElementById('jaf-qu-liste').shadowRoot.querySelector('.ort')); return [cs.whiteSpace, cs.getPropertyValue('-webkit-line-clamp')]; });
   assert.equal(ort[0], 'nowrap', 'Ort einzeilig (0.18 test6 J8: kein Umbruch mitten in einer Angabe)');
+  await page.waitForTimeout(200);
+  const k1 = await page.evaluate(() => { const sr = document.getElementById('jaf-qu-liste').shadowRoot; const w = sr.querySelector('.info .wort'); const i = sr.querySelector('.info');
+    return { wortGanz: w.scrollWidth <= w.clientWidth + 1, passt: i.scrollWidth <= i.clientWidth + 1, iso: getComputedStyle(sr.querySelector('.karte')).isolation, kopfZ: getComputedStyle(sr.querySelector('.kopf')).zIndex, sep: getComputedStyle(sr.querySelector('.info .sep')).marginLeft }; });
+  assert.ok(k1.wortGanz, 'test7 K1: Stufenwort nicht abgeschnitten (erst „J.“, dann ohne „km“)');
+  assert.equal(k1.iso, 'isolate', 'test7 K2: Kartenrahmen bleiben unter dem klebenden Kopf');
+  assert.equal(k1.sep, '5px', 'test7 K1: Abstand um „·“');
   assert.equal(r.seite, 'none', 'Seiteninhalt versteckt, solange die Liste offen ist');
   assert.equal(r.k.length, 2);
   assert.deepEqual(r.k.map((x) => x.nick), ['Frau301', 'Frau302'], 'höherer BMI zuerst');
   assert.equal(r.k[0].href, 'https://www.joyclub.de/profile/301.frau301.html');
-  assert.match(r.k[0].info, /^\S.* · 44 (Jahre|J\.) · 12( km)? ✔$/, 'Stufenwort (oder Typ) · Alter als Pille · Entfernung · verifiziert');
+  assert.match(r.k[0].info, /^\S+·44 (Jahre|J\.)·12( km)?✔$/, 'Stufenwort (oder Typ) · Alter als Pille · Entfernung · verifiziert (Abstände per CSS)');
   assert.equal(r.k[0].ort, 'Teststadt');
   assert.equal(r.k[0].img, 'https://image-user.example.de/301/480/a.jpg?cache=1', 'kleinste Fassung ab 480 px');
   assert.equal(r.k[1].img, '', 'Systembild = kein Foto, Platzhalter bleibt');
