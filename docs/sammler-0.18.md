@@ -2,6 +2,10 @@
 
 Umsetzung erst nach „Leg los“.
 
+## Hauptthema: gemeinsames Framework für JOYclub und Poppen
+
+Plan: `docs/framework-0.18.md` (Nutzer, 12.12.2026). Eigene JOYclub-Einstellungen bleiben; Code Drift beim Vergleich vorher/nachher beachten.
+
 ## Aus 0.17 verschoben (Nutzer, 12.12.2026)
 
 - Poppen Kontaktanzeigen: Woher kommt der Autor?
