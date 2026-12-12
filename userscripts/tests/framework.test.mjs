@@ -152,3 +152,22 @@ test('Blockier-Lauf im Kern: einmal je Eintrag, Fehlerpause nach 5, Limit beende
   assert.equal(r.e.ok, 1);
   assert.equal(r.f.fail, 1); assert.equal(r.f.grund, 'abbruch');
 });
+
+test('Verdrängen im Kern: niedrigere Quelle zuerst, gleiche Quelle nur gleiche/niedrigere Art, lange nicht gesehen, kurz über der Grenze', async () => {
+  const r = await page.evaluate(() => {
+    const B = window.__SC.Blockieren;
+    const k = (id, r, kk, gesehen, tage) => ({ id, r, k: kk, gesehen, tage });
+    const heute = '2026-12-12';
+    const l = () => [k('a', 1, 0, '2026-12-01', 10), k('b', 3, 2, '2026-12-12', 5), k('c', 3, 1, '2026-11-01', 50), k('d', 3, 1, '2026-10-01', 80), k('e', 2, 0, '2026-01-01', 1)];
+    return {
+      normal: B.opfer(l(), { r: 1, k: 1 }, heute).id,
+      gleicheQuelle: (B.opfer([k('x', 1, 2, '2026-01-01', 1), k('y', 1, 0, '2026-01-01', 1)], { r: 1, k: 1 }, heute) || {}).id,
+      keiner: B.opfer([k('x', 0, 0, '2026-01-01', 1)], { r: 1, k: 1 }, heute),
+      manuell: B.opfer([k('x', 0, 5, '2026-01-01', 1)], { manuell: true }, heute).id,
+    };
+  });
+  assert.equal(r.normal, 'd', 'niedrigste Quelle (3), dann niedrigste Art (1), dann am längsten nicht gesehen');
+  assert.equal(r.gleicheQuelle, 'y');
+  assert.equal(r.keiner, null);
+  assert.equal(r.manuell, 'x');
+});

@@ -3200,6 +3200,20 @@ const __scGM = (() => {
   //  o = { naechster(erledigt), id(q), einer(q, st) → { r: 'ok'|'skip'|'fail'|'test'|'limit'|'stop', msg, fatal },
   //        fehler(q, msg, st), an(), stop(), warten(), pauseMs() → [min, max], fehlerPause(), maxFehler, fortschritt(i, q, st) }
   SC.Blockieren = (() => {
+    // 0.18 (Framework, Schritt 5): wen verdrängen, wenn die Ignorierliste voll ist (Fähigkeit des Adapters:
+    //  ignorierLimit; JOYclub 1000). Kandidaten: { r (Rang der Quelle, kleiner = wichtiger), k (Rang der Art),
+    //  gesehen ('JJJJ-MM-TT' zuletzt gesehen), tage (Tage über der Grenze), ts }. neu: { r, k, manuell }.
+    //  Aus einer niedrigeren Quelle darf jede Art weichen, aus derselben nur gleiche oder niedrigere Art; Reihenfolge:
+    //  niedrigste Quelle → niedrigste Art → am längsten nicht gesehen (nur Vergangenheit) → kürzeste Zeit über der Grenze.
+    function opfer(kandidaten, neu, heute) {
+      const nr = neu.manuell ? -1 : neu.r, nk = neu.manuell ? 99 : neu.k;
+      const all = (kandidaten || []).filter((x) => x.r > nr || (x.r === nr && x.k <= nk));
+      if (!all.length) return null;
+      const gs = (x) => x.gesehen || '1970-01-01';
+      all.forEach((x) => { x.past = gs(x) < heute; });
+      all.sort((a, b) => b.r - a.r || a.k - b.k || (b.past - a.past) || (a.past && b.past ? gs(a).localeCompare(gs(b)) : 0) || a.tage - b.tage || (a.ts || 0) - (b.ts || 0));
+      return all[0];
+    }
     async function lauf(o) {
       const st = { ok: 0, fail: 0, skip: 0, test: 0, n: 0, grund: '' };
       const erledigt = new Set();
@@ -3227,7 +3241,7 @@ const __scGM = (() => {
       }
       return st;
     }
-    return Object.freeze({ lauf });
+    return Object.freeze({ lauf, opfer });
   })();
 
   // Gehört die gemeinsame Ablage diesem Browser? Ja, wenn jede in den Textvorlagen eingetragene Eigentümer-Kennung
@@ -5715,6 +5729,8 @@ const __scGM = (() => {
       SC.Plattform.setzen('joyclub', {
         // 0.18 (Nutzer 12.12.): die Mitgliedersuche zeigt auch Ignorierte; Obergrenze der Treffer noch nicht ermittelt
         suche: { zeigtIgnorierte: true, trefferMax: null },
+        // 0.18: JOYclub behält nur eine begrenzte Zahl Sperren; darüber verdrängt das Skript (SC.Blockieren.opfer)
+        ignorierLimit: () => CONFIG.IGNORE_LIMIT,
         whitelistAuto: (x) => {
           const w = getDynWhite(), k = norm(x.nick);
           const e = w[k] || (x.uid ? Object.values(w).find((d) => String(d.id || idOf(d.url)) === String(x.uid)) : null);
@@ -11806,14 +11822,13 @@ const __scGM = (() => {
         const all = Object.entries(l)
           .filter(([p, e]) => !e.unblocked && CONFIG.PROFILE_PATH_RE.test(p) && ignIds.has(idOf(p)) && !isWhiteMember({ name: e.name, path: p }, white) &&
             !(!e.source && /JOYclub-Ignorierliste/.test(e.method || ''))) // ohne Quelle nur von JOYclub übernommen = vermutlich von Hand gesperrt
-          .map(([p, e]) => ({ p, e, r: srcRank(e.source), k: kindRank(itemKind(e)) }))
+          .map(([p, e]) => ({ p, e, r: srcRank(e.source), k: kindRank(itemKind(e)), gesehen: e.seen, ts: e.ts }))
           .filter((x) => x.r > newRank || (x.r === newRank && x.k <= newKind));
         if (!all.length) return null;
-        const seenOf = (x) => x.e.seen || '1970-01-01';
-        all.forEach((x) => { x.past = seenOf(x) < today; x.d = daysOver(x.p, x.e, KIND_ORDER[x.k]); });
-        all.sort((a, b) => b.r - a.r || a.k - b.k || (b.past - a.past) ||
-          (a.past && b.past ? seenOf(a).localeCompare(seenOf(b)) : 0) || a.d - b.d || (a.e.ts || 0) - (b.e.ts || 0));
-        const v = all[0];
+        all.forEach((x) => { x.tage = daysOver(x.p, x.e, KIND_ORDER[x.k]); });
+        // 0.18 (Framework): Auswahl im Kern
+        const v = SC.Blockieren.opfer(all, { r: newRank, k: newKind }, today);
+        if (!v) return null;
         v.kind = KIND_ORDER[v.k];
         v.why = v.past ? `am längsten nicht gesehen (${deDay(v.e.seen) || 'nie'})` : 'kürzeste Zeit über der Altersgrenze';
         return v;
@@ -21077,7 +21092,7 @@ const __scGM = (() => {
       }
       return { n, total };
     }
-    SC.Plattform.setzen('poppen', { suche: { zeigtIgnorierte: false, trefferMax: null, schritte: ['alter'] } });
+    SC.Plattform.setzen('poppen', { suche: { zeigtIgnorierte: false, trefferMax: null, schritte: ['alter'] }, ignorierLimit: () => S().expert.limit });
     // Spannen einer Suche [von, bis], von alt nach jung; bis = unterstes schon einmal vollständig Jahr für Jahr durchsuchtes Alter
     function suchSchritte(p, bis) {
       const out = [];
