@@ -22,8 +22,23 @@ Rahmen dessen, was die Plattform kann. xHamster und EroNity bekommen später den
    - Schreiben: ignorieren/entsperren, Notiz, Gruppenanfragen annehmen/ablehnen.
    - Seiten: Erkennen der Seitenart, Anker für Menü, Karten, Profilkopf; Bedienelemente im Stil der Plattform.
    - Typen und Geschlechter: Codes der Plattform → Gruppen m/w/p (inkl. Trans-Typen nach Nutzers Zuordnung).
-3. **Plattformeigenes**, das kein Gegenstück hat, bleibt im Adapter-Modul (z. B. JOYclub „Partys synchronisieren“,
-   Poppen „Du hast die Regie!“), soweit es nicht ins Framework gehört.
+3. **Plattformeigenes ohne Gegenstück gibt es im Grundsatz nicht.** Auch scheinbar eigene Funktionen gehören ins
+   Framework, wenn andere Plattformen sie haben könnten. Beispiel: „Partys synchronisieren“ (bisher nur JOYclub) kommt
+   in den Kern, weil auch SpicyMatch, SDC und eingeschränkt Poppen Events und Partys haben; diese Plattformen werden
+   jetzt aber nicht eingebaut.
+
+## Erweiterbarkeit (Nutzer, 12.12.2026)
+
+- Framework-Funktionen nehmen Optionen als Objekt mit Vorgaben (`{ ...vorgaben, ...optionen }`), nie lange
+  Positionslisten. Neue Parameter haben immer einen Vorgabewert, der das bisherige Verhalten ergibt.
+- Was eine Plattform kann, meldet ihr Adapter über `kann`-Angaben; fehlt eine Angabe, gilt „kann nicht“. Neue
+  Fähigkeiten brechen so keinen bestehenden Adapter.
+- Adapter-Methoden sind optional: Das Framework prüft, ob eine Methode da ist, und fällt sonst auf ein Verhalten ohne
+  sie zurück (Funktion aus, Hinweis im Rekorder). Ein neuer Adapter muss nur liefern, was seine Plattform kann.
+- Daten zwischen Framework und Adapter sind Objekte mit benannten Feldern; unbekannte Felder werden ignoriert und
+  durchgereicht, fehlende sind leer.
+- Ziel: Eine neue Plattform kommt mit einem neuen Adapter hinzu, ohne dass alte Adapter geändert werden müssen.
+  Ein Test baut dafür einen minimalen Adapter (nur Pflichtteile) und prüft, dass das Framework damit läuft.
 
 ## Feste Vorgaben
 
