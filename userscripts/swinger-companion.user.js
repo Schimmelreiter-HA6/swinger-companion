@@ -3222,7 +3222,8 @@ const __scGM = (() => {
   //        person(e) → Person|null (auch async; null = Eintrag ohne Person), id(p) → Schlüssel (Standard p.uid),
   //        verarbeite(personen) (async), schritt(gelesen, gesamt, anzahlPersonen),
   //        grenze (feste Marke statt stand; JOYclub: Tag des letzten vollständigen Laufs), grenzeEinschliesslich
-  //        (Einträge mit genau der Grenze werden noch gelesen), max (Obergrenze in jedem Lauf), pause() (zwischen Seiten) }
+  //        (Einträge mit genau der Grenze werden noch gelesen), max (Obergrenze in jedem Lauf), maxPersonen (Obergrenze
+  //        verschiedener Personen, geprüft nach jeder Seite), pause() (zwischen Seiten) }
   //  Erweiterbar: fehlende Angaben haben Standardwerte; weitere Felder ignoriert der Kern.
   SC.Quelle = (() => {
     async function lesen(o) {
@@ -3253,7 +3254,7 @@ const __scGM = (() => {
         if (o.schritt) o.schritt(gelesen, d.gesamt == null ? null : d.gesamt, seen.size);
         if (alt || !l.length || !d.weiter || d.weiter === cursor) break;
         if (!stand.complete && o.grenze == null && gelesen >= ersterMax) break;
-        if (gelesen >= max) break;
+        if (gelesen >= max || (o.maxPersonen && seen.size >= o.maxPersonen)) break;
         cursor = d.weiter;
         if (o.pause) await o.pause();
       }
@@ -11217,29 +11218,34 @@ const __scGM = (() => {
       async function apiClubMail(max, stopDay) {
         const own = ownIds();
         const out = [];
-        let param = { limit: 25, offset: null, descending: true, archive: null, unread: null, conversation_type: null, contact_folder_id: null };
-        for (let i = 0; i < 400; i++) {
-          const r = await apiTry('ClubMail', () => joyPost('/clubmailv3/get_conversation_list', param));
-          if (!r.ok) return i === 0 ? null : out;
-          const list = (r.v && r.v.conversation_list) || [];
-          let older = false;
-          for (const c of list) {
+        let seiten = 0, kaputt = false;
+        await SC.Quelle.lesen({                  // 0.18: gemeinsamer Leser (Schritt 10)
+          start: { limit: 25, offset: null, descending: true, archive: null, unread: null, conversation_type: null, contact_folder_id: null },
+          grenze: stopDay ? Date.parse(stopDay + 'T00:00:00Z') : 0, grenzeEinschliesslich: true, maxPersonen: max,
+          id: (x) => x.path,
+          pause: () => sleep(rand(300, 700)),
+          holen: async (param) => {
+            const r = await apiTry('ClubMail', () => joyPost('/clubmailv3/get_conversation_list', param));
+            if (!r.ok) { if (!seiten) kaputt = true; return { eintraege: [], weiter: null }; }
+            seiten++;
+            const owner = String((r.v.page_down_parameter || {}).owner_id);
+            return { eintraege: ((r.v && r.v.conversation_list) || []).map((c) => ({ c, owner })), weiter: r.v.page_down_parameter || null };
+          },
+          marke: ({ c }) => (c.sort_time ? Date.parse(isoDay(new Date(c.sort_time * 1000)) + 'T00:00:00Z') : 0),
+          person: ({ c, owner }) => {
+            if (c.conversation_type !== 'P') return null;
             const day = c.sort_time ? isoDay(new Date(c.sort_time * 1000)) : null;
-            if (stopDay && day && day < stopDay) older = true;
-            if (c.conversation_type !== 'P') continue;
-            const u = (c.user_list || []).find((x) => String(x.id) !== String((r.v.page_down_parameter || {}).owner_id) && !own.has(String(x.id))) ||
+            const u = (c.user_list || []).find((x) => String(x.id) !== owner && !own.has(String(x.id))) ||
               (c.last_message && c.last_message.from_user && !own.has(String(c.last_message.from_user.id)) ? c.last_message.from_user : null);
-            if (!u || !u.profile_url || !/\/profile\/\d+\./.test(u.profile_url) || u.is_deleted) continue;
+            if (!u || !u.profile_url || !/\/profile\/\d+\./.test(u.profile_url) || u.is_deleted) return null;
             const path = cleanPath(new URL(u.profile_url).pathname);
             const ug = u.gender && u.gender.universal_gender != null ? String(u.gender.universal_gender) : '';
-            out.push({ path, url: location.origin + path, id: String(u.id), name: u.name || '', ages: [u.age, u.age2].map(Number).filter((n) => n >= 18 && n <= 120),
-              gender: ug && ug !== '0' ? ug : '', type: ug && ug !== '0' ? typeFromGender(ug) : '', day, dayTxt: day || '', imgSrc: (((u.avatar_alt || {}).fallback_image_source_set || {}).source_list || []).map((s) => s.resource_path).find((s) => /image_(240|300|360)_/.test(s || '')) || '' });
-          }
-          if (out.length >= max || older || !list.length || !r.v.page_down_parameter) break;
-          param = r.v.page_down_parameter;
-          await sleep(rand(300, 700));
-        }
-        return out;
+            return { path, url: location.origin + path, id: String(u.id), name: u.name || '', ages: [u.age, u.age2].map(Number).filter((n) => n >= 18 && n <= 120),
+              gender: ug && ug !== '0' ? ug : '', type: ug && ug !== '0' ? typeFromGender(ug) : '', day, dayTxt: day || '', imgSrc: (((u.avatar_alt || {}).fallback_image_source_set || {}).source_list || []).map((s) => s.resource_path).find((s) => /image_(240|300|360)_/.test(s || '')) || '' };
+          },
+          verarbeite: (l) => { out.push(...l); },
+        });
+        return kaputt ? null : out;
       }
 
       // Mitgliedersuche über apiv2 /members: dieselbe Anfrage, die die Suchseite selbst stellt (aus den Ladezeiten des
@@ -18845,7 +18851,7 @@ const __scGM = (() => {
             } },
         ],
       });
-      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ quallenListe, uiAvatarUrl, apiGuests, apiMyJoy, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, quallenListe, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
+      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ quallenListe, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, quallenListe, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __jafMain, { once: true });
       else __jafMain();

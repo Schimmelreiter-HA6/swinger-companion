@@ -104,3 +104,5 @@ nächsten; Ende = ab „Kern: Debug-Version“.
     Folgeseite gleich der aktuellen ist (Schleifenschutz wie bei den Besuchern); JOYclub zählt einen doppelten Eintrag
     nur einmal und hört innerhalb der Seite am ersten zu alten Eintrag auf (vorher erst nach der Seite, dann
     weggefiltert – gleiches Ergebnis).
+11. JOYclub ClubMail-Liste über SC.Quelle.lesen (maxPersonen, Stopptag einschließlich). Drift: dieselbe Person aus
+    zwei Gesprächen nur einmal; am ersten zu alten Gespräch Schluss statt Seite zu Ende lesen und danach filtern.

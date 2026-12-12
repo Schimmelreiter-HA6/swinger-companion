@@ -350,3 +350,26 @@ test('poppen: böse Popsters – fehlende Nicks ersetzen eine Nick-Liste nicht d
   assert.deepEqual(r.leer, ['11', '22'], 'leere Liste darf mit IDs gefüllt werden');
   await ctx.close();
 });
+
+test('JOYclub: ClubMail-Liste über den gemeinsamen Leser – nur Einzelgespräche, Stopptag, erste Seite kaputt → null', async () => {
+  const html = '<html><head></head><body data-session-user-id="9000"><div data-cache-killer="abcdef0123456789abcdef0123456789abcdef01"></div><main></main></body></html>';
+  const tag = (d) => Math.floor(Date.parse(d + 'T12:00:00Z') / 1000);
+  const conv = (id, d, typ = 'P') => ({ conversation_type: typ, sort_time: tag(d), user_list: [{ id: 9000 }, { id, name: 'Nick' + id, age: 61, profile_url: `https://www.joyclub.de/profile/${id}.nick${id}.html`, gender: { universal_gender: 1 } }] });
+  let kaputt = false;
+  const api = (path, req) => {
+    if (path !== '/clubmailv3/get_conversation_list') return null;
+    if (kaputt) return { json: { status_code: 500, error: { code: 1, message: 'x' } } };
+    const d = JSON.parse(new URLSearchParams(req.body).get('data'));
+    if (!d.offset) return { json: { status_code: 200, content: { conversation_list: [conv(1, '2026-12-10'), conv(2, '2026-12-09', 'G'), conv(3, '2026-12-08')], page_down_parameter: { offset: 3, owner_id: 9000 } } } };
+    return { json: { status_code: 200, content: { conversation_list: [conv(4, '2026-12-05'), conv(1, '2026-12-01')], page_down_parameter: null } } };
+  };
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/', html, api, init: HOOK_JOY });
+  assert.ok(await waitFor(page, () => !!window.__joy && !!window.__joy.apiClubMail));
+  const alle = await page.evaluate(async () => (await window.__joy.apiClubMail(1000, '')).map((x) => [x.id, x.day]));
+  assert.deepEqual(alle, [['1', '2026-12-10'], ['3', '2026-12-08'], ['4', '2026-12-05']], 'Gruppengespräch weg, doppelte Person einmal');
+  const neu = await page.evaluate(async () => (await window.__joy.apiClubMail(1000, '2026-12-08')).map((x) => x.id));
+  assert.deepEqual(neu, ['1', '3'], 'Stopptag einschließlich');
+  kaputt = true;
+  assert.equal(await page.evaluate(() => window.__joy.apiClubMail(1000, '')), null);
+  await ctx.close();
+});
