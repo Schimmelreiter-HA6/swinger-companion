@@ -109,3 +109,5 @@ nächsten; Ende = ab „Kern: Debug-Version“.
 12. Blättern im Kern (SC.Quelle.blaettern): Poppen eigene Gruppen, Gruppenmitglieder (Liste und Verwaltung),
     Freunde/Favoriten, offene Beitrittsanfragen, Ignorierliste, Event-Teilnehmer, Event-Suche, Event-Gäste;
     JOYclub Gästeliste (GraphQL). Kein Verhaltensunterschied gewollt; Schleifenschutz überall gleich.
+13. Weitere Listen auf SC.Quelle.blaettern: JOYclub Gruppenmitglieder (GroupMemberIds), Poppen Mitgliedersuche
+    (user/search mit SearchGuard), Poppen Ignorierliste schrittweise (Schluss bei einer Seite ohne Neues).

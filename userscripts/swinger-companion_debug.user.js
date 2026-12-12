@@ -7697,21 +7697,24 @@ const __scGM = (() => {
         const gid = Number(cur.gid);
         if (!gid) return { error: 'Gruppen-ID unbekannt' };
         const ids = [];
-        let cursor = null, total = 0;
-        for (let guard = 0; guard < 200; guard++) {
-          if (stop()) return { error: 'gestoppt' };
-          const r = await api2('POST', '/graph/', { operationName: 'GroupMemberIds', query: GROUP_MEMBERS_Q, variables: { groupId: gid, limit: 500, cursor } });
-          const gm = r && r.data && r.data.group && r.data.group.result && r.data.group.result.group_members && r.data.group.result.group_members.result;
-          if (!gm) return ids.length ? { members: [], partial: true, error: 'Mitgliederliste unvollständig' } : { error: 'keine Mitgliederliste verfügbar' };
-          total = gm.totalCount || total;
-          for (const e of gm.edges || []) { const id = e && e.node && e.node.profile && e.node.profile.result && e.node.profile.result.identifier; if (id != null) ids.push(String(id)); }
-          prog(`${cur.name}: ${ids.length}${total ? '/' + total : ''} Mitglieder-IDs gelesen …`, total ? ids.length / total / 2 : 0);
-          beat();
-          const pi = gm.pageInfo || {};
-          if (!pi.hasNextPage || !pi.endCursor || pi.endCursor === cursor) break;
-          cursor = pi.endCursor;
-          await sleep(rand(CONFIG.GROUP_PAGE_DELAY_MIN_MS, CONFIG.GROUP_PAGE_DELAY_MAX_MS));
-        }
+        let total = 0, abbruch = null;
+        await SC.Quelle.blaettern({ start: null, maxSeiten: 200, pause: () => sleep(rand(CONFIG.GROUP_PAGE_DELAY_MIN_MS, CONFIG.GROUP_PAGE_DELAY_MAX_MS)),   // 0.18
+          stop: () => { if (stop()) { abbruch = abbruch || { error: 'gestoppt' }; return true; } return false; },
+          holen: async (cursor) => {
+            const r = await api2('POST', '/graph/', { operationName: 'GroupMemberIds', query: GROUP_MEMBERS_Q, variables: { groupId: gid, limit: 500, cursor } });
+            const gm = r && r.data && r.data.group && r.data.group.result && r.data.group.result.group_members && r.data.group.result.group_members.result;
+            const pi = (gm && gm.pageInfo) || {};
+            return { gm, weiter: gm && pi.hasNextPage ? pi.endCursor : null };
+          },
+          seite: ({ gm }) => {
+            if (!gm) { abbruch = ids.length ? { members: [], partial: true, error: 'Mitgliederliste unvollständig' } : { error: 'keine Mitgliederliste verfügbar' }; return false; }
+            total = gm.totalCount || total;
+            for (const e of gm.edges || []) { const id = e && e.node && e.node.profile && e.node.profile.result && e.node.profile.result.identifier; if (id != null) ids.push(String(id)); }
+            prog(`${cur.name}: ${ids.length}${total ? '/' + total : ''} Mitglieder-IDs gelesen …`, total ? ids.length / total / 2 : 0);
+            beat();
+          },
+        });
+        if (abbruch) return abbruch;
         const own = ownIds();
         const info = await apiUserInfo(ids.filter((id) => !own.has(id)));
         const members = [];
@@ -21130,21 +21133,25 @@ const __scGM = (() => {
       };
     }
     async function searchAll(payload, ctx, onUsers, label) {
-      let page = 1, n = 0, total = 0;
+      let n = 0, total = 0;
       await SearchGuard.ensureState();
-      for (let guard = 0; guard < 100000 && !ctx.stop(); guard++) {
-        await SearchGuard.wait(ctx);
-        if (ctx.stop()) break;
-        G.set('search_dirty', true);
-        const d = await apiPost('user/search', { ...payload, page, limit: 20 });
-        const l = (d && d.users) || [];
-        total = d.total || total;
-        n += l.length;
-        await onUsers(l.map(normUser).filter(Boolean), page, total);
-        if (label) ctx.step(n, total, `${label}: ${fmtN(n)} von ${fmtN(total)}`);
-        if (!l.length || !d.next_page || d.next_page === page) break;
-        page = d.next_page;
-      }
+      await SC.Quelle.blaettern({ stop: () => ctx.stop(),   // 0.18: gemeinsames Blättern
+        holen: async (page) => {
+          await SearchGuard.wait(ctx);
+          if (ctx.stop()) return { l: null, weiter: null };
+          G.set('search_dirty', true);
+          const d = await apiPost('user/search', { ...payload, page, limit: 20 });
+          const l = (d && d.users) || [];
+          return { d, l, weiter: l.length && d.next_page };
+        },
+        seite: async ({ d, l }, nr, page) => {
+          if (!l) return false;
+          total = d.total || total;
+          n += l.length;
+          await onUsers(l.map(normUser).filter(Boolean), page, total);
+          if (label) ctx.step(n, total, `${label}: ${fmtN(n)} von ${fmtN(total)}`);
+        },
+      });
       return { n, total };
     }
     SC.Plattform.setzen('poppen', { suche: { zeigtIgnorierte: false, trefferMax: null, schritte: ['alter'] }, ignorierLimit: () => S().expert.limit });
@@ -22296,21 +22303,20 @@ const __scGM = (() => {
         if (!uids) for (const e of list) if (e && e.user && e.user.uid) onList.add(String(e.user.uid));
       } else {
         // schrittweise: neueste zuerst, bis eine ganze Seite nur Bekanntes enthält
-        let page = 1;
-        for (let guard = 0; guard < 100000; guard++) {
-          const d = await BL.page(page);
-          const l = (d && d.list) || [];
-          read += l.length; ingestProg('lesen', read, total);
-          let fresh = 0;
-          for (const e of l) {
-            if (!e || !e.user || !e.user.uid) continue;
-            const uid = String(e.user.uid);
-            const m = Members.cached().get(uid) || await Members.get(uid).catch(() => null);
-            if (!m || !m.blk || m.unblk) { list.push(e); fresh++; }
-          }
-          if (!fresh || !l.length || !d.next_page || d.next_page === page) break;
-          page = d.next_page;
-        }
+        await SC.Quelle.blaettern({   // 0.18: gemeinsames Blättern
+          holen: async (page) => { const d = await BL.page(page); const l = (d && d.list) || []; return { l, weiter: l.length && d.next_page }; },
+          seite: async ({ l }) => {
+            read += l.length; ingestProg('lesen', read, total);
+            let fresh = 0;
+            for (const e of l) {
+              if (!e || !e.user || !e.user.uid) continue;
+              const uid = String(e.user.uid);
+              const m = Members.cached().get(uid) || await Members.get(uid).catch(() => null);
+              if (!m || !m.blk || m.unblk) { list.push(e); fresh++; }
+            }
+            if (!fresh) return false;
+          },
+        });
       }
       const tot2 = list.length;
       let k = 0;
