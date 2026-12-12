@@ -141,13 +141,17 @@ test('0.15.3: Quallen-Liste als Karten in der Seite – Bild, Alter, Ort, Entfer
   assert.equal(r.k.length, 2);
   assert.deepEqual(r.k.map((x) => x.nick), ['Frau301', 'Frau302'], 'höherer BMI zuerst');
   assert.equal(r.k[0].href, 'https://www.joyclub.de/profile/301.frau301.html');
-  assert.match(r.k[0].info, /^44 Jahre ♀ ✔$/);
+  assert.match(r.k[0].info, /^\S.* · 44 Jahre ✔$/, 'Stufenwort (oder Typ) · Alter als Pille · verifiziert');
   assert.equal(r.k[0].ort, 'Teststadt · 12 km');
   assert.equal(r.k[0].img, 'https://image-user.example.de/301/480/a.jpg?cache=1', 'kleinste Fassung ab 480 px');
   assert.equal(r.k[1].img, '', 'Systembild = kein Foto, Platzhalter bleibt');
   assert.match(r.k[0].bmi, /58,8/);
-  await page.evaluate(() => document.getElementById('jaf-qu-liste').shadowRoot.querySelector('.zu').click());
-  assert.equal(await page.evaluate(() => [!!document.getElementById('jaf-qu-liste'), document.getElementById('seite').style.display]).then((x) => JSON.stringify(x)), '[false,""]', 'Schließen stellt die Seite wieder her');
+  // 0.18 (Nutzer 12.12.): Rahmen ringsum über den gemeinsamen Aufbau, kein eigener Schließen-Knopf (Zurück bzw. Escape)
+  const rahmen = await page.evaluate(() => { const sr = document.getElementById('jaf-qu-liste').shadowRoot; const rr = [...sr.querySelectorAll('.karte')].map((a) => a.querySelector(':scope > .sc-rahmen')); return { n: rr.filter(Boolean).length, rad: rr[0] && rr[0].style.borderRadius, zu: !!sr.querySelector('.zu'), outline: sr.querySelector('.karte').style.outline }; });
+  assert.equal(rahmen.zu, false, 'kein Schließen-Knopf');
+  assert.equal(rahmen.outline, '', 'kein outline mehr (lief nicht ringsum)');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => [!!document.getElementById('jaf-qu-liste'), document.getElementById('seite').style.display]).then((x) => JSON.stringify(x)), '[false,""]', 'Escape stellt die Seite wieder her');
   assert.equal(await page.evaluate(() => location.hash), '', 'Marke im Hash wieder weg');
   await ctx.close();
 });

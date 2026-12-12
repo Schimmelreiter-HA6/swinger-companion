@@ -2538,6 +2538,9 @@ const __scGM = (() => {
       .karte .bild { position: relative; aspect-ratio: 1 / 1; background: color-mix(in srgb, currentColor 14%, transparent) center/cover no-repeat; }
       .karte .bild .ecke { position: absolute; display: flex; flex-direction: column; gap: 4px; }
       .karte .bild .ul { left: 8px; bottom: 8px; } .karte .bild .ur { right: 8px; bottom: 8px; align-items: flex-end; }
+      .karte .bild .or { right: 8px; top: 8px; align-items: flex-end; }
+      :host(.pillen-or) .karte .stift { right: auto; left: 6px; }
+      :host(.akzent-sort) .chips .sort button.an { background: var(--sc-akzent) !important; border-color: var(--sc-akzent) !important; color: #fff !important; }
       .karte .tx { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 2px; }
       .karte .tx b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .karte .tx span { font-size: .85em; opacity: .75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2640,7 +2643,7 @@ const __scGM = (() => {
       ziel = ziel || (PF[pf] && PF[pf].listeZiel && PF[pf].listeZiel()) || document.querySelector('main, [role="main"], #content, #main') || document.body;
       const karten = !!(PF[pf] && PF[pf].listeKarten);
       let sortArt = 'fick';
-      const host = el('div', { id: 'sc-fl-liste', class: karten ? 'karten' : null, style: `--sc-akzent:${(PF[pf] && PF[pf].akzent) || '#c71b1b'}` });
+      const host = el('div', { id: 'sc-fl-liste', class: karten ? ['karten', PF[pf] && PF[pf].kartenPillen === 'or' ? 'pillen-or' : '', PF[pf] && PF[pf].sortAkzent ? 'akzent-sort' : ''].filter(Boolean).join(' ') : null, style: `--sc-akzent:${(PF[pf] && PF[pf].akzent) || '#c71b1b'}` });
       const sr = host.attachShadow({ mode: 'open' });
       sr.append(el('style', { text: LISTE_CSS }));
       const versteckt = [];
@@ -2776,14 +2779,16 @@ const __scGM = (() => {
           const th = (h && h.thumb) || (x.ks.find((k) => k.thumb) || {}).thumb;
           if (th) bild.style.backgroundImage = `url("${th}")`; else bildNachladen(bild, ich, x.e.person, x.ks);
           const fp = SC.Karte.FICK[x.e.status];
-          const ul = el('div', { class: 'ecke ul' });
+          // 0.18: Ecke der Pillen je Plattform (JOYclub wie die Matches-Karten: oben rechts, Fickliste über Moppel; Poppen unten)
+          const obenRechts = !!(PF[pf] && PF[pf].kartenPillen === 'or');
+          const ul = el('div', { class: obenRechts ? 'ecke or' : 'ecke ul' });
           if (fp) ul.append(el('span', { class: 'p', style: `background:${fp[0]};color:${fp[1]}`, text: ST[x.e.status].label }));
-          const ur = el('div', { class: 'ecke ur' });
+          const ur = obenRechts ? ul : el('div', { class: 'ecke ur' });
           const k0 = x.ks.find((k) => k.pf === pf && k.uid) || null;
           const w = k0 ? SC.Karte.wissen(pf, k0.uid) : {};
           const mp = w.moppel ? SC.Karte.moppelPille(w.moppel) : null;
           if (mp) ur.append(mp);
-          bild.append(ul, ur);
+          bild.append(...(obenRechts ? [ul] : [ul, ur]));
           // 0.17 (Entwurf 12.12.): Infozeile „[Plattform ·] Stufe · xx J.“, Rahmen in Altersfarbe mit weißen Ecken (alle auf der Whitelist)
           const info = el('span', { class: 'info' });
           // 0.17: Infozeile und Rahmen aus Typ und Alter; ohne Alter im Archiv fragt die Plattform ihren eigenen Speicher (test14, Fire TV)
@@ -14433,6 +14438,7 @@ const __scGM = (() => {
         .bild { position: relative; aspect-ratio: 1 / 1; background: #2e3236; display: flex; align-items: center; justify-content: center; font-size: 56px; color: #6b7177; }
         .bild img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
         .pillen { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; z-index: 1; max-width: calc(100% - 20px); }
+        .apille { display: inline-block; height: 20px; padding: 0 7px; border-radius: 999px; font: 700 12px/20px JC-ProximaNovaSoft, system-ui, sans-serif; background: #5a5f66; color: #fff; vertical-align: middle; }
         .pille { height: 24px; box-sizing: border-box; padding: 2px 8px; border-radius: 16px; font: 700 12px/20px JC-ProximaNovaSoft, system-ui, sans-serif; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,.45); }
         .text { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
         .nick { font-weight: 700; font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -14527,8 +14533,8 @@ const __scGM = (() => {
         const kopf = mk('div', 'kopf'), titel = mk('div');
         titel.append(mk('h1', '', `${((s.moppel && s.moppel.labels) || [])[5] || 'Quallen'}-Liste`),
           mk('div', 'stand', `${SC.Scans.standText('joyclub', ich)} · Umkreis ${SC.Scans.MOPPEL_KM} km · ${zeilen.length} Profile`));
-        const knopf = mk('button', 'zu', 'Schließen'); knopf.type = 'button'; knopf.addEventListener('click', zu);
-        kopf.append(titel, knopf);
+        // 0.18 (Nutzer 12.12.: wie besprochen, kein eigener Schließen-Knopf) – zurück mit der normalen Navigation bzw. Escape
+        kopf.append(titel);
         // 0.17 (Wunsch: wie die Mitgliedersuche): Filter in der festen Kopfzeile – Stufe, Profiltyp, Nick, Alter, Umkreis,
         //  nur verifiziert, Sortierung. Stufe/Typ/Nick/Sortierung bauen die Liste neu; Alter, Umkreis und „verifiziert“ greifen,
         //  sobald die Profildaten einer Karte da sind. Die Auswahl bleibt für die Sitzung gemerkt.
@@ -14603,7 +14609,20 @@ const __scGM = (() => {
             if (v.ages.length) {
               info.textContent = `${v.ages.join(' / ')} Jahre ${zeichen(z.typ, v.gender)}${v.verified ? ' ✔' : ''}`;
               const st = guestStyle({ id: uid, name: v.name || z.nick, type: z.typ || uiGenderType(v.gender), ages: v.ages, path: pathVon(a.href) }, ctx, 'Suche');
-              if (!st.none) { alter.hidden = false; alter.textContent = v.ages.join('+'); alter.style.background = st.color; alter.style.color = st.fg || (st.color === COLORS.white ? '#000' : '#fff'); a.style.outline = `3px solid ${st.color}`; a.style.outlineOffset = '-3px'; }
+              // 0.18 (Nutzer 12.12.: Rahmen ringsum, wie besprochen): gemeinsamer Aufbau statt outline – abgerundeter Rahmen um
+              //  die ganze Karte, Alterspille in Altersfarbe (auch bei Whitelist), darunter Moppel und Fickliste oben rechts im Bild
+              const blk = uid && ctx.blocked && ctx.blocked.get(uid);
+              const farb = st.none ? null : SC.Karte.farben((st.group && CONFIG.GROUPS[st.group] && CONFIG.GROUPS[st.group].visual ? st.j.stage : 0) || 0, { weiss: st.color === COLORS.white, rot: st.color === COLORS.red || !!blk });
+              alter.hidden = true; mp.hidden = true;
+              SC.Karte.aufbau({ farb, w: Object.assign({}, SC.Karte.wissen('joyclub', uid), { moppel: z.s }),
+                rahmen: { host: a, radius: '16px', gestrichelt: !!st.dashed },
+                stapel: [{ host: bild, ecke: 'or', abstand: 10, inhalt: ['moppel', 'fick'] }] });
+              // wie die freigegebene Quallen-Seite auf Poppen: Stufenwort statt Geschlecht, Alter als Pille in der Altersfarbe
+              const vis = !st.none && st.group && CONFIG.GROUPS[st.group] && CONFIG.GROUPS[st.group].visual && st.j && st.j.stage;
+              const wort = vis ? CONFIG.GROUPS[st.group].names.one[st.j.stage - 1] : zeichen(z.typ, v.gender);
+              const ap = mk('span', 'apille', `${v.ages.join('/')} Jahre`);
+              if (farb) { ap.style.background = farb.alter; ap.style.color = farb.alterText; }
+              info.replaceChildren(document.createTextNode(wort + ' · '), ap, ...(v.verified ? [document.createTextNode(' ✔')] : []));
             }
             ort.textContent = [v.area, v.distance != null ? `${Math.round(v.distance)} km` : ''].filter(Boolean).join(' · ');
             if (v.avatar) { const img = mk('img'); img.loading = 'lazy'; img.alt = ''; img.addEventListener('error', () => img.remove()); img.src = v.avatar; bild.dataset.src = v.avatar; bild.prepend(img); }
@@ -16214,6 +16233,9 @@ const __scGM = (() => {
       SC.FL.plattform('joyclub', {
         name: 'JOYclub',
         akzent: '#c71b1b',
+        // 0.18 (Nutzer 12.12.: „so wie besprochen“): Karten wie Poppens freigegebene Fickliste, kein eigenes Fenster und kein
+        //  Schließen-Knopf; Pillen wie auf JOYclubs Matches-Karten oben rechts im Bild, aktive Sortierung in JOYclubs Rot
+        listeKarten: true, kartenPillen: 'or', sortAkzent: true,
         // 0.14.12: am PC in die Seite (#page unter der Menüleiste) statt über alles – die meisten Seiten haben kein <main>,
         //  dann wurde der ganze body samt Menüleiste ersetzt. In der App und schmal bleibt es wie bisher.
         listeZiel: () => document.querySelector('main') || (!SC.host && innerWidth >= 768 && document.querySelector('#mfs_core #page')) || document.querySelector('#app'),
