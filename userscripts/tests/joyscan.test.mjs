@@ -167,3 +167,35 @@ test('0.15.3: Quallen-Liste als Karten in der Seite – Bild, Alter, Ort, Entfer
   assert.equal(await page.evaluate(() => location.hash), '', 'Marke im Hash wieder weg');
   await ctx.close();
 });
+
+test('0.18: Quallen-Seite auf Basis der Mitgliedersuche – Figur fest „eher etwas mehr“, Nachfilter, normale Suche unberührt', async () => {
+  const anfragen = [];
+  const api = (path, req) => {
+    if (req.url.startsWith('https://apiv2.joyclub.com/members')) { anfragen.push(req.url); return { json: { items: [], next_page: null } }; }
+    return null;
+  };
+  const karte = (id, a) => `<a class="member_search_result_link" href="https://www.joyclub.de/profile/${id}.n${id}.html"><j-member-card universal-gender="2" user-name="N${id}" age="${a}"></j-member-card></a>`;
+  const html = '<html><head></head><body data-session-user-id="9000"><main><div><div class="member_search_list" style="display:grid">' + karte(401, 40) + karte(402, 41) + '</div></div></main></body></html>';
+  // 402 ist vermessen und kein Moppel (s 0) → auf der Quallen-Seite ausgeblendet; 401 unbekannt → bleibt
+  const gm = { sc_f3_v: 1, sc_f3_units: { 'f3/ich/i:a': { ts: 1, by: 't', v: true }, 'f3/ich/i:a/konten': { ts: 1, by: 't', v: ['joyclub:9000'] } }, jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 } };
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/member/#sc-quallen', html, api, gm, init: HOOK });
+  assert.ok(await waitFor(page, () => !!window.__joy && !!document.getElementById('sc-qu-kopf')), 'Überschrift der Quallen-Seite');
+  const dbg = await page.evaluate(() => { const ich = window.__SC.FL.ichFuer('joyclub'); return { ich, m: ich && JSON.stringify(((window.__SC.F3.view().ich[ich] || {}).moppel || {})) }; });
+  await page.evaluate((ich) => { window.__SC.F3.aendern([{ unit: `f3/ich/${ich}/moppel/joyclub:402`, value: { s: 0, bmi: 22, at: Date.now() } }], 'Test'); }, dbg.ich);
+  const filt = await waitFor(page, () => getComputedStyle(document.querySelector('a[href*="402."]')).display === 'none');
+  const dbg2 = await page.evaluate(() => ({ m: JSON.stringify(((window.__SC.F3.view().ich['i:a'] || {}).moppel || {})), hash: location.hash, kid: window.__SC.FL.kontoId('joyclub', '402') }));
+  assert.ok(filt, 'vermessen, kein Moppel → ausgeblendet ' + JSON.stringify(dbg2));
+  assert.notEqual(await page.evaluate(() => getComputedStyle(document.querySelector('a[href*="401."]')).display), 'none', 'unbekannt bleibt');
+  await page.evaluate(() => fetch('https://apiv2.joyclub.com/members?age_min=18&bmi=0').catch(() => {}));
+  await page.waitForTimeout(300);
+  assert.ok(anfragen.length && anfragen.every((u) => new URL(u).searchParams.get('bmi') === '3'), 'Figur fest „eher etwas mehr“: ' + anfragen.join(' '));
+  await page.evaluate(() => history.pushState(null, '', '/member/?seite=2'));
+  assert.equal(await page.evaluate(() => location.hash), '#sc-quallen', 'Marke bleibt beim Umschreiben der Adresse');
+  // ohne Marke: normale Suche unberührt
+  await page.evaluate(() => { history.replaceState(null, '', location.pathname + location.search); });
+  anfragen.length = 0;
+  await page.evaluate(() => fetch('https://apiv2.joyclub.com/members?age_min=18&bmi=0').catch(() => {}));
+  await page.waitForTimeout(300);
+  assert.equal(new URL(anfragen[0]).searchParams.get('bmi'), '0', 'normale Suche unverändert');
+  await ctx.close();
+});

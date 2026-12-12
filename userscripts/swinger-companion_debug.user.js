@@ -5154,6 +5154,49 @@ const __scGM = (() => {
       // andere Skripte hängen eigene Kennungen an den Fensternamen an (z. B. „jaf-bg-ev;vaf:…“ vom poppen-Skript) → nur unser Teil
       const FRAME_NAME = (BG_FRAME ? (/^jaf-bg-/.test(__jafWinName) ? __jafWinName : window.name) : (window.name || '')).split(';')[0];
       if (IN_FRAME && !BG_FRAME) return;
+      // 0.18 (Grundsatz JOYclub-Quallen-Liste): eigene Quallen-Seite auf Basis der JOYclub-Mitgliedersuche (/member/#sc-quallen).
+      //  Die Suche der Seite bleibt bedienbar; jede Anfrage an apiv2 /members bekommt fest „Figur: eher etwas mehr“ (bmi=3),
+      //  das Skript filtert danach nach seinen Vermessungen. Ohne die Marke bleibt die normale Suche unberührt.
+      const QU_MARKE = '#sc-quallen';
+      const quSeite = () => /^\/member(\/|$)/.test(location.pathname) && location.hash === QU_MARKE;
+      const quUrl = (u) => {
+        try {
+          const x = new URL(String(u), location.href);
+          if (x.hostname !== 'apiv2.joyclub.com' || !/^\/members\/?$/.test(x.pathname)) return null;
+          x.searchParams.set('bmi', '3');
+          return x.toString();
+        } catch (e) { return null; }
+      };
+      if (!IN_FRAME) {
+        try {
+          const UW = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+          const f0 = UW.fetch;
+          if (typeof f0 === 'function' && !UW.__scQuFetch) {
+            UW.__scQuFetch = true;
+            UW.fetch = function (input, init) {
+              try {
+                if (quSeite()) {
+                  const url = typeof input === 'string' || input instanceof UW.URL ? String(input) : input && input.url;
+                  const neu = url && quUrl(url);
+                  if (neu) input = typeof input === 'string' || input instanceof UW.URL ? neu : new UW.Request(neu, input);
+                }
+              } catch (e) { /* unverändert */ }
+              return f0.call(this, input, init);
+            };
+            const xo = UW.XMLHttpRequest && UW.XMLHttpRequest.prototype.open;
+            if (xo) UW.XMLHttpRequest.prototype.open = function (m, url, ...rest) { try { if (quSeite()) { const neu = quUrl(url); if (neu) url = neu; } } catch (e) { /* egal */ } return xo.call(this, m, url, ...rest); };
+            // JOYclub schreibt beim Filtern die Adresse um – die Marke bleibt erhalten, solange man auf /member/ bleibt
+            //  (gleiche Adresse ohne Marke = bewusst verlassen, z. B. Escape/Zurück des Skripts)
+            for (const k of ['pushState', 'replaceState']) {
+              const h0 = UW.history[k];
+              UW.history[k] = function (st, t, url) {
+                try { if (location.hash === QU_MARKE && url != null) { const x = new URL(String(url), location.href); if (/^\/member(\/|$)/.test(x.pathname) && !x.hash && x.pathname + x.search !== location.pathname + location.search) url = x.pathname + x.search + QU_MARKE; } } catch (e) { /* egal */ }
+                return h0.call(this, st, t, url);
+              };
+            }
+          }
+        } catch (e) { /* ohne Quallen-Seite */ }
+      }
       // im Hintergrund-Frame keine Dauer-Timer (Markieren, Wächter …)
       const setInterval = BG_FRAME ? (() => 0) : (fn, ms, ...a) => globalThis.setInterval(() => { if (!OWNER_BLOCK && (MEM.mode !== 'idb' || MEM.ready)) fn(...a); }, ms);
 
@@ -12442,13 +12485,42 @@ const __scGM = (() => {
       setInterval(() => { try { insertMsButton(); decorateMemberCards(); } catch (e) { /* weiter */ } }, 1500);
 
       // Ergebnis-Karten markieren wie Gästelisten auf Partys (Farbe nach Alter, rotes X bei Ignorierten, Popup per Klick)
+      // 0.18: Quallen-Seite (/member/#sc-quallen) – Überschrift und Nachfilter nach den eigenen Vermessungen
+      function quMoppelVon(uid) {
+        try { const ich = SC.FL.ichFuer('joyclub'); const id = SC.FL.kontoId('joyclub', uid); return (ich && ((SC.F3.view().ich[ich] || {}).moppel || {})[id]) || null; } catch (e) { return null; }
+      }
+      function quKopf() {
+        if (!quSeite()) { document.getElementById('sc-qu-kopf')?.remove(); return; }
+        const lb = (((SC.Regeln.load().moppel || {}).labels || [])[5] || 'Quallen') + '-Liste';
+        if (document.title !== lb + ' – JOYclub') document.title = lb + ' – JOYclub';
+        if (document.getElementById('sc-qu-kopf')) return;
+        const liste = document.querySelector('.member_search_list') || document.querySelector('j-member-card')?.closest('div');
+        if (!liste || !liste.parentElement) return;
+        const k = document.createElement('div'); k.id = 'sc-qu-kopf';
+        k.style.cssText = 'margin:8px 0 12px;font:700 24px/1.2 JC-ProximaNovaSoft,system-ui,sans-serif';
+        k.textContent = lb;
+        const sub = document.createElement('div'); sub.style.cssText = 'font:400 13px/1.4 system-ui,sans-serif;opacity:.7;margin-top:2px';
+        sub.textContent = 'Mitgliedersuche mit Figur „eher etwas mehr“ · ohne Profile, die nach der Vermessung keine Moppel sind';
+        k.append(sub);
+        liste.parentElement.insertBefore(k, liste);
+      }
       function decorateMemberCards() {
         if (!isMemberSearchPage()) return;
+        quKopf();
         const cards = readCards();
         if (!cards.length) return;
         const ctx = { white: whiteList(), acc: getAccounts(), blocked: blockedIdMap() };
+        const qu = quSeite();
         for (const c of cards) {
           const g = Object.assign({ id: idOf(c.path) }, c);
+          {   // Quallen-Seite: vermessen und keine Moppel-Stufe → ganze Rasterzelle ausblenden; sonst wieder zeigen
+            const zelle = c.card.closest('li') || c.card.closest('a.member_search_result_link') || c.a;
+            const m = qu && g.id ? quMoppelVon(g.id) : null;
+            const weg = !!(m && !(m.s >= 1));
+            // per Attribut und eigener Regel (das Ausblenden des Kerns setzt display der Zellen selbst zurück)
+            if (weg) zelle.setAttribute('data-sc-qu-weg', '1'); else zelle.removeAttribute('data-sc-qu-weg');
+            if (qu && !document.getElementById('sc-qu-stil')) { const st = document.createElement('style'); st.id = 'sc-qu-stil'; st.textContent = '[data-sc-qu-weg="1"]{display:none!important}'; (document.head || document.documentElement).append(st); }
+          }
           const st = guestStyle(g, ctx, 'Suche');
           const a = c.a;
           const blk = g.id && ctx.blocked.get(g.id);
@@ -14477,7 +14549,14 @@ const __scGM = (() => {
       let quOffen = null;
       const QU_HASH = '#sc-quallen';
       // nach „Zurück“ aus einem Profil: Liste wieder öffnen
-      setTimeout(() => { try { if (location.hash === QU_HASH && !quOffen && SC.FL.ichFuer) quallenListe(); } catch (e) { /* egal */ } }, 1500);
+      // 0.18: die Marke gehört jetzt der Quallen-Seite auf Basis der Mitgliedersuche – die alte Liste öffnet sich nur außerhalb von /member/
+      //  (auch die App öffnet die Quallen-Liste mit dieser Marke: außerhalb von /member/ weiter zur Quallen-Seite)
+      if (location.hash === QU_HASH && !isMemberSearchPage() && !IN_FRAME) { try { location.replace(location.origin + '/member/' + QU_MARKE); } catch (e) { /* egal */ } }
+      // 0.18 (Grundsatz JOYclub-Quallen-Liste): Menü → Mitgliedersuche mit Marke (Figur fest „eher etwas mehr“, Nachfilter)
+      function quOeffnen() {
+        if (isMemberSearchPage()) { if (location.hash !== QU_MARKE) { location.hash = QU_MARKE; location.reload(); } return; }
+        location.href = location.origin + '/member/' + QU_MARKE;
+      }
       function quallenListe() {
         if (quOffen) quOffen();
         const c = figCfg(), s = SC.Regeln.load(), eigen = joyEigen();
@@ -14765,7 +14844,7 @@ const __scGM = (() => {
             // 0.16: Moppel-Figur ohne Lupe (wie die Quallen-Liste auf Poppen und xHamster), Geschlecht der Gesuchten
             const quId = 'jaf-xxlm' + Math.random().toString(36).slice(2, 7);
             const quIcon = `<svg viewBox="0 0 64 64" width="20" height="20" fill="currentColor" aria-hidden="true">${SC.Gfx.XXL_ICON[ownIsMan() ? 'w' : 'm'].replace(/__ID__/g, quId)}</svg>`;
-            const li = menuLi('jaf-menu-qu', quIcon, `${lb}-Liste`, '#', () => { closeMainMenu(); quallenListe(); });
+            const li = menuLi('jaf-menu-qu', quIcon, `${lb}-Liste`, '/member/' + QU_MARKE, () => { closeMainMenu(); quOeffnen(); });
             const fl = menu.querySelector('.jaf-menu-fl');
             if (fl) fl.after(li); else menu.appendChild(li);
           }
