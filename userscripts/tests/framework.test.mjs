@@ -190,3 +190,17 @@ test('Suchplanung JOYclub: 70+ als ein Schritt, dann Jahr für Jahr, je Alter je
   const r = await page.evaluate(() => window.__SC.Suche.schritte({ from: 68 }, { zeigtIgnorierte: true, orte: ['A', 'B'], altersfilterBis: 70 }).map((x) => `${x.von}-${x.bis}${x.land}`));
   assert.deepEqual(r, ['70-99A', '70-99B', '69-69A', '69-69B', '68-68A', '68-68B']);
 });
+
+test('Partys synchronisieren im Kern: Optionen 1–4 wie bisher auf JOYclub', async () => {
+  const r = await page.evaluate(() => {
+    const P = window.__SC.Partys;
+    const hier = [{ id: 1, status: 'A' }, { id: 2, status: 'M' }, { id: 3, status: 'A' }, { id: 4, status: 'M' }];
+    const liste = [{ id: 1, status: 'Angemeldet' }, { id: 3, status: 'Vorgemerkt' }, { id: 5, status: 'Angemeldet' }, { id: 6, status: 'Vorgemerkt' }];
+    const k = (o) => P.plan(o, hier, liste).map((a) => a.t + a.ev.id).join(' ');
+    return { o1: k(1), o2: k(2), o3: k(3), o4: k(4) };
+  });
+  assert.equal(r.o1, 'bm5 bm6');
+  assert.equal(r.o2, 'unbm2 unbm4 bm5 bm6');
+  assert.equal(r.o3, 'bm6 reg5');
+  assert.equal(r.o4, 'storno3 unbm2 unbm4 bm3 bm6 reg5');
+});

@@ -3189,6 +3189,31 @@ const __scGM = (() => {
     return L;
   };
 
+  // 0.18 (Framework, Schritt 7): „Partys synchronisieren“ im Kern (Nutzer 12.12.: auch SpicyMatch, SDC und eingeschränkt
+  //  Poppen haben Events). Die Plattform liest ihre Partys (Status 'A' angemeldet inkl. Warteliste, 'M' gemerkt) und führt
+  //  aus (merken, nicht mehr merken, anmelden, stornieren); der Kern plant. Optionen wie bisher auf JOYclub:
+  //  1 merken · 2 merken/nicht mehr merken · 3 anmelden (nichts entfernen) · 4 an-/abmelden (Stand der Liste herstellen)
+  //  hier: [{ id, status: 'A'|'M'|'' , … }], liste: [{ id, status: 'Angemeldet'|'Vorgemerkt', … }]
+  //  Ergebnis: [{ t: 'storno'|'unbm'|'bm'|'reg', ev }] in der Reihenfolge stornieren → nicht mehr merken → merken → anmelden
+  SC.Partys = (() => {
+    function plan(opt, hier, liste) {
+      const here = new Map((hier || []).map((e) => [String(e.id), e]));
+      const imp = new Map((liste || []).map((e) => [String(e.id), e]));
+      const hs = (id) => (here.get(id) || {}).status || '';
+      const isA = (e) => e.status === 'Angemeldet';
+      const acts = [];
+      if (opt === 4) for (const [id, e] of here) if (hs(id) === 'A' && !(imp.has(id) && isA(imp.get(id)))) { acts.push({ t: 'storno', ev: e }); if (imp.has(id)) acts.push({ t: 'bm', ev: imp.get(id) }); }
+      if (opt === 2 || opt === 4) for (const [id, e] of here) if (hs(id) === 'M' && !imp.has(id)) acts.push({ t: 'unbm', ev: e });
+      for (const [id, e] of imp) {
+        if (opt <= 2) { if (!hs(id)) acts.push({ t: 'bm', ev: e }); continue; }
+        if (isA(e)) { if (hs(id) !== 'A') acts.push({ t: 'reg', ev: e }); } else if (!hs(id)) acts.push({ t: 'bm', ev: e });
+      }
+      const order = { storno: 0, unbm: 1, bm: 2, reg: 3 };
+      return acts.map((a, i) => ({ a, i })).sort((x, y) => order[x.a.t] - order[y.a.t] || x.i - y.i).map((x) => x.a);
+    }
+    return Object.freeze({ plan });
+  })();
+
   // 0.18 (Framework, Schritt 6): Suchplanung für alle Plattformen. Eine Gruppe wird von alt nach jung durchsucht.
   //  Liefert die Suche auch schon Ignorierte (Adapter suche.zeigtIgnorierte, z. B. xHamster) oder ist noch kein Lauf
   //  vollständig gewesen, sucht der Scan Jahr für Jahr – sonst genügen Zehnerspannen (90–99, 80–89, …; Poppen).
@@ -9796,19 +9821,9 @@ const __scGM = (() => {
         try { own = await psLoadOwn((n) => bgUi(null, `Lese Deine Partys … ${n}`, null, null)); } catch (e) {
           bgUi('Nicht möglich', e.message || String(e), null, ''); bgButtons([{ label: 'Schließen', fn: closeBgPopup, focus: true }]); return;
         }
-        const here = new Map(own.map((e) => [String(e.id), e]));
-        const imp = new Map(evs.map((e) => [String(e.id), e]));
-        const hs = (id) => (here.get(id) || {}).status || '';
-        const isA = (e) => e.status === 'Angemeldet';
         if (opt === 5) { psSingle(evs, g, own); return; }
-        const acts = [];
-        // bei 4: stornieren, was in der Liste nicht angemeldet ist; steht es dort als vorgemerkt, danach merken
-        if (opt === 4) for (const [id, e] of here) if (hs(id) === 'A' && !(imp.has(id) && isA(imp.get(id)))) { acts.push({ t: 'storno', ev: e }); if (imp.has(id)) acts.push({ t: 'bm', ev: imp.get(id) }); }
-        if (opt === 2 || opt === 4) for (const [id, e] of here) if (hs(id) === 'M' && !imp.has(id)) acts.push({ t: 'unbm', ev: e });
-        for (const [id, e] of imp) {
-          if (opt <= 2) { if (!hs(id)) acts.push({ t: 'bm', ev: e }); continue; }
-          if (isA(e)) { if (hs(id) !== 'A') acts.push({ t: 'reg', ev: e }); } else if (!hs(id)) acts.push({ t: 'bm', ev: e });
-        }
+        // 0.18 (Framework): Planung im Kern (SC.Partys.plan); JOYclub liest und führt aus
+        const acts = SC.Partys.plan(opt, own, evs);
         if (!acts.length) { bgUi('Nichts zu tun', 'Dieses Konto entspricht bereits der Liste.', null, ''); bgButtons([{ label: 'Schließen', fn: closeBgPopup, focus: true }]); return; }
         const st = acts.filter((a) => a.t === 'storno');
         if (st.length) {
