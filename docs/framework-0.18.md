@@ -71,3 +71,19 @@ Schrittweise, je Funktion ein Schritt, jeder Schritt einzeln testbar:
   korrigiert und im Fehlerkatalog vermerkt; nur echte Zweifelsfälle gehen an Nutzer (gesammelt, ohne die übrige Arbeit
   aufzuhalten).
 - Jede gefundene Abweichung bekommt einen Test, der das gewollte Verhalten für beide Plattformen festhält.
+
+## Zeilenstatistik vorher (Stand 0.17.0, 12.12.2026, für den Vorher/Nachher-Vergleich)
+
+Gezählt in `swinger-companion.user.js` nach den Abschnitten der Plattform-Module (Kommentare und Leerzeilen inklusive).
+
+| Teil | Zeilen | Anteil |
+|---|---:|---:|
+| JOYclub | 14.619 | 39,1 % |
+| Poppen | 11.171 | 29,9 % |
+| xHamster | 3.987 | 10,7 % |
+| EroNity | 3.407 | 9,1 % |
+| Allgemeiner Teil (Kern vorn 3.930 + Start/Fehlersuche hinten 304) | 4.234 | 11,3 % |
+| **Gesamt** | **37.418** | 100 % |
+
+Zählweise: Kern = Zeile 1 bis vor `SC.seite('joyclub', …)`; Module je von ihrem `SC.seite(…)`-Kommentarkopf bis vor den
+nächsten; Ende = ab „Kern: Debug-Version“.
