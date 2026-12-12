@@ -3189,6 +3189,29 @@ const __scGM = (() => {
     return L;
   };
 
+  // 0.18 (Framework, Schritt 6): Suchplanung für alle Plattformen. Eine Gruppe wird von alt nach jung durchsucht.
+  //  Liefert die Suche auch schon Ignorierte (Adapter suche.zeigtIgnorierte, z. B. xHamster) oder ist noch kein Lauf
+  //  vollständig gewesen, sucht der Scan Jahr für Jahr – sonst genügen Zehnerspannen (90–99, 80–89, …; Poppen).
+  //  Jahre unterhalb des schon vollständig durchsuchten Bereichs (Grenze gesenkt) wieder einzeln. Kennt die
+  //  Plattform Länder (suche.schritte enthält 'land'), wird jedes Land einzeln gesucht.
+  //  p = { from }, o = { voll (unterstes schon vollständig durchsuchtes Alter), zeigtIgnorierte, laender: [] }
+  //  Ergebnis: [{ von, bis, land }]
+  SC.Suche = (() => {
+    const OBEN = 99;
+    function schritte(p, o = {}) {
+      const spannen = [];
+      const bis = o.zeigtIgnorierte ? null : o.voll;
+      const einzeln = bis == null ? OBEN : Math.min(OBEN, bis - 1);
+      if (bis != null) for (let hi = OBEN; hi >= Math.max(p.from, bis); hi = Math.floor((hi - 10) / 10) * 10 + 9) spannen.push([Math.max(p.from, bis, Math.floor(hi / 10) * 10), hi]);
+      for (let a = einzeln; a >= p.from; a--) spannen.push([a, a]);
+      const laender = o.laender && o.laender.length ? o.laender : [''];
+      const out = [];
+      for (const [von, b] of spannen) for (const land of laender) out.push({ von, bis: b, land });
+      return out;
+    }
+    return Object.freeze({ schritte, OBEN });
+  })();
+
   // 0.18 (Framework, Schritt 4): eine Abarbeitung der Warteliste für alle Plattformen (vorher je eine in JOYclub und
   //  Poppen mit unterschiedlichem Verhalten). Größter gemeinsamer Umfang:
   //  - Hauptschalter und Stopp vor jedem Eintrag; Vorrang/Pause der Plattform (warten() → ms oder 'stop')
@@ -21094,13 +21117,8 @@ const __scGM = (() => {
     }
     SC.Plattform.setzen('poppen', { suche: { zeigtIgnorierte: false, trefferMax: null, schritte: ['alter'] }, ignorierLimit: () => S().expert.limit });
     // Spannen einer Suche [von, bis], von alt nach jung; bis = unterstes schon einmal vollständig Jahr für Jahr durchsuchtes Alter
-    function suchSchritte(p, bis) {
-      const out = [];
-      const einzeln = bis == null ? AGE_MAX : Math.min(AGE_MAX, bis - 1);
-      if (bis != null) for (let hi = AGE_MAX; hi >= Math.max(p.from, bis); hi = Math.floor((hi - 10) / 10) * 10 + 9) out.push([Math.max(p.from, bis, Math.floor(hi / 10) * 10), hi]);
-      for (let a = einzeln; a >= p.from; a--) out.push([a, a]);
-      return out;
-    }
+    // 0.18 (Framework): Planung im Kern (SC.Suche.schritte)
+    const suchSchritte = (p, bis) => SC.Suche.schritte(p, { voll: bis, zeigtIgnorierte: false }).map((x) => [x.von, x.bis]);
     async function scanSearch(ctx) {
       const res = newRes();
       const s = S();
@@ -33008,28 +33026,35 @@ const __scGM = (() => {
     // 0.18 (Nutzer 12.12.): systematisch – eine Suche liefert höchstens rund 1200 Treffer. Darum je Gruppe von alt nach
     //  jung ein Alter nach dem anderen (minAge = maxAge) und je Land einzeln, damit jede Einzelsuche unter dieser Grenze
     //  bleibt und nach und nach alle Kandidaten gefunden werden.
-    const OSCAN_ALT = 99;
     // 0.18 (Framework, Nutzer 12.12.): Eigenschaften der Suche für den Scan – die Suche liefert auch schon blockierte
     //  Mitglieder, und eine Suche endet bei rund 1200 Treffern; der Scan muss dann in kleineren Schritten suchen
     SC.Plattform.setzen('xhamster', { suche: { zeigtIgnorierte: true, trefferMax: 1200, schritte: ['alter', 'land'] } });
-    // nächste Seite; sonst nächstes Land, dann nächstjüngeres Alter, dann nächste Gruppe
-    function oscanWeiter(st, next) {
-      if (next && st.page < 200) { st.page++; st.url = next; return st; }
-      st.page = 1; st.url = ''; st.ci++;
-      if (st.ci >= st.countries.length) {
-        st.ci = 0; st.age = (st.age == null ? OSCAN_ALT : st.age) - 1;
-        const pl = st.plan[st.pi];
-        if (!pl || st.age < pl.minAge) { st.age = OSCAN_ALT; st.pi++; }
+    // 0.18 (Framework): Schritte aus der Suchplanung des Kerns (zeigt Ignorierte → Jahr für Jahr, Länder einzeln)
+    function oscanSchritte(st) {
+      if (!st.sch) {
+        st.sch = [];
+        st.plan.forEach((pl, gi) => { for (const x of SC.Suche.schritte({ from: pl.minAge }, { zeigtIgnorierte: true, laender: st.countries })) st.sch.push(Object.assign({ gi }, x)); });
+        st.si = 0;
       }
+      const x = st.sch[st.si];
+      if (x) { st.pi = x.gi; st.age = x.von; st.ci = Math.max(0, st.countries.indexOf(x.land)); } else st.pi = st.plan.length;
+      return x;
+    }
+    // nächste Seite; sonst nächster Schritt (Land, dann nächstjüngeres Alter, dann nächste Gruppe)
+    function oscanWeiter(st, next) {
+      oscanSchritte(st);
+      if (next && st.page < 200) { st.page++; st.url = next; return st; }
+      st.page = 1; st.url = ''; st.si++;
+      oscanSchritte(st);
       return st;
     }
     try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ oscanUrl, oscanWeiter }); } catch (e) { /* nur Tests */ }
     function oscanUrl(st) {
       if (st.url) return st.url;
-      const pl = st.plan[st.pi];
-      const c = st.countries[st.ci];
-      if (st.age == null) st.age = OSCAN_ALT;
-      const q = new URLSearchParams({ gender: pl.gender, maxAge: String(st.age), minAge: String(st.age), sort: 'activity' });
+      const x = oscanSchritte(st);
+      const pl = st.plan[x.gi];
+      const c = x.land;
+      const q = new URLSearchParams({ gender: pl.gender, maxAge: String(x.bis), minAge: String(x.von), sort: 'activity' });
       return `${location.origin}/dating${c ? '/' + c : ''}?${q}`;
     }
     let oscanBusy = false;
@@ -33060,9 +33085,10 @@ const __scGM = (() => {
             } else gs(K.oscan, st);
             continue;
           }
+          // 0.18: ein laufender Scan aus der Zeit vor der systematischen Suche fängt mit den neuen Schritten neu an
+          if (!st.sch) { st.url = ''; st.page = 1; }
+          oscanSchritte(st);
           if (st.pi >= st.plan.length) { oscanDone(st, 'fertig'); break; }
-          // 0.18: ein laufender Scan aus der Zeit vor der systematischen Suche fängt bei seiner Gruppe mit Alter 99 neu an
-          if (st.age == null) { st.age = OSCAN_ALT; st.url = ''; st.page = 1; st.ci = 0; }
           const pl = st.plan[st.pi];
           const url = oscanUrl(st);
           { const t = `${st.mode === 'dry' ? 'Nur einlesen' : 'Blockieren'}: ${pl.gender} ${st.age} Jahre (bis ${pl.minAge}), ${st.countries[st.ci] || 'alle Länder'}, Seite ${st.page} · ${st.hits} Treffer · ${st.done} blockiert`; uiStatus(`${OW()}-Scan – ${t}`); xhLaufText(t, (st.pi + st.ci / Math.max(1, st.countries.length)) / Math.max(1, st.plan.length)); }

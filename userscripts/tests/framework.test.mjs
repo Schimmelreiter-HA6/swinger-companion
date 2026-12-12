@@ -171,3 +171,17 @@ test('Verdrängen im Kern: niedrigere Quelle zuerst, gleiche Quelle nur gleiche/
   assert.equal(r.keiner, null);
   assert.equal(r.manuell, 'x');
 });
+
+test('Suchplanung im Kern: zeigt Ignorierte → Jahr für Jahr je Land; sonst nach vollem Lauf Zehnerspannen', async () => {
+  const r = await page.evaluate(() => {
+    const S = window.__SC.Suche;
+    return {
+      xh: S.schritte({ from: 98 }, { zeigtIgnorierte: true, voll: 50, laender: ['de', 'at'] }).map((x) => `${x.von}-${x.bis}${x.land}`),
+      pop: S.schritte({ from: 50 }, { voll: 50 }).map((x) => `${x.von}-${x.bis}`),
+      erst: S.schritte({ from: 98 }, {}).map((x) => `${x.von}-${x.bis}`),
+    };
+  });
+  assert.deepEqual(r.xh, ['99-99de', '99-99at', '98-98de', '98-98at']);
+  assert.deepEqual(r.pop, ['90-99', '80-89', '70-79', '60-69', '50-59']);
+  assert.deepEqual(r.erst, ['99-99', '98-98']);
+});
