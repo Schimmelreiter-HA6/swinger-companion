@@ -189,13 +189,20 @@ test('0.18: Quallen-Seite auf Basis der Mitgliedersuche – Figur fest „eher e
   await page.evaluate(() => fetch('https://apiv2.joyclub.com/members?age_min=18&bmi=0').catch(() => {}));
   await page.waitForTimeout(300);
   assert.ok(anfragen.length && anfragen.every((u) => new URL(u).searchParams.get('bmi') === '3'), 'Figur fest „eher etwas mehr“: ' + anfragen.join(' '));
-  await page.evaluate(() => history.pushState(null, '', '/member/?seite=2'));
-  assert.equal(await page.evaluate(() => location.hash), '#sc-quallen', 'Marke bleibt beim Umschreiben der Adresse');
-  // ohne Marke: normale Suche unberührt
-  await page.evaluate(() => { history.replaceState(null, '', location.pathname + location.search); });
+  // test10 L1: JOYclub setzt beim Nachladen „#infiniteScroll“ – die Quallen-Seite bleibt an
+  await page.evaluate(() => history.replaceState(null, '', '/member/#infiniteScroll'));
+  anfragen.length = 0;
+  await page.evaluate(() => fetch('https://apiv2.joyclub.com/members?age_min=18&bmi=0').catch(() => {}));
+  await page.waitForTimeout(300);
+  assert.equal(new URL(anfragen[0]).searchParams.get('bmi'), '3', 'nach #infiniteScroll weiter „eher etwas mehr“');
+  assert.ok(await page.evaluate(() => !!document.getElementById('sc-qu-kopf') && document.querySelectorAll('#sc-qu-sort button').length === 3), 'test10 L3: Kopf mit Sortierpillen');
+  // normale Suche: frisch geladene Mitgliedersuche ohne Hash (JOYclubs Menü „Mitglieder“) → unberührt
+  await page.goto('https://www.joyclub.de/member/');
+  assert.ok(await waitFor(page, () => !!window.__joy), 'neu geladen');
   anfragen.length = 0;
   await page.evaluate(() => fetch('https://apiv2.joyclub.com/members?age_min=18&bmi=0').catch(() => {}));
   await page.waitForTimeout(300);
   assert.equal(new URL(anfragen[0]).searchParams.get('bmi'), '0', 'normale Suche unverändert');
+  assert.equal(await page.evaluate(() => !!document.getElementById('sc-qu-kopf')), false);
   await ctx.close();
 });

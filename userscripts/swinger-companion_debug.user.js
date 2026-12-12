@@ -5158,7 +5158,18 @@ const __scGM = (() => {
       //  Die Suche der Seite bleibt bedienbar; jede Anfrage an apiv2 /members bekommt fest „Figur: eher etwas mehr“ (bmi=3),
       //  das Skript filtert danach nach seinen Vermessungen. Ohne die Marke bleibt die normale Suche unberührt.
       const QU_MARKE = '#sc-quallen';
-      const quSeite = () => /^\/member(\/|$)/.test(location.pathname) && location.hash === QU_MARKE;
+      // 0.18 (test10 L1): JOYclub setzt beim Nachladen selbst „#infiniteScroll“ – der Zustand hängt darum an einem Merker der
+      //  Sitzung: gesetzt beim Laden mit der Marke, gelöscht beim Laden der Mitgliedersuche ohne Hash (JOYclubs „Mitglieder“).
+      //  Andere Hashes (#infiniteScroll, Zurück aus einem Profil) behalten ihn.
+      const QU_SS = 'sc_qu_seite';
+      try {
+        if (/^\/member(\/|$)/.test(location.pathname)) {
+          if (location.hash === QU_MARKE) sessionStorage.setItem(QU_SS, '1');
+          else if (!location.hash) sessionStorage.removeItem(QU_SS);
+        }
+      } catch (e) { /* ohne Merker nur über die Marke */ }
+      const quMerker = () => { try { return sessionStorage.getItem(QU_SS) === '1'; } catch (e) { return false; } };
+      const quSeite = () => /^\/member(\/|$)/.test(location.pathname) && (location.hash === QU_MARKE || quMerker());
       const quUrl = (u) => {
         try {
           const x = new URL(String(u), location.href);
@@ -6105,7 +6116,22 @@ const __scGM = (() => {
         }).filter(Boolean);
       }
       // 0.16: eine Karte (<j-member-card> in host) im gemeinsamen Aufbau zeichnen; farb = SC.Karte.farben(…) oder null
-      function karteZeichnen(host, card, farb, gestrichelt, w = { moppel: 0, fick: '' }, titel = '') {
+      // 0.18 (test10 L2, Grundsatz „Geschlechtswort durch die Stufe ersetzt“): wort = Stufenbezeichnung bei sichtbarer
+      //  Einstufung – ersetzt JOYclubs Geschlechtssymbol in der Infozeile („Fotze · 45 Jahre“); leer stellt es wieder her
+      const stufenWort = (st) => (!st || st.none || !st.group || !CONFIG.GROUPS[st.group] || !CONFIG.GROUPS[st.group].visual || !st.j || !st.j.stage ? '' : CONFIG.GROUPS[st.group].names.one[st.j.stage - 1] || '');
+      function karteWort(card, wort) {
+        const sr = card && card.shadowRoot;
+        const info = sr && sr.querySelector('.j-member-card__user-info');
+        if (!info) return;
+        const ic = info.querySelector('j-gender-icon');
+        let sp = info.querySelector(':scope > .sc-wort-joy');
+        if (!wort) { if (sp) sp.remove(); if (ic) ic.style.display = ''; return; }
+        if (!sp) { sp = document.createElement('span'); sp.className = 'sc-wort-joy'; sp.style.cssText = 'margin-right:6px;white-space:nowrap'; info.prepend(sp); }
+        if (sp.textContent !== wort + ' ·') sp.textContent = wort + ' ·';
+        if (ic) ic.style.display = 'none';
+      }
+      function karteZeichnen(host, card, farb, gestrichelt, w = { moppel: 0, fick: '' }, titel = '', wort = '') {
+        karteWort(card, wort);
         // 0.17 (Grundsatz 12.12.): Aufbau über den Kern; JOYclub-Karte: Alter-Element selbst als Pille, Pillen oben rechts
         const sr = card && card.shadowRoot;
         const jc = sr && sr.querySelector('.j-card');
@@ -12489,6 +12515,7 @@ const __scGM = (() => {
       function quMoppelVon(uid) {
         try { const ich = SC.FL.ichFuer('joyclub'); const id = SC.FL.kontoId('joyclub', uid); return (ich && ((SC.F3.view().ich[ich] || {}).moppel || {})[id]) || null; } catch (e) { return null; }
       }
+      const quSort = () => { try { return sessionStorage.getItem('sc_qu_sort') || 'suche'; } catch (e) { return 'suche'; } };
       function quKopf() {
         if (!quSeite()) { document.getElementById('sc-qu-kopf')?.remove(); return; }
         const lb = (((SC.Regeln.load().moppel || {}).labels || [])[5] || 'Quallen') + '-Liste';
@@ -12501,7 +12528,17 @@ const __scGM = (() => {
         k.textContent = lb;
         const sub = document.createElement('div'); sub.style.cssText = 'font:400 13px/1.4 system-ui,sans-serif;opacity:.7;margin-top:2px';
         sub.textContent = 'Mitgliedersuche mit Figur „eher etwas mehr“ · ohne Profile, die nach der Vermessung keine Moppel sind';
-        k.append(sub);
+        // 0.18 (test10 L3): Sortierung als Pillen wie auf Poppens Quallen-Seite – umgestellt werden die geladenen Karten
+        //  (Reihenfolge der Suche, BMI aus den Vermessungen, A–Z); aktive Pille in JOYclubs Rot
+        const sz = document.createElement('div'); sz.id = 'sc-qu-sort'; sz.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:8px';
+        const malen = () => sz.replaceChildren(...[['suche', 'Suche'], ['bmi', 'BMI'], ['az', 'A–Z']].map(([v, t]) => {
+          const b = document.createElement('button'); b.type = 'button'; b.textContent = t;
+          const an = quSort() === v;
+          b.style.cssText = `font:600 13px system-ui,sans-serif;border-radius:999px;padding:6px 12px;cursor:pointer;border:1.5px solid ${an ? '#c71b1b' : 'currentColor'};background:${an ? '#c71b1b' : 'transparent'};color:${an ? '#fff' : 'inherit'};opacity:${an ? 1 : 0.85}`;
+          b.addEventListener('click', () => { try { sessionStorage.setItem('sc_qu_sort', v); } catch (e) { /* egal */ } malen(); for (const c of readCards()) c.a.__jafSig = ''; decorateMemberCards(); });
+          return b; }));
+        malen();
+        k.append(sub, sz);
         liste.parentElement.insertBefore(k, liste);
       }
       function decorateMemberCards() {
@@ -12511,6 +12548,7 @@ const __scGM = (() => {
         if (!cards.length) return;
         const ctx = { white: whiteList(), acc: getAccounts(), blocked: blockedIdMap() };
         const qu = quSeite();
+        const azRang = qu && quSort() === 'az' ? new Map(cards.slice().sort((x, y) => (x.name || '').localeCompare(y.name || '', 'de', { sensitivity: 'base' })).map((c, i) => [c.a, i])) : null;
         for (const c of cards) {
           const g = Object.assign({ id: idOf(c.path) }, c);
           {   // Quallen-Seite: vermessen und keine Moppel-Stufe → ganze Rasterzelle ausblenden; sonst wieder zeigen
@@ -12519,6 +12557,11 @@ const __scGM = (() => {
             const weg = !!(m && !(m.s >= 1));
             // per Attribut und eigener Regel (das Ausblenden des Kerns setzt display der Zellen selbst zurück)
             if (weg) zelle.setAttribute('data-sc-qu-weg', '1'); else zelle.removeAttribute('data-sc-qu-weg');
+            // Sortierung der geladenen Karten über „order“ im Raster (Reihenfolge der Suche = keine Angabe)
+            const so = qu ? quSort() : 'suche';
+            if (so === 'bmi') zelle.style.order = String(-Math.round(((m && m.bmi) || 0) * 10));
+            else if (so === 'az') zelle.style.order = String(azRang ? azRang.get(c.a) || 0 : 0);
+            else zelle.style.order = '';
             if (qu && !document.getElementById('sc-qu-stil')) { const st = document.createElement('style'); st.id = 'sc-qu-stil'; st.textContent = '[data-sc-qu-weg="1"]{display:none!important}'; (document.head || document.documentElement).append(st); }
           }
           const st = guestStyle(g, ctx, 'Suche');
@@ -12534,7 +12577,7 @@ const __scGM = (() => {
             a.style.outline = '';
             if (getComputedStyle(a).display === 'inline') a.style.display = 'block';
             karteZeichnen(a, c.card, st.none ? null : SC.Karte.farben((st.group && CONFIG.GROUPS[st.group] && CONFIG.GROUPS[st.group].visual ? st.j.stage : 0) || 0, { weiss: st.color === COLORS.white, rot: st.color === COLORS.red || !!blk }), st.dashed, w,
-              [st.color === COLORS.red ? st.txt : '', blk ? 'ignoriert' : ''].filter(Boolean).join(' · '));
+              [st.color === COLORS.red ? st.txt : '', blk ? 'ignoriert' : ''].filter(Boolean).join(' · '), stufenWort(st));
             const x = a.querySelector('.jaf-x');
             const wantX = blk && showX(st);
             if (wantX && !x) { if (getComputedStyle(a).position === 'static') a.style.position = 'relative'; a.insertAdjacentHTML('beforeend', `<div class="jaf-x" style="position:absolute;inset:0;z-index:4;pointer-events:none">${X_SVG}</div>`); }
@@ -13471,7 +13514,7 @@ const __scGM = (() => {
             cell.querySelector(':scope > .jaf-badge')?.remove();
             host.style.outline = '';
             karteZeichnen(cell, host, st.none ? null : SC.Karte.farben((st.group && CONFIG.GROUPS[st.group] && CONFIG.GROUPS[st.group].visual ? st.j.stage : 0) || 0, { weiss: st.color === COLORS.white, rot: st.color === COLORS.red || !!blk }), st.dashed, w,
-              [st.color === COLORS.red ? st.txt : '', blk ? 'ignoriert' : ''].filter(Boolean).join(' · '));
+              [st.color === COLORS.red ? st.txt : '', blk ? 'ignoriert' : ''].filter(Boolean).join(' · '), stufenWort(st));
             const x = cell.querySelector(':scope > .jaf-x');
             const wantX = blk && showX(st);
             if (wantX && !x) cell.insertAdjacentHTML('beforeend', `<div class="jaf-x" style="position:absolute;inset:0;z-index:4;pointer-events:none">${X_SVG}</div>`);
