@@ -17,6 +17,7 @@ Drift = Abweichung zwischen den früher getrennten Skripten; Maßstab sind die G
 | Grenzen altern mit mir | SC.Regeln.altern | 14650 | 19845 | |
 | Warteliste, Hintergrundblockieren | SC.Warteliste, **0.18 Schritt 4:** SC.Blockieren.lauf | Speicher, Sperren je Eintrag | Speicher, Sperren je Eintrag | **Drift behoben:** JOYclub warf fehlgeschlagene Einträge sofort weg und kannte keine Fehlerpause; jetzt wie Poppen drei Versuche und 5 Minuten Pause nach 5 Fehlern |
 | Ignorierliste: Abgleich, Limit, Verdrängung | – | 6463, 11598, 12658 | Schnittstellen der Blockierliste (20010) | JOYclub-Limit 1000 als Fähigkeit |
+| Sichtung der Treffer (alle Quellen) | **0.18 Schritt 8:** SC.Blockieren.sichten | autoQueue | judge | Zähler wie Poppen; JOYclub zählt jetzt auch Unklare/Whitelist/schon Gesperrte |
 | Scans: Interaktionen | SC.Scans | „Mögen mich“ 12961, 10894 | Likes/Sticker/Nachrichten/Feed (20264–20405) | |
 | Scans: Besucher | SC.Scans | 12961 | 20405 | |
 | Scans: Party/Event | – | Event-Seite 7887, Hintergrund 10159 | Event-Knopf 29142 | Partys synchronisieren (9260) in den Kern |

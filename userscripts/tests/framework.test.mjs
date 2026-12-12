@@ -204,3 +204,18 @@ test('Partys synchronisieren im Kern: Optionen 1–4 wie bisher auf JOYclub', as
   assert.equal(r.o3, 'bm6 reg5');
   assert.equal(r.o4, 'storno3 unbm2 unbm4 bm3 bm6 reg5');
 });
+
+test('Sichten im Kern: unklar, Whitelist, vormerken, schon gesperrt, einreihen, nur zählen', async () => {
+  const r = await page.evaluate(async () => {
+    const B = window.__SC.Blockieren;
+    const vm = [], q = [];
+    const liste = [{ id: 'u', c: { unclear: true } }, { id: 'w', c: { white: 'x' } }, { id: 'n', c: { near: true, vormerkbar: true } }, { id: 's', c: { ignore: true } }, { id: 'i', c: { ignore: true } }, { id: 'd', c: { ignore: true } }];
+    const o = { einstufen: (x) => x.c, vormerken: (x) => vm.push(x.id), schonGesperrt: (x) => x.id === 's', einreihen: (x) => { q.push(x.id); return x.id !== 'd'; } };
+    const a = await B.sichten(liste, o);
+    const b = await B.sichten(liste, Object.assign({}, o, { einreihenAn: false }));
+    return { a, b, vm, q };
+  });
+  assert.deepEqual([r.a.total, r.a.unclear, r.a.white, r.a.near, r.a.hits, r.a.known, r.a.queued, r.a.inQueue], [6, 1, 1, 1, 3, 1, 1, 1]);
+  assert.equal(r.b.notQueued, 2);
+  assert.deepEqual(r.vm, ['n', 'n']); assert.deepEqual(r.q, ['i', 'd']);
+});

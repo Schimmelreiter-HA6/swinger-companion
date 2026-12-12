@@ -3266,6 +3266,26 @@ const __scGM = (() => {
       all.sort((a, b) => b.r - a.r || a.k - b.k || (b.past - a.past) || (a.past && b.past ? gs(a).localeCompare(gs(b)) : 0) || a.tage - b.tage || (a.ts || 0) - (b.ts || 0));
       return all[0];
     }
+    // 0.18 (Framework, Schritt 8): Treffer einer Quelle sichten – für alle Scans gleich: einstufen, Whitelist und Unklare
+    //  zählen, knapp Darunterliegende vormerken, schon Gesperrte zählen, Rest auf die Warteliste (oder nur zählen).
+    //  o = { einstufen(x) → { white, unclear, near, vormerkbar, ignore }, schonGesperrt(x), vormerken(x), einreihen(x) → bool (neu),
+    //        einreihenAn (false = nur zählen, z. B. Events) }
+    async function sichten(liste, o) {
+      const res = { total: 0, hits: 0, white: 0, near: 0, unclear: 0, queued: 0, known: 0, inQueue: 0, notQueued: 0 };
+      for (const x of liste || []) {
+        res.total++;
+        const c = (await o.einstufen(x)) || {};
+        if (c.unclear) { res.unclear++; continue; }
+        if (c.white) { res.white++; continue; }
+        if (c.near) { res.near++; if (c.vormerkbar && o.vormerken) await o.vormerken(x, c); }
+        if (!c.ignore) continue;
+        res.hits++;
+        if (o.schonGesperrt && (await o.schonGesperrt(x, c))) { res.known++; continue; }
+        if (o.einreihenAn === false) { res.notQueued++; continue; }
+        if (await o.einreihen(x, c)) res.queued++; else res.inQueue++;
+      }
+      return res;
+    }
     async function lauf(o) {
       const st = { ok: 0, fail: 0, skip: 0, test: 0, n: 0, grund: '' };
       const erledigt = new Set();
@@ -3293,7 +3313,7 @@ const __scGM = (() => {
       }
       return st;
     }
-    return Object.freeze({ lauf, opfer });
+    return Object.freeze({ lauf, opfer, sichten });
   })();
 
   // Gehört die gemeinsame Ablage diesem Browser? Ja, wenn jede in den Textvorlagen eingetragene Eigentümer-Kennung
@@ -16751,11 +16771,21 @@ const __scGM = (() => {
       const Queue = SC.Warteliste(K_QUEUE, 'path', (c, source) => ({ path: c.path, url: c.url || location.origin + c.path, name: c.name || '', type: c.type || '', ages: c.ages || [], source, added: Date.now() }));
       const autoOn = (src) => { const s = SC.Regeln.load(); return s.on !== false && !!(s.auto || {})[AUTO_KEY[src] || '']; };
       // Treffer einer Liste auf die Warteliste (nur ohne laufenden Scan, nur oberstes Fenster)
-      function autoQueue(cards, src) {
+      // 0.18 (Framework): Sichtung im Kern (SC.Blockieren.sichten); Ergebnis: Anzahl neu auf der Warteliste
+      async function autoQueue(cards, src) {
         if (IN_FRAME || !cards || !cards.length || !autoOn(src)) return 0;
         const log_ = getLog(), ign = getIgnored(), white = whiteList();
-        const hits = cards.filter((c) => c.path && c.ages && c.ages.length && !isBlocked(c.path, log_, ign) && !isWhiteMember(c, white) && judge(c, src).active);
-        return Queue.add(hits, src);
+        const res = await SC.Blockieren.sichten(cards.filter((c) => c.path), {
+          einstufen: (c) => {
+            if (!c.ages || !c.ages.length) return { unclear: true };
+            if (isWhiteMember(c, white)) return { white: true };
+            const j = judge(c, src);
+            return { ignore: j.active, near: !!(j.e && j.e.near), vormerkbar: false };   // Vormerken macht updateWatch beim Lesen der Liste
+          },
+          schonGesperrt: (c) => isBlocked(c.path, log_, ign),
+          einreihen: (c) => Queue.add([c], src) > 0,
+        });
+        return res.queued;
       }
       let qBusy = false, qStop = false;
       async function queueRun(manual = false) {
@@ -16815,7 +16845,7 @@ const __scGM = (() => {
           const sig = src + '|' + cards.length + '|' + (cards[0] && cards[0].path);
           if (sig === autoSig) return;
           autoSig = sig;
-          if (autoQueue(cards, src)) setTimeout(() => queueRun(false), 3000);
+          autoQueue(cards, src).then((n) => { if (n) setTimeout(() => queueRun(false), 3000); }).catch(() => {});
         } catch (e) { /* nächstes Mal */ }
       }
       function queuePopup() {
@@ -20196,20 +20226,15 @@ const __scGM = (() => {
     // Treffer einer Quelle verarbeiten: einstufen, vormerken, ggf. auf die Warteliste
     // Ergebnis: { hits, white, near, unclear, queued }
     async function judge(list, src, { enqueue = true } = {}) {
-      const res = { total: 0, hits: 0, white: 0, near: 0, unclear: 0, queued: 0, known: 0, inQueue: 0, notQueued: 0 };
-      for (const x of list) {
-        res.total++;
-        const m = x.uid ? await Members.get(x.uid) : null;
-        const c = classify({ ...(m || {}), ...x }, src);
-        if (c.unclear) { res.unclear++; continue; }
-        if (c.white) { res.white++; continue; }
-        if (c.near && m) { res.near++; if (c.vormerkbar) await watchMark(m, true); }   // 0.18: Kern entscheidet
-        if (!c.ignore) continue;
-        res.hits++;
-        if (m && m.blk && !m.unblk) { res.known++; continue; }
-        if (!enqueue) { res.notQueued++; continue; }                 // z. B. Events: nur einfärben
-        if (await Queue.add(x, src)) res.queued++; else res.inQueue++;   // stand schon auf der Warteliste
-      }
+      // 0.18 (Framework): Sichtung im Kern (SC.Blockieren.sichten); hier nur, was Poppen ausmacht
+      const mm = new Map();
+      const res = await SC.Blockieren.sichten(list, {
+        einstufen: async (x) => { const m = x.uid ? await Members.get(x.uid) : null; mm.set(x, m); return classify({ ...(m || {}), ...x }, src); },
+        vormerken: async (x) => { const m = mm.get(x); if (m) await watchMark(m, true); },
+        schonGesperrt: (x) => { const m = mm.get(x); return !!(m && m.blk && !m.unblk); },
+        einreihenAn: enqueue,                                            // z. B. Events: nur einfärben
+        einreihen: (x) => Queue.add(x, src),                             // false: stand schon auf der Warteliste
+      });
       scanLiveAdd(res);
       return res;
     }
