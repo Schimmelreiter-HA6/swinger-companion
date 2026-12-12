@@ -488,6 +488,12 @@ const __scGM = (() => {
     // 0.18 (Framework): Whitelist-Grund für alle Plattformen. x = { nick, uid, …beliebige Felder für den Adapter }.
     //  Reihenfolge: Haushalt und eigene Whitelist (Kern) → Fickliste → automatische Gründe der Plattform (Adapter
     //  „whitelistAuto“: Freunde, Favoriten, Moderatoren, Mitarbeiter …). Ergebnis: Begründung oder ''.
+    // 0.18 (Framework, Schritt 3): Vormerkliste – vorgemerkt wird, wer knapp unter „Ignorieren ab“ liegt (Warnalter),
+    //  solange Vormerken an ist und die Gruppe überhaupt ignoriert wird; Einzelpersonen und Paare gleich (JOYclub
+    //  merkte bis 0.17 nur Einzelpersonen vor). Fällig wird ein Vorgemerkter, sobald sein Alter heute laut
+    //  Geburtszeitraum sicher über der Grenze liegt (SC.Geburt.alterHeute rechnet mit dem spätesten Geburtstag).
+    const vormerkbar = (e, s = load()) => !!(e && e.near && !e.unclear && s.watch !== false && s.groups[e.gk] && s.groups[e.gk].ignore);
+    const alterHeute = (geburt, heute = new Date()) => (geburt || []).map((p) => SC.Geburt.alterHeute(p, heute)).filter((a) => a != null);
     let _lk = { t: 0, s: null };   // kurzer Zwischenspeicher: Listen prüfen tausende Einträge hintereinander
     const loadKurz = () => { const t = Date.now(); if (!_lk.s || t - _lk.t > 1000) _lk = { t, s: load() }; return _lk.s; };
     function whitelistGrund(x, pf, s = loadKurz()) {
@@ -649,7 +655,7 @@ const __scGM = (() => {
       SC.gs('sc_umst_visuell', SC.now());
       return n;
     }
-    return { K, merge, altern, shift, umstellungVisuell, SRC_KEYS, LIM_KEYS, GROUP_KEYS, aufraeumen, einstufen, bezeichnungen, fuer, anbieterSetzen, aufWhitelist, whitelistGrund, haushalt, imHaushalt, WL_PF, wlPf, AGE_MIN, AGE_MAX, AGE_AUS, DEFAULTS, clone, same, flatten, getPath, setPath, load, save, patch, normalize, openTop, ignTop, isOn, setOn, ohneAn, K_AN, onChange };
+    return { K, merge, altern, shift, umstellungVisuell, SRC_KEYS, LIM_KEYS, GROUP_KEYS, aufraeumen, einstufen, bezeichnungen, fuer, anbieterSetzen, aufWhitelist, whitelistGrund, vormerkbar, alterHeute, haushalt, imHaushalt, WL_PF, wlPf, AGE_MIN, AGE_MAX, AGE_AUS, DEFAULTS, clone, same, flatten, getPath, setPath, load, save, patch, normalize, openTop, ignTop, isOn, setOn, ohneAn, K_AN, onChange };
   })();
 
   // =====================================================================
@@ -5949,7 +5955,7 @@ const __scGM = (() => {
       const joyRegelnCache = new WeakMap();
       function joyRegeln(cfg) {
         const G = cfg.GROUPS;
-        const sig = JSON.stringify([G, cfg.SHARED]);
+        const sig = JSON.stringify([G, cfg.SHARED, cfg.WARN]);
         const alt = joyRegelnCache.get(cfg);
         if (alt && alt.sig === sig) return alt.s;
         const basis = SC.Regeln.load();
@@ -5968,6 +5974,8 @@ const __scGM = (() => {
           return r;
         };
         const s = { ...basis, groups: { m: gruppe('m'), w: gruppe('f'), p: gruppe('p') }, expert: { ...(basis.expert || {}), sharedLimits: !!cfg.SHARED } };
+        // 0.18: Warnalter und Vormerken aus den JOYclub-Einstellungen (bei eigenen Einstellungen genau diese)
+        if (cfg.WARN) { s.warnYears = Math.max(0, Number(cfg.WARN.years) || 0); s.watch = cfg.WARN.watch !== false; }
         joyRegelnCache.set(cfg, { sig, s });
         return s;
       }
@@ -5988,6 +5996,7 @@ const __scGM = (() => {
         const k = g === 'p' ? (knownType(type.split('|')[0]) || type) : '';
         const paar = k === 'Männer-Paar' ? 'mm' : k === 'Frauen-Paar' ? 'ww' : null;
         const e = SC.Regeln.einstufen({ gk: GKEY[g], ages, g: g === 'p' && !paar ? ['w', 'm'] : null, paar, einzelWer: 'm' }, QKEY[srcKey(src, cfg)] || 'suche', joyRegeln(cfg));
+        out.e = e;   // 0.18: für die Vormerkliste (Kern)
         out.stage = e.stage || null;
         out.unclear = e.unclear;
         if (g === 'p' && !paar && ages.length < 2) { out.why = 'Paar mit nur einer Angabe'; return out; }   // ohne zweite Angabe keine Art
@@ -6962,11 +6971,9 @@ const __scGM = (() => {
         const acc = getAccounts();
         let changed = false;
         for (const c of cards) {
-          const g = groupOfType(c.type);
-          const single = g && g !== 'p' && !isCoupleType(c.type) && c.ages.length === 1;
-          // 0.8.0: Warnalter einstellbar (CONFIG.WARN.years Jahre vor „Ignorieren ab“), Vormerken abschaltbar
-          const thr = vals(g, source || 'Suche')[2], wy = Math.max(0, Number((CONFIG.WARN || {}).years) || 0);
-          const eligible = single && (CONFIG.WARN || {}).watch !== false && wy > 0 && thr !== Infinity && CONFIG.GROUPS[g].ignore && c.ages[0] < thr && c.ages[0] >= thr - wy && !white.includes(norm(c.name)) && !isBlocked(c.path, log_, ign);
+          // 0.18 (Framework): vormerkbar entscheidet der Kern (Einzelpersonen und Paare, Warnalter, Gruppe wird ignoriert)
+          const j = judge(c, source || 'Suche');
+          const eligible = !!j.e && SC.Regeln.vormerkbar(j.e, joyRegeln(CONFIG)) && !white.includes(norm(c.name)) && !isWhiteMember(c, white) && !isBlocked(c.path, log_, ign);
           if (eligible) {
             const persons = ((acc[c.path] || {}).persons) || c.ages.map((x) => birthRange(x));
             const prev = w[c.path];
@@ -6975,7 +6982,7 @@ const __scGM = (() => {
               source: betterSource(prev && prev.source, source || 'Suche') };
             if (online) rec.online = online;
             if (JSON.stringify(rec) !== JSON.stringify(prev)) { w[c.path] = rec; changed = true; if (!prev) memNote(c.path, 'watch', rec); }
-          } else if (w[c.path] && (isBlocked(c.path, log_, ign) || white.includes(norm(c.name)) || !single)) {
+          } else if (w[c.path] && (isBlocked(c.path, log_, ign) || white.includes(norm(c.name)) || !eligible)) {
             delete w[c.path]; changed = true;
           }
         }
@@ -6984,13 +6991,6 @@ const __scGM = (() => {
       function removeFromWatch(path) {
         const w = getWatch();
         if (w[path]) { delete w[path]; gmSet(K_WATCH, w); }
-      }
-      // Alter heute aus Geburtszeitraum: sicher älter als MAX_AGE, wenn selbst das späteste mögliche Geburtsdatum
-      // mindestens MAX_AGE+1 Jahre zurückliegt
-      function surelyOlderThan(r, limit, now = new Date()) {
-        if (!r || !r.hi) return false;
-        const [y, m, d] = r.hi.split('-').map(Number);
-        return now >= new Date(y + limit + 1, m - 1, d);
       }
       // Vorgemerkte, die die Grenze inzwischen überschritten haben
       function dueFromWatch() {
@@ -7004,12 +7004,11 @@ const __scGM = (() => {
           if (isBlocked(path, log_, ign) || isWhiteMember({ name: r.name, path }, white)) { removeFromWatch(path); continue; }
           const persons = ((acc[path] || {}).persons) || r.persons || [];
           if (!persons.length) continue;
-          const g = groupOfType(r.type);
-          if (!g || g === 'p' || !CONFIG.GROUPS[g].ignore) continue;
-          const t = vals(g, r.source || 'Suche')[2];
-          if (persons.some((pr) => surelyOlderThan(pr, t - 1))) {
+          // 0.18 (Framework): Alter heute aus dem Geburtszeitraum (sicher), Einstufung wie überall
+          const j = judge({ type: r.type || '', ages: SC.Regeln.alterHeute(persons) }, r.source || 'Suche');
+          if (j.active) {
             due.push({ path, url: r.url || location.origin + path, name: r.name, ages: r.ages || [], type: r.type || '', source: r.source || 'Suche', fromWatch: true,
-              kind: g === 'f' ? 'oma' : 'opa' });
+              kind: j.kind || (j.group === 'f' ? 'oma' : 'opa') });
           }
         }
         return due;
@@ -18642,7 +18641,7 @@ const __scGM = (() => {
             } },
         ],
       });
-      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ quallenListe, uiAvatarUrl, apiGuests, apiMyJoy, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, quallenListe, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings });   // nur für die Tests
+      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ quallenListe, uiAvatarUrl, apiGuests, apiMyJoy, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, quallenListe, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __jafMain, { once: true });
       else __jafMain();
@@ -19641,6 +19640,7 @@ const __scGM = (() => {
       if (!ages.length || !r.gk) return r;
       const e = R.einstufen({ gk: r.gk, ages, g: x.g, ruhr: Me.region() === 'ruhr' }, srcKeyOf(src), s);      // 0.10.0: Einstufung aus dem Kern
       r.stage = e.stage; r.near = e.near; r.sugar = e.sugar;
+      r.vormerkbar = R.vormerkbar(e, s);   // 0.18 (Framework)
       r.label = e.label;   // 0.17: Bezeichnung aus dem Kern
       r.ignore = e.ignore && !r.white;
       if (r.ignore) r.reason = r.sugar ? r.sugar : `über der Grenze (${e.per.map((p) => p.a).join('/')} ≥ ${e.per.map((p) => p.lim[2]).join('/')})`;
@@ -20084,7 +20084,7 @@ const __scGM = (() => {
         const c = classify({ ...(m || {}), ...x }, src);
         if (c.unclear) { res.unclear++; continue; }
         if (c.white) { res.white++; continue; }
-        if (c.near && m) { res.near++; await watchMark(m, true); }
+        if (c.near && m) { res.near++; if (c.vormerkbar) await watchMark(m, true); }   // 0.18: Kern entscheidet
         if (!c.ignore) continue;
         res.hits++;
         if (m && m.blk && !m.unblk) { res.known++; continue; }

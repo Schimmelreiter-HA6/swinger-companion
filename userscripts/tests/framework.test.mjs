@@ -103,3 +103,23 @@ test('Geburtszeiträume im Kern: Zeitraum, Eingrenzen, Widerspruch, Sternzeichen
   assert.deepEqual(r.falsch, { lo: '1985-12-21', hi: '1986-01-21', sign: 'Steinbock' });
   assert.equal(r.jahr, '1985/86'); assert.equal(r.alter, 40);
 });
+
+test('Vormerkliste im Kern: Warnalter, Gruppe ignoriert, JOYclub merkt auch Paare vor und nimmt sein Warnalter', async () => {
+  const r = await page.evaluate(() => {
+    const R = window.__SC.Regeln, J = window.__joy;
+    const s = R.merge(R.DEFAULTS, {});
+    s.groups.m.ignore = true; s.groups.m.src.global = [29, 48, 50]; s.expert.sharedLimits = true; s.warnYears = 2; s.watch = true;
+    const e49 = R.einstufen({ gk: 'm', ages: [49] }, 'suche', s), e47 = R.einstufen({ gk: 'm', ages: [47] }, 'suche', s);
+    const aus = JSON.parse(JSON.stringify(s)); aus.groups.m.ignore = false;
+    const cfg = J.cfgJetzt();
+    return {
+      v49: R.vormerkbar(e49, s), v47: R.vormerkbar(e47, s), aus: R.vormerkbar(R.einstufen({ gk: 'm', ages: [49] }, 'suche', aus), aus),
+      watchAus: R.vormerkbar(e49, Object.assign({}, s, { watch: false })),
+      joyWarn: R.fuer('joyclub').warnYears, cfgWarn: cfg.WARN.years,
+      heute: R.alterHeute([{ lo: '1975-06-01', hi: '1976-05-31' }], new Date(2026, 11, 12)),
+    };
+  });
+  assert.equal(r.v49, true); assert.equal(r.v47, false); assert.equal(r.aus, false); assert.equal(r.watchAus, false);
+  assert.equal(r.joyWarn, r.cfgWarn, 'JOYclub-Warnalter gilt');
+  assert.deepEqual(r.heute, [50]);
+});

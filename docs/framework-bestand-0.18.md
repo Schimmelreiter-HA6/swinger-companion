@@ -11,9 +11,9 @@ Drift = Abweichung zwischen den früher getrennten Skripten; Maßstab sind die G
 | Whitelist manuell | s.whitelist (Namen mit pf, Präfixe, Gruppen) | CONFIG.WHITELIST nach Begründung (`jaf_settings`) | Kern + Editor (23406) | **0.18 Schritt 1:** Speicher und Prüfung im Kern, Liste **je Plattform** (Nutzer 12.12.). Einträge ohne Plattform und Text-Präfixe = alte Poppen-Liste; vorher galten sie überall (Fehler). JOYclub-Liste mit Plattform joyclub übernommen |
 | Whitelist automatisch | Haushalt, Fickliste | Freunde/„persönlich bekannt“, Moderatoren, VIP/Party (5421, 11225) | Mitarbeiter, Freunde, Favoriten, Gruppen-Leitung, verwaltete Gruppen mit Schonfrist, Events (19503) | **0.18 Schritt 1:** `SC.Regeln.whitelistGrund` + Adapter `whitelistAuto` (JOYclub, Poppen) |
 | Gedächtnis aller Kandidaten | – | 5642 | Mitglieder-Gesamtliste (18948) | |
-| Geburtszeiträume, Sternzeichen | – | 6603, 6621 | 19576 | |
+| Geburtszeiträume, Sternzeichen | **0.18 Schritt 2:** SC.Geburt | Speicher `jaf_accounts` | Mitglieder-Datenbank | gleich gerechnet |
 | Typwechsel | – | 6664 | – | gehört in den Kern |
-| Vormerkliste (knapp unter Grenze) | – | 6852 | 19966 | |
+| Vormerkliste (knapp unter Grenze) | **0.18 Schritt 3:** `vormerkbar`, `alterHeute` | Speicher `jaf_watch` | Speicher KV `watch` | **Drift behoben:** JOYclub merkte nur Einzelpersonen vor und nahm das Warnalter nicht aus den eigenen Einstellungen; Poppen merkte auch vor, wenn die Gruppe gar nicht ignoriert wird |
 | Grenzen altern mit mir | SC.Regeln.altern | 14650 | 19845 | |
 | Warteliste, Hintergrundblockieren | SC.Warteliste | 7707, 16541 | 20111–20264 | |
 | Ignorierliste: Abgleich, Limit, Verdrängung | – | 6463, 11598, 12658 | Schnittstellen der Blockierliste (20010) | JOYclub-Limit 1000 als Fähigkeit |
