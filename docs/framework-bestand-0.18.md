@@ -21,7 +21,7 @@ Drift = Abweichung zwischen den früher getrennten Skripten; Maßstab sind die G
 | Scans: Besucher | SC.Scans | 12961 | 20405 | |
 | Scans: Party/Event | – | Event-Seite 7887, Hintergrund 10159 | Event-Knopf 29142 | Partys synchronisieren (9260) in den Kern |
 | Scans: Gruppen | – | Opa-Scan 7227 | 20523–20806 | |
-| Scans: Suche | – | 5709, 12077 | 20806 | |
+| Scans: Suche | **0.18 Schritt 6:** SC.Suche.schritte (xHamster, Poppen) | systematisch je Umkreis und Alter, 70+ als ein Schritt (JOYclub-Filter endet bei 70) | 20806 | JOYclub noch eigene Planung (Umkreise statt Länder) – Umstellung offen |
 | Moppel-Vermessung | (teils) | – | 24413–24734 | JOYclub: Figur-Zusatzwerte; Fähigkeit „Vermessen über Suchfilter“ |
 | Karten, Markierung | SC.Karte | Karten/Gäste | 21144, 21584 | schon großteils gemeinsam |
 | Fickliste | SC.FL | 15889 | 22692 | schon gemeinsam |
