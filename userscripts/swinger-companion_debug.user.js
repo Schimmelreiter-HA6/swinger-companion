@@ -21160,7 +21160,7 @@ const __scGM = (() => {
       const voll = G.get('suche_voll', {}) || {};
       const plaene = plan.map((p) => ({ p, sch: suchSchritte(p, voll[p.t]) }));
       // 0.18 (test1 H1): leerer Plan – sagen, warum nichts zu tun ist
-      if (!plaene.length) { ctx.phase && ctx.phase('Mitgliedersuche: keine Gruppe wird ignoriert – nichts zu tun'); return res; }
+      if (!plaene.length) { ctx.phase && ctx.phase('keine Gruppe wird ignoriert – nichts zu tun'); ctx.hinweis && ctx.hinweis('Mitgliedersuche: keine Gruppe wird ignoriert, nichts zu tun'); return res; }
       const steps = plaene.reduce((a, x) => a + x.sch.length, 0);
       let done = 0;
       try {
@@ -22640,7 +22640,7 @@ const __scGM = (() => {
         if (!s || !s.running) { Lock.release('scan'); this.running = false; return; }
         const total = { ...newRes(), ...(s.stats || {}) };
         const keys = s.keys || [];
-        const notes = s.notes || [], errors = s.errors || [];
+        const notes = s.notes || [], errors = s.errors || [], hinweise = s.hinweise || [];
         const beat = setInterval(() => { const x = this.live(); if (x && x.running) { x.ts = now(); x.tab = TAB_ID; G.set('scan_state', x); } }, 5000);
         let liveSig = '';
         const liveBeat = setInterval(() => {               // Zahlen laufen mit (etwa jede Sekunde)
@@ -22661,6 +22661,8 @@ const __scGM = (() => {
               step: (i, n, t) => this.patch({ cur: t || '', b2: n ? Math.min(100, Math.round(i / n * 100)) : (i % 50) * 2 }),
               outer: (i, n) => this.patch({ b1: Math.round(((si + (n ? i / n : 0)) / keys.length) * 100) }),
               error: (what, e) => { errors.push(`${what}: ${e.message}`); this.patch({ errors }); },
+              // 0.18 (test2 H1): Hinweis, der im fertigen Fenster stehen bleibt (z. B. warum nichts zu tun war)
+              hinweis: (t) => { if (!hinweise.includes(t)) hinweise.push(t); this.patch({ hinweise }); },
               notes,
             };
             scanLive = newRes();
@@ -22747,7 +22749,7 @@ const __scGM = (() => {
       let timer = null, lastDone = false;
       const render = () => {
         const s = Scan.live(); if (!s) { m.close(); return; }
-        $('phase').textContent = s.done ? (s.stopped ? 'Abgebrochen.' : 'Fertig.') + (s.statText ? ' ' + s.statText : '') : (s.phase || s.title || 'Scan …');
+        $('phase').textContent = s.done ? (s.stopped ? 'Abgebrochen' : 'Fertig') + ((s.hinweise || []).length ? ' – ' + s.hinweise.join('; ') : '') + '.' + (s.statText ? ' ' + s.statText : '') : (s.phase || s.title || 'Scan …');
         $('b1').style.width = (s.b1 || 0) + '%';
         $('b2').style.width = (s.b2 || 0) + '%';
         $('cur').textContent = s.cur || '';
@@ -23311,7 +23313,9 @@ const __scGM = (() => {
         const wl = draft.whitelist;
         // 0.18 (test1 F2): nur Poppen-Einträge (Whitelist je Plattform); Einzahl/Mehrzahl
         const wlN = wl.names.filter((x) => R.wlPf(x) === 'poppen'), wlP = wl.prefixes.filter((p) => typeof p === 'string' || R.wlPf(p) === 'poppen').map((p) => (typeof p === 'string' ? p : p.p));
-        const wlSum = `${wlN.slice(0, 6).map((x) => esc(x.n)).join(', ')}${wlN.length > 6 ? ' …' : ''}${wlP.length ? ` · Präfix ${wlP.map((p) => '„' + esc(p) + '“').join(', ')}` : ''} · ${wlN.length} ${wlN.length === 1 ? 'Eintrag' : 'Einträge'}${wl.groups.length ? `, ${wl.groups.length} ${wl.groups.length === 1 ? 'Gruppe' : 'Gruppen'}` : ''}`;
+        const wlSum = [wlN.length ? wlN.slice(0, 6).map((x) => esc(x.n)).join(', ') + (wlN.length > 6 ? ' …' : '') : '',
+          wlP.length ? `Präfix ${wlP.map((p) => '„' + esc(p) + '“').join(', ')}` : '',
+          `${wlN.length} ${wlN.length === 1 ? 'Eintrag' : 'Einträge'}${wl.groups.length ? `, ${wl.groups.length} ${wl.groups.length === 1 ? 'Gruppe' : 'Gruppen'}` : ''}`].filter(Boolean).join(' · ');
         const wb = document.createElement('button'); wb.type = 'button'; wb.className = 'vaf-btn'; wb.textContent = 'Whitelist bearbeiten';
         wb.addEventListener('click', () => editWhitelist(() => { rerender(); touch(); }));
         row(ca, lab('Whitelist', 'whitelist'), '', `<span>${wlSum}</span>`, wb);
