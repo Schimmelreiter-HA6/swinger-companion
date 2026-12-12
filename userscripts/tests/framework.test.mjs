@@ -273,3 +273,14 @@ test('Blättern im Kern: bis keine Folgeseite, Schleifenschutz, false = aufhöre
   assert.equal(r.stop.n, 0);
   assert.deepEqual(r.max.seiten, [1, 2]);
 });
+
+test('Grenzen altern im Kern: eine Rechnung für globale Regeln und JOYclubs eigene Grenzen', async () => {
+  const r = await page.evaluate(() => {
+    const R = window.__SC.Regeln;
+    return { beide: R.schiebe([50, 60, 70], 1, { visuell: true, ignorieren: true }), nurVis: R.schiebe([98, 99, 100], 1, { visuell: true }), ignAus: R.schiebe([40, 50, 100], 1, { ignorieren: true }), deckel: R.schiebe([97, 97, 99], 3, { visuell: true, ignorieren: true }) };
+  });
+  assert.deepEqual(r.beide, [51, 61, 71]);
+  assert.deepEqual(r.nurVis, [98, 99, 100], 'Stufe 1 höchstens 98, Stufe 2 höchstens 99');
+  assert.deepEqual(r.ignAus, [40, 50, 100], '„aus“ (100) bleibt aus');
+  assert.deepEqual(r.deckel, [98, 99, 100]);
+});

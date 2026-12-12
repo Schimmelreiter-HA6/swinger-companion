@@ -111,3 +111,5 @@ nächsten; Ende = ab „Kern: Debug-Version“.
     JOYclub Gästeliste (GraphQL). Kein Verhaltensunterschied gewollt; Schleifenschutz überall gleich.
 13. Weitere Listen auf SC.Quelle.blaettern: JOYclub Gruppenmitglieder (GroupMemberIds), Poppen Mitgliedersuche
     (user/search mit SearchGuard), Poppen Ignorierliste schrittweise (Schluss bei einer Seite ohne Neues).
+14. Grenzen altern mit mir: eine Rechnung im Kern (SC.Regeln.schiebe) für die globalen Regeln und JOYclubs eigene Grenzen;
+    Poppens tote Kopie (shiftLimits) entfernt.

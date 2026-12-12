@@ -593,18 +593,21 @@ const __scGM = (() => {
     // ---------- „Grenzen altern mit mir“ (global, genau einmal je neuem Lebensjahr) ----------
     // Jede Plattform meldet das eigene Alter, sobald sie es kennt; angehoben wird nur bei einem neuen Lebensjahr
     // gegenüber dem zuletzt global gemerkten. Entsperrt wird dadurch niemand (nur aktiv verschobene Grenzen geben frei).
+    // 0.18 (Framework): eine Grenzen-Zeile [Stufe 1, Stufe 2, Ignorieren ab] um diff Jahre verschieben – gemeinsam für die
+    //  globalen Regeln und JOYclubs eigene Grenzen. Stufe 1 bis 98, Stufe 2 bis 99 (mindestens Stufe 1 + 1); „Ignorieren ab“
+    //  darf auf 100 = aus wandern
+    function schiebe(v, diff, { visuell = false, ignorieren = false } = {}) {
+      if (!Array.isArray(v)) return v;
+      if (visuell) { v[0] = Math.min(AGE_MAX - 1, v[0] + diff); v[1] = Math.min(AGE_MAX, Math.max(v[0] + 1, v[1] + diff)); }
+      if (ignorieren && v[2] < AGE_AUS) v[2] = Math.min(AGE_AUS, v[2] + diff);
+      return v;
+    }
     function shift(s, diff) {
       const out = [];
       for (const gk of GROUP_KEYS) {
         const g = s.groups[gk];
         if (!g || (!g.ageVisual && !g.ageIgnore)) continue;
-        for (const key of ['src', 'srcW', 'srcM']) for (const k of LIM_KEYS) {
-          const v = g[key] && g[key][k];
-          if (!Array.isArray(v)) continue;
-          // 0.8.33: wie JOYclub – Stufe 1 bis 98, Stufe 2 bis 99 (mindestens Stufe 1 + 1); „Ignorieren ab“ darf auf 100 = aus wandern
-          if (g.ageVisual) { v[0] = Math.min(AGE_MAX - 1, v[0] + diff); v[1] = Math.min(AGE_MAX, Math.max(v[0] + 1, v[1] + diff)); }
-          if (g.ageIgnore && v[2] < AGE_AUS) v[2] = Math.min(AGE_AUS, v[2] + diff);
-        }
+        for (const key of ['src', 'srcW', 'srcM']) for (const k of LIM_KEYS) schiebe(g[key] && g[key][k], diff, { visuell: !!g.ageVisual, ignorieren: !!g.ageIgnore });
         out.push(gk);
       }
       return out;
@@ -655,7 +658,7 @@ const __scGM = (() => {
       SC.gs('sc_umst_visuell', SC.now());
       return n;
     }
-    return { K, merge, altern, shift, umstellungVisuell, SRC_KEYS, LIM_KEYS, GROUP_KEYS, aufraeumen, einstufen, bezeichnungen, fuer, anbieterSetzen, aufWhitelist, whitelistGrund, vormerkbar, alterHeute, haushalt, imHaushalt, WL_PF, wlPf, AGE_MIN, AGE_MAX, AGE_AUS, DEFAULTS, clone, same, flatten, getPath, setPath, load, save, patch, normalize, openTop, ignTop, isOn, setOn, ohneAn, K_AN, onChange };
+    return { K, merge, altern, shift, schiebe, umstellungVisuell, SRC_KEYS, LIM_KEYS, GROUP_KEYS, aufraeumen, einstufen, bezeichnungen, fuer, anbieterSetzen, aufWhitelist, whitelistGrund, vormerkbar, alterHeute, haushalt, imHaushalt, WL_PF, wlPf, AGE_MIN, AGE_MAX, AGE_AUS, DEFAULTS, clone, same, flatten, getPath, setPath, load, save, patch, normalize, openTop, ignTop, isOn, setOn, ohneAn, K_AN, onChange };
   })();
 
   // =====================================================================
@@ -15162,11 +15165,7 @@ const __scGM = (() => {
           if (!x.ageVisual && !x.ageIgnore) continue;
           for (const q of Object.keys(x.src)) {
             const v = x.src[q];
-            for (const arr of g === 'p' ? [v.f, v.m] : [v]) {
-              if (!Array.isArray(arr)) continue;
-              if (x.ageVisual) { arr[0] = Math.min(98, arr[0] + diff); arr[1] = Math.min(99, Math.max(arr[0] + 1, arr[1] + diff)); }
-              if (x.ageIgnore && arr[2] < 100) arr[2] = Math.min(100, arr[2] + diff);
-            }
+            for (const arr of g === 'p' ? [v.f, v.m] : [v]) SC.Regeln.schiebe(arr, diff, { visuell: !!x.ageVisual, ignorieren: !!x.ageIgnore });   // 0.18: gemeinsame Rechnung
           }
           if (x.ageIgnore) x.agedIgn = (x.agedIgn || 0) + diff;
           names.push(GROUP_LABELS[g]);
@@ -20359,24 +20358,7 @@ const __scGM = (() => {
       if (bd && bd.d) return ageToday({ hi: bd.d });
       return me.age && me.age[0] > 0 ? me.age[0] : null;
     }
-    // Hebt bei jedem neuen eigenen Lebensjahr die Grenzen der Gruppen mit Schalter „… altern mit mir“ um die Differenz an.
-    // Entsperrt wird dadurch niemand (siehe projection: nur aktiv verschobene Grenzen geben frei).
-    function shiftLimits(s, diff) {
-      const out = [];
-      for (const gk of GROUP_KEYS) {
-        const g = s.groups[gk];
-        if (!g || (!g.ageVisual && !g.ageIgnore)) continue;
-        for (const key of ['src', 'srcW', 'srcM']) for (const k of LIM_KEYS) {
-          const v = g[key] && g[key][k];
-          if (!Array.isArray(v)) continue;
-          // 0.8.33: gleiche Regel wie im Kern (SC.Regeln.shift)
-          if (g.ageVisual) { v[0] = Math.min(AGE_MAX - 1, v[0] + diff); v[1] = Math.min(AGE_MAX, Math.max(v[0] + 1, v[1] + diff)); }
-          if (g.ageIgnore && v[2] < R.AGE_AUS) v[2] = Math.min(R.AGE_AUS, v[2] + diff);
-        }
-        out.push(GROUP_NAMES[gk] || gk);
-      }
-      return out;
-    }
+    // 0.18: das Verschieben der Grenzen („… altern mit mir“) rechnet nur noch der Kern (SC.Regeln.shift/schiebe)
     async function ageWithMe() {
       const a = await myAgeNow();
       if (!a) return;
@@ -30130,7 +30112,7 @@ const __scGM = (() => {
         ],
       });
       if (typeof W.__scPopTest === 'function') W.__scPopTest({ suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien });   // nur für die Tests
-      if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
+      if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits: R.shift, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
       log(`Version ${VERSION} bereit.`);
     }
     if (/^\/view\/announcement\/page\/1236\b/.test(location.pathname) && W.top === W) { try { skipRegie(); } catch {} }
