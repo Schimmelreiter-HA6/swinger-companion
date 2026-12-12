@@ -3194,17 +3194,21 @@ const __scGM = (() => {
   //  vollständig gewesen, sucht der Scan Jahr für Jahr – sonst genügen Zehnerspannen (90–99, 80–89, …; Poppen).
   //  Jahre unterhalb des schon vollständig durchsuchten Bereichs (Grenze gesenkt) wieder einzeln. Kennt die
   //  Plattform Länder (suche.schritte enthält 'land'), wird jedes Land einzeln gesucht.
-  //  p = { from }, o = { voll (unterstes schon vollständig durchsuchtes Alter), zeigtIgnorierte, laender: [] }
-  //  Ergebnis: [{ von, bis, land }]
+  //  p = { from }, o = { voll (unterstes schon vollständig durchsuchtes Alter), zeigtIgnorierte, laender: [] bzw. orte: []
+  //  (Länder, Umkreise …; je Alter jeder Ort einzeln), altersfilterBis (JOYclub: der Altersfilter endet bei 70 → „70+“
+  //  als ein Schritt; das genaue Alter prüft die Einstufung) }
+  //  Ergebnis: [{ von, bis, land }] – land ist der Ort (Ländercode oder Umkreis-Eintrag)
   SC.Suche = (() => {
     const OBEN = 99;
     function schritte(p, o = {}) {
       const spannen = [];
       const bis = o.zeigtIgnorierte ? null : o.voll;
-      const einzeln = bis == null ? OBEN : Math.min(OBEN, bis - 1);
-      if (bis != null) for (let hi = OBEN; hi >= Math.max(p.from, bis); hi = Math.floor((hi - 10) / 10) * 10 + 9) spannen.push([Math.max(p.from, bis, Math.floor(hi / 10) * 10), hi]);
-      for (let a = einzeln; a >= p.from; a--) spannen.push([a, a]);
-      const laender = o.laender && o.laender.length ? o.laender : [''];
+      const deckel = o.altersfilterBis && o.altersfilterBis < OBEN ? o.altersfilterBis : null;
+      let start = OBEN;
+      if (deckel != null) { spannen.push([Math.max(deckel, p.from), OBEN]); start = deckel - 1; }
+      if (bis != null) for (let hi = start; hi >= Math.max(p.from, bis); hi = Math.floor((hi - 10) / 10) * 10 + 9) spannen.push([Math.max(p.from, bis, Math.floor(hi / 10) * 10), hi]);
+      for (let a = Math.min(start, bis == null ? OBEN : bis - 1); a >= p.from; a--) spannen.push([a, a]);
+      const laender = (o.orte && o.orte.length) ? o.orte : (o.laender && o.laender.length ? o.laender : ['']);
       const out = [];
       for (const [von, b] of spannen) for (const land of laender) out.push({ von, bis: b, land });
       return out;
@@ -12266,7 +12270,7 @@ const __scGM = (() => {
       const K_MS_SET = 'jaf_ms_settings';       // gemerkte Einstellungen der systematischen Suche
       const K_MS_FAIL = 'jaf_ms_failures';      // [{ ts, search, name, url, msg }]
       const K_MS_SINGLE = 'jaf_ms_single_age_couples'; // { path: { name, url, ages, ts, search } }
-      const K_MS_RESUME = 'jaf_ms_resume';      // unterbrochene systematische Suche: { opt, ai, ageIdx, nAreas, city, age, ts }
+      const K_MS_RESUME = 'jaf_ms_resume';      // unterbrochene systematische Suche: { v: 2, opt, si, n, ai, nAreas, city, age, ts } (0.18: Schritt der gemeinsamen Planung)
       const MS_TYPES = [['f', 'Frauen', 'frau'], ['m', 'Männer', 'mann'], ['p', 'Paare', 'paar'], ['nb', 'Non-binary', 'nonbinary']];
       const msAreaGroups = () => Object.entries(CONFIG.AREAS || {}).filter(([, l]) => l.length);
       function msSettings() {
@@ -12566,8 +12570,9 @@ const __scGM = (() => {
           { label: 'Mit aktuellen Sucheinstellungen filtern', fn: () => msRun({ mode: 'current' }) },
           { label: 'Systematische Suche starten', fn: () => { closeBgPopup(); msSetup(); } },
         ];
-        if (res && res.opt) btns.push({ label: `Systematische Suche fortsetzen (Umkreis ${res.ai + 1}/${res.nAreas} ${res.city}, Alter ${res.age >= 70 ? '70+' : res.age})`,
-          fn: () => msRun(Object.assign({}, res.opt, { mode: 'system', startAi: res.ai, startAgeIdx: res.ageIdx })) });
+        // 0.18: Fortsetzen nur für Läufe mit der gemeinsamen Planung (v: 2); ältere beginnen neu
+        if (res && res.opt && res.v === 2) btns.push({ label: `Systematische Suche fortsetzen (Alter ${res.age >= 70 ? '70+' : res.age}, Umkreis ${res.ai + 1}/${res.nAreas} ${res.city})`,
+          fn: () => msRun(Object.assign({}, res.opt, { mode: 'system', startSi: res.si })) });
         btns.push({ label: 'Abbrechen', fn: closeBgPopup, focus: true });
         bgButtons(btns);
       }
@@ -12767,24 +12772,26 @@ const __scGM = (() => {
           } else {
             const groups = msAreaGroups().filter(([n]) => opt.lands.includes(n));
             const areas = groups.flatMap(([land, list]) => list.map((a) => ({ a, land })));
-            // Schwellen über 70: JOYclub kennt nur „70+“ → diese Klasse durchsuchen, das genaue Alter prüft die Einordnung
-            const ages = []; for (let x = Math.min(70, opt.max); x >= Math.min(70, opt.min); x--) ages.push(x);
-            const w = (age) => (age >= 70 ? 10 : 1);
-            const wSum = ages.reduce((s2, x) => s2 + w(x), 0);
+            // 0.18 (Framework): Planung im Kern (SC.Suche.schritte). JOYclub zeigt Ignorierte und sein Altersfilter endet bei
+            //  70 („70+“ als ein Schritt, das genaue Alter prüft die Einstufung); jeder der Umkreise (Städte, die zusammen ganz
+            //  Deutschland abdecken) einzeln. Reihenfolge wie überall: von alt nach jung, je Alter alle Umkreise.
+            const oben = Math.min(70, opt.max);
+            const schritte = SC.Suche.schritte({ from: Math.min(70, opt.min) }, { zeigtIgnorierte: true, orte: areas, altersfilterBis: 70 }).filter((x) => x.von <= oben);
+            const w = (x) => (x.bis > x.von ? 10 : 1);
+            const wSum = schritte.reduce((s2, x) => s2 + w(x), 0);
             const optSave = { types: opt.types, min: opt.min, max: opt.max, lands: opt.lands };
-            for (let ai = opt.startAi || 0; ai < areas.length && !bgScan.stop; ai++) {
-              const { a, land } = areas[ai];
-              let wDone = 0;
-              for (let gi = 0; gi < ages.length; gi++) {
-                const age = ages[gi];
-                if (ai === opt.startAi && gi < (opt.startAgeIdx || 0)) { wDone += w(age); continue; } // beim Fortsetzen überspringen
-                if (bgScan.stop) break;
-                gmSet(K_MS_RESUME, { opt: optSave, ai, ageIdx: gi, nAreas: areas.length, city: a[0], age, ts: Date.now() });
-                const url = msUrl(a, opt.types, age);
-                const ageLbl = age >= 70 ? '70+' : String(age);
-                const head = `Alter ${ageLbl} · Umkreis ${ai + 1}/${areas.length}: ${a[0]} (${land})`;
-                const base = (ai + wDone / wSum) / areas.length, span = w(age) / wSum / areas.length;
-                const maxRuns = age >= 70 ? 200 : 20;
+            let wDone = 0;
+            for (let si = 0; si < schritte.length && !bgScan.stop; si++) {
+              const x = schritte[si], { a, land } = x.land, age = x.von;
+              if (si < (opt.startSi || 0)) { wDone += w(x); continue; }   // beim Fortsetzen überspringen
+              const ai = areas.indexOf(x.land);
+              gmSet(K_MS_RESUME, { v: 2, opt: optSave, si, n: schritte.length, ai, nAreas: areas.length, city: a[0], age, ts: Date.now() });
+              const url = msUrl(a, opt.types, age);
+              const ageLbl = x.bis > x.von ? '70+' : String(age);
+              const head = `Alter ${ageLbl} · Umkreis ${ai + 1}/${areas.length}: ${a[0]} (${land})`;
+              const base = wDone / wSum, span = w(x) / wSum;
+              {
+                const maxRuns = x.bis > x.von ? 200 : 20;
                 const seen = new Set();
                 let runs = 0;
                 while (runs < maxRuns && !bgScan.stop) {
@@ -12804,7 +12811,7 @@ const __scGM = (() => {
                   await sleep(rand(1500, 3000));
                 }
                 st.searches++;
-                wDone += w(age);
+                wDone += w(x);
                 bgUi(null, null, base + span, stats());
               }
             }

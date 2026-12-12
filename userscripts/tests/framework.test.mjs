@@ -185,3 +185,8 @@ test('Suchplanung im Kern: zeigt Ignorierte → Jahr für Jahr je Land; sonst na
   assert.deepEqual(r.pop, ['90-99', '80-89', '70-79', '60-69', '50-59']);
   assert.deepEqual(r.erst, ['99-99', '98-98']);
 });
+
+test('Suchplanung JOYclub: 70+ als ein Schritt, dann Jahr für Jahr, je Alter jeder Umkreis', async () => {
+  const r = await page.evaluate(() => window.__SC.Suche.schritte({ from: 68 }, { zeigtIgnorierte: true, orte: ['A', 'B'], altersfilterBis: 70 }).map((x) => `${x.von}-${x.bis}${x.land}`));
+  assert.deepEqual(r, ['70-99A', '70-99B', '69-69A', '69-69B', '68-68A', '68-68B']);
+});
