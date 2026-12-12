@@ -284,3 +284,12 @@ test('Grenzen altern im Kern: eine Rechnung für globale Regeln und JOYclubs eig
   assert.deepEqual(r.ignAus, [40, 50, 100], '„aus“ (100) bleibt aus');
   assert.deepEqual(r.deckel, [98, 99, 100]);
 });
+
+test('Typwechsel im Kern: nur Skript-Sperren, entsperren wenn die Regel nicht mehr trifft, Notiz bei anderer Bezeichnung', async () => {
+  const r = await page.evaluate(() => {
+    const B = window.__SC.Blockieren;
+    return [B.typwechsel({ vomSkript: false, trifft: false }), B.typwechsel({ vomSkript: true, trifft: false }), B.typwechsel({ vomSkript: true, trifft: true, wortAlt: 'Opa', wortNeu: 'Geronto-Paar' }),
+      B.typwechsel({ vomSkript: true, trifft: true, wortAlt: 'Opa', wortNeu: 'Opa' }), B.typwechselText('Mann', 'Paar')];
+  });
+  assert.deepEqual(r, ['nichts', 'entsperren', 'notiz', 'nichts', 'Typ geändert: Mann → Paar']);
+});

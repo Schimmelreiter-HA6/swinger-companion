@@ -113,3 +113,5 @@ nächsten; Ende = ab „Kern: Debug-Version“.
     (user/search mit SearchGuard), Poppen Ignorierliste schrittweise (Schluss bei einer Seite ohne Neues).
 14. Grenzen altern mit mir: eine Rechnung im Kern (SC.Regeln.schiebe) für die globalen Regeln und JOYclubs eigene Grenzen;
     Poppens tote Kopie (shiftLimits) entfernt.
+15. Typwechsel: Entscheidung im Kern (SC.Blockieren.typwechsel, ein Wortlaut „Typ geändert: A → B“). Drift behoben: Poppen
+    passte die Notiz bei geänderter Bezeichnung nicht an (JOYclub schon); Poppens Fickliste-Vermerk hatte ein eigenes Format.
