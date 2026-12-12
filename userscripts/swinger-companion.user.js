@@ -21144,6 +21144,8 @@ const __scGM = (() => {
       //  durchsuchten Bereichs (Grenze gesenkt) werden wieder einzeln gesucht.
       const voll = G.get('suche_voll', {}) || {};
       const plaene = plan.map((p) => ({ p, sch: suchSchritte(p, voll[p.t]) }));
+      // 0.18 (test1 H1): leerer Plan – sagen, warum nichts zu tun ist
+      if (!plaene.length) { ctx.phase && ctx.phase('Mitgliedersuche: keine Gruppe wird ignoriert – nichts zu tun'); return res; }
       const steps = plaene.reduce((a, x) => a + x.sch.length, 0);
       let done = 0;
       try {
@@ -22738,6 +22740,8 @@ const __scGM = (() => {
         if (s.done && !lastDone) {
           lastDone = true;
           clearInterval(timer);
+          // 0.18 (test1 H1): Titel nach dem Ende umstellen
+          { const h = m.body.parentElement && m.body.parentElement.querySelector('h2'); if (h) h.textContent = SC.pfPlus('poppen') + (s.stopped ? '-Scan abgebrochen' : '-Scan fertig'); }
           const ex = $('extra');
           ex.innerHTML = (s.errors && s.errors.length ? `<div class="vaf-err">${s.errors.map(esc).join('<br>')}</div>` : '') +
             (s.notes && s.notes.length ? `<h3>Gruppen-Whitelist</h3><div class="vaf-list">${s.notes.map((n) => `<div>${esc(n)}</div>`).join('')}</div>` : '');
@@ -23290,7 +23294,9 @@ const __scGM = (() => {
         row(ca, lab('Warnalter', 'warnYears'), 'so viele Jahre vor „Ignorieren ab“: dunkelorange und vormerken', numIn(draft.warnYears, (x) => { draft.warnYears = x; touch(); }, 0, 10), 'Jahr(e)',
           sw(draft.watch, (v) => { draft.watch = v; touch(); }), lab('vormerken', 'watch'));
         const wl = draft.whitelist;
-        const wlSum = `${wl.names.slice(0, 6).map((x) => esc(x.n)).join(', ')}${wl.names.length > 6 ? ' …' : ''}${wl.prefixes.length ? ` · Präfix ${wl.prefixes.map((p) => '„' + esc(p) + '“').join(', ')}` : ''} · ${wl.names.length} Einträge${wl.groups.length ? `, ${wl.groups.length} Gruppen` : ''}`;
+        // 0.18 (test1 F2): nur Poppen-Einträge (Whitelist je Plattform); Einzahl/Mehrzahl
+        const wlN = wl.names.filter((x) => R.wlPf(x) === 'poppen'), wlP = wl.prefixes.filter((p) => typeof p === 'string' || R.wlPf(p) === 'poppen').map((p) => (typeof p === 'string' ? p : p.p));
+        const wlSum = `${wlN.slice(0, 6).map((x) => esc(x.n)).join(', ')}${wlN.length > 6 ? ' …' : ''}${wlP.length ? ` · Präfix ${wlP.map((p) => '„' + esc(p) + '“').join(', ')}` : ''} · ${wlN.length} ${wlN.length === 1 ? 'Eintrag' : 'Einträge'}${wl.groups.length ? `, ${wl.groups.length} ${wl.groups.length === 1 ? 'Gruppe' : 'Gruppen'}` : ''}`;
         const wb = document.createElement('button'); wb.type = 'button'; wb.className = 'vaf-btn'; wb.textContent = 'Whitelist bearbeiten';
         wb.addEventListener('click', () => editWhitelist(() => { rerender(); touch(); }));
         row(ca, lab('Whitelist', 'whitelist'), '', `<span>${wlSum}</span>`, wb);
@@ -33103,8 +33109,11 @@ const __scGM = (() => {
           try {
             const res = await W.fetch(url, { credentials: 'include' });
             if (res.status === 503 || res.status === 429) throw Object.assign(new Error('Server ' + res.status), { retry: true });
-            if (res.status !== 200) throw new Error('Seite ' + res.status);
             html = await res.text();
+            // 0.18 (test1 F1): ohne Treffer antwortet xHamster mit 404, liefert aber eine normale Seite mit leerer Liste
+            //  → keine Treffer, weiter mit dem nächsten Schritt; nur 404 ohne Seitendaten bleibt ein Abbruch
+            if (res.status === 404 && ((initialsOf(html) || {}).datingListComponent)) { /* leer */ }
+            else if (res.status !== 200) throw new Error('Seite ' + res.status);
           } catch (e) {
             st.err = (st.err || 0) + 1;
             if (e.retry && st.err <= 6) { const w = retryDelay(st.err); uiLog(`${e.message} – neuer Versuch in ${Math.round(w / 1000)} s`); gs(K.oscan, st); await sleep(w); continue; }
