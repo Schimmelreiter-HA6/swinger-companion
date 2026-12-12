@@ -3189,6 +3189,47 @@ const __scGM = (() => {
     return L;
   };
 
+  // 0.18 (Framework, Schritt 4): eine Abarbeitung der Warteliste für alle Plattformen (vorher je eine in JOYclub und
+  //  Poppen mit unterschiedlichem Verhalten). Größter gemeinsamer Umfang:
+  //  - Hauptschalter und Stopp vor jedem Eintrag; Vorrang/Pause der Plattform (warten() → ms oder 'stop')
+  //  - jeder Eintrag nur einmal je Lauf; vor dem Sperren prüft die Plattform neu (einer() → skip)
+  //  - Fehler: die Plattform entscheidet über Wiederholung (fehler()); nach 5 Fehlern in Folge Fehlerpause
+  //    (vorher nur Poppen; JOYclub machte einfach weiter)
+  //  - 'limit' (JOYclub: Ignorierliste voll ohne Verdrängung) und 'stop' beenden den Lauf
+  //  - Pause zwischen zwei Sperren aus der Plattform (pauseMs())
+  //  o = { naechster(erledigt), id(q), einer(q, st) → { r: 'ok'|'skip'|'fail'|'test'|'limit'|'stop', msg, fatal },
+  //        fehler(q, msg, st), an(), stop(), warten(), pauseMs() → [min, max], fehlerPause(), maxFehler, fortschritt(i, q, st) }
+  SC.Blockieren = (() => {
+    async function lauf(o) {
+      const st = { ok: 0, fail: 0, skip: 0, test: 0, n: 0, grund: '' };
+      const erledigt = new Set();
+      let folge = 0;
+      for (let schutz = 0; schutz < 1000000; schutz++) {
+        if (o.stop && o.stop()) { st.grund = 'stopp'; break; }
+        if (o.an && !o.an()) { st.grund = 'aus'; break; }
+        const w = o.warten ? await o.warten() : 0;
+        if (w === 'stop') { st.grund = 'stopp'; break; }
+        if (w > 0) { await SC.sleep(w); continue; }
+        const q = await o.naechster(erledigt);
+        if (!q) { st.grund = 'leer'; break; }
+        erledigt.add(o.id(q)); st.n++;
+        if (o.fortschritt) o.fortschritt(st.n, q, st);
+        let r;
+        try { r = (await o.einer(q, st)) || { r: 'skip' }; } catch (e) { r = { r: 'fail', msg: 'Fehler: ' + ((e && e.message) || e), fatal: !!(e && e.fatal) }; }
+        if (r.fatal) { st.grund = 'abbruch'; break; }
+        if (r.r === 'fail') {
+          st.fail++;
+          if (o.fehler) await o.fehler(q, r.msg || '', st);
+          if (++folge >= (o.maxFehler || 5)) { folge = 0; if (o.fehlerPause) await o.fehlerPause(); }
+        } else if (r.r === 'ok') { st.ok++; folge = 0; } else if (r.r === 'test') st.test++; else if (r.r === 'skip') st.skip++;
+        if (r.r === 'limit' || r.r === 'stop') { st.grund = r.r; break; }
+        if (r.r === 'ok' || r.r === 'fail') { const [a, b] = o.pauseMs ? o.pauseMs() : [1000, 3000]; await SC.sleep(a + Math.random() * Math.max(0, b - a)); }
+      }
+      return st;
+    }
+    return Object.freeze({ lauf });
+  })();
+
   // Gehört die gemeinsame Ablage diesem Browser? Ja, wenn jede in den Textvorlagen eingetragene Eigentümer-Kennung
   // („<pf>:<uid>“) unter den eigenen Konten („ich“) steht. 0.10.0: vorher je eine Kopie in JOYclub und poppen.
   //  eigene: Kennungen des angemeldeten Kontos, die evtl. noch nicht in „ich“ stehen (frisch installiert)
@@ -16666,21 +16707,37 @@ const __scGM = (() => {
         const cnt = {};
         let done = 0;
         try {
-          while (!qStop) {
-            const q = Queue.all();
-            if (!q.length) break;
-            if (SC.Regeln.load().on === false) break;
-            const cur = q[0];
-            gmSet(K_LOCK, { owner: TAB_ID, ts: Date.now(), what: 'Warteliste', url: location.href });
-            const j = judge({ name: cur.name, path: cur.path, type: cur.type, ages: cur.ages }, cur.source);
-            if (!j.active || isWhiteMember(cur) || isBlocked(cur.path, getLog(), getIgnored())) { Queue.remove(cur.path); continue; }
-            let r = null;
-            try { r = await blockItem(Object.assign({}, cur, { kind: j.kind }), cur.source, cnt); } catch (e) { if (e && e.fatal) break; r = { result: 'failed', msg: (e && e.message) || String(e) }; }
-            Queue.remove(cur.path);
-            if (r && r.result === 'limit') break;
-            if (r && r.result === 'ignored') done++;
-            await sleep(CONFIG.DELAY_MIN_MS + Math.random() * (CONFIG.DELAY_MAX_MS - CONFIG.DELAY_MIN_MS));
-          }
+          // 0.18 (Framework): Abarbeitung im Kern; hier nur, was JOYclub ausmacht
+          const st = await SC.Blockieren.lauf({
+            naechster: (erl) => Queue.all().find((x) => !erl.has(x.path)) || null,
+            id: (q) => q.path,
+            an: () => SC.Regeln.load().on !== false,
+            stop: () => qStop,
+            einer: async (cur) => {
+              gmSet(K_LOCK, { owner: TAB_ID, ts: Date.now(), what: 'Warteliste', url: location.href });
+              const j = judge({ name: cur.name, path: cur.path, type: cur.type, ages: cur.ages }, cur.source);
+              if (!j.active || isWhiteMember(cur) || isBlocked(cur.path, getLog(), getIgnored())) { Queue.remove(cur.path); return { r: 'skip' }; }
+              let r = null;
+              try { r = await blockItem(Object.assign({}, cur, { kind: j.kind }), cur.source, cnt); } catch (e) { if (e && e.fatal) return { r: 'fail', fatal: true }; r = { result: 'failed', msg: (e && e.message) || String(e) }; }
+              if (r && r.result === 'limit') { Queue.remove(cur.path); return { r: 'limit' }; }
+              if (r && r.result === 'ignored') { Queue.remove(cur.path); done++; return { r: 'ok' }; }
+              if (r && r.result === 'failed') return { r: 'fail', msg: r.msg || '' };
+              Queue.remove(cur.path);
+              return { r: 'skip' };
+            },
+            // 0.18: wie Poppen – nach drei Fehlschlägen aus der Warteliste, vorher hinten anstellen
+            fehler: async (q, msg) => {
+              const l = Queue.all(), i = l.findIndex((x) => x.path === q.path);
+              if (i < 0) return;
+              const e = Object.assign({}, l[i], { tries: (l[i].tries || 0) + 1, lastErr: msg });
+              l.splice(i, 1);
+              if (e.tries < 3) l.push(e); else setFailed(q.path, msg || 'Ignorieren fehlgeschlagen');
+              Queue.set(l);
+            },
+            fehlerPause: async () => { flToast('Warteliste: 5 Fehler hintereinander – 5 Minuten Pause'); await sleep(5 * 60000); },
+            pauseMs: () => [CONFIG.DELAY_MIN_MS, CONFIG.DELAY_MAX_MS],
+          });
+          void st;
         } finally { qBusy = false; releaseLock(); }
         if (manual || done) flToast(`Warteliste: ${done} ignoriert${cnt.limitHit ? ` · Limit erreicht (${cnt.limitHit})` : ''}${Queue.all().length ? ` · ${Queue.all().length} warten noch` : ''}`, 6000);
         return done;
@@ -20280,34 +20337,38 @@ const __scGM = (() => {
         if (!(await Lock.take('etappe', reason))) return null;
         this.running = true; this.stopFlag = false; this.manual = !!opts.manual;
         const st = { ok: 0, fail: 0, dropped: 0, test: 0, items: [], started: now(), reason };
-        let fails = 0, i = 0;
-        const done = new Set();                       // im Testlauf bleiben Einträge stehen: jeden nur einmal je Lauf
+        // 0.18 (Framework): Abarbeitung im Kern (SC.Blockieren.lauf); hier nur, was Poppen ausmacht
         try {
           const total0 = await Queue.count();
-          for (;;) {
-            if (this.stopFlag) break;
-            if (!isOn()) break;                          // 0.14.2: Opa-Schutz inaktiv → Warteliste bleibt stehen, auch von Hand
-            const ho = G.get('blk_handover', null);
-            if (ho && ho.tab !== TAB_ID && now() - ho.at < 60000) break;          // ein anderer Tab übernimmt („Jetzt abarbeiten“)
-            const pauseUntil = G.get('blk_pause_until', 0);
-            if (pauseUntil > now()) { this.setState('pause-fehler'); await sleep(Math.min(5000, pauseUntil - now())); continue; }
-            const busy = Prio.busy();
-            if (busy) { this.setState('pause'); await sleep(2000); continue; }
-            const s = S();
-            // 0.8.0: keine Höchstzahl auf Poppen (nur JOYclub hat eine von der Seite vorgegebene)
-            const q = (await Queue.list()).find((x) => !done.has(x.uid));
-            if (!q) break;
-            done.add(q.uid);
-            this.setState('blockiert');
-            i++;
-            const left = await Queue.count();
-            if (onProgress) onProgress(i, Math.max(total0, i + left - 1), q);
-            Bus.emit('etappe', { running: true, st, i, cur: q });
-            let r;
-            try { r = await this.one(q, s, st); } catch (e) { warn('Blockieren', e); r = 'fail'; await this.fail(q, 'Fehler: ' + (e.message || e), st); }
-            if (r === 'fail') { if (++fails >= 5) { G.set('blk_pause_until', now() + 5 * 60000); fails = 0; } } else if (r === 'ok') fails = 0;
-            if (r === 'ok' || r === 'fail') await sleep(rand(s.expert.pauseMin * 1000, s.expert.pauseMax * 1000));
-          }
+          const k = await SC.Blockieren.lauf({
+            naechster: async (erl) => (await Queue.list()).find((x) => !erl.has(x.uid)) || null,   // im Testlauf bleiben Einträge stehen
+            id: (q) => q.uid,
+            an: () => isOn(),                                    // 0.14.2: Opa-Schutz inaktiv → Warteliste bleibt stehen, auch von Hand
+            stop: () => this.stopFlag,
+            warten: async () => {
+              const ho = G.get('blk_handover', null);
+              if (ho && ho.tab !== TAB_ID && now() - ho.at < 60000) return 'stop';          // ein anderer Tab übernimmt
+              const pauseUntil = G.get('blk_pause_until', 0);
+              if (pauseUntil > now()) { this.setState('pause-fehler'); return Math.min(5000, pauseUntil - now()); }
+              if (Prio.busy()) { this.setState('pause'); return 2000; }
+              return 0;
+            },
+            fortschritt: async (i, q) => {
+              this.setState('blockiert');
+              const left = await Queue.count();
+              if (onProgress) onProgress(i, Math.max(total0, i + left - 1), q);
+              Bus.emit('etappe', { running: true, st, i, cur: q });
+            },
+            einer: async (q) => {
+              let r;
+              try { r = await this.one(q, S(), st); } catch (e) { warn('Blockieren', e); await this.fail(q, 'Fehler: ' + (e.message || e), st); return { r: 'fail', schonGezaehlt: true }; }
+              return { r: r === 'ok' ? 'ok' : r === 'test' ? 'test' : r === 'fail' ? 'fail' : 'skip' };
+            },
+            // this.fail() zählt und stellt hinten an bzw. entfernt nach drei Versuchen – das macht one() schon selbst
+            fehlerPause: async () => { G.set('blk_pause_until', now() + 5 * 60000); },
+            pauseMs: () => { const s = S(); return [s.expert.pauseMin * 1000, s.expert.pauseMax * 1000]; },
+          });
+          void k;
           return st;
         } finally {
           this.running = false; this.manual = false;
@@ -29820,7 +29881,7 @@ const __scGM = (() => {
             zurueck: async (p, info) => { if (info && info.mod) { await apiPost('group/moderator/promote', { cms_id: PRUEF_GRUPPE(), nickname: p.nick }, { _version: 2 }); return 'wieder Moderator'; } return 'nichts zu tun'; } },
         ],
       });
-      if (typeof W.__scPopTest === 'function') W.__scPopTest({ suchSchritte, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien });   // nur für die Tests
+      if (typeof W.__scPopTest === 'function') W.__scPopTest({ suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien });   // nur für die Tests
       if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
       log(`Version ${VERSION} bereit.`);
     }

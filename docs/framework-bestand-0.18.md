@@ -15,7 +15,7 @@ Drift = Abweichung zwischen den früher getrennten Skripten; Maßstab sind die G
 | Typwechsel | – | 6664 | – | gehört in den Kern |
 | Vormerkliste (knapp unter Grenze) | **0.18 Schritt 3:** `vormerkbar`, `alterHeute` | Speicher `jaf_watch` | Speicher KV `watch` | **Drift behoben:** JOYclub merkte nur Einzelpersonen vor und nahm das Warnalter nicht aus den eigenen Einstellungen; Poppen merkte auch vor, wenn die Gruppe gar nicht ignoriert wird |
 | Grenzen altern mit mir | SC.Regeln.altern | 14650 | 19845 | |
-| Warteliste, Hintergrundblockieren | SC.Warteliste | 7707, 16541 | 20111–20264 | |
+| Warteliste, Hintergrundblockieren | SC.Warteliste, **0.18 Schritt 4:** SC.Blockieren.lauf | Speicher, Sperren je Eintrag | Speicher, Sperren je Eintrag | **Drift behoben:** JOYclub warf fehlgeschlagene Einträge sofort weg und kannte keine Fehlerpause; jetzt wie Poppen drei Versuche und 5 Minuten Pause nach 5 Fehlern |
 | Ignorierliste: Abgleich, Limit, Verdrängung | – | 6463, 11598, 12658 | Schnittstellen der Blockierliste (20010) | JOYclub-Limit 1000 als Fähigkeit |
 | Scans: Interaktionen | SC.Scans | „Mögen mich“ 12961, 10894 | Likes/Sticker/Nachrichten/Feed (20264–20405) | |
 | Scans: Besucher | SC.Scans | 12961 | 20405 | |

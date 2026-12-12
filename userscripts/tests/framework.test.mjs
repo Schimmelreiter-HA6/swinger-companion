@@ -123,3 +123,32 @@ test('Vormerkliste im Kern: Warnalter, Gruppe ignoriert, JOYclub merkt auch Paar
   assert.equal(r.joyWarn, r.cfgWarn, 'JOYclub-Warnalter gilt');
   assert.deepEqual(r.heute, [50]);
 });
+
+test('Blockier-Lauf im Kern: einmal je Eintrag, Fehlerpause nach 5, Limit beendet, Hauptschalter, Vorrang wartet', async () => {
+  const r = await page.evaluate(async () => {
+    const B = window.__SC.Blockieren;
+    const mk = (n) => Array.from({ length: n }, (_, i) => ({ id: 'u' + i }));
+    // 1) alles ok, Pause 0
+    let liste = mk(3);
+    const a = await B.lauf({ naechster: (e) => liste.find((x) => !e.has(x.id)), id: (q) => q.id, einer: async (q) => { liste = liste.filter((x) => x !== q); return { r: 'ok' }; }, pauseMs: () => [0, 0] });
+    // 2) 6 Fehler: eine Fehlerpause; Fehler bleiben stehen, jeder nur einmal je Lauf
+    let pausen = 0; const fl = mk(6);
+    const b = await B.lauf({ naechster: (e) => fl.find((x) => !e.has(x.id)), id: (q) => q.id, einer: async () => ({ r: 'fail', msg: 'x' }), fehlerPause: async () => { pausen++; }, pauseMs: () => [0, 0] });
+    // 3) Limit beendet
+    const c = await B.lauf({ naechster: (e) => mk(5).find((x) => !e.has(x.id)), id: (q) => q.id, einer: async (q) => ({ r: q.id === 'u1' ? 'limit' : 'ok' }), pauseMs: () => [0, 0] });
+    // 4) Hauptschalter aus
+    const d = await B.lauf({ naechster: () => ({ id: 'x' }), id: (q) => q.id, an: () => false, einer: async () => ({ r: 'ok' }) });
+    // 5) Vorrang: erst warten, dann weiter
+    let w = 2;
+    const e = await B.lauf({ naechster: (er) => mk(1).find((x) => !er.has(x.id)), id: (q) => q.id, warten: async () => (w-- > 0 ? 10 : 0), einer: async () => ({ r: 'ok' }), pauseMs: () => [0, 0] });
+    // 6) Ausnahme im Eintrag zählt als Fehler, fatale bricht ab
+    const f = await B.lauf({ naechster: (er) => mk(2).find((x) => !er.has(x.id)), id: (q) => q.id, einer: async (q) => { if (q.id === 'u0') throw new Error('kaputt'); throw Object.assign(new Error('weg'), { fatal: true }); }, pauseMs: () => [0, 0] });
+    return { a, b, pausen, c, d, e, f };
+  });
+  assert.equal(r.a.ok, 3); assert.equal(r.a.grund, 'leer');
+  assert.equal(r.b.fail, 6); assert.equal(r.pausen, 1); assert.equal(r.b.n, 6);
+  assert.equal(r.c.ok, 1); assert.equal(r.c.grund, 'limit');
+  assert.equal(r.d.n, 0); assert.equal(r.d.grund, 'aus');
+  assert.equal(r.e.ok, 1);
+  assert.equal(r.f.fail, 1); assert.equal(r.f.grund, 'abbruch');
+});
