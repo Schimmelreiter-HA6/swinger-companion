@@ -115,3 +115,5 @@ nächsten; Ende = ab „Kern: Debug-Version“.
     Poppens tote Kopie (shiftLimits) entfernt.
 15. Typwechsel: Entscheidung im Kern (SC.Blockieren.typwechsel, ein Wortlaut „Typ geändert: A → B“). Drift behoben: Poppen
     passte die Notiz bei geänderter Bezeichnung nicht an (JOYclub schon); Poppens Fickliste-Vermerk hatte ein eigenes Format.
+16. Notizen im Kern (SC.Notiz.text/lesen): JOYclubs und Poppens Sperr-Notizen aus einer Vorlage-Rechnung; Erkennen je
+    Plattformwort (Poppen nur „geblockt am“, wie bisher).

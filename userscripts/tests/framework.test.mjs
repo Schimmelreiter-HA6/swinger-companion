@@ -293,3 +293,22 @@ test('Typwechsel im Kern: nur Skript-Sperren, entsperren wenn die Regel nicht me
   });
   assert.deepEqual(r, ['nichts', 'entsperren', 'notiz', 'nichts', 'Typ geändert: Mann → Paar']);
 });
+
+test('Notizen im Kern: eine Vorlage-Rechnung ({art}/{bezeichnung}, Quelle wahlfrei) und Erkennen je Plattformwort', async () => {
+  const r = await page.evaluate(() => {
+    const N = window.__SC.Notiz;
+    const t = new Date(2026, 11, 13, 8, 5).getTime();
+    return {
+      joy: N.text('{art} ({quelle}) ignoriert am {datum} um {uhrzeit}', { wort: 'Opa', quelle: 'Suche', zeit: t }),
+      pop: N.text('{bezeichnung} ({quelle}) geblockt am {datum} um {uhrzeit}', { wort: 'Opa', zeit: t }),
+      party: N.text('Whitelist: Party "{party}" am {datum}', { party: 'Fest', datum: '13.12.2026' }),
+      lesen: N.lesen('Opa (Suche) geblockt am 13.12.2026 um 08:05'),
+      fremd: N.lesen('Opa (Suche) ignoriert am 13.12.2026', { verben: ['geblockt'] }),
+    };
+  });
+  assert.equal(r.joy, 'Opa (Suche) ignoriert am 13.12.2026 um 08:05');
+  assert.equal(r.pop, 'Opa geblockt am 13.12.2026 um 08:05', 'ohne Quelle fällt „ ({quelle})“ weg');
+  assert.equal(r.party, 'Whitelist: Party "Fest" am 13.12.2026');
+  assert.equal(r.lesen.word, 'Opa'); assert.equal(r.lesen.src, 'Suche');
+  assert.equal(r.fremd, null, 'Poppen erkennt nur „geblockt am“');
+});

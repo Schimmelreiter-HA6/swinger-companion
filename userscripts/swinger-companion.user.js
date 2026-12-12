@@ -3327,6 +3327,36 @@ const __scGM = (() => {
   //  - Pause zwischen zwei Sperren aus der Plattform (pauseMs())
   //  o = { naechster(erledigt), id(q), einer(q, st) → { r: 'ok'|'skip'|'fail'|'test'|'limit'|'stop', msg, fatal },
   //        fehler(q, msg, st), an(), stop(), warten(), pauseMs() → [min, max], fehlerPause(), maxFehler, fortschritt(i, q, st) }
+  // 0.18 (Framework): Notizen der Sperren und Whitelist-Vermerke – eine Vorlage-Rechnung für alle Plattformen.
+  //  Platzhalter: {art}/{bezeichnung} (Stufenwort), {quelle} (fehlt sie, fällt „ ({quelle})“ weg), {datum}, {uhrzeit},
+  //  dazu beliebige weitere ({party}, {gruppe} …) aus werte. lesen() erkennt Sperr-Notizen des Skripts aller Plattformen
+  //  („… (Quelle) ignoriert am …“ auf JOYclub, „… geblockt am …“ auf Poppen) → { word, src, at } oder null.
+  SC.Notiz = (() => {
+    const pad = (n) => String(n).padStart(2, '0');
+    function text(vorlage, werte = {}) {
+      let t = String(vorlage || '');
+      const wort = werte.wort != null ? werte.wort : werte.art != null ? werte.art : werte.bezeichnung;
+      if (wort != null) t = t.replace('{art}', wort).replace('{bezeichnung}', wort);
+      t = werte.quelle ? t.replace('{quelle}', werte.quelle) : t.replace(/\s*\(\{quelle\}\)|\s*\{quelle\}/, '');
+      if (werte.zeit != null || t.includes('{datum}') || t.includes('{uhrzeit}')) {
+        const d = new Date(werte.zeit != null ? werte.zeit : Date.now());
+        t = t.replace('{datum}', werte.datum != null ? String(werte.datum) : `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`)
+          .replace('{uhrzeit}', `${pad(d.getHours())}:${pad(d.getMinutes())}`);
+      }
+      for (const [k, v] of Object.entries(werte)) if (!['wort', 'art', 'bezeichnung', 'quelle', 'zeit', 'datum'].includes(k)) t = t.split('{' + k + '}').join(String(v));
+      return t;
+    }
+    //  verben: welches Wort die Plattform in ihre Vorlage schreibt (Poppen „geblockt“, JOYclub „ignoriert“) – eine fremde
+    //  Handnotiz mit dem anderen Wort darf nicht als Skript-Sperre gelten
+    function lesen(note, { verben = ['geblockt', 'ignoriert'] } = {}) {
+      const RE = new RegExp(`^(.{1,40}?)(?:\\s+\\(([^)]{1,30})\\))?\\s+(?:${verben.join('|')}) am\\s+(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})(?:\\s+um\\s+(\\d{1,2}):(\\d{2}))?`, 'i');
+      const m = RE.exec(String(note || '').trim());
+      if (!m) return null;
+      return { word: m[1], src: m[2] || '', at: new Date(+m[5], +m[4] - 1, +m[3], +(m[6] || 0), +(m[7] || 0)).getTime() };
+    }
+    return Object.freeze({ text, lesen });
+  })();
+
   SC.Blockieren = (() => {
     // 0.18 (Framework, Schritt 5): wen verdrängen, wenn die Ignorierliste voll ist (Fähigkeit des Adapters:
     //  ignorierLimit; JOYclub 1000). Kandidaten: { r (Rang der Quelle, kleiner = wichtiger), k (Rang der Art),
@@ -6550,11 +6580,7 @@ const __scGM = (() => {
         return j.kind || (groupOfType(e.type) === 'f' ? 'oma' : 'opa');
       }
       function noteText(source, kind = false, ts = Date.now(), type = '') {
-        const d = new Date(ts);
-        let t = CONFIG.NOTE_TEXT.replace('{art}', kindLabel(toKind(kind, type)));
-        t = source ? t.replace('{quelle}', source) : t.replace(/\s*\(\{quelle\}\)|\s*\{quelle\}/, '');
-        return t.replace('{datum}', `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`)
-          .replace('{uhrzeit}', `${pad(d.getHours())}:${pad(d.getMinutes())}`);
+        return SC.Notiz.text(CONFIG.NOTE_TEXT, { wort: kindLabel(toKind(kind, type)), quelle: source, zeit: ts });   // 0.18: Kern
       }
 
       // ---------- Auf dem Profil: Notiz + Ignorieren ----------
@@ -20073,20 +20099,10 @@ const __scGM = (() => {
 
     // ---------- Notizen ----------
     function makeNote(x, src, when = new Date(), s = S()) {
-      const pad = (n) => String(n).padStart(2, '0');
-      let t = s.expert.noteText;
-      t = src ? t.replace('{quelle}', src) : t.replace(/\s*\(\{quelle\}\)|\s*\{quelle\}/, '');
-      return t.replace('{bezeichnung}', noteWord(x, s)).replace('{datum}', `${pad(when.getDate())}.${pad(when.getMonth() + 1)}.${when.getFullYear()}`)
-        .replace('{uhrzeit}', `${pad(when.getHours())}:${pad(when.getMinutes())}`);
+      return SC.Notiz.text(s.expert.noteText, { wort: noteWord(x, s), quelle: src, zeit: when.getTime() });   // 0.18: Kern
     }
     // Erkennt Opa-Schutz-Notizen (auch ältere: „Alter Sack (Suche) geblockt am …“)
-    const NOTE_RE = /^(.{1,40}?)(?:\s+\(([^)]{1,30})\))?\s+geblockt am\s+(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s+um\s+(\d{1,2}):(\d{2}))?/i;
-    function parseNote(note) {
-      const m = NOTE_RE.exec(String(note || '').trim());
-      if (!m) return null;
-      const at = new Date(+m[5], +m[4] - 1, +m[3], +(m[6] || 0), +(m[7] || 0)).getTime();
-      return { word: m[1], src: m[2] || '', at };
-    }
+    const parseNote = (note) => SC.Notiz.lesen(note, { verben: ['geblockt'] });   // 0.18: Kern; auf Poppen nur „geblockt am“ wie bisher
     const isOpaNote = (note) => !!parseNote(note);
 
     // ---------- Geburtszeiträume ----------
