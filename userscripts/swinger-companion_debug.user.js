@@ -21016,6 +21016,15 @@ const __scGM = (() => {
       }
       return { n, total };
     }
+    SC.Plattform.setzen('poppen', { suche: { zeigtIgnorierte: false, trefferMax: null, schritte: ['alter'] } });
+    // Spannen einer Suche [von, bis], von alt nach jung; bis = unterstes schon einmal vollständig Jahr für Jahr durchsuchtes Alter
+    function suchSchritte(p, bis) {
+      const out = [];
+      const einzeln = bis == null ? AGE_MAX : Math.min(AGE_MAX, bis - 1);
+      if (bis != null) for (let hi = AGE_MAX; hi >= Math.max(p.from, bis); hi = Math.floor((hi - 10) / 10) * 10 + 9) out.push([Math.max(p.from, bis, Math.floor(hi / 10) * 10), hi]);
+      for (let a = einzeln; a >= p.from; a--) out.push([a, a]);
+      return out;
+    }
     async function scanSearch(ctx) {
       const res = newRes();
       const s = S();
@@ -21029,18 +21038,27 @@ const __scGM = (() => {
         if (gk === 'p' && (grp.sugarDaddy.on || grp.sugarMom.on)) from = 18;
         for (const t of grp.types) plan.push({ gk, t, from });
       }
-      const steps = plan.reduce((a, p) => a + (99 - p.from + 1), 0);
+      // 0.18 (Nutzer 12.12.): Poppen liefert in der Suche keine Ignorierten. Nach einem ersten vollständigen Lauf Jahr für
+      //  Jahr genügen deshalb Zehnerspannen (90–99, 80–89, …); Jahre unterhalb des schon einmal vollständig
+      //  durchsuchten Bereichs (Grenze gesenkt) werden wieder einzeln gesucht.
+      const voll = G.get('suche_voll', {}) || {};
+      const plaene = plan.map((p) => ({ p, sch: suchSchritte(p, voll[p.t]) }));
+      const steps = plaene.reduce((a, x) => a + x.sch.length, 0);
       let done = 0;
       try {
-      for (const p of plan) {
-        for (let age = AGE_MAX; age >= p.from && !ctx.stop(); age--) {
+      for (const { p, sch } of plaene) {
+        let fertig = true;
+        for (const [von, bis] of sch) {
+          if (ctx.stop()) { fertig = false; break; }
           ctx.outer && ctx.outer(done++, steps);
-          ctx.phase && ctx.phase(`${TYPE_NAMES[p.t]} · ${age} Jahre`);
-          await searchAll({ ...base, genders: [p.t], age_min: age, age_max: age }, ctx, async (users) => {
+          const txt = von === bis ? `${von} Jahre` : `${von}–${bis} Jahre`;
+          ctx.phase && ctx.phase(`${TYPE_NAMES[p.t]} · ${txt}`);
+          await searchAll({ ...base, genders: [p.t], age_min: von, age_max: bis }, ctx, async (users) => {
             for (const u of users) await seen(u, 'Suche', { images: false });
             addRes(res, await judge(users, 'Suche'));
-          }, `${TYPE_NAMES[p.t]}, ${age} Jahre`);
+          }, `${TYPE_NAMES[p.t]}, ${txt}`);
         }
+        if (fertig && !ctx.stop()) { const v = G.get('suche_voll', {}) || {}; v[p.t] = Math.min(v[p.t] == null ? AGE_MAX + 1 : v[p.t], p.from); G.set('suche_voll', v); }
       }
       } finally { await SearchGuard.restore(); }
       ctx.outer && ctx.outer(steps, steps);
@@ -29802,7 +29820,7 @@ const __scGM = (() => {
             zurueck: async (p, info) => { if (info && info.mod) { await apiPost('group/moderator/promote', { cms_id: PRUEF_GRUPPE(), nickname: p.nick }, { _version: 2 }); return 'wieder Moderator'; } return 'nichts zu tun'; } },
         ],
       });
-      if (typeof W.__scPopTest === 'function') W.__scPopTest({ popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien });   // nur für die Tests
+      if (typeof W.__scPopTest === 'function') W.__scPopTest({ suchSchritte, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien });   // nur für die Tests
       if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
       log(`Version ${VERSION} bereit.`);
     }
