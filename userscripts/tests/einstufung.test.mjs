@@ -52,11 +52,11 @@ test('Quellen: getrennte Grenzen je Quelle', async () => {
   assert.equal((await E({ gk: 'm', ages: [35] }, 'suche', p)).stage, 2);
 });
 
-test('Whitelist je Plattform: ohne Zuordnung überall, mit Zuordnung nur dort, Präfixe überall', async () => {
+test('Whitelist je Plattform (Nutzer 12.12.): ohne Zuordnung = alte Poppen-Liste, mit Zuordnung nur dort, Text-Präfixe nur Poppen', async () => {
   const r = await page.evaluate(() => {
     const R = window.__SC.Regeln;
-    const s = R.merge(R.DEFAULTS, { whitelist: { names: [{ n: 'Alt' }, 'Text', { n: 'NurPop', pf: 'poppen' }], prefixes: ['MOD-'] } });
-    return ['xhamster', 'poppen'].map((pf) => ['alt', 'text', 'nurpop', 'MOD-x', 'fremd'].map((n) => R.aufWhitelist(n, pf, s)));
+    const s = R.merge(R.DEFAULTS, { whitelist: { names: [{ n: 'Alt' }, 'Text', { n: 'NurPop', pf: 'poppen' }, { n: 'NurXh', pf: 'xhamster' }], prefixes: ['MOD-', { p: 'XH-', pf: 'xhamster' }] } });
+    return ['xhamster', 'poppen'].map((pf) => ['alt', 'text', 'nurpop', 'nurxh', 'MOD-x', 'XH-y', 'fremd'].map((n) => R.aufWhitelist(n, pf, s)));
   });
-  assert.deepEqual(r, [['Whitelist', 'Whitelist', '', 'Whitelist (Präfix)', ''], ['Whitelist', 'Whitelist', 'Whitelist', 'Whitelist (Präfix)', '']]);
+  assert.deepEqual(r, [['', '', '', 'Whitelist', '', 'Whitelist (Präfix)', ''], ['Whitelist', 'Whitelist', 'Whitelist', '', 'Whitelist (Präfix)', '', '']]);
 });
