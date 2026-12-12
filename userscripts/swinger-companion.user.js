@@ -20564,7 +20564,7 @@ const __scGM = (() => {
           if (o.einzeln) { for (const u of users) await seen(u, name, { images: false }); } else await seenMany(users, name);
           addRes(res, await judge(users, name));
         },
-        schritt: (read, total, n) => ctx.step(read, total, o.text ? o.text(read, n) : `${name}: ${fmtN(read)} gelesen, ${fmtN(n)} Mitglieder`),
+        schritt: (read, total, n) => ctx.step(read, total, (o.text ? o.text(read, n) : `${name}: ${fmtN(read)} gelesen, ${fmtN(n)} Mitglieder`) + (ctx.summe ? ctx.summe(n) : '')),
       });
       return res;
     }
@@ -20622,10 +20622,15 @@ const __scGM = (() => {
 
     async function scanInteractions(ctx) {
       const res = newRes();
+      // 0.18-test5: die Phasenzeile zeigt neben der Teilliste auch die Summe aller Teillisten
+      let vorher = 0, jetzt = 0;
+      const c = Object.assign(Object.create(ctx), { summe: (n) => { jetzt = n; return ` · zusammen ${fmtN(vorher + n)} Mitglieder`; } });
       for (const [name, fn] of [['Likes', scanLikes], ['Sticker', scanStickers], ['Nachrichten', scanMessages], ['Benachrichtigungen', scanNotifications]]) {
         if (ctx.stop()) break;
         ctx.phase && ctx.phase(name);
-        try { addRes(res, await fn(ctx)); } catch (e) { ctx.error && ctx.error(name, e); }
+        jetzt = 0;
+        try { addRes(res, await fn(c)); } catch (e) { ctx.error && ctx.error(name, e); }
+        vorher += jetzt;
       }
       return res;
     }
