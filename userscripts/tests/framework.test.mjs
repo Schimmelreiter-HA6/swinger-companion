@@ -228,3 +228,34 @@ test('Moppel-Stufe im Kern: eine Rechnung, Grenzen aus den Regeln', async () => 
   });
   assert.deepEqual(r, [-1, 0, 1, 2, 3]);
 });
+
+test('Quellen lesen im Kern: Folgelauf hört an der gelesenen Marke auf, erster Lauf an der Obergrenze', async () => {
+  const r = await page.evaluate(async () => {
+    const Q = window.__SC.Quelle;
+    // drei Seiten à 3 Einträge, neueste zuerst (Marken 9 … 1); Einträge 5 und 8 ohne Person, 7 doppelt
+    const seiten = { null: [[9, 'a'], [8, null], [7, 'b']], 2: [[6, 'b'], [5, null], [4, 'c']], 3: [[3, 'd'], [2, 'e'], [1, 'f']] };
+    const weiter = { null: 2, 2: 3, 3: null };
+    const lauf = async (stand, o = {}) => {
+      let gespeichert = null; const pers = [];
+      const res = await Q.lesen({ stand: { get: () => stand, set: (x) => { gespeichert = x; } },
+        holen: async (c) => ({ eintraege: seiten[c].map(([t, u]) => ({ t, u })), weiter: weiter[c] }),
+        marke: (e) => e.t, person: (e) => (e.u ? { uid: e.u } : null), verarbeite: async (l) => { pers.push(...l.map((x) => x.uid)); }, ...o });
+      return { res, gespeichert, pers };
+    };
+    const erst = await lauf({ newest: 0, complete: false });
+    const begrenzt = await lauf({ newest: 0, complete: false }, { ersterMax: 3 });
+    const folge = await lauf({ newest: 6, complete: true });
+    const abbruch = await lauf({ newest: 0, complete: false }, { stop: () => true });
+    const grenze = await lauf(null, { grenze: 4, grenzeEinschliesslich: true, max: 100 });
+    const max = await lauf(null, { max: 4 });
+    return { erst, begrenzt, folge, abbruch, grenze, max };
+  });
+  assert.deepEqual(r.erst.pers, ['a', 'b', 'c', 'd', 'e', 'f'], 'je Lauf jede Person einmal');
+  assert.deepEqual(r.erst.gespeichert, { newest: 9, complete: true });
+  assert.deepEqual(r.begrenzt.pers, ['a', 'b'], 'erster Lauf endet nach ersterMax Einträgen');
+  assert.deepEqual(r.folge.pers, ['a', 'b'], 'Folgelauf hört bei der schon gelesenen Marke auf');
+  assert.equal(r.abbruch.gespeichert, null, 'abgebrochen → kein Stand');
+  assert.deepEqual(r.grenze.pers, ['a', 'b', 'c'], 'feste Grenze einschließlich');
+  assert.deepEqual(r.max.pers, ['a', 'b'], 'max zählt Einträge in jedem Lauf');
+  assert.equal(r.max.res.gelesen, 4);
+});

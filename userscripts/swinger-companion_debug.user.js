@@ -3214,6 +3214,56 @@ const __scGM = (() => {
     return Object.freeze({ plan });
   })();
 
+  // 0.18 (Framework, Schritt 10): Listen einer Quelle schrittweise lesen (Besucher, Likes, Nachrichten, Benachrichtigungen …).
+  //  Gemeinsamer Ablauf: Seite holen → jeden Eintrag zählen, Zeitmarke merken → beim Folgelauf an der schon gelesenen
+  //  Marke aufhören → Personen einsammeln (je Lauf eindeutig) → verarbeiten → beim ersten (unvollständigen) Lauf nach
+  //  ersterMax Einträgen aufhören. Der Stand { newest, complete } wird nur gespeichert, wenn der Lauf nicht abgebrochen wurde.
+  //  o = { stand: { get, set }, ersterMax, stop(), holen(cursor) → { eintraege, weiter, gesamt? }, marke(e) → Zahl,
+  //        person(e) → Person|null (auch async; null = Eintrag ohne Person), id(p) → Schlüssel (Standard p.uid),
+  //        verarbeite(personen) (async), schritt(gelesen, gesamt, anzahlPersonen),
+  //        grenze (feste Marke statt stand; JOYclub: Tag des letzten vollständigen Laufs), grenzeEinschliesslich
+  //        (Einträge mit genau der Grenze werden noch gelesen), max (Obergrenze in jedem Lauf), pause() (zwischen Seiten) }
+  //  Erweiterbar: fehlende Angaben haben Standardwerte; weitere Felder ignoriert der Kern.
+  SC.Quelle = (() => {
+    async function lesen(o) {
+      const stand = (o.stand && o.stand.get()) || { newest: 0, complete: false };
+      const stop = o.stop || (() => false);
+      const idVon = o.id || ((p) => p && p.uid);
+      const ersterMax = o.ersterMax || Infinity;
+      const max = o.max || Infinity;
+      const grenze = o.grenze != null ? +o.grenze || 0 : (stand.complete ? +stand.newest || 0 : 0);
+      const zuAlt = (ts) => !!(grenze && ts && (o.grenzeEinschliesslich ? ts < grenze : ts <= grenze));
+      const seen = new Set();
+      let cursor = o.start === undefined ? null : o.start, gelesen = 0, newest = stand.newest || 0, alt = false;
+      for (let guard = 0; guard < 5000 && !stop(); guard++) {
+        const d = (await o.holen(cursor)) || {};
+        const l = d.eintraege || [];
+        const neu = [];
+        for (const e of l) {
+          gelesen++;
+          const ts = +(o.marke ? o.marke(e) : 0) || 0;
+          if (ts > newest) newest = ts;
+          if (zuAlt(ts)) { alt = true; break; }
+          if (gelesen > max) { gelesen--; alt = true; break; }
+          const p = o.person ? await o.person(e) : null;
+          const k = p ? idVon(p) : null;
+          if (p && k != null && !seen.has(k)) { seen.add(k); neu.push(p); }
+        }
+        if (o.verarbeite) await o.verarbeite(neu);
+        if (o.schritt) o.schritt(gelesen, d.gesamt == null ? null : d.gesamt, seen.size);
+        if (alt || !l.length || !d.weiter || d.weiter === cursor) break;
+        if (!stand.complete && o.grenze == null && gelesen >= ersterMax) break;
+        if (gelesen >= max) break;
+        cursor = d.weiter;
+        if (o.pause) await o.pause();
+      }
+      const abgebrochen = stop();
+      if (!abgebrochen && o.stand) o.stand.set({ newest, complete: true });
+      return { gelesen, personen: seen.size, newest, abgebrochen };
+    }
+    return Object.freeze({ lesen });
+  })();
+
   // 0.18 (Framework, Schritt 6): Suchplanung für alle Plattformen. Eine Gruppe wird von alt nach jung durchsucht.
   //  Liefert die Suche auch schon Ignorierte (Adapter suche.zeigtIgnorierte, z. B. xHamster) oder ist noch kein Lauf
   //  vollständig gewesen, sucht der Scan Jahr für Jahr – sonst genügen Zehnerspannen (90–99, 80–89, …; Poppen).
@@ -11124,28 +11174,33 @@ const __scGM = (() => {
       const UI_GENDER_NUM = { MALE: '1', FEMALE: '2', COUPLE: '3' };
       async function apiMyJoy(key, max, stopDay) {
         const raw = [];                    // { id, day }
-        let after = null;
-        for (let guard = 0; guard < 400 && raw.length < max; guard++) {
-          let list;
-          if (key === 'Besucher') {
-            const r = await api2('POST', '/graph/', { operationName: 'GetMyJoyVisitors', query: MJ_Q.Besucher, variables: { first: 50, after } });
-            list = r && r.data && r.data.profileVisiting && r.data.profileVisiting.visitors && r.data.profileVisiting.visitors.list;
-            if (!list || !list.items) throw new Error((list && list.message) || 'Profilbesucher nicht lesbar');
-            for (const e of list.items.edges || []) { const n = e && e.node, u = n && n.visitingUser; if (u && u.id != null) raw.push({ id: String(u.id), day: n.visitTime ? isoDay(new Date(n.visitTime)) : null }); }
-          } else {
-            const me = Number(sessionId());
-            if (!me) throw new Error('eigene ID unbekannt');
-            const r = await api2('POST', '/graph/', { operationName: 'GetMemberRatingReceivedLikes', query: MJ_Q.Likes, variables: { ownUserId: me, limit: 50, nextPageCursor: after } });
-            list = r && r.data && r.data.memberRating && r.data.memberRating.likes && r.data.memberRating.likes.receivedByUserId;
-            if (!list || !list.items) throw new Error((list && list.message) || '„Mögen mich“ nicht lesbar');
-            for (const e of list.items.edges || []) { const n = e && e.node; if (n && n.userId != null) raw.push({ id: String(n.userId), day: n.updateTime ? isoDay(new Date(n.updateTime)) : null }); }
-          }
-          const pi = list.items.pageInfo || {};
-          const lastDay = raw.length ? raw[raw.length - 1].day : null;
-          if (!pi.hasNextPage || !pi.endCursor || pi.endCursor === after || (stopDay && lastDay && lastDay < stopDay)) break;
-          after = pi.endCursor;
-          await sleep(rand(300, 700));
-        }
+        const tagMs = (d) => (d ? Date.parse(d + 'T00:00:00Z') : 0);
+        const me = key === 'Besucher' ? 0 : Number(sessionId());
+        if (key !== 'Besucher' && !me) throw new Error('eigene ID unbekannt');
+        await SC.Quelle.lesen({                  // 0.18: gemeinsamer Leser (Schritt 10)
+          grenze: stopDay ? tagMs(stopDay) : 0, grenzeEinschliesslich: true, max,
+          id: (x) => x.id,
+          pause: () => sleep(rand(300, 700)),
+          holen: async (after) => {
+            let list, items = [];
+            if (key === 'Besucher') {
+              const r = await api2('POST', '/graph/', { operationName: 'GetMyJoyVisitors', query: MJ_Q.Besucher, variables: { first: 50, after } });
+              list = r && r.data && r.data.profileVisiting && r.data.profileVisiting.visitors && r.data.profileVisiting.visitors.list;
+              if (!list || !list.items) throw new Error((list && list.message) || 'Profilbesucher nicht lesbar');
+              for (const e of list.items.edges || []) { const n = e && e.node, u = n && n.visitingUser; if (u && u.id != null) items.push({ id: String(u.id), day: n.visitTime ? isoDay(new Date(n.visitTime)) : null }); }
+            } else {
+              const r = await api2('POST', '/graph/', { operationName: 'GetMemberRatingReceivedLikes', query: MJ_Q.Likes, variables: { ownUserId: me, limit: 50, nextPageCursor: after } });
+              list = r && r.data && r.data.memberRating && r.data.memberRating.likes && r.data.memberRating.likes.receivedByUserId;
+              if (!list || !list.items) throw new Error((list && list.message) || '„Mögen mich“ nicht lesbar');
+              for (const e of list.items.edges || []) { const n = e && e.node; if (n && n.userId != null) items.push({ id: String(n.userId), day: n.updateTime ? isoDay(new Date(n.updateTime)) : null }); }
+            }
+            const pi = list.items.pageInfo || {};
+            return { eintraege: items, weiter: pi.hasNextPage ? pi.endCursor : null };
+          },
+          marke: (x) => tagMs(x.day),
+          person: (x) => x,
+          verarbeite: (l) => { raw.push(...l); },
+        });
         const own = ownIds();
         const pick = raw.slice(0, max).filter((x) => !own.has(x.id));
         const info = await apiUserInfo(pick.map((x) => x.id));
@@ -20497,135 +20552,72 @@ const __scGM = (() => {
     const newRes = () => ({ total: 0, hits: 0, white: 0, near: 0, unclear: 0, queued: 0, known: 0, inQueue: 0, notQueued: 0, unblocked: 0, whitelisted: 0, kicked: 0 });
     const addRes = (a, b) => { for (const k of Object.keys(b)) a[k] = (a[k] || 0) + (b[k] || 0); return a; };
 
+    // 0.18: alle Interaktions-/Besucherlisten über den gemeinsamen Leser SC.Quelle.lesen
+    async function leseQuelle(ctx, key, name, o) {
+      const res = newRes();
+      await SC.Quelle.lesen({
+        stand: { get: () => G.get(key, { newest: 0, complete: false }), set: (x) => G.set(key, { ...x, at: now() }) },
+        ersterMax: S().expert.firstScanMax,
+        stop: () => ctx.stop(),
+        holen: o.holen, marke: o.marke, person: o.person,
+        verarbeite: async (users) => {
+          if (o.einzeln) { for (const u of users) await seen(u, name, { images: false }); } else await seenMany(users, name);
+          addRes(res, await judge(users, name));
+        },
+        schritt: (read, total, n) => ctx.step(read, total, o.text ? o.text(read, n) : `${name}: ${fmtN(read)} gelesen, ${fmtN(n)} Mitglieder`),
+      });
+      return res;
+    }
+
     // ---------- Interaktionen: Likes ----------
     async function scanLikes(ctx) {
-      const res = newRes();
-      const st = G.get('scan_rates', { newest: 0, complete: false });
-      const firstMax = S().expert.firstScanMax;
-      const seenU = new Set();
-      let page = null, read = 0, newest = st.newest, stopOld = false;
-      for (let guard = 0; guard < 5000 && !ctx.stop(); guard++) {
-        const d = await apiGet('rates', page ? { _version: 2, page } : { _version: 2 });
-        const l = (d && d.rates) || [];
-        const users = [];
-        for (const r of l) {
-          read++;
-          const ts = r.timestemp || 0;
-          if (ts > newest) newest = ts;
-          if (st.complete && ts && ts <= st.newest) { stopOld = true; break; }
-          const u = r.user && normUser(r.user);
-          if (u && !seenU.has(u.uid)) { seenU.add(u.uid); users.push(u); }
-        }
-        await seenMany(users, 'Likes');
-        addRes(res, await judge(users, 'Likes'));
-        ctx.step(read, null, `Likes: ${fmtN(read)} gelesen, ${fmtN(seenU.size)} Mitglieder`);
-        if (stopOld || !l.length || !d.next_page) break;
-        if (!st.complete && read >= firstMax) break;
-        page = d.next_page;
-      }
-      if (!ctx.stop()) G.set('scan_rates', { newest, complete: true, at: now() });
-      return res;
+      return leseQuelle(ctx, 'scan_rates', 'Likes', {
+        holen: async (page) => { const d = await apiGet('rates', page ? { _version: 2, page } : { _version: 2 }); return { eintraege: (d && d.rates) || [], weiter: d && d.next_page }; },
+        marke: (r) => r.timestemp,
+        person: (r) => r.user && normUser(r.user),
+      });
     }
 
     // ---------- Interaktionen: Sticker ----------
     async function scanStickers(ctx) {
-      const res = newRes();
       const me = Me.get() || await loadMe();
       if (!me || !me.uid) throw new Error('Eigene Benutzer-ID unbekannt');
-      const st = G.get('scan_gift', { newest: 0, complete: false });
-      const firstMax = S().expert.firstScanMax;
-      const seenU = new Set();
-      let page = null, read = 0, newest = st.newest, stopOld = false;
-      for (let guard = 0; guard < 5000 && !ctx.stop(); guard++) {
-        const q = { uid: me.uid, limit: 30 };
-        if (page) q.page = page;
-        const d = await apiGet('my/received/gift', q);
-        const l = (d && d.list) || [];
-        const users = [];
-        for (const g of l) {
-          read++;
-          const id = +g.id || 0;
-          if (id > newest) newest = id;
-          if (st.complete && id && id <= st.newest) { stopOld = true; break; }
-          const u = normUser(g.user || g);
-          if (u && !seenU.has(u.uid)) { seenU.add(u.uid); users.push(u); }
-        }
-        await seenMany(users, 'Sticker');
-        addRes(res, await judge(users, 'Sticker'));
-        ctx.step(read, null, `Sticker: ${fmtN(read)} gelesen, ${fmtN(seenU.size)} Mitglieder`);
-        if (stopOld || !l.length || !d.next_page) break;
-        if (!st.complete && read >= firstMax) break;
-        page = d.next_page;
-      }
-      if (!ctx.stop()) G.set('scan_gift', { newest, complete: true, at: now() });
-      return res;
+      return leseQuelle(ctx, 'scan_gift', 'Sticker', {
+        holen: async (page) => { const q = { uid: me.uid, limit: 30 }; if (page) q.page = page; const d = await apiGet('my/received/gift', q); return { eintraege: (d && d.list) || [], weiter: d && d.next_page }; },
+        marke: (g) => g.id,
+        person: (g) => normUser(g.user || g),
+      });
     }
 
     // ---------- Interaktionen: Nachrichten (Unterhaltungsliste, ohne Nachrichtentexte) ----------
     const DELETED_NICK = /^gelöschter popster$/i;
     async function scanMessages(ctx) {
-      const res = newRes();
-      const st = G.get('scan_msg', { newest: 0, complete: false });
-      const firstMax = S().expert.firstScanMax;
-      const seenU = new Set();
-      let offset = 0, read = 0, newest = st.newest, stopOld = false;
-      for (let guard = 0; guard < 5000 && !ctx.stop(); guard++) {
-        const d = await apiPost('messenger/group/list', { offset, filter: 0 });
-        const l = (d && d.list) || [];
-        const users = [];
-        for (const c of l) {
-          read++;
-          const ts = c.last_updated || 0;
-          if (ts > newest) newest = ts;
-          if (st.complete && ts && ts <= st.newest) { stopOld = true; break; }
-          if (c.group_type !== 1 || !c.group_data) continue;
+      return leseQuelle(ctx, 'scan_msg', 'Nachrichten', {
+        start: 0,
+        holen: async (offset) => { const d = await apiPost('messenger/group/list', { offset: offset || 0, filter: 0 }); return { eintraege: (d && d.list) || [], weiter: d && d.next }; },
+        marke: (c) => c.last_updated,
+        person: async (c) => {
+          if (c.group_type !== 1 || !c.group_data) return null;
           const gd = c.group_data;
-          if (DELETED_NICK.test(gd.nickname || '')) { await Members.update(gd.uid, (m) => { m.del = m.del || now(); }); continue; }
-          const u = normUser(gd);
-          if (u && !seenU.has(u.uid)) { seenU.add(u.uid); users.push(u); }
-        }
-        await seenMany(users, 'Nachrichten');
-        addRes(res, await judge(users, 'Nachrichten'));
-        ctx.step(read, null, `Nachrichten: ${fmtN(read)} Unterhaltungen`);
-        if (stopOld || !l.length || !d.next || d.next === offset) break;
-        if (!st.complete && read >= firstMax) break;
-        offset = d.next;
-      }
-      if (!ctx.stop()) G.set('scan_msg', { newest, complete: true, at: now() });
-      return res;
+          if (DELETED_NICK.test(gd.nickname || '')) { await Members.update(gd.uid, (m) => { m.del = m.del || now(); }); return null; }
+          return normUser(gd);
+        },
+        text: (read) => `Nachrichten: ${fmtN(read)} Unterhaltungen`,
+      });
     }
 
     // ---------- Interaktionen: Benachrichtigungs-Feed (alle actor-Typen außer Gruppen-Beitrittsanfragen) ----------
     async function scanNotifications(ctx) {
-      const res = newRes();
-      const st = G.get('scan_notif', { newest: 0, complete: false });
-      const firstMax = S().expert.firstScanMax;
-      const seenU = new Set();
-      let body = null, read = 0, newest = st.newest, stopOld = false;
-      for (let guard = 0; guard < 5000 && !ctx.stop(); guard++) {
-        const d = await apiPost('notification/msg/list', body);
-        const l = (d && d.msg_list) || [];
-        const users = [];
-        for (const it of l) {
-          read++;
-          const ts = +it.msg_time || 0;
-          if (ts > newest) newest = ts;
-          if (st.complete && ts && ts <= st.newest) { stopOld = true; break; }
-          if (it.msg_type === 'cms_private_request_group') continue;   // Gruppen-Beitrittsanfragen auslassen
+      let exid = null;
+      return leseQuelle(ctx, 'scan_notif', 'Benachrichtigungen', {
+        holen: async (next) => { const d = await apiPost('notification/msg/list', next ? { next, exid } : null); exid = d && d.exid; return { eintraege: (d && d.msg_list) || [], weiter: d && d.next }; },
+        marke: (it) => it.msg_time,
+        person: (it) => {
+          if (it.msg_type === 'cms_private_request_group') return null;   // Gruppen-Beitrittsanfragen auslassen
           const a = it.actor;
-          if (!a || typeof a !== 'object' || !a.uid) continue;
-          const u = normUser(a);
-          if (u && !seenU.has(u.uid)) { seenU.add(u.uid); users.push(u); }
-        }
-        await seenMany(users, 'Benachrichtigungen');
-        addRes(res, await judge(users, 'Benachrichtigungen'));
-        ctx.step(read, null, `Benachrichtigungen: ${fmtN(read)} gelesen, ${fmtN(seenU.size)} Mitglieder`);
-        if (stopOld || !l.length || !d.next) break;
-        if (!st.complete && read >= firstMax) break;
-        body = { next: d.next, exid: d.exid };
-      }
-      if (!ctx.stop()) G.set('scan_notif', { newest, complete: true, at: now() });
-      return res;
+          return a && typeof a === 'object' && a.uid ? normUser(a) : null;
+        },
+      });
     }
 
     async function scanInteractions(ctx) {
@@ -20649,32 +20641,14 @@ const __scGM = (() => {
     }
     // Profilbesucher über die Schnittstelle profile/visitors (kein Durchscrollen einer Seite mehr → hintergrundtauglich)
     async function scanVisitors(ctx) {
-      const res = newRes();
-      const st = G.get('scan_vis', { newest: 0, complete: false });
-      const firstMax = S().expert.firstScanMax;
-      const seenU = new Set();
-      let page = 1, read = 0, newest = st.newest, stopOld = false;
-      for (let guard = 0; guard < 5000 && !ctx.stop(); guard++) {
-        const d = await apiGet('profile/visitors', { _version: 2, sort_by: 0, page, limit: 20 });
-        const l = (d && d.users) || [];
-        const users = [];
-        for (const r of l) {
-          read++;
-          const ts = r.timestamp || (r.histories && r.histories[0]) || 0;
-          if (ts > newest) newest = ts;
-          if (st.complete && ts && ts <= st.newest) { stopOld = true; break; }
-          const u = normUser(r);
-          if (u && !seenU.has(u.uid)) { seenU.add(u.uid); users.push(u); }
-        }
-        for (const u of users) await seen(u, 'Besucher', { images: false });
-        addRes(res, await judge(users, 'Besucher'));
-        ctx.step(read, d.total || null, `Profilbesucher: ${fmtN(read)} gelesen, ${fmtN(seenU.size)} Mitglieder`);
-        if (stopOld || !l.length || !d.next_page || d.next_page === page) break;
-        if (!st.complete && read >= firstMax) break;
-        page = d.next_page;
-      }
-      if (!ctx.stop()) G.set('scan_vis', { newest, complete: true, at: now() });
-      return res;
+      return leseQuelle(ctx, 'scan_vis', 'Besucher', {
+        einzeln: true,
+        start: 1,
+        holen: async (page) => { const d = await apiGet('profile/visitors', { _version: 2, sort_by: 0, page, limit: 20 }); return { eintraege: (d && d.users) || [], weiter: d && d.next_page, gesamt: (d && d.total) || null, seite: page }; },
+        marke: (r) => r.timestamp || (r.histories && r.histories[0]),
+        person: (r) => normUser(r),
+        text: (read, n) => `Profilbesucher: ${fmtN(read)} gelesen, ${fmtN(n)} Mitglieder`,
+      });
     }
 
     // ---------- Freunde und Favoriten (friends/list, favourite/list) ----------

@@ -87,3 +87,20 @@ Gezählt in `swinger-companion.user.js` nach den Abschnitten der Plattform-Modul
 
 Zählweise: Kern = Zeile 1 bis vor `SC.seite('joyclub', …)`; Module je von ihrem `SC.seite(…)`-Kommentarkopf bis vor den
 nächsten; Ende = ab „Kern: Debug-Version“.
+
+## Erledigte Schritte
+
+1. SC.Plattform (Adapter-Register), Whitelist im Kern, strikt je Plattform
+2. SC.Geburt
+3. Vormerkliste (SC.Regeln.vormerkbar, alterHeute)
+4. Blockier-Lauf (SC.Blockieren.lauf)
+5. Verdrängen (SC.Blockieren.opfer)
+6. Suchplanung (SC.Suche.schritte; xHamster je Jahr und Land, Poppen Zehnerspannen, JOYclub Umkreise)
+7. Partys synchronisieren (SC.Partys.plan)
+8. Sichten (SC.Blockieren.sichten)
+9. Moppel-Stufe (SC.Scans.moppelStufe)
+10. Quellen lesen (SC.Quelle.lesen): Poppen Likes, Sticker, Nachrichten, Benachrichtigungen, Profilbesucher und
+    JOYclub Profilbesucher/„Mögen mich“ über einen Leser. Drift: Poppen-Likes/-Sticker hören jetzt auch auf, wenn die
+    Folgeseite gleich der aktuellen ist (Schleifenschutz wie bei den Besuchern); JOYclub zählt einen doppelten Eintrag
+    nur einmal und hört innerhalb der Seite am ersten zu alten Eintrag auf (vorher erst nach der Seite, dann
+    weggefiltert – gleiches Ergebnis).
