@@ -882,3 +882,17 @@ test('Framework 39: SC.TAB_ID neu in einem „jaf-fresh“-Fenster, sonst bestä
   assert.equal(b, a, 'nach dem Neuladen im selben Fenster gleich');
   await ctx.close();
 });
+
+// 0.18 Framework 40: automatische Whitelist aus Listen – Wegfall mit Schonfrist (JOYclub 30 Tage) oder sofort (Poppen)
+test('Framework 40: SC.AutoWhite.abgleich', async () => {
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/', html: '<html><head><meta charset="utf-8"></head><body></body></html>', api: () => null, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  await wait(1500);
+  const r = await page.evaluate(() => {
+    const A = window.__SC.AutoWhite, T = 1e12, TAG = 864e5;
+    const bisher = new Map([['a', T - 40 * TAG], ['b', T - 5 * TAG], ['c', T - 40 * TAG]]);
+    return { joy: A.abgleich({ bisher, vorhanden: ['c', 'd'], jetzt: T, schonfrist: 30 * TAG }), pop: A.abgleich({ bisher, vorhanden: new Set(['c']), jetzt: T }) };
+  });
+  assert.deepEqual(r.joy, { setzen: ['c', 'd'], weg: ['a'] });
+  assert.deepEqual(r.pop, { setzen: ['c'], weg: ['a', 'b'] });
+  await ctx.close();
+});

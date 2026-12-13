@@ -533,3 +533,30 @@ test('poppen: Blockierliste einlesen mit Haushaltskonto – kein Abbruch, Hausha
   assert.equal(String(del[0].body.uid), '5555');
   await ctx.close();
 });
+
+// 0.18 Framework 40: Wegfall der automatischen Whitelist über den Kern – Poppen sofort, JOYclub erst nach 30 Tagen
+test('poppen: Freund nicht mehr in der vollständigen Liste verliert den Grund sofort', async () => {
+  const api = poppenApi({ 'user/session/info': () => sessionInfo('premium') });
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/', html: POP_HTML, gm: POP_GM, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop), 'poppen-Modul gestartet');
+  const r = await page.evaluate(async () => {
+    const P = window.__pop;
+    await P.Members.update('501', (x) => { x.uid = '501'; x.nick = 'Alt'; x.auto = { friend: Date.now() - 1000 }; x.friend = 1; });
+    await P.Members.update('502', (x) => { x.uid = '502'; x.nick = 'Bleibt'; x.auto = { friend: Date.now() - 1000 }; });
+    await P.markFF('friend', [{ uid: '502', nickname: 'Bleibt' }], { complete: true });
+    const a = await P.Members.get('501'), b = await P.Members.get('502');
+    return { alt: !!(a && a.auto && a.auto.friend), bleibt: !!(b && b.auto && b.auto.friend) };
+  });
+  assert.deepEqual(r, { alt: false, bleibt: true });
+  await ctx.close();
+});
+
+test('JOYclub: Kontakt fehlt – automatische Whitelist erst nach 30 Tagen weg', async () => {
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/', html: '<html><head><meta charset="utf-8"></head><body data-session-user-id="9000"></body></html>', gm: { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 }, jaf_whitelist: {
+    frisch: { name: 'Frisch', url: '/profile/11.frisch.html', id: '11', reasons: ['Freund'], auto: { Freund: Date.now() - 5 * 864e5 } },
+    alt: { name: 'Alt', url: '/profile/12.alt.html', id: '12', reasons: ['Freund'], auto: { Freund: Date.now() - 40 * 864e5 } } } }, api: () => null, init: HOOK_JOY });
+  assert.ok(await waitFor(page, () => !!window.__joy), 'JOYclub-Modul gestartet');
+  const r = await page.evaluate(() => { window.__joy.autoWhiteApply([], []); const w = window.__joy.getDynWhite(); return Object.keys(w).sort(); });
+  assert.deepEqual(r, ['frisch']);
+  await ctx.close();
+});

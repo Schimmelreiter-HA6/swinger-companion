@@ -288,3 +288,9 @@ Fenster, die das Skript mit window.open öffnet (JOYclub „jaf-fresh-…“ bei
 sessionStorage des Öffners. JOYclub vergab dort schon eine neue eigene Kennung, der Kern (SC.TAB_ID, Grundlage von
 SC.Sperre für Scan-Sperre, Video-Wächter, Lebendprüfung) nicht: Das neue Fenster hielt fremde Sperren für eigene.
 Drift behoben; „sc-fresh-…“ ist der Name für künftige Fenster aller Plattformen.
+
+### Schritt 40: automatische Whitelist aus Listen im Kern (test55)
+
+SC.AutoWhite.abgleich entscheidet, wann ein Listengrund (Freund, Favorit, Kontakt) wegfällt. Die Schonfrist ist eine
+Eigenschaft der Plattform: JOYclub 30 Tage (die Kontakte-Seite zeigt Unsichtbare nicht), Poppen 0 (die Schnittstelle
+liefert die ganze Liste). Verhalten unverändert; neue Tests für beide Plattformen.

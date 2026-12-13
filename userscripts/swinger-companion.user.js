@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test54
+// @version      0.18.0-test55
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4538,6 +4538,20 @@ const __scGM = (() => {
         if (e) r.ehemalig.push(e);
       }
       return r;
+    },
+  };
+
+  // 0.18 Framework 40: automatische Whitelist aus Listen der Plattform (Freunde, Favoriten, Kontakte) – wann ein Grund wegfällt.
+  //  Wer in der gelesenen Liste steht, bekommt den Zeitstempel jetzt; wer fehlt, verliert den Grund, sobald die Schonfrist
+  //  abgelaufen ist (JOYclub 30 Tage: die Kontakte-Seite zeigt Unsichtbare nicht; Poppen 0: die Schnittstelle liefert die
+  //  ganze Liste). bisher: Map Schlüssel → Zeitstempel; vorhanden: Schlüssel der gelesenen Liste.
+  //  Ergebnis: { setzen: [Schlüssel], weg: [Schlüssel] }
+  SC.AutoWhite = {
+    abgleich({ bisher = new Map(), vorhanden = [], jetzt = Date.now(), schonfrist = 0 } = {}) {
+      const da = new Set([...vorhanden].map(String));
+      const weg = [];
+      for (const [k, ts] of bisher) if (!da.has(String(k)) && jetzt - (Number(ts) || 0) > schonfrist) weg.push(String(k));
+      return { setzen: [...da], weg };
     },
   };
 
@@ -12409,11 +12423,12 @@ const __scGM = (() => {
         const byId = new Map();
         for (const [k, e] of Object.entries(w)) { const id = e.id || idOf(e.url); if (id) byId.set(String(id), k); }
         for (const [m, r] of pairs) { const k = byId.get(String(m.id)) || norm(m.name); if (w[k]) { w[k].auto = Object.assign({}, w[k].auto || {}, { [r]: now }); } }
-        // Wegfall: nach 30 Tagen Schonfrist austragen (könnte auch nur unsichtbar geworden sein)
+        // Wegfall: nach 30 Tagen Schonfrist austragen (könnte auch nur unsichtbar geworden sein) – 0.18: Entscheidung im Kern
         for (const [k, e] of Object.entries(w)) {
           if (!e.auto) continue;
-          for (const [r, ts] of Object.entries(e.auto)) {
-            if (now - ts <= AUTOWL_GRACE) continue;
+          for (const r of Object.keys(e.auto)) {
+            const da = pairs.some(([m, rr]) => rr === r && (byId.get(String(m.id)) || norm(m.name)) === k);
+            if (!SC.AutoWhite.abgleich({ bisher: new Map([[k, e.auto[r]]]), vorhanden: da ? [k] : [], jetzt: now, schonfrist: AUTOWL_GRACE }).weg.length) continue;
             delete e.auto[r];
             e.reasons = (e.reasons || []).filter((x) => x !== r);
           }
@@ -19517,7 +19532,7 @@ const __scGM = (() => {
             } },
         ],
       });
-      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
+      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ autoWhiteApply, getDynWhite, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __jafMain, { once: true });
       else __jafMain();
@@ -21065,8 +21080,9 @@ const __scGM = (() => {
         }
       }
       if (complete) {
-        const gone = [];
-        await Members.each((m) => { if (m.auto && m.auto[kind] && !ids.has(m.uid)) gone.push(m.uid); });
+        const bisher = new Map();
+        await Members.each((m) => { if (m.auto && m.auto[kind]) bisher.set(String(m.uid), m.auto[kind]); });
+        const gone = SC.AutoWhite.abgleich({ bisher, vorhanden: ids, jetzt: now(), schonfrist: 0 }).weg;   // 0.18: Kern; Schnittstelle liefert die ganze Liste
         for (const uid of gone) await Members.update(uid, (x) => { delete x.auto[kind]; if (kind === 'friend') delete x.friend; });
       }
       return res;
@@ -30223,7 +30239,7 @@ const __scGM = (() => {
             zurueck: async (p, info) => { if (info && info.mod) { await apiPost('group/moderator/promote', { cms_id: PRUEF_GRUPPE(), nickname: p.nick }, { _version: 2 }); return 'wieder Moderator'; } return 'nichts zu tun'; } },
         ],
       });
-      if (typeof W.__scPopTest === 'function') W.__scPopTest({ suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo });   // nur für die Tests
+      if (typeof W.__scPopTest === 'function') W.__scPopTest({ markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo });   // nur für die Tests
       if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits: R.shift, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
       log(`Version ${VERSION} bereit.`);
     }
