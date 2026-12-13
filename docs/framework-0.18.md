@@ -170,3 +170,25 @@ Test: framework.test „Framework 27“.
 JOYclub hat beim Abgleich der Textvorlagen weiter Vorrang: Änderungen in JOYCE oder in einem Browser ohne Skript erfährt
 weder HA noch die App. Konflikt → die JOYclub-Fassung gewinnt, die andere geht in den Papierkorb. Poppens Zusammenführen
 reiner Ergänzungen darf nur greifen, wo keine JOYclub-Fassung verloren geht.
+
+## Vorgabe Nutzer 13.12. 10:34/10:35
+
+Ohne Rückfragen weiter: Umbauen → eigene Tests → Testübergabe an den App-Chat → Ergebnis selbst abholen → weiter.
+Rein kosmetische Änderungen gehen wir am Schluss gemeinsam durch.
+
+## Schritt 28: Textvorlagen-Abgleich (SC.Textvorlagen)
+
+Ein Ablauf im Kern für JOYclub (`shTplSync`) und Poppen (`TplSync`); gespeicherte Formate unverändert (JOYclub
+`jaf_sh_tpl` { sid: { rev, h, note } }, Poppen `vaf2_tpl_remote`, Poppen-Einträge ggf. mit `_lid`). Regeln:
+nur eine Seite geändert → übernehmen; beide geändert → JOYclub hat Vorrang (Konflikte, auch beim Schreiben), ohne
+JOYclub-Beteiligung reine Ergänzungen zusammenführen, sonst die neuere Fassung; Verlierer → Papierkorb.
+Angeglichen (Code Drift): Poppen verknüpft gleiche Vorlagen beim ersten Abgleich statt ein Doppel anzulegen; Poppen
+übernimmt eine JOYclub-Fassung bei einem Konflikt (vorher gewann die neuere); push und pull laufen als ein Abgleich.
+Tests: framework.test „Framework 28“ (zwei Plattformen gegen eine nachgebaute Ablage), api.test „Textvorlagen“.
+
+## Für den Schluss gesammelt (kosmetisch, Nutzer 13.12.: am Ende gemeinsam durchgehen)
+
+- Rekorder-Menüs einheitlich (test28): gleiche Einträge und Namen auf JOYclub, Poppen, xHamster (Scan-Lauf starten/anhalten,
+  jetzt an HA senden, exportieren, leeren, HA-Adresse), gleiche Rückmeldung (Einblendung mit Dateiname und Größe statt alert).
+- Poppen „Sync“: Gesamtzahl bzw. Fortschritt in Prozent beim Lesen (test28-Nachtrag).
+- EroNity „Ignore-Liste jetzt abgleichen“: eigene Fertig-Meldung (test28-Nachtrag).

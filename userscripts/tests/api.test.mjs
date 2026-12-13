@@ -373,3 +373,42 @@ test('JOYclub: ClubMail-Liste über den gemeinsamen Leser – nur Einzelgespräc
   assert.equal(await page.evaluate(() => window.__joy.apiClubMail(1000, '')), null);
   await ctx.close();
 });
+
+// 0.18 (Framework 28): Textvorlagen-Abgleich über den Kern – JOYclub (Notizen-Schnittstelle) und Poppen (Tampermonkey-Speicher)
+test('Textvorlagen: JOYclub legt eigene in die Ablage und holt fremde als Notiz', async () => {
+  const notes = [{ id: 1, name: 'Gruß', text: 'Hallo' }];
+  const shared = { p1: { id: 'p1', name: 'Neu', text: 'Von Poppen', rev: 1, updatedAt: 5, updatedBy: { pf: 'poppen' }, owner: 'joyclub:9000' } };
+  const api = (path, req) => {
+    if (path === '/webauth/access_token') return { json: { status_code: 200, content: { access_token: 'tok' } } };
+    if (req.url.startsWith('https://apiv2.joyclub.com/users/9000/notes')) {
+      if (req.method === 'GET') return { json: notes };
+      if (req.method === 'POST') { const n = { id: 2, name: req.body.name, text: req.body.text }; notes.push(n); return { json: n }; }
+    }
+    return null;
+  };
+  const { page, ctx, store } = await openPage(browser, { url: 'https://www.joyclub.de/', html: JOY_HTML, api, init: HOOK_JOY, gm: { sc_db_tpl: shared } });
+  assert.ok(await waitFor(page, () => !!window.__joy));
+  await page.evaluate(async () => { await window.__joy.shCheckOwner([]); await window.__joy.shTplSync(); });
+  await wait(300); const t = Object.values(store.sc_db_tpl || {});
+  const mine = t.find((x) => x.id === 'j:1');
+  assert.ok(mine && mine.text === 'Hallo' && String(mine.pfIds.joyclub) === '1', JSON.stringify(t));
+  assert.equal(notes.length, 2); assert.equal(notes[1].name, 'Neu');
+  assert.equal(String(t.find((x) => x.id === 'p1').pfIds.joyclub), '2');
+  await ctx.close();
+});
+
+test('Textvorlagen: Poppen legt eigene in die Ablage und holt JOYclubs', async () => {
+  const api = poppenApi({ 'user/session/info': () => sessionInfo('free') });
+  const gm = Object.assign({}, POP_GM, {
+    vaf2_templates: [{ id: 't1', name: 'Gruß', text: 'Hallo', updatedAt: 1 }],
+    sc_db_tpl: { 'j:5': { id: 'j:5', name: 'Joy', text: 'Von JOY', rev: 1, updatedAt: 5, updatedBy: { pf: 'joyclub' }, owner: 'poppen:1001', pfIds: { joyclub: 5 } } },
+  });
+  const { page, ctx, store } = await openPage(browser, { url: 'https://www.poppen.de/', html: POP_HTML, gm, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop && window.__pop.Owner.state === 'ok'));
+  await page.evaluate(() => window.__pop.TplSync.pull());
+  await wait(300); const t = Object.values(store.sc_db_tpl || {});
+  assert.ok(t.find((x) => x.id === 't1' && x.text === 'Hallo'), JSON.stringify(t));
+  const loc = await page.evaluate(() => window.__pop.getTpls());
+  assert.ok(loc.find((x) => x.id === 'j:5' && x.text === 'Von JOY'), JSON.stringify(loc));
+  await ctx.close();
+});

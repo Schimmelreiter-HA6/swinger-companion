@@ -4323,6 +4323,186 @@ const __scGM = (() => {
     return { testkonto, senden, scanLauf };
   })();
 
+  // 0.18 Framework 28: Abgleich der Textvorlagen mit der gemeinsamen Ablage im Kern (vorher je ein eigener Ablauf in
+  //  JOYclub und Poppen). Ablage in JOYclub-Schreibweise, Stand je Vorlage („Basis“) = zuletzt abgeglichene Fassung.
+  //  Regeln: nur eine Seite geändert → übernehmen; beide geändert → JOYclub hat Vorrang (Nutzer 13.12.: Änderungen in JOYCE
+  //  oder einem Browser ohne Skript sieht sonst niemand); ohne JOYclub reine Ergänzungen zusammenführen, sonst die neuere
+  //  Fassung. Verlierer → Papierkorb. Anderswo gelöscht und hier unverändert → hier löschen. Hier gelöscht → Löschmarke,
+  //  außer anderswo inzwischen geändert und die Plattform hat keinen Vorrang → zurückholen.
+  //  o: { pf, vorrang, hash(name,text), lokal() → [{ lid, name, text, at, felder? }] (Text in Ablage-Schreibweise),
+  //       basis: { alle() → { sid: { rev, h, lid, name, text, deleted } }, setzen(sid, b), fertig?() },
+  //       sid(L) → Ablage-id einer neuen Vorlage, anlegen(r) → lid, aendern(lid, name, text, r), loeschen(lid, r),
+  //       papierkorb({ name, text, by, why }), max, owner, by, gehoertMir?(remote), namensVergleich? (erster Abgleich), call?,
+  //       verweis?(r) → lid, auf die der Eintrag zeigt (Standard: pfIds[pf]), absatz?(t) → Schlüssel eines Absatzes zum Zusammenführen }
+  SC.Textvorlagen = (() => {
+    const absaetze = (t) => String(t || '').split(/\n\s*\n/);
+    const stdKey = (x) => String(x || '').replace(/\s+/g, '').toLowerCase();
+    function luecken(base, a, key) {
+      const B = absaetze(base).filter((x) => key(x)), A = absaetze(a);
+      const gaps = Array.from({ length: B.length + 1 }, () => []);
+      let j = 0;
+      for (const p of A) {
+        if (j < B.length && key(p) === key(B[j])) { j++; continue; }
+        if (!key(p)) continue;
+        gaps[j].push(p);
+      }
+      return j === B.length ? { B, gaps } : null;
+    }
+    // Ergänzungen beider Seiten zusammenführen (die ältere zuerst); null = keine reinen Ergänzungen
+    function zusammenfuehren(base, a, b, aAelter = true, key = stdKey) {
+      const ga = luecken(base, a, key), gb = luecken(base, b, key);
+      if (!ga || !gb) return null;
+      const [first, second] = aAelter ? [ga, gb] : [gb, ga];
+      const out = [];
+      for (let i = 0; i <= ga.B.length; i++) {
+        const add = [...first.gaps[i]];
+        for (const p of second.gaps[i]) if (!add.some((x) => key(x) === key(p))) add.push(p);
+        out.push(...add);
+        if (i < ga.B.length) out.push(ga.B[i]);
+      }
+      return out.join('\n\n');
+    }
+    const nameKey = (s) => String(s || '').replace(/\s+/g, '').toLowerCase();
+    // beide geändert: 'lokal' | 'fern' | { text } (zusammengeführt)
+    function entscheiden(o, L, r, b) {
+      if (o.vorrang) return 'lokal';
+      if (r.updatedBy && r.updatedBy.pf === 'joyclub') return 'fern';
+      if (b && b.text != null && nameKey(r.name) === nameKey(L.name)) {
+        const m = zusammenfuehren(b.text, r.text, L.text, (r.updatedAt || 0) <= (L.at || 0), o.absatz || stdKey);
+        if (m != null) return { text: m };
+      }
+      return (r.updatedAt || 0) > (L.at || 0) ? 'fern' : 'lokal';
+    }
+    async function abgleich(o) {
+      const call = o.call || SC.SH.call;
+      const H = (x) => (x && !x.deleted ? o.hash(x.name, x.text) : null);
+      const remote = ((await call('all', { s: 'tpl' }, 20000)) || []).filter(Boolean);
+      if (o.gehoertMir && !(await o.gehoertMir(remote))) return { ok: false, fremd: true };
+      const B = o.basis.alle() || {};
+      const lokal = (await o.lokal()) || [];
+      const stat = { hoch: 0, runter: 0, neu: 0, geloescht: 0, papierkorb: 0 };
+      const Rm = new Map(remote.map((r) => [r.id, r]));
+      const used = new Set();
+      const lidZuSid = new Map(Object.entries(B).filter(([, b]) => b && !b.deleted && b.lid != null).map(([sid, b]) => [String(b.lid), sid]));
+      const verweis = (r) => (o.verweis ? String(o.verweis(r) || '') : r && r.pfIds && r.pfIds[o.pf] != null ? String(r.pfIds[o.pf]) : '');   // Poppen: lokale id = Ablage-id
+      const setze = (sid, b) => { B[sid] = b; o.basis.setzen(sid, b); };
+      const weg = (x, why) => { o.papierkorb({ id: x.id, lid: x.lid, name: x.name, text: x.text || '', by: x.updatedBy || null, at: x.updatedAt || x.at || 0, why }); stat.papierkorb++; };
+      const eintrag = (L, r, sid, text) => {
+        const v = Object.assign({}, r || {}, L.felder || {}, { id: sid, name: L.name, text: text != null ? text : L.text, owner: o.owner,
+          pfIds: Object.assign({}, (r && r.pfIds) || {}, { [o.pf]: L.lid }) });
+        delete v.rev; delete v.deleted; delete v.updatedAt; delete v.updatedBy;
+        return v;
+      };
+      const merke = (sid, v, rev, lid) => setze(sid, { rev, h: H(v), lid, name: v.name, text: v.text, eintrag: Object.assign({}, v, { rev }) });
+      async function uebernehmen(L, r, sid) {
+        try { await o.aendern(L.lid, r.name, r.text, r); } catch (e) { return false; }
+        merke(sid, r, r.rev || 0, L.lid); stat.runter++; return true;
+      }
+      // schreiben mit Konfliktbehandlung (jemand anderes hat inzwischen geschrieben)
+      async function schreiben(L, r, sid, text) {
+        let v = eintrag(L, r, sid, text), expect = r ? r.rev || 0 : null;
+        const b0 = B[sid] && !B[sid].deleted ? B[sid] : null;
+        for (let i = 0; i < 4; i++) {
+          let res;
+          try { res = await call('put', { s: 'tpl', v, expect, by: o.by }); } catch (e) { return null; }
+          if (res && res.ok) {
+            merke(sid, v, res.rev, L.lid); stat.hoch++;
+            if (H(v) !== o.hash(L.name, L.text)) { try { await o.aendern(L.lid, v.name, v.text, v); } catch (e) { /* nächster Abgleich */ } }
+            return res;
+          }
+          const cur = res && res.conflict;
+          if (!cur) return null;
+          if (!cur.deleted && b0 && H(cur) === b0.h) { expect = cur.rev || 0; continue; }   // andere Seite unverändert
+          if (cur.deleted) { v = eintrag(L, cur, sid, v.text); expect = cur.rev || 0; continue; }
+          const d = entscheiden(o, Object.assign({}, L, { text: v.text }), cur, b0);
+          if (d === 'fern') { weg(Object.assign({}, L, { text: v.text, updatedBy: { pf: o.pf } }), 'anderswo geändert'); await uebernehmen(L, cur, sid); return { ok: true }; }
+          if (d !== 'lokal') { v = eintrag(L, cur, sid, d.text); expect = cur.rev || 0; continue; }
+          weg(cur, 'überschrieben'); v = eintrag(L, cur, sid, v.text); expect = cur.rev || 0;
+        }
+        return null;
+      }
+      const finde = (L) => {
+        const hL = o.hash(L.name, L.text);
+        let sid = lidZuSid.get(String(L.lid)), r = sid ? Rm.get(sid) : null;
+        if (!r) r = remote.find((x) => !used.has(x.id) && verweis(x) === String(L.lid)) || null;
+        // gleicher Inhalt (oder beim ersten Abgleich gleicher Name) und nicht schon mit einer anderen Vorlage hier verknüpft
+        const frei = (x) => !used.has(x.id) && !x.deleted && !(verweis(x) && lokaleIds.has(verweis(x)));
+        if (!r) r = remote.find((x) => frei(x) && H(x) === hL) || null;
+        if (!r && o.namensVergleich) r = remote.find((x) => frei(x) && !verweis(x) && nameKey(x.name) === nameKey(L.name)) || null;
+        return r;
+      };
+      const lokaleIds = new Set(lokal.map((L) => String(L.lid)));
+      const lokaleH = new Set(lokal.map((L) => o.hash(L.name, L.text)));
+      // 1) lokale Vorlagen
+      for (const L of lokal) {
+        const r = finde(L);
+        if (r) used.add(r.id);
+        const sid = r ? r.id : o.sid(L);
+        const b = B[sid] && !B[sid].deleted ? B[sid] : null;
+        const hL = o.hash(L.name, L.text);
+        if (!r) { await schreiben(L, null, sid); continue; }
+        if (r.deleted) {
+          if (b && hL === b.h) {   // anderswo gelöscht, hier unverändert → hier löschen
+            try { await o.loeschen(L.lid, r); } catch (e) { continue; }
+            weg(L, 'anderswo gelöscht'); stat.geloescht++;
+            setze(sid, { rev: r.rev || 0, h: null, lid: null, deleted: true, eintrag: r });
+          } else await schreiben(L, r, sid);   // hier geändert → Löschmarke aufheben
+          continue;
+        }
+        const hR = H(r);
+        if (hL === hR) {
+          if (verweis(r) !== String(L.lid) || (o.owner && r.owner !== o.owner && o.vorrang)) await schreiben(L, r, sid);
+          else merke(sid, r, r.rev || 0, L.lid);
+          continue;
+        }
+        const lG = !b || hL !== b.h, rG = !b || hR !== b.h;
+        if (lG && !rG) { await schreiben(L, r, sid); continue; }
+        if (!lG && rG) { await uebernehmen(L, r, sid); continue; }
+        const d = entscheiden(o, L, r, b);
+        if (d === 'lokal') { weg(r, b ? `${o.pf} gewinnt` : `${o.pf} gewinnt (erster Abgleich)`); await schreiben(L, r, sid); }
+        else if (d === 'fern') { weg(Object.assign({}, L, { updatedBy: { pf: o.pf } }), 'anderswo geändert'); await uebernehmen(L, r, sid); }
+        else await schreiben(L, r, sid, d.text);
+      }
+      // 2) Einträge der Ablage ohne Gegenstück hier
+      let anzahl = lokal.length;
+      const loeschmarke = async (r) => {
+        let res; try { res = await call('del', { s: 'tpl', k: r.id, expect: r.rev || 0, by: o.by }); } catch (e) { return null; }
+        if (res && res.ok) setze(r.id, { rev: res.rev, h: null, lid: null, deleted: true, eintrag: res.v });
+        return res;
+      };
+      const holen = async (r) => {
+        if (anzahl >= (o.max || 100)) return false;
+        let lid = null; try { lid = await o.anlegen(r); } catch (e) { return false; }
+        if (lid == null) return false;
+        anzahl++; stat.neu++;
+        const L = { lid, name: r.name, text: r.text };
+        if (verweis(r) !== String(lid)) await schreiben(L, r, r.id); else merke(r.id, r, r.rev || 0, lid);
+        return true;
+      };
+      for (const r of remote) {
+        if (used.has(r.id)) continue;
+        const b = B[r.id];
+        if (r.deleted) { if (b && !b.deleted) setze(r.id, { rev: r.rev || 0, h: null, lid: null, deleted: true, eintrag: r }); continue; }
+        if (b && !b.deleted && b.lid != null) {   // war verknüpft → hier gelöscht
+          if (H(r) === b.h || o.vorrang) {
+            if (H(r) !== b.h) weg(r, `auf ${o.pf} gelöscht`);
+            const res = await loeschmarke(r);
+            if (res && res.conflict && !res.conflict.deleted && !o.vorrang) await holen(res.conflict);   // inzwischen geändert → zurückholen
+          } else await holen(r);
+          continue;
+        }
+        // Doppel (verweist auf eine Vorlage, die schon ihren Eintrag hat, oder gleicht einer in Name und Text) → Löschmarke;
+        // verweist auf eine Vorlage dieses Kontos, die es hier nicht mehr gibt → hier gelöscht (nur mit Vorrang sicher erkennbar)
+        const vw = verweis(r);
+        if ((vw && lokaleIds.has(vw)) || (o.vorrang && (lokaleH.has(H(r)) || (vw && (!r.owner || r.owner === o.owner))))) { await loeschmarke(r); continue; }
+        await holen(r);   // neu von einer anderen Plattform
+      }
+      if (o.basis.fertig) o.basis.fertig();
+      return Object.assign({ ok: true }, stat);
+    }
+    return { abgleich, zusammenfuehren };
+  })();
+
   SC.Kontobindung = function (opt) {
     const now = opt.now || Date.now;
     const UEBERGABE_MS = opt.uebergabeMs || 7 * 864e5;
@@ -18791,101 +18971,41 @@ const __scGM = (() => {
       const K_SH_TPL = 'jaf_sh_tpl'; // { sid: { rev, h (gemeinsamer Stand), note (Notiz-ID auf JOYclub), deleted } }
       let shTplLast = null, shTplBusy = false;
       const shTplHash = (name, text) => bkHash(norm(name).replace(/\s+/g, '') + '\u0001' + smNorm(text || ''));
+      // 0.18 Framework 28: Ablauf im Kern (SC.Textvorlagen.abgleich); JOYclub hat Vorrang. Hier nur JOYclubs Notizen-Schnittstelle,
+      //  Metadaten (meta/Papierkorb) und der gemerkte Stand (K_SH_TPL: { sid: { rev, h, note } }).
       async function shTplSync() {
         if (shTplBusy || !shOwnerOk || CONFIG.DRY_RUN) return;
         shTplBusy = true;
         try {
           const { list, s } = await tplSync();
-          const remote = (await SH.call('all', { s: 'tpl' }, 20000)) || [];
-          if (!(await shCheckOwner(remote))) return;
           const st = GM_getValue(K_SH_TPL, {}) || {};
-          const owner = shMyIch();
-          const R = new Map(remote.map((r) => [r.id, r]));
-          const used = new Set();
-          const nk = (t) => norm(t || '').replace(/\s+/g, '');
-          const findRemote = (n, m) => {
-            let r = remote.find((x) => x.pfIds && String(x.pfIds.joyclub) === String(n.id));
-            if (!r) r = R.get('j:' + n.id) || (m && R.get(m.uid));
-            if (!r) r = remote.find((x) => !x.deleted && !used.has(x.id) && !(x.pfIds && x.pfIds.joyclub) && nk(x.name) === nk(n.name));
-            return r || null;
-          };
-          const put = (v, expect) => SH.call('put', { s: 'tpl', v: Object.assign({}, v, { owner }), expect, by: shBy() });
-          const toTrash = (r, why) => { if (r && !r.deleted) s.trash.push({ uid: r.id, name: r.name, text: r.text || '', deletedAt: Date.now(), by: r.updatedBy || null, why }); };
-          const n0 = list.length;
-          const noteIds = new Set(list.map((n) => String(n.id)));
-          const noteHashes = new Set();
-          for (const n of list) {
-            const m = s.meta[String(n.id)];
-            const hS = shTplHash(n.name, n.text);
-            noteHashes.add(hS);
-            const r = findRemote(n, m);
-            if (r) used.add(r.id);
-            const sid = r ? r.id : 'j:' + n.id;
-            const B = st[sid] && !st[sid].deleted ? st[sid].h : null;
-            const mine = (x) => Object.assign({}, x || {}, { id: sid, name: n.name, text: n.text, pfIds: Object.assign({}, (x && x.pfIds) || {}, { joyclub: n.id }) });
-            const done = (res, h) => { if (res && res.ok) st[sid] = { rev: res.rev, h, note: n.id }; };
-            if (!r) { done(await put(mine(null), null), hS); continue; }
-            const hR = r.deleted ? null : shTplHash(r.name, r.text);
-            if (!B) { // erster Abgleich ohne gemeinsamen Stand: gleich → verknüpfen, sonst gewinnt JOYclub
-              if (hR === hS) { if (!r.pfIds || String(r.pfIds.joyclub) !== String(n.id) || r.owner !== owner) done(await put(mine(r), r.rev || 0), hS); else st[sid] = { rev: r.rev, h: hS, note: n.id }; continue; }
-              toTrash(r, 'JOYclub gewinnt (erster Abgleich)');
-              done(await put(mine(r), r.rev || 0), hS);
-              continue;
-            }
-            const sChanged = hS !== B;
-            if (r.deleted) {
-              if (!sChanged) { // anderswo gelöscht, hier unverändert → auf JOYclub löschen
-                try { await tplApiDelete(n.id); } catch (e) { continue; }
-                s.trash.push({ uid: m.uid, name: n.name, text: n.text, deletedAt: Date.now(), by: r.updatedBy || null });
-                delete s.meta[String(n.id)];
-                st[sid] = { rev: r.rev, h: null, note: null, deleted: true };
-              } else done(await put(mine(r), r.rev || 0), hS); // hier geändert → JOYclub gewinnt, Löschmarke aufheben
-              continue;
-            }
-            const rChanged = hR !== B;
-            if (hR === hS) { st[sid] = { rev: r.rev, h: hS, note: n.id }; continue; }
-            if (sChanged && !rChanged) { done(await put(mine(r), r.rev || 0), hS); continue; }
-            if (!sChanged && rChanged) { // nur anderswo geändert → auf JOYclub übertragen
-              const text = String(r.text || '').slice(0, TPL_TEXT_MAX), name = String(r.name || n.name).slice(0, 200);
-              try { await tplApiUpdate(n.id, name, text); } catch (e) { continue; }
-              m.name = name; m.text = text; m.hash = await smHash(text); m.at = r.updatedAt || Date.now(); m.by = r.updatedBy || tplBy();
-              st[sid] = { rev: r.rev, h: shTplHash(name, text), note: n.id };
-              continue;
-            }
-            toTrash(r, 'JOYclub gewinnt'); // beide geändert
-            done(await put(mine(r), r.rev || 0), hS);
-          }
-          // Einträge der Ablage ohne Gegenstück auf JOYclub
-          let count = n0;
-          for (const r of remote) {
-            if (!r || used.has(r.id)) continue;
-            const k = st[r.id];
-            if (r.deleted) { if (k && !k.deleted) st[r.id] = Object.assign({}, k, { rev: r.rev, deleted: true }); continue; }
-            if (k && k.note && k.h && !k.deleted) { // war verknüpft → auf JOYclub gelöscht: Löschmarke (JOYclub gewinnt)
-              if (shTplHash(r.name, r.text) !== k.h) toTrash(r, 'auf JOYclub gelöscht');
-              try { const res = await SH.call('del', { s: 'tpl', k: r.id, expect: r.rev || 0, by: shBy() }); if (res && res.ok) st[r.id] = { rev: res.rev, h: null, deleted: true }; } catch (e) { /* später */ }
-              continue;
-            }
-            // 2.08: Doppel (z. B. nach dem ersten Abgleich über die Brücke): verweist auf eine JOYclub-Vorlage, die schon ihren
-            // Eintrag hat, oder gleicht einer vorhandenen in Name und Text → Löschmarke statt neuer Vorlage auf JOYclub.
-            // Verweist er auf eine Vorlage dieses Kontos, die es auf JOYclub nicht mehr gibt → dort gelöscht (JOYclub gewinnt).
-            const lk = r.pfIds && r.pfIds.joyclub != null ? String(r.pfIds.joyclub) : '';
-            const dupOf = (lk && noteIds.has(lk)) ? 'verknüpft' : noteHashes.has(shTplHash(r.name, r.text)) ? 'gleich' : (lk && (!r.owner || r.owner === owner)) ? 'weg' : '';
-            if (dupOf) {
-              try { const res = await SH.call('del', { s: 'tpl', k: r.id, expect: r.rev || 0, by: shBy() }); if (res && res.ok) st[r.id] = { rev: res.rev, h: null, deleted: true }; } catch (e) { /* später */ }
-              continue;
-            }
-            // neu von einer anderen Plattform → auf JOYclub anlegen
-            if (count >= TPL_MAX) continue;
-            const name = String(r.name || 'Vorlage').slice(0, 200), text = String(r.text || '').slice(0, TPL_TEXT_MAX);
-            let id = null;
-            try { const cr = await tplApiCreate(name, text); id = cr && (cr.id || (cr.note && cr.note.id)); } catch (e) { continue; }
-            if (!id) continue;
-            count++;
-            s.meta[String(id)] = { uid: r.id, name, text, hash: await smHash(text), at: r.updatedAt || Date.now(), by: r.updatedBy || tplBy() };
-            const res = await put(Object.assign({}, r, { pfIds: Object.assign({}, r.pfIds || {}, { joyclub: id }) }), r.rev || 0);
-            if (res && res.ok) st[r.id] = { rev: res.rev, h: shTplHash(name, text), note: id };
-          }
+          const byNote = new Map(Object.entries(s.meta));
+          await SC.Textvorlagen.abgleich({
+            pf: 'joyclub', vorrang: true, namensVergleich: true, max: TPL_MAX, owner: shMyIch(), by: shBy(),
+            hash: shTplHash,
+            gehoertMir: (remote) => shCheckOwner(remote),
+            lokal: () => list.map((n) => ({ lid: String(n.id), name: String(n.name || ''), text: String(n.text || ''), at: (byNote.get(String(n.id)) || {}).at || 0 })),
+            basis: {
+              alle: () => Object.fromEntries(Object.entries(st).map(([sid, k]) => [sid, k ? { rev: k.rev, h: k.h, lid: k.note != null ? String(k.note) : null, deleted: !!k.deleted } : null])),
+              setzen: (sid, b) => { st[sid] = b.deleted ? { rev: b.rev, h: null, deleted: true } : { rev: b.rev, h: b.h, note: b.lid }; },
+            },
+            sid: (L) => 'j:' + L.lid,
+            anlegen: async (r) => {
+              const name = String(r.name || 'Vorlage').slice(0, 200), text = String(r.text || '').slice(0, TPL_TEXT_MAX);
+              const cr = await tplApiCreate(name, text); const id = cr && (cr.id || (cr.note && cr.note.id));
+              if (!id) return null;
+              s.meta[String(id)] = { uid: r.id, name, text, hash: await smHash(text), at: r.updatedAt || Date.now(), by: r.updatedBy || tplBy() };
+              return String(id);
+            },
+            aendern: async (lid, name0, text0, r) => {
+              const text = String(text0 || '').slice(0, TPL_TEXT_MAX), name = String(name0 || '').slice(0, 200);
+              await tplApiUpdate(lid, name, text);
+              const m = s.meta[lid] || (s.meta[lid] = { uid: r && r.id });
+              m.name = name; m.text = text; m.hash = await smHash(text); m.at = (r && r.updatedAt) || Date.now(); m.by = (r && r.updatedBy) || tplBy();
+            },
+            loeschen: async (lid) => { await tplApiDelete(lid); delete s.meta[lid]; },
+            papierkorb: (x) => { s.trash.push({ uid: x.id || (x.lid != null ? 'j:' + x.lid : ''), name: x.name, text: x.text || '', deletedAt: Date.now(), by: x.by || null, why: x.why }); },
+          });
           s.trash = s.trash.filter((t) => Date.now() - (t.deletedAt || 0) < TPL_TRASH_DAYS * 864e5);
           tplSave(s); GM_setValue(K_SH_TPL, st);
           bkStat({ sent: Date.now() });
@@ -19407,7 +19527,7 @@ const __scGM = (() => {
             } },
         ],
       });
-      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ BS, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
+      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __jafMain, { once: true });
       else __jafMain();
@@ -19899,7 +20019,7 @@ const __scGM = (() => {
     }
     let recMenuDone = false;
     function recGateMenu() {
-      if (recMenuDone) return; recMenuDone = true;
+      if (recMenuDone || W.top !== W) return; recMenuDone = true;   // 0.18 (test28): nur im obersten Fenster – sonst meldet „senden“ doppelt
       try {
         GM_registerMenuCommand('Rekorder: Scan-Lauf starten', () => recScanStart());
         GM_registerMenuCommand('Rekorder: Scan-Lauf anhalten', () => { REC_LAUF.anhalten(); toast('Scan-Lauf angehalten.'); });
@@ -19913,7 +20033,7 @@ const __scGM = (() => {
       } catch (e) { warn('Rekorder-Menü', e); }
     }
     async function recToHa(manual = false) {
-      if (!recGate()) return;
+      if (!recGate() || W.top !== W) return;
       const me = Me.get() || {};
       await SC.Rekorder.senden({ pf: 'poppen', version: VERSION, manuell: manual, konto: { uid: String(me.uid || ''), nick: me.nick || '' },
         merk: { get: (k) => G.get('rec_ha_' + k, k === 'at' ? 0 : ''), set: (k, v) => G.set('rec_ha_' + k, v) },
@@ -29332,20 +29452,7 @@ const __scGM = (() => {
       }
       return j === B.length ? { B, gaps } : null;
     }
-    // Ergänzungen beider Seiten zusammenführen (die ältere zuerst); null = keine reinen Ergänzungen
-    function tplMergeAdd(base, a, b, aOlder = true) {
-      const ga = tplGaps(base, a), gb = tplGaps(base, b);
-      if (!ga || !gb) return null;
-      const [first, second] = aOlder ? [ga, gb] : [gb, ga];
-      const out = [];
-      for (let i = 0; i <= ga.B.length; i++) {
-        const add = [...first.gaps[i]];
-        for (const p of second.gaps[i]) if (!add.some((x) => pkey(x) === pkey(p))) add.push(p);
-        out.push(...add);
-        if (i < ga.B.length) out.push(ga.B[i]);
-      }
-      return out.join('\n\n');
-    }
+    // 0.18: Zusammenführen reiner Ergänzungen steht im Kern (SC.Textvorlagen.zusammenfuehren)
     function tplTrashCopy(t, why) {
       if (!t) return;
       const tr = G.get('tpl_trash', []) || [];
@@ -29353,99 +29460,49 @@ const __scGM = (() => {
       tr.push({ ...t, text: t.text, deletedAt: now(), why: why || '' });
       G.set('tpl_trash', tr.filter((x) => now() - (x.deletedAt || 0) < 30 * DAY));
     }
+    // 0.18 Framework 28: Ablauf im Kern (SC.Textvorlagen.abgleich), Poppen ohne Vorrang (JOYclub gewinnt Konflikte).
+    //  Hier nur Poppens Speicher (vaf2_templates, Schreibweise poppen), der gemerkte Stand (tpl_remote: Ablage-Eintrag samt rev)
+    //  und der Papierkorb. push (nach lokalem Speichern) und pull (Änderung der Ablage) laufen beide über einen Abgleich.
     const TplSync = {
-      pulling: false, busy: null,
+      pulling: false, busy: null, nochmal: false,
       remote() { return G.get('tpl_remote', {}) || {}; },
       setRemote(m) { G.set('tpl_remote', m); },
-      // Ablage-Eintrag aus lokaler Vorlage (poppen-Text → JOYclub-Schreibweise, verlustfrei, wenn unverändert)
-      asRemote(t, R) {
-        const joy = R && toPop(R.text) === t.text ? R.text : toJoy(t.text);
-        const { text, updatedAt, updatedBy, ...rest } = t;
-        return { ...(R || {}), ...rest, id: t.id, name: t.name, text: joy };
-      },
-      async write(v, expect) {
-        const by = { pf: 'poppen', ver: VERSION, acc: (Me.get() || {}).nick || '' };
-        return SC.SH.call('put', { s: 'tpl', v, expect, by });
-      },
-      async push(list) {
-        if (this.pulling || !Owner.mayWriteShared()) return;
-        if (this.busy) return this.busy;
-        this.busy = (async () => {
-          const R = this.remote();
-          const ids = new Set();
-          for (const t of list || []) {
-            if (!t || !t.id) continue;
-            ids.add(t.id);
-            const r0 = R[t.id];
-            if (r0 && !r0.deleted && tplKey({ name: r0.name, text: toPop(r0.text) }) === tplKey(t)) continue;   // unverändert
-            let v = this.asRemote(t, r0), expect = r0 ? r0.rev || 0 : null;
-            for (let tries = 0; tries < 4; tries++) {
-              let res;
-              try { res = await this.write(v, expect); } catch (e) { warn('Textvorlage teilen', e && e.message); return; }
-              if (res && res.ok) { R[t.id] = res.v; break; }
-              const cur = res && res.conflict;
-              if (!cur) break;
-              // Konflikt: jemand anderes hat inzwischen geschrieben
-              const base = r0 ? r0.text : '';
-              if (!cur.deleted && r0 && tplKey(cur) === tplKey(r0)) { expect = cur.rev || 0; continue; }       // andere Seite unverändert
-              const merged = r0 && !cur.deleted && cur.name === v.name ? tplMergeAdd(base, cur.text, v.text, true) : null;
-              if (merged != null) { v = { ...cur, ...v, text: merged }; expect = cur.rev || 0; continue; }
-              if (!cur.deleted) tplTrashCopy({ ...cur, text: toPop(cur.text) }, 'überschrieben');                // Schreiber gewinnt
-              v = { ...cur, ...v }; expect = cur.rev || 0;
-            }
-            // zusammengeführten Text lokal übernehmen
-            const nr = R[t.id];
-            if (nr && toPop(nr.text) !== t.text && tplKey({ name: nr.name, text: toPop(nr.text) }) !== tplKey(t)) {
-              const loc = getTpls(); const i = loc.findIndex((x) => x.id === t.id);
-              if (i >= 0) { loc[i] = { ...loc[i], text: toPop(nr.text) }; this.pulling = true; try { setTpls(loc); } finally { this.pulling = false; } }
-            }
-          }
-          // lokal gelöscht → Löschmarke (nur, wenn die Ablage seitdem unverändert ist)
-          for (const [id, r0] of Object.entries(R)) {
-            if (ids.has(id) || !r0 || r0.deleted) continue;
-            let res;
-            try { res = await SC.SH.call('del', { s: 'tpl', k: id, expect: r0.rev || 0, by: { pf: 'poppen', ver: VERSION, acc: (Me.get() || {}).nick || '' } }); } catch { continue; }
-            if (res && res.ok) R[id] = res.v;
-            else if (res && res.conflict && !res.conflict.deleted) {
-              // inzwischen anderswo geändert → nicht löschen, geänderte Fassung zurückholen
-              const cur = res.conflict; R[id] = cur;
-              const loc = getTpls(); if (!loc.some((x) => x.id === id)) { loc.push({ ...cur, text: toPop(cur.text) }); this.pulling = true; try { setTpls(loc); } finally { this.pulling = false; } }
-            }
-          }
-          this.setRemote(R);
-        })().finally(() => { this.busy = null; });
-        return this.busy;
-      },
-      async pull() {
-        let remote;
-        try { remote = await SC.SH.call('all', { s: 'tpl' }, 20000); } catch { return; }
-        // Gehört die Ablage jemand anderem (owner nicht unter den eigenen „Ich“-Profilen)? → nur lesen
-        if (!(await sharedOwnerCheck(true, remote || []))) return;
+      lokalSetzen(fn) { const loc = getTpls(); const n = fn(loc) || loc; this.pulling = true; try { setTpls(n); } finally { this.pulling = false; } },
+      async lauf() {
         if (!Owner.mayWriteShared()) return;
-        const R = this.remote();
-        const local = getTpls();
-        const byId = new Map(local.map((t) => [t.id, t]));
-        let changed = false;
-        for (const r of remote || []) {
-          const r0 = R[r.id], L = byId.get(r.id);
-          if (r0 && (r.rev || 0) <= (r0.rev || 0)) continue;                  // nichts Neues
-          const Lchanged = L && (!r0 || tplKey(L) !== tplKey({ name: r0.name, text: toPop(r0.text) }));
-          if (r.deleted) {
-            if (L && !Lchanged) { tplTrashCopy(L, 'anderswo gelöscht'); byId.delete(r.id); changed = true; }
-            R[r.id] = r; continue;
-          }
-          const asLocal = (x) => { const { rev, deleted, ...t } = x; return { ...(L || {}), ...t, text: toPop(x.text) }; };
-          if (!L || !Lchanged) { byId.set(r.id, asLocal(r)); changed = true; R[r.id] = r; continue; }
-          // beide Seiten geändert
-          if (tplKey(L) === tplKey({ name: r.name, text: toPop(r.text) })) { R[r.id] = r; continue; }
-          const merged = r0 && r.name === L.name ? tplMergeAdd(r0.text, r.text, toJoy(L.text), (r.updatedAt || 0) <= (L.updatedAt || 0)) : null;
-          if (merged != null) { byId.set(r.id, { ...L, text: toPop(merged) }); changed = true; R[r.id] = r; continue; }   // wird beim push geschrieben
-          if ((r.updatedAt || 0) > (L.updatedAt || 0)) { tplTrashCopy(L, 'anderswo neuer'); byId.set(r.id, asLocal(r)); changed = true; R[r.id] = r; }
-          else { tplTrashCopy({ ...r, text: toPop(r.text) }, 'hier neuer'); R[r.id] = r; }
-        }
-        this.setRemote(R);
-        if (changed) { this.pulling = true; try { setTpls([...byId.values()]); } finally { this.pulling = false; } }
-        await this.push(getTpls());
+        const R = this.remote(), self = this;
+        const me = Me.get() || {};
+        await SC.Textvorlagen.abgleich({
+          pf: 'poppen', vorrang: false, max: TPL_MAX, owner: me.uid ? 'poppen:' + me.uid : '', by: { pf: 'poppen', ver: VERSION, acc: me.nick || '' },
+          hash: (name, text) => tplKey({ name, text: toPop(text) }),
+          absatz: (x) => pkey(toPop(x)),
+          verweis: (r) => r.id,
+          gehoertMir: async (remote) => (await sharedOwnerCheck(true, remote)) && Owner.mayWriteShared(),
+          lokal: () => getTpls().filter((t) => t && t.id).map((t) => {
+            const r0 = R[t.id];
+            const text = r0 && !r0.deleted && toPop(r0.text) === t.text ? r0.text : toJoy(t.text);   // verlustfrei, wenn unverändert
+            const { id, name, text: _t, updatedAt, updatedBy, ...felder } = t;
+            return { lid: id, name, text, at: updatedAt || 0, felder };
+          }),
+          basis: {
+            alle: () => Object.fromEntries(Object.entries(R).map(([sid, e]) => [sid, e ? { rev: e.rev || 0, h: e.deleted ? null : tplKey({ name: e.name, text: toPop(e.text) }),
+              lid: e.deleted ? null : e._lid || sid, name: e.name, text: e.text, deleted: !!e.deleted } : null])),
+            setzen: (sid, b) => { R[sid] = Object.assign({}, b.eintrag || Object.assign({}, R[sid] || { id: sid }, { rev: b.rev, deleted: !!b.deleted }), b.lid != null && b.lid !== sid ? { _lid: b.lid } : {}); },
+            fertig: () => self.setRemote(R),
+          },
+          sid: (L) => L.lid,
+          anlegen: (r) => { self.lokalSetzen((loc) => { if (!loc.some((x) => x.id === r.id)) { const { rev, deleted, ...t } = r; loc.push({ ...t, text: toPop(r.text) }); } return loc; }); return r.id; },
+          aendern: (lid, name, text) => self.lokalSetzen((loc) => { const i = loc.findIndex((x) => x.id === lid); if (i >= 0) loc[i] = { ...loc[i], name, text: toPop(text) }; return loc; }),
+          loeschen: (lid) => self.lokalSetzen((loc) => loc.filter((x) => x.id !== lid)),
+          papierkorb: (x) => tplTrashCopy({ id: x.id || x.lid, name: x.name, text: toPop(x.text), updatedBy: x.by, updatedAt: x.at }, x.why),
+        });
+      },
+      push() { return this.pull(); },
+      pull() {
+        if (this.busy) { this.nochmal = true; return this.busy; }
+        this.busy = (async () => { do { this.nochmal = false; await this.lauf(); } while (this.nochmal); })()
+          .catch((e) => warn('Textvorlagen abgleichen', e)).finally(() => { this.busy = null; });
+        return this.busy;
       },
     };
 
@@ -30149,7 +30206,7 @@ const __scGM = (() => {
             zurueck: async (p, info) => { if (info && info.mod) { await apiPost('group/moderator/promote', { cms_id: PRUEF_GRUPPE(), nickname: p.nick }, { _version: 2 }); return 'wieder Moderator'; } return 'nichts zu tun'; } },
         ],
       });
-      if (typeof W.__scPopTest === 'function') W.__scPopTest({ suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien });   // nur für die Tests
+      if (typeof W.__scPopTest === 'function') W.__scPopTest({ suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls });   // nur für die Tests
       if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits: R.shift, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
       log(`Version ${VERSION} bereit.`);
     }

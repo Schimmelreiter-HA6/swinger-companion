@@ -559,3 +559,82 @@ test('Framework 27: SC.Blockieren.haushaltFreigeben – nur Haushalt, Fehlschlag
   assert.deepEqual(r.rest, ['b', 'd']);
   assert.deepEqual(r.vermerkt, ['a', 'c']);
 });
+
+// 0.18 (Framework 28): Textvorlagen-Abgleich im Kern (SC.Textvorlagen) – JOYclub mit Vorrang, Poppen ohne
+test('Framework 28: SC.Textvorlagen – Übernahme, Konflikt mit JOYclub-Vorrang, Löschen, Zusammenführen, keine Doppel', async () => {
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC;
+    const clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
+    const t = {}; let n = 0;
+    const call = async (op, a) => {
+      if (op === 'all') return Object.values(t).map(clone);
+      const key = op === 'del' ? a.k : a.v.id, cur = t[key], curRev = (cur && cur.rev) || 0;
+      if (a.expect !== null && a.expect !== undefined && a.expect !== curRev) return { conflict: clone(cur) };
+      if (a.expect === null && cur && !cur.deleted) return { conflict: clone(cur) };
+      const v = op === 'del' ? Object.assign({}, cur || { id: key }, { deleted: true }) : Object.assign({}, a.v);
+      if (op !== 'del') delete v.deleted;
+      v.rev = curRev + 1; v.updatedAt = ++n; v.updatedBy = a.by; t[key] = v;
+      return { ok: true, rev: v.rev, v: clone(v) };
+    };
+    const mk = (pf, vorrang) => {
+      const P = { lokal: [], basis: {}, trash: [], seq: 0 };
+      P.sync = () => SC.Textvorlagen.abgleich({ pf, vorrang, namensVergleich: vorrang, call, owner: pf + ':1', by: { pf }, max: 100,
+        hash: (nm, tx) => String(nm).toLowerCase() + '|' + String(tx).replace(/\s+/g, ''),
+        verweis: vorrang ? undefined : (x) => x.id,
+        lokal: () => P.lokal.map((x) => Object.assign({}, x)),
+        basis: { alle: () => clone(P.basis), setzen: (sid, b) => { P.basis[sid] = clone(b); } },
+        sid: (L) => (vorrang ? 'j:' + L.lid : L.lid),
+        anlegen: (x) => { const lid = vorrang ? 'n' + (++P.seq) : x.id; P.lokal.push({ lid, name: x.name, text: x.text, at: 0 }); return lid; },
+        aendern: (lid, nm, tx) => { const x = P.lokal.find((y) => y.lid === lid); x.name = nm; x.text = tx; },
+        loeschen: (lid) => { P.lokal = P.lokal.filter((y) => y.lid !== lid); },
+        papierkorb: (x) => P.trash.push(x.why + ':' + x.text) });
+      P.text = (nm) => (P.lokal.find((x) => x.name === nm) || {}).text;
+      return P;
+    };
+    const J = mk('joyclub', true), Pp = mk('poppen', false), out = {};
+    // 1) JOYclub legt an → Poppen bekommt sie
+    J.lokal.push({ lid: '11', name: 'Gruß', text: 'Hallo', at: 1 });
+    await J.sync(); await Pp.sync();
+    out.a = [Object.keys(t).length, Pp.lokal.length, Pp.text('Gruß')];
+    // 2) Poppen ändert → JOYclub übernimmt
+    Pp.lokal[0].text = 'Hallo du'; Pp.lokal[0].at = 1e9;
+    await Pp.sync(); await J.sync();
+    out.b = J.text('Gruß');
+    // 3) beide ändern: Poppen schreibt zuerst, JOYclub gewinnt trotzdem, Poppen übernimmt
+    Pp.lokal[0].text = 'Hallo P'; Pp.lokal[0].at = 2e9; J.lokal[0].text = 'Hallo J';
+    await Pp.sync(); await J.sync(); await Pp.sync();
+    out.c = [J.text('Gruß'), Pp.text('Gruß'), J.trash.slice(-1)[0]];
+    // 4) zweite Vorlage gleichen Inhalts auf beiden Seiten vor dem ersten Abgleich → kein Doppel
+    J.lokal.push({ lid: '12', name: 'Tschüss', text: 'Bis bald', at: 1 }); Pp.lokal.push({ lid: 'p-x', name: 'Tschüss', text: 'Bis bald', at: 1 });
+    await J.sync(); await Pp.sync(); await J.sync();
+    out.d = [J.lokal.filter((x) => x.name === 'Tschüss').length, Pp.lokal.filter((x) => x.name === 'Tschüss').length, Object.values(t).filter((x) => !x.deleted && x.name === 'Tschüss').length];
+    // 5) Poppen löscht → Löschmarke, JOYclub (unverändert) löscht auch
+    Pp.lokal = Pp.lokal.filter((x) => x.name !== 'Gruß');
+    await Pp.sync(); await J.sync();
+    out.e = [J.lokal.some((x) => x.name === 'Gruß'), Object.values(t).some((x) => x.name === 'Gruß' && x.deleted)];
+    // 6) Zusammenführen reiner Ergänzungen
+    out.f = SC.Textvorlagen.zusammenfuehren('A\n\nB', 'A\n\nX\n\nB', 'A\n\nB\n\nY');
+    // 7) JOYclub löscht, Poppen hat inzwischen geändert → JOYclub gewinnt (Löschmarke), Poppens Fassung im Papierkorb
+    J.lokal = J.lokal.filter((x) => x.name !== 'Tschüss');
+    const pt = Pp.lokal.find((x) => x.name === 'Tschüss'); pt.text = 'Bis bald!'; pt.at = 3e9;
+    await Pp.sync(); await J.sync(); await Pp.sync();
+    out.g = [J.lokal.some((x) => x.name === 'Tschüss'), Pp.lokal.some((x) => x.name === 'Tschüss'), J.trash.some((x) => /Bis bald!/.test(x))];
+    // 8) zwei Poppen-Geräte (ohne JOYclub) ergänzen dieselbe Vorlage → zusammengeführt
+    const P2 = mk('poppen', false);
+    Pp.lokal.push({ lid: 'p-m', name: 'Liste', text: 'A\n\nB', at: 1 }); await Pp.sync(); await P2.sync();
+    Pp.lokal.find((x) => x.lid === 'p-m').text = 'A\n\nX\n\nB'; Pp.lokal.find((x) => x.lid === 'p-m').at = 4e9;
+    P2.lokal.find((x) => x.lid === 'p-m').text = 'A\n\nB\n\nY'; P2.lokal.find((x) => x.lid === 'p-m').at = 5e9;
+    await Pp.sync(); await P2.sync(); await Pp.sync();
+    out.h = [Pp.text('Liste'), P2.text('Liste')];
+    return out;
+  });
+  assert.deepEqual(r.a, [1, 1, 'Hallo']);
+  assert.equal(r.b, 'Hallo du');
+  assert.deepEqual(r.c.slice(0, 2), ['Hallo J', 'Hallo J']);
+  assert.match(r.c[2], /Hallo P/);
+  assert.deepEqual(r.d, [1, 1, 1]);
+  assert.deepEqual(r.e, [false, true]);
+  assert.equal(r.f, 'A\n\nX\n\nB\n\nY');
+  assert.deepEqual(r.g, [false, false, true]);
+  assert.deepEqual(r.h, ['A\n\nX\n\nB\n\nY', 'A\n\nX\n\nB\n\nY']);
+});
