@@ -22779,6 +22779,7 @@ const __scGM = (() => {
       try {
         const list = await readWholeBlocklist();
         const onList = new Map(list.filter((e) => e.user).map((e) => [String(e.user.uid), e]));
+        ilStatus(`Blockierliste gelesen (${fmtN(list.length)}) – lese das Gedächtnis …`);
         const mem = await memoryBlocked();
         let text = '';
         if (kind === 'repair') {
@@ -22811,14 +22812,18 @@ const __scGM = (() => {
           G.set('blocked_count', list.length); G.set('blocked_count_at', now());
           { const prev = G.get(INGEST_KEY, null) || {}; G.set(INGEST_KEY, { ...prev, v: VERSION, fmt: INGEST_FMT, at: now(), full: now(), n: list.length }); }
         } else if (kind === 'sync-poppen') {
-          let adopted = 0, dropped = 0, notes = 0;
+          let adopted = 0, dropped = 0, notes = 0, i = 0;
           for (const [uid, e] of onList) {
+            // 0.18 (test32): die Verarbeitung dauert bei 118.000 Einträgen über eine halbe Stunde – eigener Fortschritt und Abbruch
+            if (ilJob.stop) throw new Error('abgebrochen');
+            if (++i % 200 === 0) ilStatus(`Verarbeite Blockierliste … ${fmtN(i)} / ${fmtN(onList.size)}${opts.notes ? ` · ${fmtN(notes)} Notizen angepasst` : ''}`);
             const pn = parseNote(e.note);
             if (!pn) continue;                                   // von Hand Blockierte: nichts tun
             await seen(e.user, 'Blockierliste', { images: false });
             await Members.update(uid, (x) => { if (!x.blk || !x.blk.opa) adopted++; x.blk = { at: pn.at, src: pn.src || 'Sync', note: e.note, opa: true }; delete x.unblk; });
             if (opts.notes) notes += await alignNote(uid, e, pn);
           }
+          ilStatus(`Gleiche Gedächtnis ab … ${fmtN(mem.length)} Einträge`);
           for (const m of mem) if (!onList.has(m.uid)) { await Members.update(m.uid, (x) => { x.unblk = now(); x.blk = null; }); await Queue.remove(m.uid); dropped++; }
           text = `Sync (Poppen hat Vorrang): ${adopted} übernommen, ${dropped} als entsperrt vermerkt${opts.notes ? `, ${notes} Notizen angepasst` : ''}`;
         } else if (kind === 'sync-script') {
@@ -22848,7 +22853,7 @@ const __scGM = (() => {
               ilStatus(`Entsperre … ${b} / ${unblock.length}`);
               await sleep(rand(S().expert.pauseMin * 1000, S().expert.pauseMax * 1000));
             }
-            if (opts.notes) for (const [uid, e] of onList) { const pn = parseNote(e.note); if (pn) notes += await alignNote(uid, e, pn); }
+            if (opts.notes) { let i = 0; for (const [uid, e] of onList) { if (ilJob.stop) break; if (++i % 200 === 0) ilStatus(`Gleiche Notizen ab … ${fmtN(i)} / ${fmtN(onList.size)}`); const pn = parseNote(e.note); if (pn) notes += await alignNote(uid, e, pn); } }
             text = `Sync (Script hat Vorrang): ${a} auf die Warteliste zum Neu-Blockieren, ${b} entsperrt${opts.notes ? `, ${notes} Notizen angepasst` : ''}`;
             if (a) Etappe.run('Synchronisieren', null, { manual: true }).catch(() => {});
           }
