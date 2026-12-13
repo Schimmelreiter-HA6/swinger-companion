@@ -312,3 +312,21 @@ test('Notizen im Kern: eine Vorlage-Rechnung ({art}/{bezeichnung}, Quelle wahlfr
   assert.equal(r.lesen.word, 'Opa'); assert.equal(r.lesen.src, 'Suche');
   assert.equal(r.fremd, null, 'Poppen erkennt nur „geblockt am“');
 });
+
+test('Tab-Sperre im Kern: nehmen, fremde Sperre blockiert, abgelaufen frei, freigeben', async () => {
+  const r = await page.evaluate(async () => {
+    const S = window.__SC.Sperre;
+    const a = S('sc_test_sperre', { ttl: 1000 });
+    const erst = await a.nehmen('A');
+    const meine = a.meine();
+    a.freigeben();
+    window.__SC.gs('sc_test_sperre', { tab: 'anderer', ts: Date.now(), info: 'B' });
+    const blockiert = await a.nehmen('A');
+    const fremd = !!a.fremd();
+    window.__SC.gs('sc_test_sperre', { tab: 'anderer', at: Date.now() - 5000 });   // altes Format, abgelaufen
+    const frei = await a.nehmen('A');
+    a.freigeben();
+    return { erst, meine, blockiert, fremd, frei, leer: window.__SC.gm('sc_test_sperre', null) };
+  });
+  assert.deepEqual(r, { erst: true, meine: true, blockiert: false, fremd: true, frei: true, leer: null });
+});

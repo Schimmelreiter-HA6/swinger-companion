@@ -119,3 +119,6 @@ nächsten; Ende = ab „Kern: Debug-Version“.
     Plattformwort (Poppen nur „geblockt am“, wie bisher).
 17. xHamster-Listen auf SC.Quelle.blaettern: Kontolisten (xhListeAlle), Video-/Short-/Fotolisten eines Profils (listPages),
     Galeriefotos (galleryPhotos), Abgleich der Blockierliste (blockSync, mit Abkürzung beim kurzen Abgleich).
+18. Tab-Sperre im Kern (SC.Sperre: nehmen mit Gegenprobe, Lebenszeichen alle 5 s, freigeben, fremd): Poppens Lock,
+    Video-Wächter und Lebendprüfung der Fickliste. Drift behoben: Video-Wächter und Lebendprüfung nahmen die Sperre
+    ohne Gegenprobe (zwei Tabs konnten gleichzeitig laden). JOYclubs Hauptsperre (jaf_lock) folgt.
