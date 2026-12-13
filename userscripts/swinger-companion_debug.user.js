@@ -34922,7 +34922,7 @@ const __scGM = (() => {
         medien: () => [zeile('Videos', 'videos.php'), zeile('Fotos', 'galleries.php'), zeile('Mein Album', 'album.php'), zeile('Meine Medien', 'uploader.php')],
         mitglieder: () => {
           const l = [abs(plus, true), zeile('Fickliste', '#', FL_SVG(18, true), gehe(SEITE_FL))];
-          if (moppelAn()) l.push(zeile(quallenName() + '-Liste', '#', QUALLE_SVG(18), gehe(SEITE_QU)));
+          if (moppelAn()) l.push(zeile(quallenName() + '-Liste', '#', QU_FIGUR(18), gehe(SEITE_QU)));
           if (SC.hostErlaubt('massenScans')) l.push(zeile(plus + '-Scan', '#', SC.scanSymbol('eronity', 18), opaScanFrage));
           l.push(abs('EroNity'), zeile('Mitglieder-Suche (Amateure)', 'search.php'), zeile('Online', 'online.php'), zeile('Gruppen', 'mygroups.php'), zeile('Chat', 'chats.php'));
           return l;
@@ -35019,7 +35019,7 @@ const __scGM = (() => {
         const ico = document.createElement('span');
         ico.className = 'ern-dd-ico';
         ico.style.cssText = 'display:inline-flex;align-items:center;margin-left:10px;vertical-align:-3px';
-        ico.innerHTML = fl === 'stift' ? SC.einstSymbol('eronity', 18) : fl === 2 ? QUALLE_SVG(16) : fl ? FL_SVG(16, true) : OPA_SVG(14, ' style="fill:currentColor"');
+        ico.innerHTML = fl === 'stift' ? SC.einstSymbol('eronity', 18) : fl === 2 ? QU_FIGUR(16) : fl ? FL_SVG(16, true) : OPA_SVG(14, ' style="fill:currentColor"');
         ico.querySelectorAll('svg').forEach((x) => { x.style.setProperty('margin', '0', 'important'); x.style.setProperty('vertical-align', 'middle', 'important'); });
         a.appendChild(ico);
         a.addEventListener('click', (e) => { e.preventDefault(); me.classList.remove('ern-offen'); tun(); });
@@ -37056,9 +37056,10 @@ const __scGM = (() => {
       return s;
     }
     // ---- Popups: Opa-Scan (wie poppen) und Quallen-Scan
-    const QUALLE_SVG = (h) => `<svg viewBox="0 0 64 64" width="${h}" height="${h}" style="flex:none" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round">` +
-      '<path d="M10 32c0-13 10-22 22-22s22 9 22 22c-4 3-8-2-11 1s-7-2-11 1-7-2-11-1-7 2-11-1z" fill="currentColor" fill-opacity=".25"/>' +
-      '<path d="M18 36c-2 8 3 10 0 18M28 37c-1 8 3 11 0 19M38 37c1 8-3 11 0 19M48 36c2 8-3 10 0 18"/></g></svg>';
+    // 0.18 (Nutzer 13.12., Q2): Symbol der Quallen-Liste wie auf den anderen Plattformen – die dicke Person, immer im anderen
+    //  Geschlecht als das eigene Profil
+    let quFigurN = 0;
+    const QU_FIGUR = (h) => `<svg viewBox="0 0 64 64" width="${h}" height="${h}" fill="currentColor" style="flex:none" aria-hidden="true">${SC.Gfx.XXL_ICON[ichMann() ? 'w' : 'm'].replace(/__ID__/g, 'ern-qufig' + (quFigurN++))}</svg>`;
     async function zahlenHolen() {
       const z = { ign: '–', grp: null };
       try {
@@ -37165,6 +37166,7 @@ const __scGM = (() => {
       const name = quallenName();
       const regeln = R.load();
       if (!document.getElementById('ern-qu-stil')) document.head.append(el('style', { id: 'ern-qu-stil', text: `
+        #thebody .ern-seite.ern-qu h1.ern-qu-h{font-size:21px!important;align-items:center!important}
         #thebody .ern-qu .ern-qu-stand{color:#9a9a9a;font-size:13px;margin:-4px 0 12px}
         #thebody .ern-qu details.ern-qu-fd{margin:0 0 12px;border:1px solid #3d3d3d;border-radius:12px;background:#1b1b1b}
         #thebody .ern-qu details.ern-qu-fd>summary{cursor:pointer;padding:10px 14px;font-weight:700;font-size:16px;color:#fff;list-style:none}
@@ -37184,7 +37186,7 @@ const __scGM = (() => {
         #thebody .ern-qu .ern-qu-karte .info>.wort,.ern-qu .ern-qu-karte .info>.sep,.ern-qu .ern-qu-karte .info>.sc-pille{flex:none}
         #thebody .ern-qu .ern-qu-karte .ort{color:#a6a6a6;font-size:13px;line-height:1.3;margin-top:2px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
         #thebody .ern-qu .ern-qu-mehr{margin:18px auto;display:block}` }));
-      s.append(el('h1', {}, el('span', { html: QUALLE_SVG(32), style: 'color:#f2a7c3;display:inline-flex' }), name + '-Liste'));
+      s.append(el('h1', { class: 'ern-qu-h' }, el('span', { html: QU_FIGUR(24), style: 'color:#f2a7c3;display:inline-flex;margin-right:6px' }), name + '-Liste'));
       const ign = ignoriert();
       const alle = Object.values(quallen()).map((x) => Object.assign({}, x, { st: quStufe(x, regeln), alter: String(x.a || '').split('/').map(Number).filter(Boolean) })).filter((x) => x.st > 0);
       const stand = alle.reduce((m, x) => Math.max(m, x.at || x.first || 0), 0);

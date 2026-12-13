@@ -265,6 +265,7 @@ test('eroNity 0.18: Quallen-Liste mit Karten, Stufe statt Geschlechtswort, ohne 
       alterPille: !!(k[0] && k[0].querySelector('.info .sc-pille')), wort: k[0] && k[0].querySelector('.info .wort').textContent,
       moppel: !!(k[0] && k[0].querySelector('.sc-st-moppel .sc-pille')), stand: /^Stand: /.test(s.querySelector('.ern-qu-stand').textContent),
       ort: k[0] && k[0].querySelector('.tx > .ort') && k[0].querySelector('.tx > .ort').textContent,
+      h: [getComputedStyle(s.querySelector('h1')).fontSize, !!s.querySelector('h1 svg mask')],
       navi: getComputedStyle(document.querySelector('.navi_intern')).flexWrap + ' ' + getComputedStyle(document.querySelector('.navi_intern')).overflowX,
     };
   });
@@ -283,6 +284,7 @@ test('eroNity 0.18: Quallen-Liste mit Karten, Stufe statt Geschlechtswort, ohne 
   assert.ok(r.moppel, 'Moppel-Pille unten rechts');
   assert.equal(r.ort, 'Teststadt', 'test12 R1: Ort in eigener Zeile, nicht in der Infozeile');
   assert.ok(!/Teststadt/.test(r.info));
+  assert.deepEqual(r.h, ['21px', true], 'Q1/Q2: Überschrift kleiner, Symbol dicke Person');
   assert.equal(r.navi, 'nowrap auto', 'test12 R2: Reiterleiste bricht nicht um, sondern scrollt');
   await ctx.close();
 });
