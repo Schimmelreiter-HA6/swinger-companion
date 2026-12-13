@@ -34001,6 +34001,22 @@ const __scGM = (() => {
       '.userpage-about,[class*="aboutText"],[class*="about-text"],[class*="aboutContent"],' +
       '.username,[class*="username"],.user-name,[class*="userName"],[class*="nickname"],[id^="xhsc"],[class*="xhsc"],[class^="sc-"],[class*=" sc-"],.sc-stapel,#sc-fl-liste';
     const XH_DE_ATTR = ['placeholder', 'title', 'aria-label', 'data-tooltip'];
+    // 0.18 (Nutzer 13.12.): vor „Deutsch“ in der Sprachzeile die deutsche Flagge statt der Weltkugel – aus xHamsters eigener
+    //  Flaggen-Grafik (wie bei der Länderzeile), sonst als einfache Streifen
+    function xhSprachFlagge(el) {
+      const kopf = el && (el.closest('[class*="headerContent"]') || el.parentElement);
+      if (!kopf || kopf.querySelector('.xhsc-flagge')) return;
+      const kugel = [...kopf.querySelectorAll('use')].find((u) => /#earth$/.test(u.getAttribute('xlink:href') || u.getAttribute('href') || ''));
+      const hulle = kugel && (kugel.closest('.xh-icon') || kugel.closest('svg'));
+      const quelle = [...document.querySelectorAll('use')].map((u) => u.getAttribute('xlink:href') || u.getAttribute('href') || '').find((h) => /\/flags\.[^#]*\.svg#/.test(h));
+      const NS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('viewBox', '0 0 20 20'); svg.setAttribute('width', '20'); svg.setAttribute('class', 'xhsc-flagge');
+      svg.style.cssText = 'flex:none;vertical-align:middle;margin-right:4px';
+      if (quelle) { const u = document.createElementNS(NS, 'use'); u.setAttribute('href', quelle.replace(/#.*$/, '#de')); u.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', quelle.replace(/#.*$/, '#de')); svg.appendChild(u); }
+      else svg.innerHTML = '<clipPath id="xhsc-fl-k"><circle cx="10" cy="10" r="10"/></clipPath><g clip-path="url(#xhsc-fl-k)"><rect width="20" height="7" fill="#000"/><rect y="6.6" width="20" height="7" fill="#dd0000"/><rect y="13.3" width="20" height="7" fill="#ffce00"/></g>';
+      if (hulle) { hulle.style.display = 'none'; hulle.after(svg); } else el.before(svg);
+    }
     function xhDeUebersetzen(wurzel) {
       if (!xhLex) return;
       const w = document.createTreeWalker(wurzel, NodeFilter.SHOW_TEXT);
@@ -34015,7 +34031,7 @@ const __scGM = (() => {
         const d = en.trim() === 'English' && !p.closest('a[href]') ? en.replace('English', 'Deutsch') : xhDeText(en);
         if (d != null) los.push([t, en, d]); else if (XH_ORIG.has(t)) XH_ORIG.delete(t);
       }
-      for (const [t, en, d] of los) { XH_ORIG.set(t, en); t.__xhDe = d; t.data = d; }
+      for (const [t, en, d] of los) { XH_ORIG.set(t, en); t.__xhDe = d; t.data = d; if (en.trim() === 'English' && d.trim() === 'Deutsch') xhSprachFlagge(t.parentElement); }
       // 0.18 (Abnahme Runde 7): nie mitten im Wort abschneiden – wird ein übersetzter Text mit „…“ gekürzt, darf er umbrechen
       if (los.length) requestAnimationFrame(() => {
         for (const el of new Set(los.map(([t]) => t.parentElement).filter(Boolean))) {
