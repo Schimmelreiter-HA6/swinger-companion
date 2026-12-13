@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test30
+// @version      0.18.0-test31
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -18228,6 +18228,8 @@ const __scGM = (() => {
         GM_registerMenuCommand('Swinger Companion: Rekorder exportieren', () => { apiRecDownload(); });
         GM_registerMenuCommand('Swinger Companion: Rekorder leeren', () => { if (confirm('Alle Rekorder-Daten löschen (auch Fehlschläge und Typen-Info)?')) apiRecClear(); });
         // 0.8.0: Prüflauf steht in den Einstellungen (Tampermonkey-Menü nur noch für Fehlersuche)
+        // 0.18 (test30): in der App stellt JOY+ die Einstellungen selbst – der Prüflauf braucht dort einen eigenen Weg
+        if (window.top === window) GM_registerMenuCommand('Swinger Companion: Prüflauf', () => { selfTest().catch((e) => console.warn('[Alter-Filter] Prüflauf', e)); });
       } catch (e) { /* ältere Tampermonkey-Version */ }
 
       // Sperre erneuern, solange dieser Tab arbeitet; sonst freigeben
@@ -32522,6 +32524,19 @@ const __scGM = (() => {
     // ganze Blockierliste lesen (/my/blocked-users, alle Seiten) → lists.blocked, Angaben je Person
     // 0.16: schnell = die Liste ist nach der Sperrzeit sortiert (neueste zuerst): nur lesen, bis eine Seite nichts Neues
     // enthält; dann gilt der Rest als unverändert. Einmal am Tag (und von Hand) liest der Abgleich alles.
+    // 0.18 (test30): Blockierliste aus den Seitendaten – Desktop: blockedUsersCollection/-Paging; die mobile Seite kann andere
+    //  Schlüssel haben, deshalb auch passende Listen/Seitenangaben suchen. keys: Schlüssel der obersten Ebene (für den Prüflauf).
+    function blockedOf(ini) {
+      if (!ini) return { list: null, max: 1, keys: [] };
+      const keys = Object.keys(ini);
+      let list = Array.isArray(ini.blockedUsersCollection) ? ini.blockedUsersCollection : null;
+      if (!list) for (const k of keys) if (/block/i.test(k) && Array.isArray(ini[k])) { list = ini[k]; break; }
+      if (!list) for (const k of keys) { const v = ini[k]; if (/block/i.test(k) && v && typeof v === 'object') { const a = Object.values(v).find((x) => Array.isArray(x)); if (a) { list = a; break; } } }
+      let pg = ini.blockedUsersPaging;
+      if (!pg) { const k = keys.find((x) => /block/i.test(x) && /pag/i.test(x)); pg = k ? ini[k] : null; }
+      if (!pg) for (const k of keys) { const v = ini[k]; if (/block/i.test(k) && v && typeof v === 'object' && v.paging) { pg = v.paging; break; } }
+      return { list, max: Number((pg || {}).maxPage || (pg || {}).pages || (pg || {}).totalPages) || 1, keys };
+    }
     async function blockSync(quiet = false, { schnell = false } = {}) {
       if (schnell && now() - (gm('xh_blocksync_voll_at', 0) || 0) > 864e5) schnell = false;
       const bekannt = new Set((gm(K.lists, {}) || {}).blocked || []);
@@ -32530,13 +32545,14 @@ const __scGM = (() => {
       await SC.Quelle.blaettern({ maxSeiten: 100, pause: () => sleep(1200 + Math.random() * 1200),   // 0.18: gemeinsames Blättern
         holen: async (page) => {
           const ini = initialsOf(await getHtml(location.origin + '/my/blocked-users' + (page > 1 ? '/' + page : '')));
-          if (!ini) throw new Error('Blockierliste nicht lesbar');
-          const max = Math.min(100, Number((ini.blockedUsersPaging || {}).maxPage) || 1);
-          return { ini, max, weiter: page < max ? page + 1 : null };
+          const bo = blockedOf(ini);
+          if (!ini || !bo.list) throw new Error('Blockierliste nicht lesbar' + (ini ? ' (Seitendaten ohne Liste)' : ''));   // nie als „leer“ werten
+          const max = Math.min(100, bo.max);
+          return { ini, list: bo.list, max, weiter: page < max ? page + 1 : null };
         },
-        seite: ({ ini, max }, nr, page) => {
+        seite: ({ list, max }, nr, page) => {
           let neu = 0;
-          for (const u of ini.blockedUsersCollection || []) {
+          for (const u of list || []) {
             const p = personOf(u);
             if (!p || !p.id) continue;
             if (!bekannt.has(p.id)) neu++;
@@ -32954,7 +32970,8 @@ const __scGM = (() => {
       } catch (e) { add('Scan', 'Dating-Suche im Hintergrund lesbar', 'err', e.message); }
       try {
         const bi = initialsOf(await getHtml(location.origin + '/my/blocked-users'));
-        add('Scan', 'Blockierliste lesbar', bi && bi.blockedUsersPaging ? 'ok' : 'err', bi ? `${(bi.blockedUsersCollection || []).length} auf Seite 1 von ${(bi.blockedUsersPaging || {}).maxPage || 1}` : 'keine Seitendaten');
+        const bo = blockedOf(bi);
+        add('Scan', 'Blockierliste lesbar', bo.list ? 'ok' : 'err', !bi ? 'keine Seitendaten' : bo.list ? `${bo.list.length} auf Seite 1 von ${bo.max}` : `Seitendaten ohne Blockierliste (Schlüssel: ${bo.keys.slice(0, 25).join(', ')})`);
       } catch (e) { add('Scan', 'Blockierliste lesbar', 'err', e.message); }
       try {
         const rows = notiRows(await getHtml(location.origin + '/notifications'));
@@ -32969,7 +32986,8 @@ const __scGM = (() => {
       add('Home Assistant', 'Adresse eingetragen', ha ? 'ok' : 'warn', ha ? 'eingetragen' : 'fehlt');
       // diese Seite
       const sel = (name, q, need = true) => { const ok = !!document.querySelector(q); add('Diese Seite', name, ok ? 'ok' : (need ? 'err' : 'warn'), ok ? '' : 'nicht gefunden: ' + q); };
-      sel('Kopfzeilen-Menü', '[data-role="header-top-menu"] [data-nav-item-id="pornstars"]');
+      const breit = innerWidth >= 900;   // 0.18 (test30): mobile Ansicht hat weder Kopfzeilen-Menü noch linke Leiste – dort nur Hinweis
+      sel('Kopfzeilen-Menü', '[data-role="header-top-menu"] [data-nav-item-id="pornstars"]', breit);
       if (/^\/users\/(profiles\/)?[^/]+\/?$/.test(path) && ini.displayUserModel) {
         const own = m && String(ini.displayUserModel.id) === String(m.id);
         sel('Steckbrief (.user-details)', '.user-details');
@@ -32985,7 +33003,7 @@ const __scGM = (() => {
       if (/^\/my\/friends/.test(path)) { sel('Seitenleiste „Friends“', 'ul.friends-side-switcher li.friends'); sel('Fickliste in der Seitenleiste', '.xhsc-fl-side'); }
       if (/^\/dating/.test(path)) { add('Diese Seite', 'Dating-Treffer in den Seitendaten', (((ini.datingListComponent || {}).users) || []).length ? 'ok' : 'err', `${(((ini.datingListComponent || {}).users) || []).length}`); sel('Markierungen', '.xhsc-badge', false); }
       if (/^\/my\/messages/.test(path) || document.querySelector('.xh-editable-content')) { sel('Smiley-Leiste', '[class*="emojiDropdown-"]', false); sel('Vorlagen-Knopf', '.xhsc-tpl', false); }
-      if (/^\/my\/edit\/profile/.test(path)) sel('Linke Leiste der Einstellungen', '[data-role="edit-menu"] ul');
+      if (/^\/my\/edit\/profile/.test(path)) sel('Linke Leiste der Einstellungen', '[data-role="edit-menu"] ul', breit);
       if (/^\/videos\//.test(path)) add('Diese Seite', 'Video in den Seitendaten', ini.videoModel && ini.videoModel.id ? 'ok' : 'err', '');
       if (ini.bannerPrefix) add('Diese Seite', 'Werbe-Kennung erkannt', 'ok', ini.bannerPrefix);
       const bad = res.filter((x) => x.st === 'err').length, warn = res.filter((x) => x.st === 'warn').length;
