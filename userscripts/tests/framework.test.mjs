@@ -805,3 +805,24 @@ test('Regeln: gespeicherter Testlauf gilt auch ohne src', async () => {
   });
   assert.deepEqual(r, { an: true, aus: false });
 });
+
+// 0.18 (Framework 35): Leitung einer Gruppe abgleichen (SC.Gruppen.leitung)
+test('Framework 35: SC.Gruppen.leitung – neu, weiter, entsperren, ehemalig, eigenes Konto übergangen', async () => {
+  const r = await page.evaluate(async () => {
+    const G = window.__SC.Gruppen;
+    const vermerkt = new Set(['2', '9']); const gesperrt = new Set(['3']); const log = [];
+    const res = await G.leitung({
+      gruppe: { key: 'g1', name: 'Gruppe Eins' }, ich: '1',
+      aktuelle: [{ id: '1', name: 'Ich' }, { id: '2', name: 'B', rolle: 'moderator' }, { id: '3', name: 'C', rolle: 'owner' }],
+      bekannt: ['2', '9'],
+      setzen: async (p) => { const neu = !vermerkt.has(p.id); vermerkt.add(p.id); return neu; },
+      gesperrt: (p) => gesperrt.has(p.id),
+      entsperren: async (p, grund) => { log.push(grund); gesperrt.delete(p.id); return true; },
+      entfernen: async (id) => { vermerkt.delete(id); return { id }; },
+    });
+    return { res, vermerkt: [...vermerkt].sort(), log };
+  });
+  assert.deepEqual(r.res, { neu: 1, weiter: 1, ehemalig: [{ id: '9' }], entsperrt: 1 });
+  assert.deepEqual(r.vermerkt, ['2', '3']);
+  assert.deepEqual(r.log, ['weil Besitzer von Gruppe Eins']);
+});
