@@ -78,3 +78,25 @@ test('Poppen Profilbesucher (echter Kartenaufbau, Platzhalterbild, unbekannte Be
   assert.equal(r.length, 0, 'ruhig');
   await ctx.close();
 });
+
+// 0.18 (test39): Poppen zeichnet die Liste neu, sobald sich an der Reiterleiste etwas ändert (aria-selected, Unterstrich).
+//  Schrieb das Skript dort bei jedem Durchlauf dieselben Werte neu, entstand ein Kreislauf (Karte blinkte im 0,3-s-Takt).
+test('Poppen Profilbesucher mit Reiterleiste: Neuzeichnen der Seite bei Reiter-Änderungen führt nicht zum Kreislauf', async () => {
+  const tab = (href, lab, aktiv) => `<div class="ant-tabs-tab${aktiv ? ' ant-tabs-tab-active' : ''}"><div class="ant-tabs-tab-btn" role="tab" aria-selected="${aktiv}"><a href="${href}"><span data-type="icon"></span><span data-type="label">${lab}</span></a></div></div>`;
+  const karte = `<div class="ant-card e7Ge9S" style="border-radius:8px;width:256px"><div class="ant-card-cover"><a class="ant-typography" href="/p/oma_e"><img src="/v2-static/client/image/avatar-woman.svg" style="width:256px;height:256px;display:block"></a></div><div class="ant-card-body"><div class="ant-card-meta"><div class="ant-card-meta-section"><div class="ant-card-meta-title"><a class="ant-typography" href="/p/oma_e">Oma_E</a></div><div class="ant-card-meta-description"><span class="ant-typography ant-typography-secondary">Frau · 48 Jahre · 30km</span></div></div></div></div></div>`;
+  const nav = `<div class="ant-tabs"><div class="ant-tabs-nav"><div class="ant-tabs-nav-wrap"><div class="ant-tabs-nav-list">${tab('/friends', 'Freunde', false)}${tab('/favourite', 'Favoriten', false)}${tab('/connection/visitors', 'Besucher', true)}<div class="ant-tabs-ink-bar" style="left:0px;width:10px"></div></div></div></div></div>`;
+  const html = `<html><head></head><body><header><a href="/inbox">Post</a></header><main>${nav}<div class="ant-list"><div class="ant-row"><div class="ant-list-item" id="k1">${karte}</div></div></div></main>
+    <script>window.__neu = 0; new MutationObserver((recs) => { if (recs.some((r) => r.type === 'attributes' && r.target.closest && r.target.closest('.ant-tabs'))) { window.__neu++; document.getElementById('k1').innerHTML = ${JSON.stringify(karte)}; } })
+      .observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['aria-selected', 'style', 'class'] });</script></body></html>`;
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/connection/visitors', html, gm: POP_GM, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop && window.__pop.Owner.state === 'ok'));
+  await page.evaluate(async () => { await window.__pop.Members.update('905', (x) => { x.uid = '905'; x.nick = 'Oma_E'; x.ages = [48]; x.g = ['w']; }); document.body.appendChild(document.createElement('i')); });
+  const da = await waitFor(page, () => !!document.querySelector('#k1 .sc-rahmen') && !!document.getElementById('vaf-fick-nav'));
+  if (!da) console.log(await page.evaluate(() => ({ html: [...document.querySelectorAll('#k1 [class*=sc-]')].map((e) => e.className).join(' '), rahmen: !!document.querySelector('#k1 .sc-rahmen'), nav: !!document.getElementById('vaf-fick-nav'), neu: window.__neu })));
+  assert.ok(da, 'markiert, Reiter Fickliste da');
+  await wait(3000);
+  const r = await page.evaluate(async () => { const n0 = window.__neu; await new Promise((x) => setTimeout(x, 4000)); return { neu: window.__neu - n0, markiert: !!document.querySelector('#k1 .sc-rahmen') }; });
+  assert.equal(r.neu, 0, 'Seite muss nicht mehr neu zeichnen');
+  assert.equal(r.markiert, true);
+  await ctx.close();
+});

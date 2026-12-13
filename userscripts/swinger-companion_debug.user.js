@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test39
+// @version      0.18.0-test40
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -23560,13 +23560,13 @@ const __scGM = (() => {
         const ink = tabs && tabs.querySelector('.ant-tabs-ink-bar');
         const zA = antZelle(a);
         if (offen && zA) {
-          if (ink) { ink.style.left = zA.offsetLeft + 'px'; ink.style.width = zA.offsetWidth + 'px'; ink.dataset.vafInk = '1'; }
+          if (ink) { setzStil(ink, 'left', zA.offsetLeft + 'px'); setzStil(ink, 'width', zA.offsetWidth + 'px'); if (ink.dataset.vafInk !== '1') ink.dataset.vafInk = '1'; }
           if (/translate/.test(nav.style.transform || '') && nav.style.transform !== 'translate(0px, 0px)') nav.style.transform = 'translate(0px, 0px)';
-          nav.dataset.vafTx = '1';
+          if (nav.dataset.vafTx !== '1') nav.dataset.vafTx = '1';
         } else if (!offen) {
           // 0.17 (test14/15): ohne offene Fickliste den aktiven Reiter immer sichtbar halten (auch nach direkt geladener Fickliste,
           //  dort rechnet Poppen die Verschiebung mit dem eingeschobenen Reiter falsch)
-          delete nav.dataset.vafTx;
+          if (nav.dataset.vafTx != null) delete nav.dataset.vafTx;
           const akt = nav.querySelector('.ant-tabs-tab-active');
           const wrap = nav.parentElement;
           const ausserhalb = akt && wrap && (() => { const a = akt.getBoundingClientRect(), w = wrap.getBoundingClientRect(); return a.left < w.left - 1 || a.right > w.right + 1; })();
@@ -23574,9 +23574,9 @@ const __scGM = (() => {
             const sicht = wrap.clientWidth, links = akt.offsetLeft, breite = akt.offsetWidth;
             const max = Math.max(0, nav.scrollWidth - sicht);
             const x = Math.min(max, Math.max(0, links - (sicht - breite) / 2));
-            nav.style.transform = `translate(${-Math.round(x)}px, 0px)`;
+            setzStil(nav, 'transform', `translate(${-Math.round(x)}px, 0px)`);
           }
-          if (ink && akt && (ink.dataset.vafInk || ausserhalb)) { ink.style.left = akt.offsetLeft + 'px'; ink.style.width = akt.offsetWidth + 'px'; delete ink.dataset.vafInk; }
+          if (ink && akt && (ink.dataset.vafInk || ausserhalb)) { setzStil(ink, 'left', akt.offsetLeft + 'px'); setzStil(ink, 'width', akt.offsetWidth + 'px'); if (ink.dataset.vafInk != null) delete ink.dataset.vafInk; }
         }
       }
       else {
@@ -23595,7 +23595,7 @@ const __scGM = (() => {
             teile(cur).forEach((e, i) => { if (e && alt[i] != null) e.className = alt[i]; });
           }
         }
-        if (offen) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+        if (offen) { if (a.getAttribute('aria-current') !== 'page') a.setAttribute('aria-current', 'page'); } else if (a.hasAttribute('aria-current')) a.removeAttribute('aria-current');
       }
       // 0.17 (test10): Seitentitel „Fickliste“ statt des Reiters darunter; Seitenabstand wie Poppen
       if (cur) {
@@ -27160,6 +27160,7 @@ const __scGM = (() => {
     // 0.14.12: mobil steckt jeder Reiter einzeln in .ant-tabs-tab > .ant-tabs-tab-btn > a – dann die ganze Zelle klonen
     //  und einsetzen, sonst liegen zwei Links in einer Zelle übereinander
     const antZelle = (a) => (a.parentElement && a.parentElement.classList.contains('ant-tabs-tab-btn') && a.parentElement.parentElement && a.parentElement.parentElement.classList.contains('ant-tabs-tab') ? a.parentElement.parentElement : null);
+    const setzStil = (e, k, v) => { if (e.style[k] !== v) e.style[k] = v; };   // 0.18: nur Änderungen schreiben
     // geklonte Zelle (oder Link) samt dem Link darin; Zelle nicht aktiv
     function antKlon(a) {
       const z = antZelle(a);
@@ -27172,10 +27173,13 @@ const __scGM = (() => {
       }
       return { einheit: k, link: z ? k.querySelector('a') : k, zelle: !!z };
     }
+    // 0.18 (test39, Profilbesucher blinkten): nur schreiben, was sich ändert – ein neu gesetztes aria-selected ließ Poppen
+    //  die Liste neu zeichnen, unser Aufbau markierte wieder, und das im Takt von 0,3 s
     const antAktiv = (a, an) => {
       const z = antZelle(a); if (!z) return;
-      z.classList.toggle('ant-tabs-tab-active', an);
-      const b = z.querySelector('.ant-tabs-tab-btn'); if (b) b.setAttribute('aria-selected', an ? 'true' : 'false');
+      if (z.classList.contains('ant-tabs-tab-active') !== an) z.classList.toggle('ant-tabs-tab-active', an);
+      const b = z.querySelector('.ant-tabs-tab-btn'); const v = an ? 'true' : 'false';
+      if (b && b.getAttribute('aria-selected') !== v) b.setAttribute('aria-selected', v);
     };
 
     // Link „Freunde“ vor „Sparks“ in jedem Menü (Entdecken-Dropdown, Nav, mobil), auf jeder Seite.
