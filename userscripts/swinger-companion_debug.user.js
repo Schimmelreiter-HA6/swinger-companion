@@ -3348,7 +3348,7 @@ const __scGM = (() => {
     try { window.addEventListener('pagehide', () => { for (const k of gehalten.keys()) { const l = SC.gm(k, null); if (l && l.tab === SC.TAB_ID) SC.gs(k, null); } }); } catch (e) { /* egal */ }
     return function (schluessel, { ttl = 30000 } = {}) {
       const lesen = () => SC.gm(schluessel, null);
-      const zeit = (l) => (l && (l.ts || l.at)) || 0;   // ältere Einträge trugen „at“
+      const zeit = (l) => (l && (l.ts || l.at || l.puls)) || 0;   // ältere Einträge trugen „at“ bzw. „puls“
       const fremd = () => { const l = lesen(); return l && l.tab !== SC.TAB_ID && SC.now() - zeit(l) < ttl ? l : null; };
       return {
         fremd,
@@ -35405,13 +35405,14 @@ const __scGM = (() => {
     // 0.16 (test6): nur ein Abgleich zur Zeit – Seitenstart, Hintergrundscan, Blockier-Lauf und Zahlen riefen ihn parallel auf
     //  (doppelte Abrufe). Im selben Tab teilen sich alle Aufrufer den laufenden Abgleich, über Tabs hinweg sperrt ern_ign_lock
     let ignLauf = null;
+    const ignSperre = SC.Sperre('ern_ign_lock', { ttl: 60000 });
     function ignoreAbgleichen(opt = {}) {
       if (ignLauf) return ignLauf;
-      const lock = SC.gm('ern_ign_lock', null);
-      if (lock && lock.tab !== SC.TAB_ID && Date.now() - (lock.puls || 0) < 60000) return Promise.resolve(ignoriert());
-      SC.gs('ern_ign_lock', { tab: SC.TAB_ID, puls: Date.now() });
-      const puls = setInterval(() => SC.gs('ern_ign_lock', { tab: SC.TAB_ID, puls: Date.now() }), 20000);
-      ignLauf = ignoreAbgleichenLauf(opt).finally(() => { clearInterval(puls); SC.gs('ern_ign_lock', null); ignLauf = null; });
+      // 0.18: Tab-Sperre aus dem Kern (Lebenszeichen alle 5 s, Gegenprobe beim Nehmen)
+      ignLauf = (async () => {
+        if (!(await ignSperre.nehmen('Ignorierliste'))) return ignoriert();
+        try { return await ignoreAbgleichenLauf(opt); } finally { ignSperre.freigeben(); }
+      })().finally(() => { ignLauf = null; });
       return ignLauf;
     }
     // 0.16 (test6): nach jedem Abgleich die Warteliste gegen die Ignorierliste bereinigen – auch wenn der Blockier-Lauf steht
