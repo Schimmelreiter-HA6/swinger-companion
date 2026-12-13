@@ -268,3 +268,5 @@ Der Knopf „Opa-Scan starten“ auf /groups/ ging bisher in einen eigenen, seit
 mit der Quelle „Gruppen“ (SC.Gruppen.lauf, SC.Gruppen.leitung). Der Knopf öffnet jetzt den JOY+-Scan; ein noch
 gemerkter alter Lauf (jaf_opa.running) wird beim Laden nur beendet. Gruppen-Abzeichen (Datum „komplett geprüft“)
 bleiben. Rund 220 Zeilen weniger.
+
+- Kosmetik (für den Schluss): xHamster Konto-Menü „Requests“/„Messages“ englisch (xHamster-eigene Texte, test49).

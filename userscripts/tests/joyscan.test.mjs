@@ -165,12 +165,13 @@ test('0.18: Sperrseite „Ungewöhnlicher Zugriff“ setzt eine Pause von etwa e
 // 0.18 (Framework 37): Der alte Gruppen-Opa-Scan ist entfallen; der Knopf auf /groups/ öffnet den JOY+-Scan,
 // ein gemerkter alter Lauf wird beendet und nichts navigiert.
 test('JOYclub /groups/: Knopf öffnet den JOY+-Scan, alter Opa-Lauf wird beendet', async () => {
-  const html = '<html><head><meta charset="utf-8"></head><body data-session-user-id="9000"><main><j-control-button class="group-filter-button">Regionen</j-control-button></main></body></html>';
+  const html = '<html><head><meta charset="utf-8"></head><body data-session-user-id="9000"><main><div class="leiste"><j-control-button class="group-filter-button">Kategorien</j-control-button><j-control-button class="group-filter-button">Regionen</j-control-button></div></main></body></html>';
   const gm = { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 }, jaf_opa: { running: true, phase: 'members', ts: Date.now(), groups: [{ key: 'g1', name: 'G' }], gi: 0 } };
   const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/groups/', html, api: () => null, gm, init: HOOK });
   assert.ok(await waitFor(page, () => !!document.querySelector('.jaf-opa-btn')), 'Knopf fehlt');
   await wait(500);
   assert.equal(page.url(), 'https://www.joyclub.de/groups/');
+  assert.equal(await page.evaluate(() => document.querySelector('.jaf-opa-btn').previousElementSibling.textContent), 'Regionen');
   await page.evaluate(() => document.querySelector('.jaf-opa-btn').click());
   assert.ok(await waitFor(page, () => /JOY\S*-Scan starten/.test(document.body.innerText)), 'Scan-Dialog fehlt');
   assert.ok(await page.evaluate(() => /Gruppen/.test(document.body.innerText)));

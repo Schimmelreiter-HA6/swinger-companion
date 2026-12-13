@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test49
+// @version      0.18.0-test50
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -8713,7 +8713,8 @@ const __scGM = (() => {
       // ---- Knopf „Opa-Scan starten“ hinter „Regionen“ ----
       function insertOpaButton() {
         if (document.querySelector('.jaf-opa-btn')) return true;
-        const filterBtn = document.querySelector('j-control-button.group-filter-button');
+        const fb = [...document.querySelectorAll('j-control-button.group-filter-button:not(.jaf-opa-btn)')];   // 0.18: hinter den letzten (Regionen)
+        const filterBtn = fb[fb.length - 1];
         if (!filterBtn) return false;
         const anchor = filterBtn.closest('j-context-menu') || filterBtn;
         const b = document.createElement('j-control-button');
@@ -8722,9 +8723,10 @@ const __scGM = (() => {
         b.setAttribute('variant', 'tertiary');
         b.setAttribute('role', '');
         b.style.marginLeft = '8px';
+        b.style.flexShrink = '0';   // 0.18: Beschriftung nie abschneiden
         b.innerHTML = `<svg slot="icon-prepend" viewBox="0 0 640 1280" width="16" height="16" preserveAspectRatio="xMidYMid meet" ` +
           `style="width:16px;height:16px;fill:currentColor" aria-hidden="true">${nickG()}</svg>` +
-          opaT('<span>Opa-Scan starten</span>');
+          opaT('<span style="white-space:nowrap">Opa-Scan</span>');
         b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); comboOpen(); });   // 0.18: JOY+-Scan
         anchor.after(b);
         return true;
@@ -32045,7 +32047,7 @@ const __scGM = (() => {
         ${setRow('Immer ausgenommen', 'Freunde, Abos (Subscriptions), Fickliste, Du selbst')}
         </div></section>
         <section><h3>Anzeige</h3><div class="xs-grid">
-        ${setRow('Moppel-Liebhaber', sw('xhsc-set-mop', !!s.moppel.on), s.moppel.on ? `Link „${esc(SC.Karte.quallenName(s))}“ in der Kopfzeile` : '')}
+        ${setRow('Moppel-Liebhaber', sw('xhsc-set-mop', !!s.moppel.on), s.moppel.on ? `Eintrag „${esc(SC.Karte.quallenName(s))}-Liste“ im Konto-Menü` : '')}
         ${s.moppel.on ? setRow('', `<div class="xs-mop">${[0, 1, 2].map((i) => `<label class="xs-mop-bmi"><span>ab BMI</span><input class="xs-in" type="number" min="20" max="80" data-mopbmi="${i}" value="${esc((s.moppel.bmi || [])[i] ?? '')}"></label>`).join('')}${[0, 2, 4, 1, 3, 5].map((i) => `<input class="xs-in" data-moplab="${i}" value="${esc((s.moppel.labels || [])[i] || '')}" aria-label="Stufe ${(i >> 1) + 1}, ${i % 2 ? 'Mehrzahl' : 'Einzahl'}">`).join('')}</div>`) : ''}
         ${s.moppel.on ? setRow(`Länder für „${SC.Karte.quallenName(s)}“`, `<input class="xs-in" data-k="mopcty" value="${esc(gm('xh_mop_cty', 'de'))}">`, 'Kürzel, durch Komma getrennt; mehrere = Aufklappmenü') : ''}
         ${setRow(`${OWs()} in der Dating-Suche ausblenden`, sw('xhsc-set-hide', o.hide), 'aus = nur abdunkeln')}
