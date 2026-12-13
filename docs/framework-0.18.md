@@ -121,4 +121,6 @@ nächsten; Ende = ab „Kern: Debug-Version“.
     Galeriefotos (galleryPhotos), Abgleich der Blockierliste (blockSync, mit Abkürzung beim kurzen Abgleich).
 18. Tab-Sperre im Kern (SC.Sperre: nehmen mit Gegenprobe, Lebenszeichen alle 5 s, freigeben, fremd): Poppens Lock,
     Video-Wächter und Lebendprüfung der Fickliste. Drift behoben: Video-Wächter und Lebendprüfung nahmen die Sperre
-    ohne Gegenprobe (zwei Tabs konnten gleichzeitig laden). JOYclubs Hauptsperre (jaf_lock) folgt.
+    ohne Gegenprobe (zwei Tabs konnten gleichzeitig laden). Dazu EroNitys Abgleich der Ignorierliste (ern_ign_lock).
+    JOYclubs Hauptsperre (jaf_lock) bleibt vorerst: viele Stellen lesen und schreiben ihr Format direkt (owner/what/url),
+    u. a. das Lebenszeichen der Warteliste – Umstellung nur mit Gerätetest.
