@@ -5074,6 +5074,28 @@ const __scGM = (() => {
       if (!(bmi > 0)) return -1;
       return bmi >= b[2] ? 3 : bmi >= b[1] ? 2 : bmi >= b[0] ? 1 : 0;
     }
+    // 0.18 (Framework, Schritt 33): Moppel-Stufe eines Profils für alle Plattformen. Regel (0.15): ein echter BMI entscheidet
+    //  nach den Grenzen; ohne BMI zählt eine erklärte Moppel-Figur (Körperbau, Suchfilter) höchstens als niedrigste Stufe.
+    //  Ob eine Plattform überhaupt vermessen kann, meldet ihr Adapter (kann.vermessen; xHamster nicht – dort gibt es nur
+    //  den Körpertyp). angaben: { bmi, fig, eigen, plus }; sonst: Stufe, wenn nichts bekannt ist (0 oder -1 = unbekannt).
+    function moppelVon(pf, angaben = {}, s = SC.Regeln.load(), sonst = 0) {
+      const a = angaben || {};
+      const kannMessen = !(SC.Plattform.holen(pf).kann && SC.Plattform.holen(pf).kann.vermessen === false);
+      const bmi = kannMessen ? (a.bmi > 0 ? a.bmi : a.fig ? bmiAus(a.fig, a.eigen || '') : null) : null;
+      if (bmi > 0) return moppelStufe(bmi, s);
+      return a.plus ? 1 : sonst;
+    }
+    // 0.18 (Schritt 33): Ergebnis einer Vermessung ablegen – Tatsache (Größe/Gewicht) ins gemeinsame Gedächtnis, Stufe je
+    //  eigenem Ich. o: { ich, eigen, plus, bmi, stufe (fest vorgegeben), immer (auch ohne Größe als Tatsache ablegen) }
+    function vermessenMerken(pf, prof, fig, o = {}) {
+      const s = o.s || SC.Regeln.load();
+      const mitGroesse = !!(fig && Array.isArray(fig.p) && fig.p.some((x) => x && x.h > 0));
+      if (fig && (mitGroesse || o.immer)) faktMerken(pf, prof, fig);
+      const b = o.bmi > 0 ? o.bmi : fig ? bmiAus(fig, o.eigen || '') : null;
+      const st = o.stufe != null ? o.stufe : moppelVon(pf, { bmi: b, plus: o.plus }, s, -1);
+      if (st >= 0) einstufungMerken(o.ich || SC.FL.ichFuer(pf), pf, prof.uid, st, b || null);
+      return { stufe: st, bmi: b || null };
+    }
     // BMI eines Profils: die höchste der Personen mit Größe und Gewicht; bei Paaren die Person des anderen Geschlechts
     // zum eigenen Profil (eigen 'm' → Frau, 'w' → Mann), wenn deren Angaben da sind
     function bmiAus(fig, eigen = '') {
@@ -5298,7 +5320,7 @@ const __scGM = (() => {
     }
 
     return Object.freeze({ PFS, get NAME() { return Object.fromEntries(PFS.map((p) => [p, SC.pfPlus(p)])); }, name, INTERVALLE, WARTEN, FAKT_TAGE, MOPPEL_KM, einstellung, setzen, plan, juenger, letzter, zuletztIch, merken, gesperrt, sperre, beiSperre,
-      unsichtbar, tief, moppelZiele, moppelStufe, bmiAus, fakt, faktMerken, einstufungMerken, pufferAn, pufferLeeren, einstufungen, plattform, pruefen, standText, abschnitt, exemplar,
+      unsichtbar, tief, moppelZiele, moppelStufe, moppelVon, vermessenMerken, bmiAus, fakt, faktMerken, einstufungMerken, pufferAn, pufferLeeren, einstufungen, plattform, pruefen, standText, abschnitt, exemplar,
       zaehlen, schnappschuss, statistik, statZeile, statText, melden, manuell, starten,
       // 0.14.14: Tiefenscan auch für den sichtbaren Scan (gleiche Sichtbarkeits-Regeln wie im Hintergrund)
       tiefManuell: (pf, liste, schritt, o) => (A[pf] ? tief(pf, A[pf], liste, schritt, o) : Promise.resolve(0)) });
@@ -6896,6 +6918,7 @@ const __scGM = (() => {
       SC.Plattform.setzen('joyclub', {
         // 0.18 (Nutzer 12.12.): die Mitgliedersuche zeigt auch Ignorierte; Obergrenze der Treffer noch nicht ermittelt
         suche: { zeigtIgnorierte: true, trefferMax: null },
+        kann: { vermessen: true },   // 0.18 (Schritt 33): Größe und Gewicht im Steckbrief
         // 0.18: JOYclub behält nur eine begrenzte Zahl Sperren; darüber verdrängt das Skript (SC.Blockieren.opfer)
         ignorierLimit: () => CONFIG.IGNORE_LIMIT,
         whitelistAuto: (x) => {
@@ -15200,7 +15223,7 @@ const __scGM = (() => {
         const kand = await joyMoppelKandidaten(ctx);
         const s = SC.Regeln.load(), eigen = joyEigen();
         // 0.15: Kandidaten kommen aus der Suche mit Figur „Eher etwas mehr“; ohne echten BMI gilt die niedrigste Stufe
-        const stufe = (fig) => { const b = SC.Scans.bmiAus(fig, eigen); return [b ? SC.Scans.moppelStufe(b, s) : 1, b]; };
+        const stufe = (fig) => [SC.Scans.moppelVon('joyclub', { fig, eigen, plus: true }, s), SC.Scans.bmiAus(fig, eigen)];   // 0.18: Rechnung im Kern
         const offen = [];
         // 0.15: gebündelt schreiben – jeder einzelne Schreibvorgang kostete bei 8 MB F3-Daten rund eine halbe Sekunde
         SC.Scans.pufferAn();
@@ -15226,9 +15249,7 @@ const __scGM = (() => {
             { fig: { ts: Date.now(), persons: persons.length ? persons : [{ g: '', h: 'UNKNOWN', w: 'UNKNOWN' }] } });
           // ohne Angaben ein leerer Eintrag je Person (gilt als vermessen); ein leeres p hieße „nicht vermessen“
           const fig = joyFig(persons.length ? persons : [{ g: '' }]);
-          SC.Scans.faktMerken('joyclub', { uid: k.uid, nick: k.nick, url: k.url, typ: JOY_TYP[k.gk] }, fig);
-          const [st, b] = stufe(fig);
-          if (st >= 0) SC.Scans.einstufungMerken(ctx.ich, 'joyclub', k.uid, st, b);
+          SC.Scans.vermessenMerken('joyclub', { uid: k.uid, nick: k.nick, url: k.url, typ: JOY_TYP[k.gk] }, fig, { ich: ctx.ich, eigen, plus: true, immer: true, s });
           if (++nPuffer >= 25) leeren();
           await sleep(rand(150, 400));   // 0.15: nur noch eine Schnittstellen-Abfrage je Profil
         }, { freund: (k) => fr.has(k.uid) });
@@ -21650,7 +21671,7 @@ const __scGM = (() => {
       });
       return { n, total };
     }
-    SC.Plattform.setzen('poppen', { suche: { zeigtIgnorierte: false, trefferMax: null, schritte: ['alter'] }, ignorierLimit: () => S().expert.limit });
+    SC.Plattform.setzen('poppen', { kann: { vermessen: true }, suche: { zeigtIgnorierte: false, trefferMax: null, schritte: ['alter'] }, ignorierLimit: () => S().expert.limit });
     // Spannen einer Suche [von, bis], von alt nach jung; bis = unterstes schon einmal vollständig Jahr für Jahr durchsuchtes Alter
     // 0.18 (Framework): Planung im Kern (SC.Suche.schritte)
     const suchSchritte = (p, bis) => SC.Suche.schritte(p, { voll: bis, zeigtIgnorierte: false }).map((x) => [x.von, x.bis]);
@@ -25530,7 +25551,7 @@ const __scGM = (() => {
         if (st && bi && bi.lo < lim) { try { (x.card.closest('[data-index]') || x.card).remove(); } catch {} continue; }
         // 0.15: „Plus-size“ angegeben, aber kein echter BMI → niedrigste Stufe („BMI unklar“)
         const ohneBmi = !bi && !!m && mopTypeOk(m) && mopPlusDeclared(m);
-        const stage = bi ? mopStage(bi.lo) : ohneBmi ? 1 : -1;
+        const stage = SC.Scans.moppelVon('poppen', { bmi: bi && bi.lo, plus: ohneBmi }, S(), -1);   // 0.18: Rechnung im Kern
         if ((!bi && !ohneBmi) || stage < 0 || !mopTypeOk(m) || (stage === 0 && !mopPlusDeclared(m))) { if (b) b.remove(); continue; }   // Stufe 0 nur bei „Plus-size“-Angabe
         if (!b) { b = document.createElement('div'); b.className = 'vaf-fig vaf-mark'; (x.host || x.card).prepend(b); }
         // nur bei Änderung schreiben – sonst löst jedes Neuschreiben den Seitenbeobachter erneut aus (Endlosschleife)
@@ -28987,12 +29008,12 @@ const __scGM = (() => {
       try {
         const bs = m.body ? m.body : m.bodyS ? [m.bodyS] : [];
         // 0.15: ohne Größe/Gewicht nur die Einstufung (niedrigste Stufe), keine Tatsache
-        if (!bs.some((b) => b && b.h > 0)) { if (sg >= 0) SC.Scans.einstufungMerken(SC.FL.ichFuer('poppen'), 'poppen', m.uid, sg, null); return; }
+        //  0.18 (Schritt 33): Ablage über den Kern (SC.Scans.vermessenMerken); Poppens Stufe kommt aus der Gewichtsspanne
+        const mitGroesse = bs.some((b) => b && b.h > 0);
         const p = bs.map((b, i) => (b && b.h > 0 ? { h: b.h, w: b.wlo, wmax: b.whi > b.wlo ? b.whi : undefined, g: (m.g || [])[i] || '' } : {}));
         const at = Math.max(0, ...bs.map((b) => (b && b.at) || 0)) || now();
         const typ = typeCode(m.g) === 'p' ? 'Paar' : typeCode(m.g) === 'w' ? 'Frau' : typeCode(m.g) === 'm' ? 'Mann' : '';
-        SC.Scans.faktMerken('poppen', { uid: m.uid, nick: m.nick, typ }, { at, p });
-        if (sg >= 0) SC.Scans.einstufungMerken(SC.FL.ichFuer('poppen'), 'poppen', m.uid, sg, bi && bi.lo);
+        SC.Scans.vermessenMerken('poppen', { uid: m.uid, nick: m.nick, typ }, mitGroesse ? { at, p } : null, { stufe: sg, bmi: mitGroesse && bi ? bi.lo : null });
       } catch (e) { warn('Moppel-Gedächtnis', e); }
     }
 
@@ -32905,8 +32926,8 @@ const __scGM = (() => {
       const t = norm(b);
       if (!t) return 0;
       // 0.15: xHamster lässt sich nicht vermessen – ohne echten BMI gilt für jede Moppel-Angabe die niedrigste Stufe
-      if (/large|bbw|plus|heavy|big|extra|chubby|full|curvy/.test(t)) return 1;
-      return 0;
+      //  (0.18: Rechnung im Kern; der Adapter meldet kann.vermessen = false)
+      return SC.Scans.moppelVon('xhamster', { plus: /large|bbw|plus|heavy|big|extra|chubby|full|curvy/.test(t) });
     }
     function bodyLearn() {
       const all = gm(BODY_K, {}) || {};
@@ -33405,7 +33426,7 @@ const __scGM = (() => {
     //  bleibt und nach und nach alle Kandidaten gefunden werden.
     // 0.18 (Framework, Nutzer 12.12.): Eigenschaften der Suche für den Scan – die Suche liefert auch schon blockierte
     //  Mitglieder, und eine Suche endet bei rund 1200 Treffern; der Scan muss dann in kleineren Schritten suchen
-    SC.Plattform.setzen('xhamster', { suche: { zeigtIgnorierte: true, trefferMax: 1200, schritte: ['alter', 'land'] } });
+    SC.Plattform.setzen('xhamster', { kann: { vermessen: false }, suche: { zeigtIgnorierte: true, trefferMax: 1200, schritte: ['alter', 'land'] } });
     // 0.18 (Framework): Schritte aus der Suchplanung des Kerns (zeigt Ignorierte → Jahr für Jahr, Länder einzeln)
     function oscanSchritte(st) {
       if (!st.sch) {
@@ -36306,9 +36327,10 @@ const __scGM = (() => {
     const quallen = () => SC.gm(K_QU, {}) || {};
     const QU_SEX = { w: 'Frau', p: 'Paar', m: 'Mann' };
     const QU_KB = { 10: 'Mollig', 11: 'Übergewichtig' };
+    SC.Plattform.setzen('eronity', { kann: { vermessen: true } });   // 0.18 (Schritt 33): Größe/Gewicht im Profil
     function quStufe(x, s = R.load()) {
-      if (x.bmi) return SC.Scans.moppelStufe(x.bmi, s);   // 0.18 (Framework): Rechnung im Kern
-      return x.kb >= 10 ? 1 : 0;   // 0.15: ohne echten BMI höchstens die niedrigste Stufe (vorher Übergewichtig = 2)
+      // 0.18 (Framework, Schritt 33): Rechnung im Kern; ohne echten BMI höchstens die niedrigste Stufe (Körperbau Mollig/Übergewichtig)
+      return SC.Scans.moppelVon('eronity', { bmi: x.bmi, plus: x.kb >= 10 }, s);
     }
     // still (0.14, Hintergrundscan): Ziele nach dem eigenen Typ (SC.Scans.moppelZiele), mit eigener PLZ im Umkreis von 150 km
     function quSchritte(s, still = false) {

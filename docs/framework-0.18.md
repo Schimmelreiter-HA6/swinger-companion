@@ -225,3 +225,12 @@ JOYclub (runSync) und Poppen (runIgnoreJob sync-poppen/sync-script) planen den A
 Grundsatz Nutzer 13.12.: von Hand Gesperrte fasst der Abgleich nie an (nur vermerken). Drift behoben: JOYclub entsperrte bei
 „Script hat Vorrang“ alle Unbekannten und sperrte von Hand Ignorierte nach; Poppen vermerkte von Hand Blockierte nicht.
 „Fehlt auf der Plattform“ nur bestätigt (Poppen: Nummernliste). Tests: framework „Framework 32“, api „von Hand Blockierte“.
+
+## Schritt 33: Moppel-Stufe und Vermessung im Kern (SC.Scans.moppelVon / vermessenMerken)
+
+Eine Regel für alle Plattformen: ein echter BMI entscheidet nach den Grenzen; ohne BMI zählt eine erklärte Moppel-Figur
+(Körperbau, Suchfilter „eher etwas mehr“, Körpertyp „Large“) höchstens als niedrigste Stufe. Ob eine Plattform vermessen
+kann, meldet ihr Adapter (`kann.vermessen`: JOYclub, Poppen, EroNity ja; xHamster nein – dort nur der Körpertyp).
+`vermessenMerken` legt das Ergebnis einer Vermessung ab (Tatsache ins gemeinsame Gedächtnis, Stufe je eigenem Ich);
+JOYclub und Poppen nutzen es. Kleine Angleichung: Poppen merkt bei vorhandener Größe den BMI aus der Figur, wenn die
+Gewichtsspanne keinen lieferte (vorher leer).

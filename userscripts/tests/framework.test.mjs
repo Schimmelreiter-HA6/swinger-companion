@@ -730,3 +730,35 @@ test('Framework 32: SC.Sperrliste.plan – Plattform- und Script-Vorrang, von Ha
   assert.deepEqual(r.sc.nachsperren, ['x']);
   assert.deepEqual(r.sc.entsperrtVermerken, ['y']);
 });
+
+// 0.18 (Framework 33): Moppel-Stufe im Kern (SC.Scans.moppelVon) – BMI entscheidet, ohne BMI höchstens Stufe 1,
+//  Plattformen ohne Vermessung (xHamster) nur über den Körpertyp
+test('Framework 33: SC.Scans.moppelVon – BMI, Figur, Körpertyp, Plattform ohne Vermessung', async () => {
+  const r = await page.evaluate(() => {
+    const SC = window.__SC, s = SC.Regeln.load();
+    s.moppel = Object.assign({}, s.moppel, { bmi: [25, 40, 45] });
+    SC.Plattform.setzen('t_mess', { kann: { vermessen: true } });
+    SC.Plattform.setzen('t_ohne', { kann: { vermessen: false } });
+    const m = (pf, a, sonst) => SC.Scans.moppelVon(pf, a, s, sonst);
+    return [m('t_mess', { bmi: 26 }), m('t_mess', { bmi: 41 }), m('t_mess', { bmi: 50 }), m('t_mess', { bmi: 22, plus: true }),
+      m('t_mess', { fig: { p: [{ h: 160, w: 120, g: 'w' }] } }), m('t_mess', { plus: true }), m('t_mess', {}), m('t_mess', {}, -1),
+      m('t_ohne', { bmi: 50, plus: true }), m('t_ohne', { bmi: 50 }), m('unbekannt', { bmi: 41 })];
+  });
+  assert.deepEqual(r, [1, 2, 3, 0, 3, 1, 0, -1, 1, 0, 2]);
+});
+
+test('Framework 33: SC.Scans.vermessenMerken – Tatsache und Stufe je Ich, ohne Größe nur die Stufe', async () => {
+  const r = await page.evaluate(() => {
+    const SC = window.__SC;
+        const a = SC.Scans.vermessenMerken('poppen', { uid: '90001', nick: 'N1', typ: 'Frau' }, { at: Date.now(), p: [{ h: 160, w: 120, g: 'w' }] }, { ich: 'i:ich1' });
+    const b = SC.Scans.vermessenMerken('poppen', { uid: '90002', nick: 'N2', typ: 'Frau' }, null, { ich: 'i:ich1', plus: true });
+    const c = SC.Scans.vermessenMerken('poppen', { uid: '90003', nick: 'N3', typ: 'Frau' }, null, { ich: 'i:ich1', stufe: 2, bmi: 41 });
+    SC.Scans.pufferLeeren && SC.Scans.pufferLeeren(true);
+    return { a, b, c, f1: !!SC.Scans.fakt('poppen', '90001'), f2: !!SC.Scans.fakt('poppen', '90002') };
+  });
+  assert.deepEqual(r.a, { stufe: 3, bmi: 46.9 });
+  assert.deepEqual(r.b, { stufe: 1, bmi: null });
+  assert.deepEqual(r.c, { stufe: 2, bmi: 41 });
+  assert.equal(r.f1, true, 'Tatsache abgelegt');
+  assert.equal(r.f2, false, 'ohne Größe keine Tatsache');
+});
