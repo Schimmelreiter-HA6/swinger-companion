@@ -511,3 +511,25 @@ test('Poppen: neu gezeichnete Karte ist vor dem nächsten Bild wieder markiert',
   assert.equal(r.danach, true, 'ohne Aufschub wieder markiert');
   await ctx.close();
 });
+
+// 0.18 test52 (Rückfall aus Framework 27): Haushalt ist ein Set – die Blockierliste brach bei jedem Seitenaufruf ab
+test('poppen: Blockierliste einlesen mit Haushaltskonto – kein Abbruch, Haushaltskonto wird entsperrt', async () => {
+  const api = poppenApi({
+    'user/session/info': () => sessionInfo('premium'),
+    'ignore/uid/list': () => ok({ list: ['5555', '777'] }),
+    'v2/ignore/list': () => ok({ list: [], next_page: 0 }),
+  });
+  const gm = Object.assign({}, POP_GM, { sc_f3_v: 1, sc_f3_units: {
+    'f3/ich/i:a': { ts: 1, by: 't', v: true }, 'f3/ich/i:a/konten': { ts: 1, by: 't', v: ['poppen:1001', 'poppen:5555'] },
+    'f3/konto/poppen:5555': { ts: 1, by: 't', v: true }, 'f3/konto/poppen:5555/nick': { ts: 1, by: 't', v: 'Partnerin' } } });
+  const { page, ctx, calls } = await openPage(browser, { url: 'https://www.poppen.de/', html: POP_HTML, gm, api, init: HOOK_POP });
+  const fehler = []; page.on('console', (m) => { if (/Blockierliste einlesen/.test(m.text())) fehler.push(m.text()); });
+  assert.ok(await waitFor(page, () => !!window.__pop), 'poppen-Modul gestartet');
+  assert.ok(await waitFor(page, () => true, 100));
+  const t0 = Date.now(); while (Date.now() - t0 < 12000 && !calls.some((c) => /ignore\/delete/.test(c.path))) await wait(200);
+  const del = calls.filter((c) => /ignore\/delete/.test(c.path));
+  assert.deepEqual(fehler, []);
+  assert.equal(del.length, 1, 'Haushaltskonto entsperrt');
+  assert.equal(String(del[0].body.uid), '5555');
+  await ctx.close();
+});

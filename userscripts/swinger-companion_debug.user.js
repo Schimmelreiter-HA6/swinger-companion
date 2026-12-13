@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test52
+// @version      0.18.0-test53
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3038,7 +3038,8 @@ const __scGM = (() => {
       const gk = (extra && extra.gk) || (/paar|couple|pärchen|^p$/.test(t) ? 'p' : /frau|female|woman|weib|^w$|^f$/.test(t) ? 'w' : /mann|male|^m$/.test(t) ? 'm' : null);
       out.typ = typ;
       // 0.17 (test14): Kürzel nie roh anzeigen
-      out.typWort = { w: 'Frau', f: 'Frau', m: 'Mann', p: 'Paar' }[t] || typ;
+      // 0.18 (Rückfall-Runde 1): auch englische Wörter fremder Plattformen (xHamster „female“) nie roh zeigen
+      out.typWort = { w: 'Frau', f: 'Frau', m: 'Mann', p: 'Paar' }[t] || { w: 'Frau', m: 'Mann', p: 'Paar' }[gk] || typ;
       out.alterText = roh.length ? roh.map((a) => (a >= 18 && a <= 99 ? String(a) : '?')).join('/') + ' Jahre' : '';
       if (gk) { try { out.e = SC.Regeln.einstufen({ gk, ages: roh }, 'interaktionen', SC.Regeln.fuer(k.pf || String(k.id || '').split(':')[0])); } catch (e) { out.e = null; } }
       return out;
@@ -3288,7 +3289,7 @@ const __scGM = (() => {
       setInterval(tick, alle);
     }
 
-    return Object.freeze({ lebendWaechter, seitenKopie, archivOeffnen, standAblegen, profilLinks, kontoUrl, historie, partyVorschlag, exportieren, importieren, vermerk, treffenEintragen, setzeStatus, kontoTot, ST, ORDER, PF_NAME, icon, statusIcon, plattform, ichFuer, ichAktiv, lage, menu, menuEintraege, waehle, schliessen, pfHier, personAngaben, eintragDialog, bezugDialog, bezugSetzen, statusSetzen, liste, toast, kontoAusEingabe, kontoId, schale, uidsMitStatus, statusVon, profilBesucht });
+    return Object.freeze({ kontoAngaben, lebendWaechter, seitenKopie, archivOeffnen, standAblegen, profilLinks, kontoUrl, historie, partyVorschlag, exportieren, importieren, vermerk, treffenEintragen, setzeStatus, kontoTot, ST, ORDER, PF_NAME, icon, statusIcon, plattform, ichFuer, ichAktiv, lage, menu, menuEintraege, waehle, schliessen, pfHier, personAngaben, eintragDialog, bezugDialog, bezugSetzen, statusSetzen, liste, toast, kontoAusEingabe, kontoId, schale, uidsMitStatus, statusVon, profilBesucht });
   })();
 
   SC.Warteliste = (schluessel, feld, eintrag) => {
@@ -22691,7 +22692,7 @@ const __scGM = (() => {
       const total = uids ? uids.length : G.get('blocked_count', 0) || 0;
       const onList = uids ? new Set(uids) : new Set();
       // 0.16: Konten des Haushalts nie blockieren – steht eins in der Liste, wird es entsperrt
-      const hh = R.haushalt().ids.map((id) => /^poppen:(\d+)$/.exec(id)).filter((m0) => m0 && onList.has(m0[1])).map((m0) => ({ uid: m0[1], nick: (SC.F3.view().konto[m0[0]] || {}).nick || '' }));
+      const hh = [...R.haushalt().ids].map((id) => /^poppen:(\d+)$/.exec(id)).filter((m0) => m0 && onList.has(m0[1])).map((m0) => ({ uid: m0[1], nick: (SC.F3.view().konto[m0[0]] || {}).nick || '' }));
       await SC.Blockieren.haushaltFreigeben(hh, { pf: 'poppen', nick: (e) => e.nick, id: (e) => e.uid,
         entsperren: async (e) => { await BL.del(e.uid, e.nick); return true; }, weg: (e) => onList.delete(e.uid) });
       let opa = 0, manual = 0, read = 0;

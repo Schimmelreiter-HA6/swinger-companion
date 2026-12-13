@@ -860,3 +860,12 @@ test('Framework 38: SC.Notiz.setzen/teile – Zeilen und Abschnitte', async () =
   assert.equal(r.f, 'A\nL');
   await ctx.close();
 });
+
+// 0.18 Rückfall-Runde 1: Fickliste zeigte „Elisa Dreams · female“ (englisches Wort eines xHamster-Kontos)
+test('Fickliste: Typwort fremder Plattformen nie roh (female → Frau)', async () => {
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/', html: '<html><head><meta charset="utf-8"></head><body></body></html>', api: () => null, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  await wait(1500);
+  const r = await page.evaluate(() => ['female', 'male', 'couple', 'Paar', 'w'].map((typ) => window.__SC.FL.kontoAngaben({ pf: 'xhamster', id: 'xhamster:x', staende: [{ typ }] }).typWort));
+  assert.deepEqual(r, ['Frau', 'Mann', 'Paar', 'Paar', 'Frau']);
+  await ctx.close();
+});
