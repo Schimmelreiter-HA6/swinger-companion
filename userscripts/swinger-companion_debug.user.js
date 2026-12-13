@@ -33880,6 +33880,8 @@ const __scGM = (() => {
       [/^Language: English$/, () => 'Sprache: Deutsch'],
       [/^(\d+)\.(\d+)([KM])$/, (m) => `${m[1]},${m[2]}${m[3]}`],   // 0.18 (test17 X4): 2.8K → 2,8K
       [/^\d{1,3}(,\d{3})+$/, (m) => m[0].replace(/,/g, '.')],   // 0.18 (test18): 227,855 → 227.855
+      [/^Get ([\d.,]+) premium videos?$/, (m) => `${m[1].replace(/,/g, '.')} Premium-Videos ansehen`],   // 0.18 (test19)
+      [/^Appearance: (.+)$/, (m) => 'Darstellung: ' + ((xhLex && xhLex.ex.get(m[1])) || m[1])],
       // 0.18 (test18): Datumsangaben der Nachrichten („Dec 12“, „Aug 1, 2025“) – xHamster übersetzt sie selbst nicht
       [/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2})(?:, (\d{4}))?$/, (m) => `${m[2]}. ${{ Jan: 'Jan.', Feb: 'Feb.', Mar: 'März', Apr: 'Apr.', May: 'Mai', Jun: 'Juni', Jul: 'Juli', Aug: 'Aug.', Sep: 'Sep.', Oct: 'Okt.', Nov: 'Nov.', Dec: 'Dez.' }[m[1]]}${m[3] ? ' ' + m[3] : ''}`],   // xHamsters Sprach-Umschalter zeigt die Wahl des Skripts
       [/^(\d[\d.,]*) days?$/, (m) => `${m[1]} ${m[1] === '1' ? 'Tag' : 'Tage'}`],
@@ -33893,7 +33895,13 @@ const __scGM = (() => {
     ];
     const XH_DE_BESSER = [[/(\d) Tagen auf xHamster/g, '$1 Tage auf xHamster'], [/Kommentare übrig/g, 'Kommentare geschrieben'], [/(\d)\.(\d+[KM])\b/g, '$1,$2']];
     // 0.18 (test17 X1–X3): feste Texte vor dem Lexikon – dessen Übersetzung passt hier nicht (zu lang oder falsch)
-    const XH_DE_VOR = new Map([['About video', 'Über das Video'], ['Favorite', 'Favorit'], ['Free Porn Videos', 'Kostenlose Pornovideos']]);
+    const XH_DE_VOR = new Map([['About video', 'Über das Video'], ['Favorite', 'Favorit'], ['Free Porn Videos', 'Kostenlose Pornovideos'],
+      // 0.18 (test19/20): Reste, die auf dem Gerät englisch blieben (Bedienung, keine Inhalte)
+      ['English', 'English'],   // Sprachnamen bleiben in ihrer Sprache – sonst fehlt „English“ in der Sprachliste
+      ['All conversations', 'Alle Gespräche'], ['Clear all messages', 'Alle Nachrichten löschen'], ['Remove conversation', 'Gespräch entfernen'],
+      ['Removes the conversation from the list', 'Entfernt das Gespräch aus der Liste'], ['Cancel', 'Abbrechen'], ['Confirm', 'Bestätigen'],
+      ['Appearance:', 'Darstellung:'], ['Page not found', 'Seite nicht gefunden'], ['Popular Videos', 'Beliebte Videos'],
+      ['subscribers', 'Abonnenten'], ['subscriber', 'Abonnent'], ['views', 'Aufrufe'], ['view', 'Aufruf']]);
     const xhUnEsc = (v) => v.replace(/\\x([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\u([0-9a-f]{4})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\(["\\/'])/g, '$1').replace(/\\n/g, ' ');
     function xhLexParse(t) { const m = new Map(); for (const x of t.matchAll(/([A-Za-z_$][\w$]*):"((?:[^"\\]|\\.)*)"/g)) if (!m.has(x[1])) m.set(x[1], xhUnEsc(x[2])); return m; }
     const xhGet = (url, anonym) => new Promise((res, rej) => {
@@ -33908,17 +33916,16 @@ const __scGM = (() => {
       const sig = en.map((u) => u.split('/').pop()).sort().join(',');
       const c = gm(K_XH_DE, null);
       if (c && c.sig === sig && Date.now() - (c.at || 0) < 7 * 86400000 && Array.isArray(c.ex)) return c;
-      const geUrl = `https://ge.${location.hostname.replace(/^(www|[a-z]{2})\./, '')}${location.pathname}`;
-      const html = await xhGet(geUrl, true);
+      // 0.18 (test20): die deutsche Seite immer ohne Anmeldung abrufen (angemeldet stellt jeder Abruf die Kontosprache um).
+      //  Seiten nur für Angemeldete (z. B. /my/messages) leiten ohne Anmeldung um – darum zusätzlich die Startseite, die
+      //  alle Sprachdateien nennt (auch -with-auth). Erst über die Seite selbst (fetch ohne Cookies), sonst über GM.
+      const geBasis = `https://ge.${location.hostname.replace(/^(www|[a-z]{2})\./, '')}`;
+      const holeOhne = async (u) => { try { const r = await fetch(u, { credentials: 'omit' }); if (r.ok) return await r.text(); } catch (e) { /* egal */ } return xhGet(u, true); };
+      const html = await holeOhne(geBasis + location.pathname).catch(() => '');
       const deAus = (h) => [...new Set([...h.matchAll(/\/locales\/(v[0-9a-f]+\.de(-[\w-]+)?\.js)/g)].map((x) => x[1]))];
-      let deNamen = deAus(html);
       const teil = (u) => ((u.match(/\.(?:en|de)(-[\w-]+)?\.js$/) || [])[1] || '');
-      // 0.18 (test18): Dateien nur für Angemeldete (z. B. -with-auth: Nachrichten, Dialoge) liefert die deutsche Seite nur
-      // angemeldet – dieser Abruf stellt aber die Kontosprache um, also gleich danach zurück auf Englisch
-      if (en.some((u) => !deNamen.some((d) => teil(d) === teil(u))) && /(?:^|; )x_csrf_token=/.test(document.cookie)) {
-        try { deNamen = [...new Set(deNamen.concat(deAus(await xhGet(geUrl, false))))]; } catch (e) { /* egal */ }
-        await xhKontoEnglisch();
-      }
+      let deNamen = deAus(html);
+      if (en.some((u) => !deNamen.some((d) => teil(d) === teil(u)))) { try { deNamen = [...new Set(deNamen.concat(deAus(await holeOhne(geBasis + '/'))))]; } catch (e) { /* egal */ } }
       const basis = en[0].replace(/[^/]+$/, '');
       const E = new Map(), D = new Map();
       for (const u of en) for (const [k, v] of xhLexParse(await xhGet(u))) if (!E.has(k)) E.set(k, v);
@@ -33948,6 +33955,9 @@ const __scGM = (() => {
         };
         if (E2 && D2) lauf(E2.layout, D2.layout, 0);
       } catch (e) { /* egal */ }
+      // 0.18 (test19): Lexikon anderer Seiten behalten (jede Seite lädt andere Sprachdateien) – nur ergänzen, nie verlieren
+      if (c && Array.isArray(c.ex)) for (const [k, v] of c.ex) if (!ex.has(k)) ex.set(k, v);
+      if (c && Array.isArray(c.tp)) { const da = new Set(tp.map((x) => x[0])); for (const x of c.tp) if (!da.has(x[0]) && tp.length < 900) tp.push(x); }
       const neu = { sig, at: Date.now(), ex: [...ex], tp };
       gs(K_XH_DE, neu);
       return neu;
@@ -33957,7 +33967,7 @@ const __scGM = (() => {
       const tp = (c.tp || []).map(([v, d]) => {
         const namen = [];
         const re = new RegExp('^' + v.replace(/[.*+?^${}()|[\]\\]/g, (z) => '\\' + z).replace(/%\\\{(\w+)\\\}|%s|%d/g, (z, n) => { namen.push(n || '#' + namen.length); return '(.+?)'; }) + '$');
-        return { re, d, namen };
+        return { re, d, namen, vorlage: v };
       });
       return { ex, tp };
     }
@@ -33966,7 +33976,14 @@ const __scGM = (() => {
       if (!roh || roh.length > 120 || (!/[A-Za-z]/.test(roh) && !/^\d{1,3}(,\d{3})+$/.test(roh))) return null;
       let d = XH_DE_VOR.has(roh) ? XH_DE_VOR.get(roh) : xhLex.ex.get(roh);
       if (d == null) for (const [re, f] of XH_DE_EIGEN) { const m = roh.match(re); if (m) { d = f(m); break; } }
-      if (d == null) for (const x of xhLex.tp) { const m = roh.match(x.re); if (!m) continue; let i = 0; d = x.d.replace(/%\{(\w+)\}|%s|%d/g, (z, n) => { const j = n ? x.namen.indexOf(n) : i++; return m[(j < 0 ? i : j) + 1] || ''; }); break; }
+      // 0.18 (test19 T1): kurze Muster wie „%sy“ (Jahre) oder „%sd“ (Tage) passten auf jedes Wortende („Germany“ → „GermanJ“,
+      //  „found“ → „founT“, „EroNity“ → „EroNitJ“). Ein Platzhalter muss darum eine Zahl sein – außer das Muster hat
+      //  genug eigenen Text (mindestens zwei Wörter); und er darf nie an einem Buchstaben des Musters kleben.
+      if (d == null) for (const x of xhLex.tp) { const m = roh.match(x.re); if (!m) continue;
+        const fest = x.vorlage.replace(/%\{\w+\}|%s|%d/g, ' ').trim();
+        const zahl = (v) => /^[\d.,]+\s*[KMkm]?$/.test(String(v).trim());
+        if (!m.slice(1).every(zahl) && (fest.split(/\s+/).length < 2 || /[A-Za-z](%\{\w+\}|%s|%d)|(%\{\w+\}|%s|%d)[A-Za-z]/.test(x.vorlage))) continue;
+        let i = 0; d = x.d.replace(/%\{(\w+)\}|%s|%d/g, (z, n) => { const j = n ? x.namen.indexOf(n) : i++; return m[(j < 0 ? i : j) + 1] || ''; }); break; }
       if (d == null) return null;
       for (const [re, z] of XH_DE_BESSER) d = d.replace(re, z);
       // führende und folgende Leerzeichen wie im Original
@@ -33974,9 +33991,12 @@ const __scGM = (() => {
     }
     // Bereiche mit Inhalten von Mitgliedern (nie übersetzen) und eigene Elemente des Skripts
     const XH_DE_NIE = 'script,style,textarea,input,select,code,pre,[contenteditable],' +
-      '.thumb-list__item [class*="title"],.thumb-list__item a[href*="/videos/"],.video-thumb-info__name,[class*="videoTitle"],[class*="video-title"],.with-player-container h1,' +
-      '.message,.messages-list,[class*="message-text"],.post-content,[class*="postText"],[class*="commentText"],.comment-text,[class*="about"],.userpage-about,' +
-      '.username,[class*="username"],.user-name,[class*="userName"],[class*="nickname"],[id^="xhsc"],[class*="xhsc"],[class*="sc-"],.sc-stapel,#sc-fl-liste';
+      // 0.18 (test19/20): nur die Inhalte selbst schützen (Titel, Namen, Nachrichten, Selbstbeschreibung) – die früheren breiten
+      //  Muster ([class*="title"] in Kacheln, [class*="about"], [class*="sc-"]) sperrten auch Bedienung („views“, „About me“)
+      '.thumb-list__item a[href*="/videos/"],.thumb-list__item a[class*="title"],.thumb-list__item a[class*="name"],.thumb-list-mobile-item a[class*="name"],.video-thumb-info__name,[class*="videoTitle"],[class*="video-title"],.with-player-container h1,' +
+      '.message,.last-message,[class^="message-"]:not([class^="message-controls"]):not([class^="message-first"]):not([class^="message-list"]),[class*="message-text"],.post-content,[class*="postText"],[class*="commentText"],.comment-text,' +
+      '.userpage-about,[class*="aboutText"],[class*="about-text"],[class*="aboutContent"],' +
+      '.username,[class*="username"],.user-name,[class*="userName"],[class*="nickname"],[id^="xhsc"],[class*="xhsc"],[class^="sc-"],[class*=" sc-"],.sc-stapel,#sc-fl-liste';
     const XH_DE_ATTR = ['placeholder', 'title', 'aria-label', 'data-tooltip'];
     function xhDeUebersetzen(wurzel) {
       if (!xhLex) return;
