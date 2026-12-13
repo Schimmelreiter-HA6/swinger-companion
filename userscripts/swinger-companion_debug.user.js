@@ -32458,23 +32458,26 @@ const __scGM = (() => {
       if (schnell && now() - (gm('xh_blocksync_voll_at', 0) || 0) > 864e5) schnell = false;
       const bekannt = new Set((gm(K.lists, {}) || {}).blocked || []);
       const ids = new Set(), info = {};
-      let page = 1, max = 1, abgekuerzt = false;
-      do {
-        const ini = initialsOf(await getHtml(location.origin + '/my/blocked-users' + (page > 1 ? '/' + page : '')));
-        if (!ini) throw new Error('Blockierliste nicht lesbar');
-        let neu = 0;
-        for (const u of ini.blockedUsersCollection || []) {
-          const p = personOf(u);
-          if (!p || !p.id) continue;
-          if (!bekannt.has(p.id)) neu++;
-          ids.add(p.id); info[p.id] = { nick: p.nick, bday: p.bday, g: p.gender, retired: p.retired };
-        }
-        max = Math.min(100, Number((ini.blockedUsersPaging || {}).maxPage) || 1);
-        if (!quiet) uiStatus(`Blockierliste: Seite ${page} von ${max} · ${ids.size} Einträge`);
-        page++;
-        if (schnell && !neu) { abgekuerzt = page <= max; break; }
-        if (page <= max) await sleep(1200 + Math.random() * 1200);
-      } while (page <= max);
+      let abgekuerzt = false;
+      await SC.Quelle.blaettern({ maxSeiten: 100, pause: () => sleep(1200 + Math.random() * 1200),   // 0.18: gemeinsames Blättern
+        holen: async (page) => {
+          const ini = initialsOf(await getHtml(location.origin + '/my/blocked-users' + (page > 1 ? '/' + page : '')));
+          if (!ini) throw new Error('Blockierliste nicht lesbar');
+          const max = Math.min(100, Number((ini.blockedUsersPaging || {}).maxPage) || 1);
+          return { ini, max, weiter: page < max ? page + 1 : null };
+        },
+        seite: ({ ini, max }, nr, page) => {
+          let neu = 0;
+          for (const u of ini.blockedUsersCollection || []) {
+            const p = personOf(u);
+            if (!p || !p.id) continue;
+            if (!bekannt.has(p.id)) neu++;
+            ids.add(p.id); info[p.id] = { nick: p.nick, bday: p.bday, g: p.gender, retired: p.retired };
+          }
+          if (!quiet) uiStatus(`Blockierliste: Seite ${page} von ${max} · ${ids.size} Einträge`);
+          if (schnell && !neu) { abgekuerzt = page < max; return false; }
+        },
+      });
       if (abgekuerzt) { const alt = gm(BINFO_K, {}) || {}; for (const id of bekannt) { ids.add(id); if (!info[id] && alt[id]) info[id] = alt[id]; } }
       else gs('xh_blocksync_voll_at', now());
       // 0.16: Konten des Haushalts nie blockieren – steht eins in der Liste, wird es entsperrt
