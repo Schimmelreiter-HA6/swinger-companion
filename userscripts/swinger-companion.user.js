@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test41
+// @version      0.18.0-test42
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -23530,6 +23530,9 @@ const __scGM = (() => {
         if (fl && location.hash !== '#sc-fickliste') { try { if (typeof fickZu === 'function') fickZu(); else SC.FL.schliessen(); } catch (e) { /* egal */ } if (fl.isConnected) fl.remove(); fickZu = null; } }
       // 0.17 (test10): auch auf den Verbindungs-Seiten (Besucher, Sparks, Likes …), sonst gilt die Reihenfolge erst nach einem Reiterwechsel
       if (!fickSeiteHier() && !/^\/connection\//.test(location.pathname)) return;
+      // 0.18 (test41, mobil): kam die Seite ohne Neuladen auf /favourite#sc-fickliste (Poppens eigene Navigation), wurde die
+      //  Liste nie geöffnet – es blieben Poppens Favoriten mit dem Unterstrich unter „Fickliste“; jetzt bei jedem Durchlauf
+      if (fickSeiteHier() && location.hash === '#sc-fickliste' && !document.getElementById('sc-fl-liste') && mainArea() && mainArea().children.length) { try { fickOeffnen(); } catch (e) { warn('Fickliste öffnen', e); } }
       const basis = [...document.querySelectorAll('a[href^="/favourite"], a[href^="/friends"]')].find((x) => x.querySelector('[data-type="label"]') && x.id !== 'vaf-fick-nav' && !x.closest('#vaf-fick-nav-z'));
       if (!basis) return;
       const zelle = antZelle(basis);
@@ -23549,6 +23552,9 @@ const __scGM = (() => {
         if (k.zelle) { if (ic) ic.innerHTML = fickIcon(2, 20); }
         else { if (ic) ic.remove(); const hinter = document.createElement('span'); hinter.style.cssText = 'display:inline-flex;margin-left:8px;vertical-align:middle'; hinter.innerHTML = fickIcon(2, 18); (lab || a).after(hinter); }
         a.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (!document.getElementById('sc-fl-liste')) fickOeffnen(); }, true);
+        // 0.18 (test41, mobil): ein Tippen trifft oft die Reiter-Zelle neben dem Link – auch dort selbst öffnen, nie Poppen
+        //  den (geklonten) Favoriten-Reiter schalten lassen
+        if (k.zelle) k.einheit.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('a') === a) return; e.preventDefault(); e.stopPropagation(); if (!document.getElementById('sc-fl-liste')) fickOeffnen(); }, true);
         (erste || nav.firstChild) ? nav.insertBefore(k.einheit, erste || nav.firstChild) : nav.appendChild(k.einheit);
       } else if (erste && (a.closest('#vaf-fick-nav-z') || a).nextElementSibling !== erste && nav.firstElementChild !== (a.closest('#vaf-fick-nav-z') || a)) nav.insertBefore(a.closest('#vaf-fick-nav-z') || a, nav.firstElementChild);
       // 0.17 (Festlegung 12.12.): Reihenfolge Fickliste · Freunde · Favoriten · Sparks · Likes · Besucher · Fantasy Matches –
