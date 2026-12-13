@@ -166,7 +166,8 @@ test('xHamster 0.18: Bedienung auf Deutsch, Videotitel und Namen bleiben, Erkenn
     <div class="list-68ebe"><li class="container-1b05e subItem-69233"><a id="deutsch" href="https://ge.xhamster.com/users/beispiel"><div>Deutsch</div></a></li></div>
     <button id="fav" class="root-42775"><span class="root-c3aa6 brand-c3aa6 icon-42775"><svg><use href="/i.svg#heart"></use></svg></span><span>Favorite</span></button>
     <button id="about">About video</button><span id="free">Free Porn Videos</span><span id="zahl">2.8K</span><span id="views">1.2M views</span><span id="dat">Dec 12</span><span id="dat2">Aug 1, 2025</span><span id="anz">227,855</span><span id="land">Germany</span><span id="fund">Page not found</span><span id="jahre">5y</span><span id="alle">All conversations</span><span id="engl">English</span>
-    <div class="last-message" id="nachricht">Cancel</div><div class="message-57624"><div class="wrapper-57624"><span id="blase">Confirm</span></div></div><span id="abo">subscribers</span>
+    <div class="last-message" id="nachricht">Cancel</div><div class="message-57624 their-57624"><div class="root-a5a04"><span class="content-a5a04" id="trenner">Dec 8</span></div><div class="wrapper-57624 text-57624"><span id="blase">Confirm</span></div></div><div id="sprachzeile"><span id="sz">English</span></div><div id="eng" style="width:60px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Page not found</div><span id="abo">subscribers</span><div class="caption-f1647 infoMetric" id="metrik"><!--[-->72.3K
+                                subscribers<!--]--></div><span id="ueber">About me:</span><span id="heute">Today</span>
     <nav class="root-62b54 opened-62b54"><div class="block-50b87"><div class="root-f477f"><div class="content-f477f"><a id="en-handy" class="link-0322f" href="https://xhamster.com/users/beispiel"><div class="text-1"><span class="label-1">English</span></div></a></div></div></div></nav>
   </body></html>`;
   const ha = async (u) => {
@@ -177,8 +178,9 @@ test('xHamster 0.18: Bedienung auf Deutsch, Videotitel und Namen bleiben, Erkenn
   };
   const { page, ctx, store } = await openPage(browser, { url: 'https://xhamster.com/users/beispiel', html, ha, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
   assert.ok(await waitFor(page, () => document.getElementById('ed').textContent === 'Profil bearbeiten'), 'übersetzt');
-  const r = await page.evaluate(() => ['mehr', 'lk', 'tage', 'auf', 'titel', 'fav', 'about', 'free', 'zahl', 'views', 'dat', 'dat2', 'anz', 'land', 'fund', 'jahre', 'alle', 'engl', 'abo', 'nachricht', 'blase'].map((id) => document.getElementById(id).textContent.trim()));
-  assert.deepEqual(r, ['Mehr anzeigen', '12 Likes', '881 Tage', 'auf xHamster', 'Show more', 'Favorit', 'Über das Video', 'Kostenlose Pornovideos', '2,8K', '1,2M Aufrufe', '12. Dez.', '1. Aug. 2025', '227.855', 'Germany', 'Seite nicht gefunden', '5J', 'Alle Gespräche', 'English', 'Abonnenten', 'Cancel', 'Confirm']);   // Nachrichten bleiben, wie sie sind
+  const r = await page.evaluate(() => ['mehr', 'lk', 'tage', 'auf', 'titel', 'fav', 'about', 'free', 'zahl', 'views', 'dat', 'dat2', 'anz', 'land', 'fund', 'jahre', 'alle', 'engl', 'abo', 'nachricht', 'blase', 'metrik', 'ueber', 'heute', 'trenner', 'sz', 'en-handy'].map((id) => document.getElementById(id).textContent.trim()));
+  assert.deepEqual(r, ['Mehr anzeigen', '12 Likes', '881 Tage', 'auf xHamster', 'Show more', 'Favorit', 'Über das Video', 'Kostenlose Pornovideos', '2,8K', '1,2M Aufrufe', '12. Dez.', '1. Aug. 2025', '227.855', 'Germany', 'Seite nicht gefunden', '5J', 'Alle Gespräche', 'Deutsch', 'Abonnenten', 'Cancel', 'Confirm', '72,3K Abonnenten', 'Über mich:', 'Heute', '8. Dez.', 'Deutsch', 'English']);
+  assert.ok(await waitFor(page, () => getComputedStyle(document.getElementById('eng')).whiteSpace === 'normal'), 'gekürzter Text darf umbrechen statt „…“');   // Nachrichten bleiben, wie sie sind
   // xHamsters Sprach-Umschalter: „Deutsch“ wechselt nicht auf ge.<Seite>, sondern schaltet die deutsche Bedienung (bleibt Englisch)
   await page.click('#deutsch');
   await page.waitForTimeout(1500);

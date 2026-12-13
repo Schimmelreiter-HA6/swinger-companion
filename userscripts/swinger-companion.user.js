@@ -33901,6 +33901,7 @@ const __scGM = (() => {
       ['All conversations', 'Alle Gespräche'], ['Clear all messages', 'Alle Nachrichten löschen'], ['Remove conversation', 'Gespräch entfernen'],
       ['Removes the conversation from the list', 'Entfernt das Gespräch aus der Liste'], ['Cancel', 'Abbrechen'], ['Confirm', 'Bestätigen'],
       ['Appearance:', 'Darstellung:'], ['Page not found', 'Seite nicht gefunden'], ['Popular Videos', 'Beliebte Videos'],
+      ['About me:', 'Über mich:'], ['About me', 'Über mich'], ['Today', 'Heute'], ['Yesterday', 'Gestern'],
       ['subscribers', 'Abonnenten'], ['subscriber', 'Abonnent'], ['views', 'Aufrufe'], ['view', 'Aufruf']]);
     const xhUnEsc = (v) => v.replace(/\\x([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\u([0-9a-f]{4})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\(["\\/'])/g, '$1').replace(/\\n/g, ' ');
     function xhLexParse(t) { const m = new Map(); for (const x of t.matchAll(/([A-Za-z_$][\w$]*):"((?:[^"\\]|\\.)*)"/g)) if (!m.has(x[1])) m.set(x[1], xhUnEsc(x[2])); return m; }
@@ -33987,14 +33988,16 @@ const __scGM = (() => {
       if (d == null) return null;
       for (const [re, z] of XH_DE_BESSER) d = d.replace(re, z);
       // führende und folgende Leerzeichen wie im Original
-      return t.replace(roh, d) === t ? null : (t.match(/^\s*/)[0] + d + t.match(/\s*$/)[0]);
+      // 0.18 (test21): Texte mit Zeilenumbrüchen im Inneren („72.3K⏎ subscribers“) wurden nie ersetzt – verglichen wird
+      //  jetzt die zusammengezogene Fassung
+      return d === roh ? null : (t.match(/^\s*/)[0] + d + t.match(/\s*$/)[0]);
     }
     // Bereiche mit Inhalten von Mitgliedern (nie übersetzen) und eigene Elemente des Skripts
     const XH_DE_NIE = 'script,style,textarea,input,select,code,pre,[contenteditable],' +
       // 0.18 (test19/20): nur die Inhalte selbst schützen (Titel, Namen, Nachrichten, Selbstbeschreibung) – die früheren breiten
       //  Muster ([class*="title"] in Kacheln, [class*="about"], [class*="sc-"]) sperrten auch Bedienung („views“, „About me“)
       '.thumb-list__item a[href*="/videos/"],.thumb-list__item a[class*="title"],.thumb-list__item a[class*="name"],.thumb-list-mobile-item a[class*="name"],.video-thumb-info__name,[class*="videoTitle"],[class*="video-title"],.with-player-container h1,' +
-      '.message,.last-message,[class^="message-"]:not([class^="message-controls"]):not([class^="message-first"]):not([class^="message-list"]),[class*="message-text"],.post-content,[class*="postText"],[class*="commentText"],.comment-text,' +
+      '.message,.last-message,[class^="message-"] [class^="wrapper-"],[class*="message-text"],.post-content,[class*="postText"],[class*="commentText"],.comment-text,' +
       '.userpage-about,[class*="aboutText"],[class*="about-text"],[class*="aboutContent"],' +
       '.username,[class*="username"],.user-name,[class*="userName"],[class*="nickname"],[id^="xhsc"],[class*="xhsc"],[class^="sc-"],[class*=" sc-"],.sc-stapel,#sc-fl-liste';
     const XH_DE_ATTR = ['placeholder', 'title', 'aria-label', 'data-tooltip'];
@@ -34007,10 +34010,25 @@ const __scGM = (() => {
         const p = t.parentElement;
         if (!p || p.closest(XH_DE_NIE)) continue;
         const en = XH_ORIG.has(t) ? (t.data === t.__xhDe ? XH_ORIG.get(t) : t.data) : t.data;
-        const d = xhDeText(en);
+        // 0.18 (Abnahme Runde 7): die Sprachzeile (aktuelle Sprache, kein Link) zeigt bei deutscher Bedienung „Deutsch“;
+        //  in der Sprachliste (Links) bleibt „English“
+        const d = en.trim() === 'English' && !p.closest('a[href]') ? en.replace('English', 'Deutsch') : xhDeText(en);
         if (d != null) los.push([t, en, d]); else if (XH_ORIG.has(t)) XH_ORIG.delete(t);
       }
       for (const [t, en, d] of los) { XH_ORIG.set(t, en); t.__xhDe = d; t.data = d; }
+      // 0.18 (Abnahme Runde 7): nie mitten im Wort abschneiden – wird ein übersetzter Text mit „…“ gekürzt, darf er umbrechen
+      if (los.length) requestAnimationFrame(() => {
+        for (const el of new Set(los.map(([t]) => t.parentElement).filter(Boolean))) {
+          for (let e = el, i = 0; e && i < 3; e = e.parentElement, i++) {
+            const cs = getComputedStyle(e);
+            if (cs.textOverflow !== 'ellipsis' && !(parseInt(cs.webkitLineClamp, 10) > 0)) continue;
+            if (e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1) break;
+            e.style.setProperty('white-space', 'normal', 'important'); e.style.setProperty('text-overflow', 'clip', 'important');
+            e.style.setProperty('overflow', 'visible', 'important'); e.style.setProperty('-webkit-line-clamp', 'unset', 'important'); e.style.setProperty('height', 'auto', 'important');
+            break;
+          }
+        }
+      });
       for (const el of (wurzel.querySelectorAll ? wurzel.querySelectorAll(XH_DE_ATTR.map((a) => `[${a}]`).join(',')) : [])) {
         if (el.closest(XH_DE_NIE)) continue;
         for (const a of XH_DE_ATTR) {
