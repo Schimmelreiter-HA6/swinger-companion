@@ -117,3 +117,18 @@ test('xHamster 0.18: Favorite öffnet nach dem Hinzufügen gleich „Choose play
   assert.deepEqual(await page.evaluate(() => window.__fav), ['add', 'choose', 'choose'], 'schon in den Favoriten: kein zusätzlicher Klick');
   await ctx.close();
 });
+
+// 0.18 (Nutzer 13.12.): „Paid“-Videos ausblenden, die freien rücken nach (auch nachgeladene)
+const th = (n, paid) => `<div class="thumbContainer-3d71a thumb-list__item video-thumb" id="v${n}"><div class="thumb-e7d59"><a class="link-e7d59">${paid ? '<div class="badge-2b359 left-2b359"><div class="caption-bold-f1647 badgeText-2b359">Paid</div></div>' : ''}<img></a></div><a>Video ${n}</a></div>`;
+test('xHamster 0.18: Videos mit „Paid“ ausgeblendet, freie bleiben, nachgeladene auch', async () => {
+  const html = `<html><head></head><body><div class="thumb-list" style="display:grid;grid-template-columns:repeat(5,1fr)">${th(1)}${th(2, true)}${th(3)}${th(4, true)}</div></body></html>`;
+  const { page, ctx } = await openPage(browser, { url: 'https://xhamster.com/videos/beispiel-2', html, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  assert.ok(await waitFor(page, () => !!window.__SC));
+  const sicht = () => page.evaluate(() => [...document.querySelectorAll('.thumb-list__item')].filter((t) => getComputedStyle(t).display !== 'none').map((t) => t.id));
+  assert.ok(await waitFor(page, () => getComputedStyle(document.getElementById('v2')).display === 'none'));
+  assert.deepEqual(await sicht(), ['v1', 'v3']);
+  await page.evaluate((h) => document.querySelector('.thumb-list').insertAdjacentHTML('beforeend', h), th(5, true) + th(6));
+  assert.ok(await waitFor(page, () => getComputedStyle(document.getElementById('v5')).display === 'none'));
+  assert.deepEqual(await sicht(), ['v1', 'v3', 'v6']);
+  await ctx.close();
+});

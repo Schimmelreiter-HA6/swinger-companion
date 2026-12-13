@@ -34124,6 +34124,20 @@ const __scGM = (() => {
         setTimeout(warte, 200);
       }, true);
     }
+    // 0.18 (Nutzer 13.12.): Videos mit xHamsters Abzeichen „Paid“ in allen Vorschau-Listen ausblenden, die freien rücken nach
+    function xhPaidWeg() {
+      if (!document.getElementById('xhsc-paid-stil')) { const st = document.createElement('style'); st.id = 'xhsc-paid-stil'; st.textContent = '.thumb-list__item[data-xhsc-paid="1"]{display:none!important}'; (document.head || document.documentElement).append(st); }
+      for (const t of document.querySelectorAll('.thumb-list__item:not([data-xhsc-paid="1"])')) {   // auch spät nachgereichte Abzeichen
+        const paid = [...t.querySelectorAll('[class*="badgeText-"], [class*="badge-"]')].some((e) => !e.children.length && /^paid$/i.test((e.textContent || '').trim()));
+        if (t.dataset.xhscPaid !== (paid ? '1' : '0')) t.dataset.xhscPaid = paid ? '1' : '0';
+      }
+    }
+    function xhPaidInstall() {
+      if (xhPaidInstall.da) return; xhPaidInstall.da = true;
+      let t = 0;
+      new MutationObserver(() => { if (!t) t = setTimeout(() => { t = 0; try { xhPaidWeg(); } catch (e) { /* egal */ } }, 150); }).observe(document.documentElement, { childList: true, subtree: true });
+      xhPaidWeg();
+    }
     // Nachrichten: Creator mit FapHouse-Fanclub lassen sich nur noch über FapHouse (kostenpflichtig) anschreiben
     // (initials.conversationCollection[].partner.isCreator + hasFapHouseFanClub). Markiert in der Liste und im offenen Chat.
     function xhChatFlags() {
@@ -34213,6 +34227,7 @@ const __scGM = (() => {
       if (window.top === window) { SC.haGrund('xhamster', 'msg', 'Zähler-Abfrage geplant, noch nicht gelaufen'); setTimeout(xhZaehler, 20000); setInterval(xhZaehler, 3 * 60000); }
       try { xhLoeschInstall(); } catch (e) { /* egal */ }
       try { xhFavInstall(); } catch (e) { /* egal */ }
+      try { xhPaidInstall(); } catch (e) { /* egal */ }
       setInterval(() => { try { xhHeadIcon(); xhFriendsUi(); xhRetiredUi(); xhDeletedUi(); xhVideoAuthorUi(); xhChatFlags(); } catch (e) { /* nächstes Mal */ } }, 2000); setTimeout(() => { try { xhHeadIcon(); } catch (e) { /* egal */ } }, 500);
       recPage();
       collect();
