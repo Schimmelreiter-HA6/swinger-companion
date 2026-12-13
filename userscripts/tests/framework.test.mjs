@@ -330,3 +330,54 @@ test('Tab-Sperre im Kern: nehmen, fremde Sperre blockiert, abgelaufen frei, frei
   });
   assert.deepEqual(r, { erst: true, meine: true, blockiert: false, fremd: true, frei: true, leer: null });
 });
+
+// 0.18 (Framework 20): verschlüsselte Datenbank im Kern (SC.Tresor) – bis 0.17 Poppens eigene. Einträge einzeln,
+// Schlüssel und Suchindex nur als HMAC, Inhalt nur als Chiffrat; Schlüssel im Tampermonkey-Speicher
+test('Framework 20: SC.Tresor – speichern, lesen, Suchindex, nichts im Klartext', async () => {
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC;
+    const T = SC.Tresor({ name: 'sc-test-tresor', schluessel: 'sc_test_tresor_k', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' }, kv: { phys: 'd', keyPath: 'k' } } });
+    await T.DB.putMany('members', [{ uid: '7', nick: 'Testfrau', nl: 'testfrau', ages: [44] }, { uid: '8', nick: 'Testmann', nl: 'testmann' }]);
+    await T.DB.put('kv', { k: 'x', v: 1 });
+    const eins = await T.DB.get('members', '7'), suche = await T.DB.byIndex('members', 'nl', 'testmann');
+    const roh = await new Promise((res) => { const rq = indexedDB.open('sc-test-tresor'); rq.onsuccess = () => { const t = rq.result.transaction('a').objectStore('a').getAll(); t.onsuccess = () => res(t.result); }; });
+    const klartext = JSON.stringify(roh.map((x) => ({ i: x.i, n: x.n, d: Array.from(new Uint8Array(x.d.buffer || x.d)).length })));
+    let n = 0; await T.DB.each('members', () => { n++; });
+    await T.DB.del('members', '8');
+    return { eins, suche: suche.map((m) => m.uid), schl: !!SC.gm('sc_test_tresor_k', null), roh: roh.length, frei: /Testfrau|testfrau|"7"/.test(klartext), n, danach: await T.DB.count('members') };
+  });
+  assert.deepEqual(r.eins, { uid: '7', nick: 'Testfrau', nl: 'testfrau', ages: [44] });
+  assert.deepEqual(r.suche, ['8']);
+  assert.ok(r.schl, 'Schlüssel im Tampermonkey-Speicher');
+  assert.equal(r.roh, 2);
+  assert.equal(r.frei, false, 'kein Klartext in der Datenbank');
+  assert.equal(r.n, 2);
+  assert.equal(r.danach, 1);
+});
+
+// 0.18 (Framework 21): Gedächtnis aller Mitglieder im Kern (SC.Gedaechtnis) – ändern, gebündelt schreiben, Nick-Suche,
+// anderer Tab erfährt es über den Kanal
+test('Framework 21: SC.Gedaechtnis – update, flush, byNick, Kanal', async () => {
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC;
+    const T = SC.Tresor({ name: 'sc-test-ged', schluessel: 'sc_test_ged_k', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' } } });
+    const h = new Set(), kanal = { post: (m) => h.forEach((f) => f(m)), on: (f) => h.add(f) };
+    const geaendert = [];
+    const G1 = SC.Gedaechtnis({ tresor: T, kanal, geaendert: (u) => geaendert.push(u) });
+    const G2 = SC.Gedaechtnis({ tresor: T, kanal });
+    await G1.update('5', (m) => { m.nick = 'Neue Frau'; m.ages = [33]; });
+    const vorFlush = await T.DB.get('members', '5');
+    await G2.get('5');   // G2 hat noch nichts
+    await G1.flush();
+    const g2 = await G2.get('5'), nick = await G2.byNick('neue frau');
+    await G1.update('5', (m) => { m.ages = [34]; }); await G1.flush();
+    return { vorFlush: vorFlush || null, g2: g2 && g2.ages, nl: g2 && g2.nl, nick: nick && nick.uid, neu: (await G2.get('5')).ages, geaendert, n: await G1.count() };
+  });
+  assert.equal(r.vorFlush, null, 'erst beim Bündeln geschrieben');
+  assert.deepEqual(r.g2, [33]);
+  assert.equal(r.nl, 'neue frau');
+  assert.equal(r.nick, '5');
+  assert.deepEqual(r.neu, [34], 'anderer Tab liest nach der Meldung neu');
+  assert.deepEqual(r.geaendert, ['5', '5']);
+  assert.equal(r.n, 1);
+});

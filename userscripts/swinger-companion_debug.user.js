@@ -3458,6 +3458,212 @@ const __scGM = (() => {
     };
   })();
 
+  // 0.18 (Framework 20): verschlüsselte Datenbank im Kern (bis 0.17 Poppens „Lokale Datenbank“). Ein Datensatz je Eintrag:
+  //  { i: HMAC(Schlüssel), n?: HMAC(Suchindex), d: IV + AES-GCM-Chiffrat }; die Seite sieht nur unlesbare Bytes. Der
+  //  Schlüssel liegt im Tampermonkey-Speicher (opt.schluessel). Format auf der Platte unverändert gegenüber Poppen 0.17.
+  //  opt: { name, ver = 1, stores: { logisch: { phys, keyPath, idx? } }, schluessel, sub?, idb?, warn?, now? }
+  SC.Tresor = function Tresor(opt) {
+    const o = Object.assign({ ver: 1, warn: (...a) => console.warn('[Swinger Companion] Tresor', ...a), now: () => Date.now() }, opt);
+    const SUB = o.sub || (() => { const c = window.crypto, sb = c && c.subtle; const bd = (f) => (sb && sb[f] ? sb[f].bind(sb) : null); return { importKey: bd('importKey'), encrypt: bd('encrypt'), decrypt: bd('decrypt'), sign: bd('sign'), rnd: c && c.getRandomValues ? c.getRandomValues.bind(c) : null }; })();
+    const IDB = o.idb || (() => { const i = window.indexedDB; return i ? { open: i.open.bind(i) } : null; })();
+    const DB_NAME = o.name, DB_VER = o.ver, warn = o.warn, now = o.now;
+    const PHYS = {}, KEYPATH = {}, IDXF = {};
+    for (const [k, v] of Object.entries(o.stores || {})) { PHYS[k] = v.phys; KEYPATH[k] = v.keyPath; if (v.idx) IDXF[k] = v.idx; }
+      let dbP = null;
+      function db() {
+        if (dbP) return dbP;
+        dbP = new Promise((resolve, reject) => {
+          const rq = IDB.open(DB_NAME, DB_VER);
+          rq.onupgradeneeded = () => {
+            const d = rq.result;
+            for (const ps of Object.values(PHYS)) {
+              if (d.objectStoreNames.contains(ps)) continue;
+              const st = d.createObjectStore(ps, { keyPath: 'i' });
+              st.createIndex('n', 'n', { unique: false });
+            }
+          };
+          rq.onsuccess = () => resolve(rq.result);
+          rq.onerror = () => reject(rq.error);
+        });
+        return dbP;
+      }
+      const reqP = (rq) => new Promise((res, rej) => { rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); });
+      const B64 = { enc: (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); },
+        dec: (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)) };
+      const Crypt = (() => {
+        let ready = null, aes = null, mac = null, locked = '';
+        const hcache = new Map();
+        const te = new TextEncoder(), td = new TextDecoder();
+        async function importRaw(raw) {
+          const u = B64.dec(raw);
+          aes = await SUB.importKey('raw', u.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']);
+          mac = await SUB.importKey('raw', u.slice(32, 64), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+        }
+        async function load() {
+          let raw = GM_getValue(o.schluessel, null);
+          if (!raw) {
+            const d = await db();
+            const n = await reqP(d.transaction(PHYS.members).objectStore(PHYS.members).count()).catch(() => 0);
+            if (n > 0) { locked = 'Schlüssel fehlt (Skript neu installiert?)'; throw new Error(locked); }
+            const u = SUB.rnd(new Uint8Array(64));
+            raw = B64.enc(u);
+            GM_setValue(o.schluessel, raw);
+          }
+          await importRaw(raw);
+          return true;
+        }
+        return {
+          init() { if (!ready) ready = load().catch((e) => { ready = null; throw e; }); return ready; },
+          get locked() { return locked; },
+          async hk(s) {
+            s = String(s);
+            const c = hcache.get(s); if (c) return c;
+            await this.init();
+            const sig = new Uint8Array(await SUB.sign('HMAC', mac, te.encode(s)));
+            const out = B64.enc(sig.subarray(0, 18)).replace(/\+/g, '-').replace(/\//g, '_');
+            if (hcache.size > 60000) hcache.clear();
+            hcache.set(s, out);
+            return out;
+          },
+          async enc(obj) {
+            await this.init();
+            const iv = SUB.rnd(new Uint8Array(12));
+            const ct = new Uint8Array(await SUB.encrypt({ name: 'AES-GCM', iv }, aes, te.encode(JSON.stringify(obj))));
+            const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12);
+            return out;
+          },
+          async dec(u8) {
+            await this.init();
+            const b = u8 instanceof Uint8Array ? u8 : new Uint8Array(u8);
+            const pt = await SUB.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12) }, aes, b.subarray(12));
+            return JSON.parse(td.decode(pt));
+          },
+          raw: () => GM_getValue(o.schluessel, null),
+        };
+      })();
+      async function encRec(store, val) {
+        if (store === 'archive' && (val.id === undefined || val.id === null)) val.id = `${val.uid}:${val.at || now()}:${Math.random().toString(36).slice(2, 7)}`;
+        const rec = { i: await Crypt.hk(store + ':' + val[KEYPATH[store]]), d: await Crypt.enc(val) };
+        const f = IDXF[store];
+        if (f && val[f] != null && val[f] !== '') rec.n = await Crypt.hk(f + ':' + val[f]);
+        return rec;
+      }
+      const decRec = (r) => (r ? Crypt.dec(r.d) : null);
+      async function tx(store, mode = 'readonly') { await Crypt.init(); return (await db()).transaction(PHYS[store], mode).objectStore(PHYS[store]); }
+      const DB = {
+        async get(store, key) { const k = await Crypt.hk(store + ':' + key); const r = await reqP((await tx(store)).get(k)); return r ? decRec(r) : undefined; },
+        async put(store, val) { const rec = await encRec(store, val); return reqP((await tx(store, 'readwrite')).put(rec)); },
+        async del(store, key) { const k = await Crypt.hk(store + ':' + key); return reqP((await tx(store, 'readwrite')).delete(k)); },
+        async clear(store) { return reqP((await tx(store, 'readwrite')).clear()); },
+        async all(store) { const l = await reqP((await tx(store)).getAll()); const out = []; for (let i = 0; i < l.length; i += 500) out.push(...await Promise.all(l.slice(i, i + 500).map(decRec))); return out; },
+        async count(store) { return reqP((await tx(store)).count()); },
+        async byIndex(store, index, key) { const l = await reqP((await tx(store)).index('n').getAll(await Crypt.hk(index + ':' + key))); return Promise.all(l.map(decRec)); },
+        async putMany(store, vals) {
+          if (!vals.length) return;
+          const recs = [];
+          for (let i = 0; i < vals.length; i += 500) recs.push(...await Promise.all(vals.slice(i, i + 500).map((v) => encRec(store, v))));
+          const d = await db();
+          await new Promise((res, rej) => {
+            const t = d.transaction(PHYS[store], 'readwrite');
+            const st = t.objectStore(PHYS[store]);
+            for (const r of recs) st.put(r);
+            t.oncomplete = res; t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+          });
+        },
+        async delMany(store, keys) {
+          if (!keys.length) return;
+          const ks = await Promise.all(keys.map((k) => Crypt.hk(store + ':' + k)));
+          const d = await db();
+          await new Promise((res, rej) => {
+            const t = d.transaction(PHYS[store], 'readwrite');
+            const st = t.objectStore(PHYS[store]);
+            for (const k of ks) st.delete(k);
+            t.oncomplete = res; t.onerror = () => rej(t.error);
+          });
+        },
+        // Alle Einträge durchgehen, ohne alles auf einmal zu entschlüsseln (Blöcke zu 2000)
+        async each(store, fn) {
+          await Crypt.init();
+          const d = await db();
+          let last = null;
+          for (;;) {
+            const batch = await new Promise((res, rej) => {
+              const out = [];
+              const range = last == null ? null : IDBKeyRange.lowerBound(last, true);
+              const rq = d.transaction(PHYS[store]).objectStore(PHYS[store]).openCursor(range);
+              rq.onsuccess = () => { const c = rq.result; if (!c || out.length >= 2000) return res(out); out.push(c.value); c.continue(); };
+              rq.onerror = () => rej(rq.error);
+            });
+            if (!batch.length) break;
+            last = batch[batch.length - 1].i;
+            const vals = await Promise.all(batch.map(decRec));
+            for (const v of vals) { try { fn(v); } catch (e) { warn(e); } }
+            if (batch.length < 2000) break;
+          }
+        },
+      };
+    return { db, reqP, B64, Crypt, DB, PHYS, KEYPATH, IDXF, encRec, decRec };
+  };
+
+  // 0.18 (Framework 21): Gedächtnis aller Mitglieder im Kern (bis 0.17 Poppens „Members“). Ein Eintrag je Mitglied
+  //  (Schlüssel uid) im Tresor; Zwischenspeicher im Fenster, Änderungen gesammelt etwa alle 2 s geschrieben, beim
+  //  Verlassen der Seite sofort; andere Tabs erfahren es über den Kanal. Suche nach Nick über den Index „nl“.
+  //  opt: { tresor, ablage = 'members', kanal?, norm, now?, warn?, fenster?, geaendert?(uid) }
+  SC.Gedaechtnis = function Gedaechtnis(opt) {
+    const o = Object.assign({ ablage: 'members', now: () => Date.now(), warn: (...a) => console.warn('[Swinger Companion] Gedächtnis', ...a), fenster: window, geaendert: null }, opt);
+    const DB = o.tresor.DB, A = o.ablage, now = o.now, warn = o.warn, norm = o.norm || ((t) => String(t || '').toLowerCase());
+    const cache = new Map();
+    const dirty = new Set();
+    let timer = null;
+    if (o.kanal) o.kanal.on((m) => { if (m && m.t === 'm') for (const u of m.u) cache.delete(u); });
+    async function flush() {
+      timer = null;
+      if (!dirty.size) return;
+      const ids = [...dirty]; dirty.clear();
+      const vals = ids.map((u) => cache.get(u)).filter(Boolean);
+      try { await DB.putMany(A, vals); if (o.kanal) o.kanal.post({ t: 'm', u: ids }); }
+      catch (e) { warn('Speichern fehlgeschlagen', e); ids.forEach((u) => dirty.add(u)); }
+    }
+    try { o.fenster.addEventListener('pagehide', () => { flush(); }); } catch (e) { /* egal */ }
+    const sched = () => { if (!timer) timer = setTimeout(flush, 2000); };
+    return {
+      async get(uid) {
+        uid = String(uid);
+        if (cache.has(uid)) return cache.get(uid);
+        const m = await DB.get(A, uid);
+        if (m) cache.set(uid, m);
+        return m || null;
+      },
+      async byNick(nick) {
+        const l = norm(nick);
+        for (const m of cache.values()) if (m.nl === l) return m;
+        const r = await DB.byIndex(A, 'nl', l);
+        if (!r.length) return null;
+        r.sort((a, b) => (b.last || 0) - (a.last || 0));
+        cache.set(r[0].uid, r[0]);
+        return r[0];
+      },
+      // Eintrag ändern: fn(m) bekommt den (ggf. neuen) Eintrag und ändert ihn
+      async update(uid, fn) {
+        uid = String(uid);
+        if (!uid || uid === 'undefined') return null;
+        const m = (await this.get(uid)) || { uid, first: now() };
+        fn(m);
+        if (m.nick) m.nl = norm(m.nick);
+        cache.set(uid, m);
+        if (o.geaendert) o.geaendert(uid);
+        dirty.add(uid); sched();
+        return m;
+      },
+      put(m) { cache.set(m.uid, m); dirty.add(m.uid); sched(); },
+      flush,
+      cached: () => cache,
+      async all() { await flush(); return DB.all(A); },
+      async each(fn) { await flush(); return DB.each(A, fn); },
+      async count() { await flush(); return DB.count(A); },
+    };
+  };
+
   SC.Notiz = (() => {
     const pad = (n) => String(n).padStart(2, '0');
     function text(vorlage, werte = {}) {
@@ -19224,144 +19430,10 @@ const __scGM = (() => {
     // ---------- Lokale Datenbank auf Poppen: verschlüsselt, mit unauffälligem Namen ----------
     //  Schlüssel (AES-GCM + HMAC) im Tampermonkey-Speicher und als Kopie im Briefkasten (für eine Neuinstallation).
     //  Datensatz: { i: HMAC(Schlüssel), n?: HMAC(Nick-Index), d: IV + Chiffrat }. Poppen sieht nur unlesbare Bytes.
-    const DB_NAME = 'keyval-cache';
-    const DB_VER = 1;
-    const PHYS = { members: 'a', images: 'b', queue: 'c', kv: 'd', archive: 'e' };
-    const KEYPATH = { members: 'uid', images: 'uid', queue: 'uid', kv: 'k', archive: 'id' };
-    const IDXF = { members: 'nl', archive: 'uid' };   // je Ablage ein (gehashter) Suchindex
-    let dbP = null;
-    function db() {
-      if (dbP) return dbP;
-      dbP = new Promise((resolve, reject) => {
-        const rq = IDB.open(DB_NAME, DB_VER);
-        rq.onupgradeneeded = () => {
-          const d = rq.result;
-          for (const ps of Object.values(PHYS)) {
-            if (d.objectStoreNames.contains(ps)) continue;
-            const st = d.createObjectStore(ps, { keyPath: 'i' });
-            st.createIndex('n', 'n', { unique: false });
-          }
-        };
-        rq.onsuccess = () => resolve(rq.result);
-        rq.onerror = () => reject(rq.error);
-      });
-      return dbP;
-    }
-    const reqP = (rq) => new Promise((res, rej) => { rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); });
-    const B64 = { enc: (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); },
-      dec: (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)) };
-    const Crypt = (() => {
-      let ready = null, aes = null, mac = null, locked = '';
-      const hcache = new Map();
-      const te = new TextEncoder(), td = new TextDecoder();
-      async function importRaw(raw) {
-        const u = B64.dec(raw);
-        aes = await SUB.importKey('raw', u.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']);
-        mac = await SUB.importKey('raw', u.slice(32, 64), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-      }
-      async function load() {
-        let raw = GM_getValue('vaf2_dbk', null);
-        if (!raw) {
-          const d = await db();
-          const n = await reqP(d.transaction(PHYS.members).objectStore(PHYS.members).count()).catch(() => 0);
-          if (n > 0) { locked = 'Schlüssel fehlt (Skript neu installiert?)'; throw new Error(locked); }
-          const u = SUB.rnd(new Uint8Array(64));
-          raw = B64.enc(u);
-          GM_setValue('vaf2_dbk', raw);
-        }
-        await importRaw(raw);
-        return true;
-      }
-      return {
-        init() { if (!ready) ready = load().catch((e) => { ready = null; throw e; }); return ready; },
-        get locked() { return locked; },
-        async hk(s) {
-          s = String(s);
-          const c = hcache.get(s); if (c) return c;
-          await this.init();
-          const sig = new Uint8Array(await SUB.sign('HMAC', mac, te.encode(s)));
-          const out = B64.enc(sig.subarray(0, 18)).replace(/\+/g, '-').replace(/\//g, '_');
-          if (hcache.size > 60000) hcache.clear();
-          hcache.set(s, out);
-          return out;
-        },
-        async enc(obj) {
-          await this.init();
-          const iv = SUB.rnd(new Uint8Array(12));
-          const ct = new Uint8Array(await SUB.encrypt({ name: 'AES-GCM', iv }, aes, te.encode(JSON.stringify(obj))));
-          const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12);
-          return out;
-        },
-        async dec(u8) {
-          await this.init();
-          const b = u8 instanceof Uint8Array ? u8 : new Uint8Array(u8);
-          const pt = await SUB.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12) }, aes, b.subarray(12));
-          return JSON.parse(td.decode(pt));
-        },
-        raw: () => GM_getValue('vaf2_dbk', null),
-      };
-    })();
-    async function encRec(store, val) {
-      if (store === 'archive' && (val.id === undefined || val.id === null)) val.id = `${val.uid}:${val.at || now()}:${Math.random().toString(36).slice(2, 7)}`;
-      const rec = { i: await Crypt.hk(store + ':' + val[KEYPATH[store]]), d: await Crypt.enc(val) };
-      const f = IDXF[store];
-      if (f && val[f] != null && val[f] !== '') rec.n = await Crypt.hk(f + ':' + val[f]);
-      return rec;
-    }
-    const decRec = (r) => (r ? Crypt.dec(r.d) : null);
-    async function tx(store, mode = 'readonly') { await Crypt.init(); return (await db()).transaction(PHYS[store], mode).objectStore(PHYS[store]); }
-    const DB = {
-      async get(store, key) { const k = await Crypt.hk(store + ':' + key); const r = await reqP((await tx(store)).get(k)); return r ? decRec(r) : undefined; },
-      async put(store, val) { const rec = await encRec(store, val); return reqP((await tx(store, 'readwrite')).put(rec)); },
-      async del(store, key) { const k = await Crypt.hk(store + ':' + key); return reqP((await tx(store, 'readwrite')).delete(k)); },
-      async clear(store) { return reqP((await tx(store, 'readwrite')).clear()); },
-      async all(store) { const l = await reqP((await tx(store)).getAll()); const out = []; for (let i = 0; i < l.length; i += 500) out.push(...await Promise.all(l.slice(i, i + 500).map(decRec))); return out; },
-      async count(store) { return reqP((await tx(store)).count()); },
-      async byIndex(store, index, key) { const l = await reqP((await tx(store)).index('n').getAll(await Crypt.hk(index + ':' + key))); return Promise.all(l.map(decRec)); },
-      async putMany(store, vals) {
-        if (!vals.length) return;
-        const recs = [];
-        for (let i = 0; i < vals.length; i += 500) recs.push(...await Promise.all(vals.slice(i, i + 500).map((v) => encRec(store, v))));
-        const d = await db();
-        await new Promise((res, rej) => {
-          const t = d.transaction(PHYS[store], 'readwrite');
-          const st = t.objectStore(PHYS[store]);
-          for (const r of recs) st.put(r);
-          t.oncomplete = res; t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
-        });
-      },
-      async delMany(store, keys) {
-        if (!keys.length) return;
-        const ks = await Promise.all(keys.map((k) => Crypt.hk(store + ':' + k)));
-        const d = await db();
-        await new Promise((res, rej) => {
-          const t = d.transaction(PHYS[store], 'readwrite');
-          const st = t.objectStore(PHYS[store]);
-          for (const k of ks) st.delete(k);
-          t.oncomplete = res; t.onerror = () => rej(t.error);
-        });
-      },
-      // Alle Einträge durchgehen, ohne alles auf einmal zu entschlüsseln (Blöcke zu 2000)
-      async each(store, fn) {
-        await Crypt.init();
-        const d = await db();
-        let last = null;
-        for (;;) {
-          const batch = await new Promise((res, rej) => {
-            const out = [];
-            const range = last == null ? null : IDBKeyRange.lowerBound(last, true);
-            const rq = d.transaction(PHYS[store]).objectStore(PHYS[store]).openCursor(range);
-            rq.onsuccess = () => { const c = rq.result; if (!c || out.length >= 2000) return res(out); out.push(c.value); c.continue(); };
-            rq.onerror = () => rej(rq.error);
-          });
-          if (!batch.length) break;
-          last = batch[batch.length - 1].i;
-          const vals = await Promise.all(batch.map(decRec));
-          for (const v of vals) { try { fn(v); } catch (e) { warn(e); } }
-          if (batch.length < 2000) break;
-        }
-      },
-    };
+    // 0.18 (Framework 20): die verschlüsselte Datenbank kommt aus dem Kern (SC.Tresor) – Name, Ablagen und Schlüssel wie bisher
+    const TRESOR = SC.Tresor({ name: 'keyval-cache', ver: 1, schluessel: 'vaf2_dbk', sub: SUB, idb: IDB, warn, now,
+      stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' }, images: { phys: 'b', keyPath: 'uid' }, queue: { phys: 'c', keyPath: 'uid' }, kv: { phys: 'd', keyPath: 'k' }, archive: { phys: 'e', keyPath: 'id', idx: 'uid' } } });
+    const { db, reqP, B64, Crypt, DB } = TRESOR;
     // Datei-Griffe (FileSystemFileHandle) lassen sich nicht als JSON verschlüsseln → eigene kleine Datenbank,
     // in der nur der Griff selbst liegt (kein Inhalt; lesen kann man die Datei nur mit der Browser-Erlaubnis).
     const HandleStore = (() => {
@@ -19390,58 +19462,9 @@ const __scGM = (() => {
     //   { uid, nick, nl, nicks[], g[], ages[], ageAt, birth[{lo,hi}], by[], zod[], pay, avatar, img,
     //     first, last, seen{Quelle: ts}, body[{h,wlo,whi,at}], bodyUnk, blk{at,src,note,opa}, unblk,
     //     auto{admin, friend, grp{cms:ts}, gone}, friend, friendAt, del, city }
-    const Members = (() => {
-      const cache = new Map();
-      const dirty = new Set();
-      let timer = null;
-      chan.on((m) => { if (m && m.t === 'm') for (const u of m.u) cache.delete(u); });
-      async function flush() {
-        timer = null;
-        if (!dirty.size) return;
-        const ids = [...dirty]; dirty.clear();
-        const vals = ids.map((u) => cache.get(u)).filter(Boolean);
-        try { await DB.putMany('members', vals); chan.post({ t: 'm', u: ids }); }
-        catch (e) { warn('Speichern fehlgeschlagen', e); ids.forEach((u) => dirty.add(u)); }
-      }
-      W.addEventListener('pagehide', () => { flush(); });
-      const sched = () => { if (!timer) timer = setTimeout(flush, 2000); };
-      return {
-        async get(uid) {
-          uid = String(uid);
-          if (cache.has(uid)) return cache.get(uid);
-          const m = await DB.get('members', uid);
-          if (m) cache.set(uid, m);
-          return m || null;
-        },
-        async byNick(nick) {
-          const l = norm(nick);
-          for (const m of cache.values()) if (m.nl === l) return m;
-          const r = await DB.byIndex('members', 'nl', l);
-          if (!r.length) return null;
-          r.sort((a, b) => (b.last || 0) - (a.last || 0));
-          cache.set(r[0].uid, r[0]);
-          return r[0];
-        },
-        // Eintrag ändern: fn(m) bekommt den (ggf. neuen) Eintrag und ändert ihn
-        async update(uid, fn) {
-          uid = String(uid);
-          if (!uid || uid === 'undefined') return null;
-          const m = (await this.get(uid)) || { uid, first: now() };
-          fn(m);
-          if (m.nick) m.nl = norm(m.nick);
-          cache.set(uid, m);
-          if (typeof mirMark === 'function') mirMark(uid);
-          dirty.add(uid); sched();
-          return m;
-        },
-        put(m) { cache.set(m.uid, m); dirty.add(m.uid); sched(); },
-        flush,
-        cached: () => cache,
-        async all() { await flush(); return DB.all('members'); },
-        async each(fn) { await flush(); return DB.each('members', fn); },
-        async count() { await flush(); return DB.count('members'); },
-      };
-    })();
+    // 0.18 (Framework 21): Mitglieder-Gesamtliste aus dem Kern (SC.Gedaechtnis) – gleiche Ablage, gleiche Einträge
+    const Members = SC.Gedaechtnis({ tresor: TRESOR, ablage: 'members', kanal: chan, norm, now, warn, fenster: W,
+      geaendert: (uid) => { if (typeof mirMark === 'function') mirMark(uid); } });
 
     // ---------- Tab-Sperre: nur ein Tab arbeitet an einer Aufgabe ----------
     // 0.18: Tab-Sperre aus dem Kern (SC.Sperre) – gleiche Schlüssel und gleiches Format wie bisher

@@ -127,3 +127,9 @@ nächsten; Ende = ab „Kern: Debug-Version“.
 19. Scan-Sperre der Hintergrundscans (sc_scans_lock) auf SC.Sperre: je Plattform ein Schlüssel `sc_scans_lock:<pf>`,
     90 s Gültigkeit, Lebenszeichen und Freigabe beim Verlassen der Seite aus dem Kern (vorher eigene Puls-Liste alle 20 s,
     ohne Gegenprobe beim Nehmen). Test: lebender fremder Tab sperrt, verwaister nicht, nach dem Lauf frei.
+20. Verschlüsselte Datenbank im Kern (SC.Tresor: ein Datensatz je Eintrag, Schlüssel/Suchindex als HMAC, Inhalt AES-GCM,
+    Schlüssel im Tampermonkey-Speicher). Herausgelöst aus Poppens „Lokaler Datenbank“, Format auf der Platte unverändert
+    (Poppen: keyval-cache, Ablagen a–e, vaf2_dbk). Grundlage für das gemeinsame Gedächtnis (nächster Schritt), auf das
+    danach JOYclubs 64-Block-Gedächtnis umzieht.
+21. Gedächtnis aller Mitglieder im Kern (SC.Gedaechtnis: Zwischenspeicher, gebündeltes Schreiben nach 2 s und beim
+    Verlassen, Kanal zu anderen Tabs, Nick-Suche über den Index). Poppens „Members“ nutzt es unverändert.
