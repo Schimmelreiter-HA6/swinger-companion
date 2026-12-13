@@ -426,3 +426,27 @@ test('Poppen: Einfüge-Popup der Textvorlagen hat „Textvorlagen verwalten …�
   assert.ok(await waitFor(page, () => !!document.querySelector('#vaf-tpl-ov')), 'Verwaltung offen');
   await ctx.close();
 });
+
+// 0.18 (test33): Poppen-Synchronisieren – ein beim Blättern fehlender Eintrag gilt nicht als entsperrt, solange die Nummernliste ihn hat
+test('Poppen: Synchronisieren entsperrt nur, wer auch in der Nummernliste fehlt', async () => {
+  const note = (t) => `Opa (Suche) geblockt am 01.12.2026 um ${t}`;
+  const A = { user: { uid: 501, nickname: 'Alpha' }, note: note('10:00') }, B = { user: { uid: 502, nickname: 'Beta' }, note: note('11:00') };
+  let seite = [A, B], uids = ['501', '502'];
+  const api = poppenApi({
+    'user/session/info': () => sessionInfo('free'),
+    'v2/ignore/list': () => ok({ list: seite, next_page: 0 }),
+    'ignore/uid/list': () => ok({ list: uids }),
+  });
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/', html: POP_HTML, gm: POP_GM, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop && window.__pop.Owner.state === 'ok'));
+  const lauf = () => page.evaluate(async () => { await window.__pop.runIgnoreJob('sync-poppen', {}); return window.__pop.G.get('il_last', null).text; });
+  const t1 = await lauf();
+  seite = [A];                       // Beta fehlt beim Blättern, steht aber in der Nummernliste
+  const t2 = await lauf();
+  uids = ['501'];                    // jetzt wirklich entsperrt
+  const t3 = await lauf();
+  assert.match(t1, /2 übernommen, 0 als entsperrt/);
+  assert.match(t2, /0 übernommen, 0 als entsperrt/);
+  assert.match(t3, /0 übernommen, 1 als entsperrt/);
+  await ctx.close();
+});

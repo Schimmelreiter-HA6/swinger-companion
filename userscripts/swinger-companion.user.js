@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test33
+// @version      0.18.0-test34
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -22784,8 +22784,9 @@ const __scGM = (() => {
         let text = '';
         if (kind === 'repair') {
           let gone = 0, notes = 0, adopted = 0, synced = 0;
-          // 1. nicht mehr blockiert → aus dem Gedächtnis
-          for (const m of mem) if (!onList.has(m.uid)) { await Members.update(m.uid, (x) => { x.unblk = now(); x.blk = null; }); gone++; }
+          // 1. nicht mehr blockiert → aus dem Gedächtnis (0.18: nur, wer auch in der Nummernliste fehlt)
+          let alleUids = null; try { alleUids = new Set(await BL.uids()); } catch { alleUids = null; }
+          for (const m of mem) if (!onList.has(m.uid) && alleUids && !alleUids.has(String(m.uid))) { await Members.update(m.uid, (x) => { x.unblk = now(); x.blk = null; }); gone++; }
           // 2. Einträge mit Opa-Notiz ins Gedächtnis, fehlende Notizen ergänzen
           let i = 0;
           for (const [uid, e] of onList) {
@@ -22819,15 +22820,24 @@ const __scGM = (() => {
             if (++i % 200 === 0) ilStatus(`Verarbeite Blockierliste … ${fmtN(i)} / ${fmtN(onList.size)}${opts.notes ? ` · ${fmtN(notes)} Notizen angepasst` : ''}`);
             const pn = parseNote(e.note);
             if (!pn) continue;                                   // von Hand Blockierte: nichts tun
-            await seen(e.user, 'Blockierliste', { images: false });
-            await Members.update(uid, (x) => { if (!x.blk || !x.blk.opa) adopted++; x.blk = { at: pn.at, src: pn.src || 'Sync', note: e.note, opa: true }; delete x.unblk; });
+            // 0.18 (test33): unverändert Bekannte nicht neu schreiben – bei 118.000 Einträgen dauerte das Verarbeiten über eine Stunde
+            const m0 = await Members.get(uid);
+            const gleich = m0 && m0.blk && m0.blk.opa && !m0.unblk && m0.blk.note === e.note && m0.blk.at === pn.at;
+            if (!gleich) {
+              await seen(e.user, 'Blockierliste', { images: false });
+              await Members.update(uid, (x) => { if (!x.blk || !x.blk.opa) adopted++; x.blk = { at: pn.at, src: pn.src || 'Sync', note: e.note, opa: true }; delete x.unblk; });
+            }
             if (opts.notes) notes += await alignNote(uid, e, pn);
           }
           ilStatus(`Gleiche Gedächtnis ab … ${fmtN(mem.length)} Einträge`);
-          for (const m of mem) if (!onList.has(m.uid)) { await Members.update(m.uid, (x) => { x.unblk = now(); x.blk = null; }); await Queue.remove(m.uid); dropped++; }
+          // 0.18 (test33): Poppens Seiten sind nicht stabil sortiert – ein Eintrag kann beim Blättern fehlen. Entsperrt gilt nur,
+          //  wer auch in der Nummernliste fehlt (sonst flattert er zwischen „übernommen“ und „entsperrt“).
+          let alleUids = null; try { alleUids = new Set(await BL.uids()); } catch { alleUids = null; }
+          for (const m of mem) if (!onList.has(m.uid) && alleUids && !alleUids.has(String(m.uid))) { await Members.update(m.uid, (x) => { x.unblk = now(); x.blk = null; }); await Queue.remove(m.uid); dropped++; }
           text = `Sync (Poppen hat Vorrang): ${adopted} übernommen, ${dropped} als entsperrt vermerkt${opts.notes ? `, ${notes} Notizen angepasst` : ''}`;
         } else if (kind === 'sync-script') {
-          const reblock = mem.filter((m) => !onList.has(m.uid));
+          let alleUids = null; try { alleUids = new Set(await BL.uids()); } catch { alleUids = null; }
+          const reblock = alleUids ? mem.filter((m) => !onList.has(m.uid) && !alleUids.has(String(m.uid))) : [];   // 0.18: Nummernliste bestätigt
           const unblock = [];
           for (const [uid, e] of onList) {
             const pn = parseNote(e.note);
@@ -30234,7 +30244,7 @@ const __scGM = (() => {
             zurueck: async (p, info) => { if (info && info.mod) { await apiPost('group/moderator/promote', { cms_id: PRUEF_GRUPPE(), nickname: p.nick }, { _version: 2 }); return 'wieder Moderator'; } return 'nichts zu tun'; } },
         ],
       });
-      if (typeof W.__scPopTest === 'function') W.__scPopTest({ suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls });   // nur für die Tests
+      if (typeof W.__scPopTest === 'function') W.__scPopTest({ suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members });   // nur für die Tests
       if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits: R.shift, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
       log(`Version ${VERSION} bereit.`);
     }
