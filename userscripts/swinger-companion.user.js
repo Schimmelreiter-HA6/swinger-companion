@@ -4255,6 +4255,74 @@ const __scGM = (() => {
   //  nachUebernahme(alt, ich) (optional), nachSchnell(ich) (optional, Rückmeldung der Hintergrundprüfung), now.
   //  Ergebnis von pruefen(): true = frei, false = aus (why: 'other' | 'refused' | 'offen' | 'nologin'), null = nicht angemeldet.
   //  Weggeklickt heißt auf beiden Plattformen „später fragen“ (vor 0.18 wertete Poppen das als „Nein“).
+  // 0.18 Framework 26: Rekorder der Testkonten im Kern (vorher je eine Kopie in JOYclub, Poppen und xHamster).
+  //  testkonto: Nick als SHA-256-Kürzel gegen die Liste, Schalter merken, Menü einmal anlegen.
+  //  senden: an Home Assistant (Nachrichtenart „rec“) höchstens alle 25 Minuten und nur bei Änderungen (außer von Hand).
+  //  scanLauf: ruft der Reihe nach Seitenarten auf (liest nur), der Rekorder schneidet mit.
+  SC.Rekorder = (() => {
+    async function testkonto(o) {   // { konten, nick, gate:{get,set}, menue? }
+      if (!o.nick) return false;
+      const on = o.konten.includes(await SC.sha16(String(o.nick).toLowerCase()));
+      if (on !== !!o.gate.get()) o.gate.set(on);
+      if (on && o.menue) o.menue();
+      return on;
+    }
+    async function senden(o) {   // { pf, version, konto, daten, signatur, merk:{get,set}, manuell, bereit?, vorher?, ok?, fehler?, keineAdresse? }
+      if (!SC.haAdresse(SC.haUrl())) { if (o.manuell && o.keineAdresse) o.keineAdresse(); return false; }
+      if (!o.manuell && o.bereit && !o.bereit()) return false;
+      if (!o.manuell && Date.now() - (o.merk.get('at') || 0) < 25 * 60000) return false;
+      if (o.vorher) await o.vorher();
+      const data = await o.daten();
+      if (!data) { if (o.manuell && o.leer) o.leer(); return false; }
+      const sig = o.signatur(data);
+      if (!o.manuell && sig === o.merk.get('sig')) return false;
+      o.merk.set('at', Date.now());
+      try {
+        const ans = await SC.haFrage(SC.haUrl(), { kind: 'rec', platform: o.pf, script: o.version || SC.VER, account: o.konto || {}, data });
+        if (ans && ans.ok === false) throw new Error(ans.error || 'abgelehnt (Swinger Companion ab 0.6.3 nötig)');
+        o.merk.set('sig', sig);
+        if (o.manuell && o.ok) o.ok(ans || {});
+        return true;
+      } catch (e) { if (o.fehler) o.fehler(e, o.manuell); return false; }
+    }
+    // o: { lesen(), schreiben(st), log:{get,set}, schritte(), aufloesen?(s) → Pfad | '' (überspringen), istHier(s), laden(s), toast(t), fertig(), aktiv?(), sleep, scroll(y), hoehe() }
+    function scanLauf(o) {
+      const notiz = (t) => { const l = o.log.get() || []; l.push(`${new Date().toLocaleTimeString()} ${t}`); o.log.set(l.slice(-200)); };
+      let busy = false;
+      const L = {
+        start() { o.schreiben({ steps: o.schritte().filter(Boolean), i: 0, tried: '', started: Date.now() }); o.log.set([]); return L.tick(); },
+        anhalten() { o.schreiben(null); },
+        laeuft: () => !!o.lesen(),
+        async tick() {
+          const st = o.lesen();
+          if (!st || busy || (o.aktiv && !o.aktiv())) return;
+          busy = true;
+          try {
+            if (st.i >= st.steps.length) { o.schreiben(null); notiz('Scan-Lauf fertig'); o.fertig(); return; }
+            let s = st.steps[st.i];
+            if (o.aufloesen && /^@/.test(s)) {
+              const z = o.aufloesen(s);
+              if (!z) { notiz('übersprungen ' + s); st.i++; o.schreiben(st); setTimeout(L.tick, 500); return; }
+              s = z;
+            }
+            const here = o.istHier(s);
+            if (!here && st.tried !== s) { st.tried = s; o.schreiben(st); notiz('lade ' + s); o.laden(s); return; }
+            o.toast(`Scan-Lauf: ${st.i + 1}/${st.steps.length} – ${s}`);
+            await o.sleep(5000);
+            for (let k = 0; k < 6; k++) { o.scroll(o.hoehe()); await o.sleep(700); }
+            o.scroll(0);
+            await o.sleep(3000);
+            notiz(`gesammelt ${s}${here ? '' : ' (gelandet auf ' + location.pathname + ')'}`);
+            st.i++; st.tried = ''; o.schreiben(st);
+            setTimeout(L.tick, 800);
+          } catch (e) { notiz('Fehler: ' + (e && e.message || e)); } finally { busy = false; }
+        },
+      };
+      return L;
+    }
+    return { testkonto, senden, scanLauf };
+  })();
+
   SC.Kontobindung = function (opt) {
     const now = opt.now || Date.now;
     const UEBERGABE_MS = opt.uebergabeMs || 7 * 864e5;
@@ -12023,80 +12091,48 @@ const __scGM = (() => {
       const recGate = () => SC.DEBUG || !!GM_getValue('jaf_rec_gate', false);
       const recSha16 = SC.sha16;
       let recMenuDone = false;
+      // 0.18 Framework 26: Ablauf im Kern (SC.Rekorder), hier nur Speicher, Schritte und Meldungen
       async function recGateUpdate() {
-        const n = ownNick();
-        if (!n) return;
-        const on = REC_ACC.includes(await recSha16(String(n).toLowerCase()));
-        if (on !== recGate()) GM_setValue('jaf_rec_gate', on); // wirkt ab dem nächsten Seitenaufruf (Mitschnitt startet beim Laden)
-        if (on && !recMenuDone) {
-          recMenuDone = true;
-          try {
-            GM_registerMenuCommand('Rekorder: Scan-Lauf starten', () => recScanStart());
-            GM_registerMenuCommand('Rekorder: Scan-Lauf anhalten', () => { GM_setValue('jaf_rec_scan', null); flToast('Scan-Lauf angehalten.'); });
-            GM_registerMenuCommand('Rekorder: jetzt an Home Assistant senden', () => recToHa(true));
-          } catch (e) { /* egal */ }
-        }
+        await SC.Rekorder.testkonto({ konten: REC_ACC, nick: ownNick(), gate: { get: recGate, set: (v) => GM_setValue('jaf_rec_gate', v) },   // wirkt ab dem nächsten Seitenaufruf
+          menue: () => {
+            if (recMenuDone) return; recMenuDone = true;
+            try {
+              GM_registerMenuCommand('Rekorder: Scan-Lauf starten', () => recScanStart());
+              GM_registerMenuCommand('Rekorder: Scan-Lauf anhalten', () => { REC_LAUF.anhalten(); flToast('Scan-Lauf angehalten.'); });
+              GM_registerMenuCommand('Rekorder: jetzt an Home Assistant senden', () => recToHa(true));
+            } catch (e) { /* egal */ }
+          } });
       }
       async function recToHa(manual = false) {
         if (!recGate() || IN_FRAME) return;
-        const a = haParse(SC.haUrl());
-        if (!a) { if (manual) alert('Zuerst in den Einstellungen die Home-Assistant-Adresse eintragen.'); return; }
-        if (!manual && Date.now() - (GM_getValue('jaf_rec_ha_at', 0) || 0) < 25 * 60000) return;
-        GM_setValue('jaf_api_flushreq', Date.now());
-        apiFlush();
-        await sleep(1200);
-        const log = GM_getValue(K_API_LOG, {}) || {};
-        const sig = `${Object.keys(log).length}:${Object.values(log).reduce((n, e) => n + (e.n || 0), 0)}:${(GM_getValue(K_API_TL, []) || []).length}:${(GM_getValue('jaf_rec_scan_log', []) || []).length}`;
-        if (!manual && sig === GM_getValue('jaf_rec_ha_sig', '')) return;
-        GM_setValue('jaf_rec_ha_at', Date.now());
-        try {
-          const data = JSON.parse(apiRecExport());
-          data.scanLog = GM_getValue('jaf_rec_scan_log', []) || [];
-          const key = await haKey(a.key);
-          const payload = { format: 'swinger-companion', v: 1, kind: 'rec', platform: 'joyclub', script: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '', account: { uid: String(tplMe() || ''), nick: ownNick() || '' }, data };
-          const iv = crypto.getRandomValues(new Uint8Array(12));
-          const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(payload)));
-          const r = await haPost(a.url, { v: 1, iv: b64(iv), data: b64(ct) });
-          if (r.status < 200 || r.status >= 300) throw new Error('Home Assistant antwortet mit ' + r.status);
-          GM_setValue('jaf_rec_ha_sig', sig);
-          if (manual) flToast('Rekorder an Home Assistant gesendet.');
-        } catch (e) { console.warn('[Alter-Filter] Rekorder an HA', e); if (manual) alert('Senden fehlgeschlagen: ' + (e && e.message || e)); }
+        const recSig = (data) => { const log = GM_getValue(K_API_LOG, {}) || {}; return `${Object.keys(log).length}:${Object.values(log).reduce((n, e) => n + (e.n || 0), 0)}:${(GM_getValue(K_API_TL, []) || []).length}:${(data.scanLog || []).length}`; };
+        await SC.Rekorder.senden({ pf: 'joyclub', version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '', manuell: manual,
+          konto: { uid: String(tplMe() || ''), nick: ownNick() || '' },
+          merk: { get: (k) => GM_getValue('jaf_rec_ha_' + k, k === 'at' ? 0 : ''), set: (k, v) => GM_setValue('jaf_rec_ha_' + k, v) },
+          vorher: async () => { GM_setValue('jaf_api_flushreq', Date.now()); apiFlush(); await sleep(1200); },
+          daten: () => { const data = JSON.parse(apiRecExport()); data.scanLog = GM_getValue('jaf_rec_scan_log', []) || []; return data; },
+          signatur: recSig,
+          keineAdresse: () => alert('Zuerst in den Einstellungen die Home-Assistant-Adresse eintragen.'),
+          ok: () => flToast('Rekorder an Home Assistant gesendet.'),
+          fehler: (e, m) => { console.warn('[Alter-Filter] Rekorder an HA', e); if (m) alert('Senden fehlgeschlagen: ' + (e && e.message || e)); } });
       }
-      // Scan-Lauf: ruft die wichtigsten Seitenarten auf (liest nur), der Rekorder schneidet mit
-      function recScanStart() {
-        const own = navUserLink(document);
-        const steps = [own ? new URL(own.href, location.origin).pathname : '', '/my_joy/visitors/', '/clubmail/', '/edit/homepage/?fickliste', '@fick', '@fickFotos', '@fickAlbum'].filter(Boolean);
-        GM_setValue('jaf_rec_scan', { steps, i: 0, tried: '', started: Date.now() });
-        GM_setValue('jaf_rec_scan_log', []);
-        recScanTick();
-      }
-      const recScanLog = (t) => { const l = GM_getValue('jaf_rec_scan_log', []) || []; l.push(`${new Date().toLocaleTimeString()} ${t}`); GM_setValue('jaf_rec_scan_log', l.slice(-200)); };
-      let recScanBusy = false;
-      async function recScanTick() {
-        const st = GM_getValue('jaf_rec_scan', null);
-        if (!st || recScanBusy || IN_FRAME) return;
-        recScanBusy = true;
-        try {
-          if (st.i >= st.steps.length) { GM_setValue('jaf_rec_scan', null); recScanLog('Scan-Lauf fertig'); flToast('Scan-Lauf fertig.'); setTimeout(() => recToHa(true), 3000); return; }
-          let s = st.steps[st.i];
-          if (/^@fick/.test(s)) {
-            const ids = SC.FL.uidsMitStatus('joyclub'), k = Object.values(SC.F3.view().konto).find((x) => x.pf === 'joyclub' && ids.has(x.uid) && /^https:\/\/[^/]+\/profile\/\d+\.[^/]+\.html$/.test(x.url || ''));
-            const pth = k ? new URL(k.url).pathname : '';
-            s = !pth ? '' : s === '@fick' ? pth : pth.replace(/^\/profile\//, s === '@fickFotos' ? '/profile/fotos/' : '/profile/fotoalbum/');
-            if (!s) { recScanLog('übersprungen ' + st.steps[st.i]); st.i++; GM_setValue('jaf_rec_scan', st); setTimeout(recScanTick, 500); return; }
-          }
-          const here = location.pathname + location.search === s;
-          if (!here && st.tried !== s) { st.tried = s; GM_setValue('jaf_rec_scan', st); recScanLog('lade ' + s); location.assign(s); return; }
-          flToast(`Scan-Lauf: ${st.i + 1}/${st.steps.length} – ${s}`, 4000);
-          await sleep(5000);
-          for (let k = 0; k < 6; k++) { window.scrollTo(0, document.body.scrollHeight); await sleep(700); }
-          window.scrollTo(0, 0);
-          await sleep(3000);
-          recScanLog(`gesammelt ${s}${here ? '' : ' (gelandet auf ' + location.pathname + ')'}`);
-          st.i++; st.tried = ''; GM_setValue('jaf_rec_scan', st);
-          setTimeout(recScanTick, 800);
-        } catch (e) { recScanLog('Fehler: ' + (e && e.message || e)); } finally { recScanBusy = false; }
-      }
+      const REC_LAUF = SC.Rekorder.scanLauf({
+        lesen: () => GM_getValue('jaf_rec_scan', null), schreiben: (st) => GM_setValue('jaf_rec_scan', st),
+        log: { get: () => GM_getValue('jaf_rec_scan_log', []), set: (l) => GM_setValue('jaf_rec_scan_log', l) },
+        schritte: () => { const own = navUserLink(document); return [own ? new URL(own.href, location.origin).pathname : '', '/my_joy/visitors/', '/clubmail/', '/edit/homepage/?fickliste', '@fick', '@fickFotos', '@fickAlbum']; },
+        aufloesen: (s) => {
+          const ids = SC.FL.uidsMitStatus('joyclub'), k = Object.values(SC.F3.view().konto).find((x) => x.pf === 'joyclub' && ids.has(x.uid) && /^https:\/\/[^/]+\/profile\/\d+\.[^/]+\.html$/.test(x.url || ''));
+          const pth = k ? new URL(k.url).pathname : '';
+          return !pth ? '' : s === '@fick' ? pth : pth.replace(/^\/profile\//, s === '@fickFotos' ? '/profile/fotos/' : '/profile/fotoalbum/');
+        },
+        istHier: (s) => location.pathname + location.search === s,
+        laden: (s) => location.assign(s),
+        toast: (t) => flToast(t, 4000),
+        fertig: () => { flToast('Scan-Lauf fertig.'); setTimeout(() => recToHa(true), 3000); },
+        aktiv: () => !IN_FRAME, sleep, scroll: (y) => window.scrollTo(0, y), hoehe: () => document.body.scrollHeight,
+      });
+      const recScanStart = () => REC_LAUF.start();
+      const recScanTick = () => REC_LAUF.tick();
       if (!IN_FRAME && /(^|\.)joyclub\.de$/.test(location.hostname)) {
         setTimeout(() => { recGateUpdate().catch(() => {}); if (GM_getValue('jaf_rec_scan', null)) setTimeout(recScanTick, 2500); }, 3000);
         setTimeout(() => recToHa().catch(() => {}), 120000);
@@ -19839,94 +19875,53 @@ const __scGM = (() => {
     const REC_ACC = ['f3b089c35fe3edb1', '3335eb505cd61f71'];
     const recGate = () => SC.DEBUG || !!G.get('rec_gate', false);
     const sha16 = SC.sha16;
+    // 0.18 Framework 26: Ablauf im Kern (SC.Rekorder), hier nur Speicher, Schritte und Meldungen
     async function recGateUpdate() {
       const me = Me.get();
-      if (!me || !me.nick) return;
-      const on = REC_ACC.includes(await sha16(String(me.nick).toLowerCase()));
-      if (on !== recGate()) G.set('rec_gate', on);
-      if (on) recGateMenu();
+      await SC.Rekorder.testkonto({ konten: REC_ACC, nick: me && me.nick, gate: { get: recGate, set: (v) => G.set('rec_gate', v) }, menue: recGateMenu });
     }
     let recMenuDone = false;
     function recGateMenu() {
       if (recMenuDone) return; recMenuDone = true;
       try {
         GM_registerMenuCommand('Rekorder: Scan-Lauf starten', () => recScanStart());
-        GM_registerMenuCommand('Rekorder: Scan-Lauf anhalten', () => { G.set('rec_scan', null); toast('Scan-Lauf angehalten.'); });
+        GM_registerMenuCommand('Rekorder: Scan-Lauf anhalten', () => { REC_LAUF.anhalten(); toast('Scan-Lauf angehalten.'); });
         GM_registerMenuCommand('Rekorder: jetzt an Home Assistant senden', () => recToHa(true));
         GM_registerMenuCommand('Rekorder: Home-Assistant-Adresse', () => {
           const v = W.prompt('Adresse aus Home Assistant (Swinger Companion › Konfigurieren), Form https://…/api/webhook/…#Schlüssel:', '');
           if (v == null) return;
-          if (!scHaParse(v)) { W.alert('Das ist keine gültige Adresse.'); return; }
+          if (!SC.haAdresse(v)) { W.alert('Das ist keine gültige Adresse.'); return; }
           SC.haUrlSet(v.trim()); toast('Gespeichert.');
         });
       } catch (e) { warn('Rekorder-Menü', e); }
     }
-    // 0.7.6: Home-Assistant-Adresse für alle Konten (vorher nur für die Rekorder-Testkonten erreichbar)
-    let scHaMenuDone = false;
-    function scHaMenu() {
-      if (scHaMenuDone || window.top !== window) return; scHaMenuDone = true;
-      // 0.8.0: Tampermonkey-Menü nur noch für Fehlersuche – Adresse und Stand stehen in den Einstellungen (Sicherung) und im Prüflauf
-    }
-    const scHaParse = SC.haAdresse;
-    const scHaPost = SC.haPost;
-    // an HA: höchstens alle 25 Minuten, nur bei Änderungen (außer von Hand)
     async function recToHa(manual = false) {
       if (!recGate()) return;
-      const a = scHaParse(SC.haUrl());
-      if (!a) { if (manual) W.alert('Zuerst im Menü die Home-Assistant-Adresse eintragen.'); return; }
-      if (!manual && now() - G.get('rec_ha_at', 0) < 25 * 60000) return;
-      const exp = await Recorder.export();
-      const sig = `${exp.entries.length}:${exp.entries.reduce((n, e) => n + (e.n || 0), 0)}:${JSON.stringify(exp.xxlDiag || {}).length}:${(exp.scanLog || []).length}`;
-      if (!manual && sig === G.get('rec_ha_sig', '')) return;
-      G.set('rec_ha_at', now());
-      try {
-        const b64u = SC.b64url;
-        const b64 = SC.b64;
-        const key = await crypto.subtle.importKey('raw', b64u(a.key), 'AES-GCM', false, ['encrypt', 'decrypt']);
-        const me = Me.get() || {};
-        const payload = { format: 'swinger-companion', v: 1, kind: 'rec', platform: 'poppen', script: VERSION, account: { uid: String(me.uid || ''), nick: me.nick || '' }, data: exp };
-        const iv = crypto.getRandomValues(new Uint8Array(12));
-        const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(payload)));
-        const r = await scHaPost(a.url, { v: 1, iv: b64(iv), data: b64(ct) });
-        if (r.status < 200 || r.status >= 300) throw new Error('Home Assistant antwortet mit ' + r.status);
-        G.set('rec_ha_sig', sig);
-        if (manual) toast('Rekorder an Home Assistant gesendet.');
-      } catch (e) { warn('Rekorder an HA', e); if (manual) W.alert('Senden fehlgeschlagen: ' + (e && e.message || e)); }
-    }
-    // Scan-Lauf: ruft der Reihe nach Seitenarten auf (liest nur), der Rekorder schneidet mit
-    function recScanStart() {
       const me = Me.get() || {};
-      const steps = ['/setting/profile', me.nick ? pathOfName(me.nick) : '', '/connection/visitors', '/inbox', '/notifications', '/search/member', XXL_PATH + '#' + XXL_HASH, '/search/event', '/groups/feed', '/dating/my-dates', '@fick'].filter(Boolean);
-      G.set('rec_scan', { steps, i: 0, tried: '', started: now() });
-      G.set('rec_scan_log', []);
-      recScanTick();
+      await SC.Rekorder.senden({ pf: 'poppen', version: VERSION, manuell: manual, konto: { uid: String(me.uid || ''), nick: me.nick || '' },
+        merk: { get: (k) => G.get('rec_ha_' + k, k === 'at' ? 0 : ''), set: (k, v) => G.set('rec_ha_' + k, v) },
+        daten: () => Recorder.export(),
+        signatur: (exp) => `${exp.entries.length}:${exp.entries.reduce((n, e) => n + (e.n || 0), 0)}:${JSON.stringify(exp.xxlDiag || {}).length}:${(exp.scanLog || []).length}`,
+        keineAdresse: () => W.alert('Zuerst im Menü die Home-Assistant-Adresse eintragen.'),
+        ok: () => toast('Rekorder an Home Assistant gesendet.'),
+        fehler: (e, m) => { warn('Rekorder an HA', e); if (m) W.alert('Senden fehlgeschlagen: ' + (e && e.message || e)); } });
     }
-    const recScanLog = (t) => { const l = G.get('rec_scan_log', []) || []; l.push(`${new Date().toLocaleTimeString()} ${t}`); G.set('rec_scan_log', l.slice(-200)); };
-    let recScanBusy = false;
-    async function recScanTick() {
-      const st = G.get('rec_scan', null);
-      if (!st || recScanBusy) return;
-      recScanBusy = true;
-      try {
-        if (st.i >= st.steps.length) { G.set('rec_scan', null); recScanLog('Scan-Lauf fertig'); toast('Scan-Lauf fertig – geht mit dem nächsten Senden an Home Assistant.'); setTimeout(() => recToHa(true), 3000); return; }
-        let s = st.steps[st.i];
-        if (s === '@fick') {
-          const ids = SC.FL.uidsMitStatus('poppen'), k = Object.values(SC.F3.view().konto).find((x) => x.pf === 'poppen' && x.nick && ids.has(x.uid));
-          s = k ? pathOfName(k.nick) : '';
-          if (!s) { recScanLog('übersprungen: Fickliste'); st.i++; G.set('rec_scan', st); setTimeout(recScanTick, 500); return; }
-        }
-        const here = (location.pathname.replace(/\/+$/, '') + location.hash) === s.replace(/\/+$/, '') || (location.pathname + location.hash) === s;
-        if (!here && st.tried !== s) { st.tried = s; G.set('rec_scan', st); recScanLog('lade ' + s); location.assign(s); if (s.includes('#')) setTimeout(() => location.reload(), 800); return; }
-        toast(`Scan-Lauf: ${st.i + 1}/${st.steps.length} – ${s}`);
-        await sleep(5000);
-        for (let k = 0; k < 6; k++) { W.scrollTo(0, document.body.scrollHeight); await sleep(700); }
-        W.scrollTo(0, 0);
-        await sleep(3000);
-        recScanLog(`gesammelt ${s}${here ? '' : ' (gelandet auf ' + location.pathname + ')'}`);
-        st.i++; st.tried = ''; G.set('rec_scan', st);
-        setTimeout(recScanTick, 800);
-      } catch (e) { recScanLog('Fehler: ' + (e && e.message || e)); } finally { recScanBusy = false; }
-    }
+    const REC_LAUF = SC.Rekorder.scanLauf({
+      lesen: () => G.get('rec_scan', null), schreiben: (st) => G.set('rec_scan', st),
+      log: { get: () => G.get('rec_scan_log', []), set: (l) => G.set('rec_scan_log', l) },
+      schritte: () => { const me = Me.get() || {}; return ['/setting/profile', me.nick ? pathOfName(me.nick) : '', '/connection/visitors', '/inbox', '/notifications', '/search/member', XXL_PATH + '#' + XXL_HASH, '/search/event', '/groups/feed', '/dating/my-dates', '@fick']; },
+      aufloesen: () => { const ids = SC.FL.uidsMitStatus('poppen'), k = Object.values(SC.F3.view().konto).find((x) => x.pf === 'poppen' && x.nick && ids.has(x.uid)); return k ? pathOfName(k.nick) : ''; },
+      istHier: (s) => (location.pathname.replace(/\/+$/, '') + location.hash) === s.replace(/\/+$/, '') || (location.pathname + location.hash) === s,
+      laden: (s) => { location.assign(s); if (s.includes('#')) setTimeout(() => location.reload(), 800); },
+      toast: (t) => toast(t),
+      fertig: () => { toast('Scan-Lauf fertig – geht mit dem nächsten Senden an Home Assistant.'); setTimeout(() => recToHa(true), 3000); },
+      sleep, scroll: (y) => W.scrollTo(0, y), hoehe: () => document.body.scrollHeight,
+    });
+    const recScanStart = () => REC_LAUF.start();
+    const recScanTick = () => REC_LAUF.tick();
+    // 0.7.6: Home-Assistant-Adresse für alle Konten; 0.8.0: Tampermonkey-Menü nur noch für Fehlersuche – Adresse und Stand stehen in den Einstellungen
+    function scHaMenu() {}
+    const scHaParse = SC.haAdresse;
     // Moppel-Ansicht (Entdecken › Quellen): leere Kästen statt poppens Platzhalter aufklären – je Karte festhalten, woher das Bild käme
     async function xxlDiag(grid) {
       const cards = [...grid.querySelectorAll('.card[data-uid]')].slice(0, 300);
@@ -30319,12 +30314,8 @@ const __scGM = (() => {
     const REC_ACC = ['f3b089c35fe3edb1', '3335eb505cd61f71', 'c419378fba25fd78'];
     const recGate = () => SC.DEBUG || !!gm('xh_rec_gate', false);
     const recOn = () => { const v = gm(K.recOn, null); return v === null ? recGate() : !!v; };
-    async function recGateUpdate(nick) {
-      if (!nick) return;
-      const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(nick).toLowerCase()));
-      const on = REC_ACC.includes([...new Uint8Array(h)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join(''));
-      if (on !== recGate()) gs('xh_rec_gate', on);
-    }
+    // 0.18 Framework 26: Testkonto-Erkennung im Kern
+    const recGateUpdate = (nick) => SC.Rekorder.testkonto({ konten: REC_ACC, nick, gate: { get: () => gm('xh_rec_gate', false), set: (v) => gs('xh_rec_gate', v) } });
     const testMsgs = () => new Set(gm(K.tests, []) || []);
     const keepText = (x) => testMsgs().has(String(x).replace(/\s+/g, ' ').trim());
     let recBuf = null, recT = 0;
@@ -30954,31 +30945,18 @@ const __scGM = (() => {
     const unb64 = SC.unb64;
     const b64url = SC.b64url;
     const haPost = SC.haPost;
+    // 0.18 Framework 26: Senden im Kern (SC.Rekorder)
     async function recToHa(auto = false) {
-      const a = haParse(SC.haUrl());
-      if (!a) { if (!auto) haSetup(); return; }
-      const r = gm(K.rec, null);
-      if (!r) { if (!auto) alert('Der Rekorder hat noch nichts gesammelt.'); return; }
-      // 0.1.13: automatisch alle 30 Minuten, nur bei Änderungen (ein Tab je 25 Minuten)
-      const sig = `${Object.keys(r.req || {}).length}:${Object.values(r.req || {}).reduce((n, e) => n + (e.n || 0), 0)}:${(r.events || []).length}:${Object.keys(r.pages || {}).length}`;
-      if (auto && (!recOn() || Date.now() - (gm('xh_ha_at', 0) || 0) < 25 * 60000 || sig === gm('xh_ha_sig', ''))) return;
-      gs('xh_ha_at', Date.now());
-      try {
-        const key = await crypto.subtle.importKey('raw', b64url(a.key), 'AES-GCM', false, ['encrypt', 'decrypt']);
-        const m = me() || {};
-        const payload = { format: 'swinger-companion', v: 1, kind: 'rec', platform: 'xhamster', script: VER, account: { uid: m.id || '', nick: m.nick || '' }, data: r };
-        const iv = crypto.getRandomValues(new Uint8Array(12));
-        const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(payload)));
-        const res = await haPost(a.url, { v: 1, iv: b64(iv), data: b64(ct) });
-        if (res.status === 403) throw new Error('Schlüssel passt nicht – Adresse in Home Assistant neu kopieren');
-        if (res.status === 404) throw new Error('Adresse unbekannt – Integration in Home Assistant eingerichtet?');
-        if (res.status < 200 || res.status >= 300) throw new Error('Home Assistant antwortet mit ' + res.status);
-        const env = JSON.parse(res.responseText || '{}');
-        const ans = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(env.iv) }, key, unb64(env.data))));
-        if (!ans.ok) throw new Error(ans.error || 'abgelehnt (Swinger Companion ab 0.6.3 nötig)');
-        gs('xh_ha_sig', sig);
-        if (!auto) alert(`Rekorder an Home Assistant gesendet: ${ans.file} (${Math.round(ans.size / 1024)} KB).`);
-      } catch (e) { if (!auto) alert('Senden fehlgeschlagen: ' + (e && e.message || e)); else console.warn('[xHamster-SC] Rekorder an HA', e); }
+      const m = me() || {};
+      await SC.Rekorder.senden({ pf: 'xhamster', version: VER, manuell: !auto, konto: { uid: m.id || '', nick: m.nick || '' },
+        bereit: recOn,
+        merk: { get: (k) => gm('xh_ha_' + k, k === 'at' ? 0 : ''), set: (k, v) => gs('xh_ha_' + k, v) },
+        daten: () => gm(K.rec, null),
+        signatur: (r) => `${Object.keys(r.req || {}).length}:${Object.values(r.req || {}).reduce((n, e) => n + (e.n || 0), 0)}:${(r.events || []).length}:${Object.keys(r.pages || {}).length}`,
+        keineAdresse: haSetup,
+        leer: () => alert('Der Rekorder hat noch nichts gesammelt.'),
+        ok: (ans) => alert(`Rekorder an Home Assistant gesendet: ${ans.file} (${Math.round((ans.size || 0) / 1024)} KB).`),
+        fehler: (e, manuell) => { if (manuell) alert('Senden fehlgeschlagen: ' + (e && e.message || e)); else console.warn('[xHamster-SC] Rekorder an HA', e); } });
     }
     function haSetup() {
       const da = !!haParse(SC.haUrl());

@@ -507,3 +507,39 @@ test('Framework 25: SC.Kontobindung – binden, fremdes Konto, Übergabe, Zuordn
   assert.deepEqual(r.schnell, [true, 'off', '2']);
   assert.equal(r.ueb, true); assert.equal(r.ueb2, false);
 });
+
+// 0.18 (Framework 26): Rekorder der Testkonten im Kern (SC.Rekorder) – JOYclub, Poppen, xHamster
+test('Framework 26: SC.Rekorder – Testkonto, Senden (25 Minuten, nur bei Änderung), Scan-Lauf', async () => {
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC, alt = { u: SC.haUrl, f: SC.haFrage };
+    const gesendet = [];
+    SC.haUrl = () => 'https://ha.test/api/webhook/abc#' + 'A'.repeat(43);
+    SC.haFrage = async (u, p) => { gesendet.push(p); return { ok: true, file: 'x.json', size: 2048 }; };
+    const merk = {}, m = { get: (k) => merk[k], set: (k, v) => { merk[k] = v; } };
+    let daten = { n: 1 }; const oks = [];
+    const send = (manuell) => SC.Rekorder.senden({ pf: 'test', version: '9', konto: { uid: '1', nick: 'A' }, manuell, merk: m, daten: () => daten, signatur: (d) => String(d.n), ok: (a) => oks.push(a.file) });
+    const a1 = await send(false), a2 = await send(false);
+    merk.at = 0; const a3 = await send(false);
+    daten = { n: 2 }; merk.at = 0; const a4 = await send(false);
+    const a5 = await send(true);
+    let gate = false; const on = await SC.Rekorder.testkonto({ konten: [await SC.sha16('test')], nick: 'Test', gate: { get: () => gate, set: (v) => { gate = v; } } });
+    // Scan-Lauf: Schritt 1 laden, dann sammeln; @x überspringen
+    let st = null; const geladen = []; let fertig = 0, hier = '';
+    const L = SC.Rekorder.scanLauf({ lesen: () => st, schreiben: (x) => { st = x ? JSON.parse(JSON.stringify(x)) : null; }, log: { get: () => [], set: () => {} },
+      schritte: () => ['/a', '', '@x'], aufloesen: () => '', istHier: (s) => s === hier, laden: (s) => { geladen.push(s); }, toast: () => {}, fertig: () => { fertig++; },
+      sleep: async () => {}, scroll: () => {}, hoehe: () => 0 });
+    await L.start(); const nachStart = [geladen.slice(), st.i];
+    hier = '/a'; await L.tick(); const nachSammeln = st.i;
+    await new Promise((res) => setTimeout(res, 1500));
+    SC.haUrl = alt.u; SC.haFrage = alt.f;
+    return { s: [a1, a2, a3, a4, a5], n: gesendet.length, p: gesendet[0], oks, on, gate, nachStart, nachSammeln, fertig, st };
+  });
+  assert.deepEqual(r.s, [true, false, false, true, true]);
+  assert.equal(r.n, 3);
+  assert.equal(r.p.kind, 'rec'); assert.equal(r.p.platform, 'test'); assert.deepEqual(r.p.account, { uid: '1', nick: 'A' });
+  assert.deepEqual(r.oks, ['x.json']);
+  assert.equal(r.on, true); assert.equal(r.gate, true);
+  assert.deepEqual(r.nachStart, [['/a'], 0]);
+  assert.equal(r.nachSammeln, 1);
+  assert.equal(r.fertig, 1); assert.equal(r.st, null);
+});

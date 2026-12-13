@@ -150,3 +150,11 @@ Zuordnen-Frage, App still nachführen, Schnellweg mit Hintergrundprüfung) liegt
 Poppen (`Owner.check`) liefern nur Speicher (`jaf_owner` / `vaf2_owner`, unverändert), Fragen und Hinweis.
 Angeglichen (Code Drift): Weggeklickt heißt auf beiden Plattformen „später wieder fragen“ (Poppen wertete das als „Nein“);
 die App entfernt eine liegengebliebene Übergabe auch auf JOYclub. Test: framework.test „Framework 25“.
+
+## Schritt 26: Rekorder der Testkonten (SC.Rekorder)
+
+Testkonto-Erkennung (`testkonto`), Senden an Home Assistant (`senden`: höchstens alle 25 Minuten, nur bei Änderungen,
+von Hand immer) und der Scan-Lauf (`scanLauf`) liegen im Kern; vorher je eine Kopie in JOYclub, Poppen und xHamster.
+Die Plattformen liefern Speicher (Schlüssel unverändert), Schritte und Meldungen. Angeglichen: alle drei werten jetzt die
+verschlüsselte Antwort von Home Assistant aus (vorher nur xHamster) und melden eine Ablehnung als Fehler.
+Test: framework.test „Framework 26“.
