@@ -236,3 +236,12 @@ kann, meldet ihr Adapter (`kann.vermessen`: JOYclub, Poppen, EroNity ja; xHamste
 `vermessenMerken` legt das Ergebnis einer Vermessung ab (Tatsache ins gemeinsame Gedächtnis, Stufe je eigenem Ich);
 JOYclub, Poppen und EroNity nutzen es (EroNity merkt ohne Angaben „kein Moppel“, Stufe 0, wie bisher). Kleine Angleichung: Poppen merkt bei vorhandener Größe den BMI aus der Figur, wenn die
 Gewichtsspanne keinen lieferte (vorher leer).
+
+## Schritt 34: Gruppen-Scan im Kern (SC.Gruppen.lauf)
+
+Eine Schleife für JOYclub und Poppen: zuerst die am längsten nicht vollständig geprüften Gruppen (bei gleichem Stand die
+Reihenfolge der Plattform), abgeschaltete fallen weg, „erledigt“ nur nach vollständigem Durchgang (nicht im Testlauf),
+Pause zwischen Gruppen, Abbruch und schwere Fehler wie bisher. Was je Gruppe geschieht (JOYclub: Moderatoren, ehemalige
+Moderatoren, Prüfen und Ignorieren; Poppen: Mitglieder blättern und einstufen), bleibt im Adapter.
+Drift behoben: Poppen prüfte immer in Listenreihenfolge (ein abgebrochener Lauf begann wieder vorn) und brach bei einem
+Fehler in einer Gruppe den ganzen Scan ab; jetzt wie JOYclub zuerst die ältesten, und eine fehlerhafte Gruppe wird übersprungen.

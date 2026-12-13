@@ -767,3 +767,27 @@ test('Framework 33: SC.Scans.vermessenMerken – Tatsache und Stufe je Ich, ohne
   assert.deepEqual(r.d, { stufe: 0, bmi: null }, 'EroNity: ohne Angaben „kein Moppel“ merken');
   assert.equal(r.f4, true, 'immer: Tatsache auch ohne Größe');
 });
+
+// 0.18 (Framework 34): Gruppen-Scan im Kern (SC.Gruppen.lauf) – Reihenfolge nach „zuletzt erledigt“, Abschalten, Fehler, Abbruch
+test('Framework 34: SC.Gruppen.lauf – Reihenfolge, nur vollständige als erledigt, Fehler zählen, Abbruch', async () => {
+  const r = await page.evaluate(async () => {
+    const G = window.__SC.Gruppen;
+    const gruppen = [{ key: 'a', name: 'A' }, { key: 'b', name: 'B' }, { key: 'c', name: 'C' }, { key: 'd', name: 'D' }];
+    const erl = { b: { ts: 5 }, a: { ts: 9 } };
+    const reihe = G.reihenfolge(gruppen, (g) => g.key !== 'd', erl).map((g) => g.key);
+    const besucht = [], gemerkt = [];
+    const st = await G.lauf({ gruppen, an: (g) => g.key !== 'd', erledigt: { lesen: () => erl, merken: (g) => gemerkt.push(g.key) },
+      bearbeiten: async (g) => { besucht.push(g.key); if (g.key === 'b') throw new Error('kaputt'); return { komplett: g.key !== 'a' }; } });
+    let stopp = false; const besucht2 = [];
+    const st2 = await G.lauf({ gruppen, stop: () => stopp, bearbeiten: async (g) => { besucht2.push(g.key); stopp = true; return { komplett: true }; } });
+    let fatal = null; try { await G.lauf({ gruppen, bearbeiten: async () => { const e = new Error('Sperre'); e.fatal = true; throw e; } }); } catch (e) { fatal = e.message; }
+    return { reihe, besucht, gemerkt, st, besucht2, st2, fatal };
+  });
+  assert.deepEqual(r.reihe, ['c', 'b', 'a'], 'nie erledigte zuerst, dann die älteste, d abgeschaltet');
+  assert.deepEqual(r.besucht, ['c', 'b', 'a']);
+  assert.deepEqual(r.gemerkt, ['c'], 'a nicht vollständig, b fehlerhaft');
+  assert.deepEqual(r.st, { gruppen: 3, bearbeitet: 2, komplett: 1, fehler: 1, abgebrochen: false });
+  assert.deepEqual(r.besucht2, ['a']);
+  assert.equal(r.st2.abgebrochen, true);
+  assert.equal(r.fatal, 'Sperre', 'schwere Fehler brechen ab');
+});

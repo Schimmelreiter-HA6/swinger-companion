@@ -4475,6 +4475,38 @@ const __scGM = (() => {
     },
   };
 
+  // 0.18 Framework 34: Gruppen-Scan im Kern (JOYclub „Gruppen“, Poppen „Gruppen“) – vorher je eine eigene Schleife.
+  //  Reihenfolge: zuerst die am längsten nicht vollständig geprüften Gruppen (bei gleichem Stand die Reihenfolge der Plattform),
+  //  abgeschaltete Gruppen fallen weg; eine Gruppe gilt erst als erledigt, wenn bearbeiten() { komplett: true } meldet.
+  //  o: { gruppen: [{ key, name, … }], an(g), erledigt: { lesen(): { key: ts }, merken(g) }, bearbeiten: async (g, i, n) => { komplett },
+  //       stop(), phase(text, i, n), pause: async () => {} (zwischen zwei Gruppen), nichtMerken (Testlauf) }
+  //  Ergebnis: { gruppen, bearbeitet, komplett, fehler, abgebrochen }
+  SC.Gruppen = {
+    reihenfolge(gruppen, an, erledigt) {
+      const e = erledigt || {};
+      return (gruppen || []).filter((g) => g && (!an || an(g))).map((g, i) => ({ g, i, ts: Number((e[g.key] && (e[g.key].ts != null ? e[g.key].ts : e[g.key])) || 0) }))
+        .sort((a, b) => a.ts - b.ts || a.i - b.i).map((x) => x.g);
+    },
+    async lauf(o) {
+      const st = { gruppen: 0, bearbeitet: 0, komplett: 0, fehler: 0, abgebrochen: false };
+      const liste = SC.Gruppen.reihenfolge(o.gruppen, o.an, o.erledigt && o.erledigt.lesen ? o.erledigt.lesen() : {});
+      st.gruppen = liste.length;
+      for (let i = 0; i < liste.length; i++) {
+        if (o.stop && o.stop()) { st.abgebrochen = true; break; }
+        const g = liste[i];
+        if (o.phase) o.phase(`Gruppe ${i + 1}/${liste.length}: ${g.name || g.key}`, i, liste.length);
+        let r = null;
+        try { r = await o.bearbeiten(g, i, liste.length); } catch (e) { if (e && e.fatal) throw e; st.fehler++; continue; }
+        st.bearbeitet++;
+        if (o.stop && o.stop()) { st.abgebrochen = true; break; }
+        if (r && r.komplett) { st.komplett++; if (!o.nichtMerken && o.erledigt && o.erledigt.merken) o.erledigt.merken(g); }
+        if (i < liste.length - 1 && o.pause) await o.pause();
+      }
+      if (o.phase) o.phase('', liste.length, liste.length);
+      return st;
+    },
+  };
+
   SC.Textvorlagen = (() => {
     const absaetze = (t) => String(t || '').split(/\n\s*\n/);
     const stdKey = (x) => String(x || '').replace(/\s+/g, '').toLowerCase();
@@ -14847,74 +14879,78 @@ const __scGM = (() => {
           const data = await bgFrameG(location.origin + CONFIG.GROUPS_PATH + '/', 'jaf-bg-grp', null, 5 * 60000);
           const doneMap = getGroupDone();
           rememberGroups(data.groups);
-          const groups = (data.groups || []).filter((g) => groupScanOn(g.key)).map((g, i) => ({ g, i, ts: (doneMap[g.key] || {}).ts || 0 })).sort((a, b) => a.ts - b.ts || a.i - b.i).map((x) => x.g);
           let former = [];
-          for (let gi = 0; gi < groups.length && !bgScan.stop; gi++) {
-            const g = groups[gi];
-            const f0 = gi / Math.max(1, groups.length), fN = 1 / Math.max(1, groups.length);
-            bgUi(`Gruppe ${gi + 1}/${groups.length}: ${g.name}`, 'Lese die Startseite …', f0, stats());
-            let info;
-            try { info = parseGroupStart(await fetchDoc(g.url), g); } catch (e) { if (e.fatal) throw e; st.failed++; continue; }
-            const cur = Object.assign({}, g, info);
-            st.groups++; st.mods += cur.mods.length;
-            // Moderatoren dauerhaft auf die Whitelist, gesperrte entsperren (+ Notiz)
-            const noteJobs = [];
-            for (const m of cur.mods) {
-              addModerator(m, { key: cur.key, name: cur.name });
-              if (blockedIdMap().get(String(m.id || idOf(m.path)))) {
-                if (CONFIG.DRY_RUN) continue;
-                const u = await bgUnignore(m.id || idOf(m.path)).catch((x) => ({ ok: false, msg: x.message }));
-                if (u.ok) {
-                  st.unblocked++;
-                  const logPath = Object.keys(getLog()).find((p) => idOf(p) === String(m.id || idOf(m.path))) || m.path;
-                  markUnblocked(logPath, m, `Moderator der Gruppe ${cur.name}`);
-                  noteJobs.push({ path: m.path, url: m.url, name: m.name, ages: [], action: 'note', line: SC.Notiz.text(CONFIG.MOD_NOTE_TEXT, { gruppe: cur.name }) });
+          // 0.18 (Framework 34): Reihenfolge, Abschalten und „erledigt“ im Kern (SC.Gruppen.lauf)
+          await SC.Gruppen.lauf({
+            gruppen: data.groups || [], an: (g) => groupScanOn(g.key),
+            erledigt: { lesen: () => doneMap, merken: (g) => markGroupDone(g) }, nichtMerken: CONFIG.DRY_RUN,
+            stop: () => bgScan.stop,
+            pause: () => sleep(rand(CONFIG.GROUP_DELAY_MIN_MS, CONFIG.GROUP_DELAY_MAX_MS)),
+            bearbeiten: async (g, gi, n) => {
+              const f0 = gi / Math.max(1, n), fN = 1 / Math.max(1, n);
+              bgUi(`Gruppe ${gi + 1}/${n}: ${g.name}`, 'Lese die Startseite …', f0, stats());
+              let info;
+              try { info = parseGroupStart(await fetchDoc(g.url), g); } catch (e) { if (e.fatal) throw e; st.failed++; return { komplett: false }; }
+              const cur = Object.assign({}, g, info);
+              st.groups++; st.mods += cur.mods.length;
+              // Moderatoren dauerhaft auf die Whitelist, gesperrte entsperren (+ Notiz)
+              const noteJobs = [];
+              for (const m of cur.mods) {
+                addModerator(m, { key: cur.key, name: cur.name });
+                if (blockedIdMap().get(String(m.id || idOf(m.path)))) {
+                  if (CONFIG.DRY_RUN) continue;
+                  const u = await bgUnignore(m.id || idOf(m.path)).catch((x) => ({ ok: false, msg: x.message }));
+                  if (u.ok) {
+                    st.unblocked++;
+                    const logPath = Object.keys(getLog()).find((p) => idOf(p) === String(m.id || idOf(m.path))) || m.path;
+                    markUnblocked(logPath, m, `Moderator der Gruppe ${cur.name}`);
+                    noteJobs.push({ path: m.path, url: m.url, name: m.name, ages: [], action: 'note', line: SC.Notiz.text(CONFIG.MOD_NOTE_TEXT, { gruppe: cur.name }) });
+                  }
                 }
               }
-            }
-            if (info.modsFound) former = former.concat(dropFormerModerators({ key: cur.key, name: cur.name }, cur.mods).filter((f) => f.path));
-            removeWhitelistedFromWatch();
-            if (bgScan.stop) break;
-            let res;
-            try {
-              res = await readGroupMembers(cur, { stop: () => bgScan.stop, say: (m) => console.log('[Alter-Filter][Gruppen]', m),
-                prog: (m, f) => bgUi(null, m, f0 + fN * 0.4 * (f || 0), null), beat: () => {} });
-            } catch (e) { if (e.fatal) throw e; res = { error: e.message }; }
-            if (res.error) { if (!bgScan.stop) st.failed++; continue; }
-            const members = res.members;
-            recordAccounts(members);
-            noteSighting(members, 'Gruppen', null);
-            updateWatch(members, getLog(), getIgnored(), 'Gruppen');
-            const white = whiteList(), log_ = getLog(), ign = getIgnored();
-            st.checked += members.length;
-            const gctx = { white, blocked: blockedIdMap() };
-            let hits = members.map((m) => classifyCard(m, gctx, 'Gruppen')).filter((r) => r.kind !== 'skip').map((r) => r.item);
-            st.skipped += members.length - hits.length;
-            const due = dueFromWatch();
-            if (due.length) { const inDue = new Set(due.map((d) => d.path)); hits = due.concat(hits.filter((h) => !inDue.has(h.path))); }
-            const fm = former.filter((f) => !isBlocked(f.path, log_, ign) && !white.includes(norm(f.name)) && !hits.some((h) => h.path === f.path));
-            if (fm.length) { hits = hits.concat(fm.map((f) => ({ path: f.path, url: f.url, name: f.name, ages: [], type: '', source: 'Gruppen', verify: true, formerMod: true }))); former = []; }
-            hits = noteJobs.concat(hits);
-            const limit = CONFIG.DRY_RUN ? Math.min(CONFIG.TEST_MAX_PROFILES, CONFIG.MAX_PER_RUN) : CONFIG.MAX_PER_RUN;
-            const queue = hits.slice(0, limit);
-            let complete = !res.partial && hits.length <= limit;
-            await primeVerify(queue);
-            for (let qi = 0; qi < queue.length && !bgScan.stop; qi++) {
-              const it = queue[qi];
-              bgUi(null, `Profil ${qi + 1}/${queue.length}: ${it.name} …`, f0 + fN * (0.4 + 0.6 * qi / Math.max(1, queue.length)), stats());
-              let r;
-              try { r = await blockItem(it, 'Gruppen', st); }
-              catch (err) { r = { result: 'failed', msg: err.message }; if (err.fatal) { bgScan.stop = true; bgScan.stopMsg = bgScan.stopMsg || err.message; } }
-              if (r.result === 'ignored') st.ignored++; else if (r.result === 'note') st.notes++; else if (r.result === 'skipped') st.skipped++;
-              else if (r.result === 'limit') complete = false;
-              else { st.failed++; complete = false; }
-              if (qi < queue.length - 1) await sleep(rand(CONFIG.DELAY_MIN_MS, CONFIG.DELAY_MAX_MS));
-            }
-            if (bgScan.stop) break;
-            if (complete && !CONFIG.DRY_RUN) markGroupDone(g);
-            bgUi(null, `${g.name}: fertig`, f0 + fN, stats());
-            if (gi < groups.length - 1) await sleep(rand(CONFIG.GROUP_DELAY_MIN_MS, CONFIG.GROUP_DELAY_MAX_MS));
-          }
+              if (info.modsFound) former = former.concat(dropFormerModerators({ key: cur.key, name: cur.name }, cur.mods).filter((f) => f.path));
+              removeWhitelistedFromWatch();
+              if (bgScan.stop) return { komplett: false };
+              let res;
+              try {
+                res = await readGroupMembers(cur, { stop: () => bgScan.stop, say: (m) => console.log('[Alter-Filter][Gruppen]', m),
+                  prog: (m, f) => bgUi(null, m, f0 + fN * 0.4 * (f || 0), null), beat: () => {} });
+              } catch (e) { if (e.fatal) throw e; res = { error: e.message }; }
+              if (res.error) { if (!bgScan.stop) st.failed++; return { komplett: false }; }
+              const members = res.members;
+              recordAccounts(members);
+              noteSighting(members, 'Gruppen', null);
+              updateWatch(members, getLog(), getIgnored(), 'Gruppen');
+              const white = whiteList(), log_ = getLog(), ign = getIgnored();
+              st.checked += members.length;
+              const gctx = { white, blocked: blockedIdMap() };
+              let hits = members.map((m) => classifyCard(m, gctx, 'Gruppen')).filter((r) => r.kind !== 'skip').map((r) => r.item);
+              st.skipped += members.length - hits.length;
+              const due = dueFromWatch();
+              if (due.length) { const inDue = new Set(due.map((d) => d.path)); hits = due.concat(hits.filter((h) => !inDue.has(h.path))); }
+              const fm = former.filter((f) => !isBlocked(f.path, log_, ign) && !white.includes(norm(f.name)) && !hits.some((h) => h.path === f.path));
+              if (fm.length) { hits = hits.concat(fm.map((f) => ({ path: f.path, url: f.url, name: f.name, ages: [], type: '', source: 'Gruppen', verify: true, formerMod: true }))); former = []; }
+              hits = noteJobs.concat(hits);
+              const limit = CONFIG.DRY_RUN ? Math.min(CONFIG.TEST_MAX_PROFILES, CONFIG.MAX_PER_RUN) : CONFIG.MAX_PER_RUN;
+              const queue = hits.slice(0, limit);
+              let complete = !res.partial && hits.length <= limit;
+              await primeVerify(queue);
+              for (let qi = 0; qi < queue.length && !bgScan.stop; qi++) {
+                const it = queue[qi];
+                bgUi(null, `Profil ${qi + 1}/${queue.length}: ${it.name} …`, f0 + fN * (0.4 + 0.6 * qi / Math.max(1, queue.length)), stats());
+                let r;
+                try { r = await blockItem(it, 'Gruppen', st); }
+                catch (err) { r = { result: 'failed', msg: err.message }; if (err.fatal) { bgScan.stop = true; bgScan.stopMsg = bgScan.stopMsg || err.message; } }
+                if (r.result === 'ignored') st.ignored++; else if (r.result === 'note') st.notes++; else if (r.result === 'skipped') st.skipped++;
+                else if (r.result === 'limit') complete = false;
+                else { st.failed++; complete = false; }
+                if (qi < queue.length - 1) await sleep(rand(CONFIG.DELAY_MIN_MS, CONFIG.DELAY_MAX_MS));
+              }
+              if (bgScan.stop) return { komplett: false };
+              bgUi(null, `${g.name}: fertig`, f0 + fN, stats());
+              return { komplett: complete };
+            },
+          });
         } catch (err) { st.error = err.message || String(err); }
         return st;
       }
@@ -21538,20 +21574,25 @@ const __scGM = (() => {
       const res = newRes();
       const groups = await loadGroups();
       const s = S();
-      const list = groups.attended.filter((g) => s.groupScan[g.cms] !== false);
-      let gi = 0;
-      for (const g of list) {
-        if (ctx.stop()) break;
-        gi++;
-        ctx.phase && ctx.phase(`Gruppe ${gi}/${list.length}: ${g.name}`);
-        ctx.outer && ctx.outer(gi - 1, list.length);
-        await groupMembers(g.cms, ctx, async (users, page, meta) => {
-          for (const u of users) await seen(u, 'Gruppen', { images: false });
-          addRes(res, await judge(users, 'Gruppen'));
-          ctx.step(page * 30, Math.max(1, meta.total - meta.invisible), `${g.name}: Seite ${page}`);
-        });
-      }
-      ctx.outer && ctx.outer(list.length, list.length);
+      // 0.18 (Framework 34): Schleife im Kern (SC.Gruppen.lauf) – jetzt wie JOYclub zuerst die am längsten nicht
+      //  vollständig geprüften Gruppen (vorher immer in Listenreihenfolge; ein abgebrochener Lauf fing wieder vorn an)
+      let n = 0;
+      await SC.Gruppen.lauf({
+        gruppen: groups.attended.map((g) => ({ ...g, key: String(g.cms) })), an: (g) => s.groupScan[g.cms] !== false,
+        erledigt: { lesen: () => G.get('grp_done', {}) || {}, merken: (g) => G.set('grp_done', { ...(G.get('grp_done', {}) || {}), [g.key]: { name: g.name, ts: now() } }) },
+        nichtMerken: dry(),
+        stop: () => ctx.stop(),
+        phase: (text, i, gesamt) => { n = gesamt; if (text) ctx.phase && ctx.phase(text); ctx.outer && ctx.outer(i, gesamt); },
+        bearbeiten: async (g) => {
+          await groupMembers(g.cms, ctx, async (users, page, meta) => {
+            for (const u of users) await seen(u, 'Gruppen', { images: false });
+            addRes(res, await judge(users, 'Gruppen'));
+            ctx.step(page * 30, Math.max(1, meta.total - meta.invisible), `${g.name}: Seite ${page}`);
+          });
+          return { komplett: !ctx.stop() };
+        },
+      });
+      ctx.outer && ctx.outer(n, n);
       return res;
     }
     async function scanGroups(ctx) { const r = await scanGroupsWhite(ctx); return addRes(r, await scanGroupsBlack(ctx)); }
