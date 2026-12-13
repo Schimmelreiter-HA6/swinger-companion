@@ -297,3 +297,22 @@ test('0.15.2: Hintergrundlauf übernimmt die Zusammenfassung der Plattform in �
   assert.equal(r.l.zusammen, 'Fertig: 5 gesehen, 1 Treffer · 1 min.');
   assert.match(r.text, /^Letzter Lauf \(.*\): Fertig: 5 gesehen, 1 Treffer · 1 min\. · 0 neu blockiert/);
 });
+
+// 0.18 (Framework): die Scan-Sperre über mehrere Tabs kommt aus dem Kern (SC.Sperre) – ein lebender fremder Tab sperrt,
+// ein verwaister (über 90 s ohne Puls) nicht; nach dem Lauf ist die Sperre frei
+test('0.18: Scan-Sperre über Tabs aus SC.Sperre', async () => {
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC, Sc = SC.Scans;
+    let laeufe = 0;
+    Sc.plattform('eronity', { aktiv: () => true, ich: () => null, bedarf: () => ['Blockieren'], async lauf() { laeufe++; } });
+    SC.gs('sc_scans_lock:eronity', { tab: 'fremder-tab', ts: SC.now(), info: 'Scan' });
+    const gesperrt = await Sc.starten('eronity');
+    SC.gs('sc_scans_lock:eronity', { tab: 'fremder-tab', ts: SC.now() - 120000, info: 'Scan' });
+    const verwaist = await Sc.starten('eronity');
+    return { gesperrt: gesperrt && gesperrt.fehler, verwaist: !!verwaist && !verwaist.fehler, laeufe, danach: SC.gm('sc_scans_lock:eronity', null) };
+  });
+  assert.equal(r.gesperrt, 'Ein anderer Tab scannt gerade');
+  assert.ok(r.verwaist, 'verwaiste Sperre hält nicht auf');
+  assert.equal(r.laeufe, 1);
+  assert.equal(r.danach, null, 'nach dem Lauf freigegeben');
+});

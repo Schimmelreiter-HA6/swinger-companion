@@ -124,3 +124,6 @@ nächsten; Ende = ab „Kern: Debug-Version“.
     ohne Gegenprobe (zwei Tabs konnten gleichzeitig laden). Dazu EroNitys Abgleich der Ignorierliste (ern_ign_lock).
     JOYclubs Hauptsperre (jaf_lock) bleibt vorerst: viele Stellen lesen und schreiben ihr Format direkt (owner/what/url),
     u. a. das Lebenszeichen der Warteliste – Umstellung nur mit Gerätetest.
+19. Scan-Sperre der Hintergrundscans (sc_scans_lock) auf SC.Sperre: je Plattform ein Schlüssel `sc_scans_lock:<pf>`,
+    90 s Gültigkeit, Lebenszeichen und Freigabe beim Verlassen der Seite aus dem Kern (vorher eigene Puls-Liste alle 20 s,
+    ohne Gegenprobe beim Nehmen). Test: lebender fremder Tab sperrt, verwaister nicht, nach dem Lauf frei.

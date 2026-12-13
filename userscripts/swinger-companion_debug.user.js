@@ -3800,15 +3800,11 @@ const __scGM = (() => {
     // ---------- Ablauf ----------
     const A = {};
     let laeuft = '';
-    function lockFrei(pf) {
-      const l = (SC.gm(K_LOCK, {}) || {})[pf];
-      return !l || l.tab === SC.TAB_ID || SC.now() - (l.puls || 0) > 90000;
-    }
-    function lock(pf, an) {
-      const l = SC.gm(K_LOCK, {}) || {};
-      if (an) l[pf] = { tab: SC.TAB_ID, puls: SC.now() }; else if (l[pf] && l[pf].tab === SC.TAB_ID) delete l[pf];
-      SC.gs(K_LOCK, l);
-    }
+    // 0.18 (Framework): Sperre über mehrere Tabs aus dem Kern (SC.Sperre: Puls alle 5 s, frei nach pagehide oder 90 s
+    //  ohne Lebenszeichen) statt der eigenen Puls-Liste; je Plattform ein Schlüssel
+    const sperren = {};
+    const tabSperre = (pf) => sperren[pf] || (sperren[pf] = SC.Sperre(K_LOCK + ':' + pf, { ttl: 90000 }));
+    const lockFrei = (pf) => !tabSperre(pf).fremd();
     const erlaubt = () => !(SC.host && SC.host.hintergrundScans === false);
     async function pruefen(pf) {
       const a = A[pf];
@@ -3839,8 +3835,7 @@ const __scGM = (() => {
     async function laufen(pf, ich, bedarf, weiter = null) {
       const a = A[pf];
       laeuft = pf;
-      lock(pf, true);
-      const puls = setInterval(() => lock(pf, true), 20000);
+      if (!(await tabSperre(pf).nehmen('Scan ' + name(pf)))) { laeuft = ''; return null; }   // ein anderer Tab war schneller
       const beginn = weiter ? weiter.beginn : SC.now();
       const fertig = new Set((weiter && weiter.fertig) || []);
       const snap = (weiter && weiter.snap) || schnappschuss(pf);
@@ -3866,7 +3861,6 @@ const __scGM = (() => {
       try { await a.lauf(ctx); }
       catch (e) { fehler = e; console.warn(`[Swinger Companion] ${name(pf)}-Scan im Hintergrund`, e); }
       finally {
-        clearInterval(puls);
         stat = statistik(pf, beginn, snap, { abgebrochen: !!fehler || stopp });
         // 0.15.2: Zusammenfassung der Plattform (z. B. „Fertig: … gesehen, … Treffer“) auch beim Hintergrundlauf – er
         //  wartet auch auf einen Scan von Hand und schrieb danach seinen Stand ohne sie über den des Scans von Hand
@@ -3874,7 +3868,7 @@ const __scGM = (() => {
         merken(pf, ich, Object.assign({ beginn, ende: SC.now(), von: exemplar(), stat }, z ? { zusammen: z } : {}));
         melden(pf, stat, true);
         laufStand(pf, null);
-        lock(pf, false);
+        tabSperre(pf).freigeben();
         laeuft = '';
       }
       return stat;
@@ -3888,7 +3882,7 @@ const __scGM = (() => {
       const ich = a.ich ? a.ich() : (SC.FL.ichFuer(pf) || null);
       let bedarf = [];
       try { bedarf = (a.bedarf && a.bedarf()) || []; } catch (e) { bedarf = []; }
-      return laufen(pf, ich, bedarf);
+      return (await laufen(pf, ich, bedarf)) || { fehler: 'Ein anderer Tab scannt gerade' };
     }
     let uhr = null;
     function plattform(pf, adapter) {
