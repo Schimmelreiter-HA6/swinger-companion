@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test31
+// @version      0.18.0-test32
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -20023,13 +20023,21 @@ const __scGM = (() => {
     // ---------- eigene Abfragen ----------
     class ApiError extends Error { constructor(msg, code, status) { super(msg); this.code = code; this.status = status; } }
     let apiCount = 0;
+    const API_GET_TIMEOUT_MS = 45000;
     async function api(path, { method = 'GET', query = null, body = null } = {}) {
       const qs = query ? '?' + new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, String(v)])).toString() : '';
       const url = location.origin + '/v2-api/' + path + qs;
       const attempt = async () => {
         const headers = { Accept: 'application/json, text/plain, */*', ...(mirror || {}) };
         if (body != null) headers['Content-Type'] = 'application/json';
-        const res = await origFetch(url, { method, credentials: 'include', headers, body: body != null ? JSON.stringify(body) : undefined });
+        // 0.18 (test30, Note9): eine Leseanfrage, die nie zurückkommt, ließ den Blockierlisten-Abgleich nach 117.000 Einträgen
+        //  über 16 Minuten hängen – Lesen bricht nach 45 s ab und wird einmal wiederholt (Schreiben nicht: Ausgang wäre unklar)
+        const ctl = method === 'GET' && typeof AbortController === 'function' ? new AbortController() : null;
+        const tm = ctl ? setTimeout(() => ctl.abort(), API_GET_TIMEOUT_MS) : 0;
+        let res;
+        try { res = await origFetch(url, { method, credentials: 'include', headers, body: body != null ? JSON.stringify(body) : undefined, signal: ctl ? ctl.signal : undefined }); }
+        catch (e) { if (ctl && ctl.signal.aborted) throw new ApiError(`Zeitüberschreitung (${Math.round(API_GET_TIMEOUT_MS / 1000)} s)`, -2, 0); throw e; }
+        finally { clearTimeout(tm); }
         apiCount++;
         let j = null;
         try { j = await res.json(); } catch { throw new ApiError(`Antwort ist kein JSON (HTTP ${res.status})`, -1, res.status); }
@@ -20039,6 +20047,7 @@ const __scGM = (() => {
       };
       try { return await attempt(); }
       catch (e) {
+        if (e.code === -2) return attempt();   // Zeitüberschreitung beim Lesen: einmal wiederholen
         // Noch keine Kopfzeilen der Seite gesehen? Kurz warten und einmal wiederholen
         if (!mirror && (e.status === 401 || e.status === 403 || e.code === -1)) {
           await waitFor(() => mirror, 8000);
@@ -30723,12 +30732,12 @@ const __scGM = (() => {
           const ini = initials() || {};
           const st2 = gm(K.scan, null);
           if (!st2) return;
-          if (!st2.ctx.firstFriend) { const f = (ini.friendsUsersCollection || []).find((u) => u && !u.retired); if (f) st2.ctx.firstFriend = f.name; }
+          if (!st2.ctx.firstFriend) { const f = (xhSeitenListe(ini, 'friends').list || []).find((u) => u && !u.retired); if (f) st2.ctx.firstFriend = f.name; }
           if (!st2.ctx.video) { const v = ((ini.videoListComponent || {}).videoThumbProps || [])[0] || (ini.userRecentVideosCollection || [])[0]; if (v && v.pageURL) st2.ctx.video = v.pageURL; }
           // weitere Seiten der Blockierten
-          if (/^\/my\/blocked-users/.test(location.pathname) && ini.blockedUsersPaging && !st2.ctx.blockedPages) {
+          if (/^\/my\/blocked-users/.test(location.pathname) && xhSeitenListe(ini, 'blocked').list && !st2.ctx.blockedPages) {
             st2.ctx.blockedPages = true;
-            const max = Math.min(Number(ini.blockedUsersPaging.maxPage) || 1, 10);
+            const max = Math.min(xhSeitenListe(ini, 'blocked').max, 10);
             const extra = [];
             for (let p = 2; p <= max; p++) extra.push('/my/blocked-users/' + p);
             st2.steps.splice(st2.i + 1, 0, ...extra);
@@ -31270,8 +31279,8 @@ const __scGM = (() => {
         ids.forEach((i) => cur.add(i));
         lists[k] = [...cur]; ch = true;
       };
-      if (/^\/my\/friends/.test(location.pathname)) take('friends', ini.friendsUsersCollection, ini.friendsUsersPaging);
-      if (/^\/my\/blocked-users/.test(location.pathname)) take('blocked', ini.blockedUsersCollection, ini.blockedUsersPaging);
+      if (/^\/my\/friends/.test(location.pathname)) { const x = xhSeitenListe(ini, 'friends'); if (x.list) take('friends', x.list, { maxPage: x.max }); }
+      if (/^\/my\/blocked-users/.test(location.pathname)) { const x = xhSeitenListe(ini, 'blocked'); if (x.list) take('blocked', x.list, { maxPage: x.max }); }
       // 0.5.0: Abos (Subscriptions) als Ausnahme – Nutzer-Einträge aus den Seitendaten
       if (/^\/my\/subscriptions/.test(location.pathname)) {
         const us = [];
@@ -32524,19 +32533,18 @@ const __scGM = (() => {
     // ganze Blockierliste lesen (/my/blocked-users, alle Seiten) → lists.blocked, Angaben je Person
     // 0.16: schnell = die Liste ist nach der Sperrzeit sortiert (neueste zuerst): nur lesen, bis eine Seite nichts Neues
     // enthält; dann gilt der Rest als unverändert. Einmal am Tag (und von Hand) liest der Abgleich alles.
-    // 0.18 (test30): Blockierliste aus den Seitendaten – Desktop: blockedUsersCollection/-Paging; die mobile Seite kann andere
-    //  Schlüssel haben, deshalb auch passende Listen/Seitenangaben suchen. keys: Schlüssel der obersten Ebene (für den Prüflauf).
-    function blockedOf(ini) {
+    // 0.18 (test30/31): Nutzerlisten aus den Seitendaten einer Listenseite (/my/blocked-users, /my/friends, …).
+    //  Desktop: <art>UsersCollection + <art>UsersPaging; mobil (test31, Wildschwein_AC): list + pagination.
+    //  Ergebnis { list (null = nicht gefunden, nie als „leer“ werten), max, keys (oberste Schlüssel, für den Prüflauf) }
+    function xhSeitenListe(ini, art) {
       if (!ini) return { list: null, max: 1, keys: [] };
       const keys = Object.keys(ini);
-      let list = Array.isArray(ini.blockedUsersCollection) ? ini.blockedUsersCollection : null;
-      if (!list) for (const k of keys) if (/block/i.test(k) && Array.isArray(ini[k])) { list = ini[k]; break; }
-      if (!list) for (const k of keys) { const v = ini[k]; if (/block/i.test(k) && v && typeof v === 'object') { const a = Object.values(v).find((x) => Array.isArray(x)); if (a) { list = a; break; } } }
-      let pg = ini.blockedUsersPaging;
-      if (!pg) { const k = keys.find((x) => /block/i.test(x) && /pag/i.test(x)); pg = k ? ini[k] : null; }
-      if (!pg) for (const k of keys) { const v = ini[k]; if (/block/i.test(k) && v && typeof v === 'object' && v.paging) { pg = v.paging; break; } }
-      return { list, max: Number((pg || {}).maxPage || (pg || {}).pages || (pg || {}).totalPages) || 1, keys };
+      let list = Array.isArray(ini[art + 'UsersCollection']) ? ini[art + 'UsersCollection'] : null, pg = ini[art + 'UsersPaging'];
+      if (!list && Array.isArray(ini.list)) { list = ini.list; pg = ini.pagination; }
+      const max = Number((pg || {}).maxPage || (pg || {}).maxPages) || 1;
+      return { list, max, keys };
     }
+    const blockedOf = (ini) => xhSeitenListe(ini, 'blocked');
     async function blockSync(quiet = false, { schnell = false } = {}) {
       if (schnell && now() - (gm('xh_blocksync_voll_at', 0) || 0) > 864e5) schnell = false;
       const bekannt = new Set((gm(K.lists, {}) || {}).blocked || []);
@@ -32692,8 +32700,9 @@ const __scGM = (() => {
             for (let pg = 1; pg <= 20; pg++) {
               let ini = null;
               try { ini = initialsOf(await getHtml(location.origin + '/my/friend-requests' + (pg > 1 ? '/' + pg : ''))); } catch (e) { ini = null; }
-              for (const u of (ini && ini.requestsUsersCollection) || []) got.push(u);
-              const max = Number(((ini && ini.requestsUsersPaging) || {}).maxPage) || 1;
+              const rq = xhSeitenListe(ini, 'requests');
+              for (const u of rq.list || []) got.push(u);
+              const max = rq.max;
               if (!ini || pg >= max) break;
               await sleep(1200 + Math.random() * 1200);
             }
@@ -33320,7 +33329,7 @@ const __scGM = (() => {
       oscanSchritte(st);
       return st;
     }
-    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ oscanUrl, oscanWeiter }); } catch (e) { /* nur Tests */ }
+    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ oscanUrl, oscanWeiter, xhSeitenListe }); } catch (e) { /* nur Tests */ }
     function oscanUrl(st) {
       if (st.url) return st.url;
       const x = oscanSchritte(st);
@@ -34124,7 +34133,8 @@ const __scGM = (() => {
     ];
     const XH_DE_BESSER = [[/(\d) Tagen auf xHamster/g, '$1 Tage auf xHamster'], [/Kommentare übrig/g, 'Kommentare geschrieben'], [/(\d)\.(\d+[KM])\b/g, '$1,$2']];
     // 0.18 (test17 X1–X3): feste Texte vor dem Lexikon – dessen Übersetzung passt hier nicht (zu lang oder falsch)
-    const XH_DE_VOR = new Map([['About video', 'Über das Video'], ['Favorite', 'Favorit'], ['Free Porn Videos', 'Kostenlose Pornovideos'],
+    const XH_DE_VOR = new Map([['Blocked users', 'Blockierte Nutzer'], ['Friend requests', 'Freundschaftsanfragen'], ['My subscriptions', 'Meine Abos'], ['My subscribers', 'Meine Abonnenten'],   // 0.18 (test31): mobile Listenseiten
+      ['About video', 'Über das Video'], ['Favorite', 'Favorit'], ['Free Porn Videos', 'Kostenlose Pornovideos'],
       // 0.18 (test19/20): Reste, die auf dem Gerät englisch blieben (Bedienung, keine Inhalte)
       ['English', 'English'],   // Sprachnamen bleiben in ihrer Sprache – sonst fehlt „English“ in der Sprachliste
       ['All conversations', 'Alle Gespräche'], ['Clear all messages', 'Alle Nachrichten löschen'], ['Remove conversation', 'Gespräch entfernen'],

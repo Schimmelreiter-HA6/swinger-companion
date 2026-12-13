@@ -39,3 +39,19 @@ test('Reihenfolge: Alter 99 → Grenze, je Alter alle Länder einzeln, dann näc
     'couple 98-98 /dating/de', 'couple 98-98 /dating/at', 'couple 98-98 /dating/ch',
   ]);
 });
+
+// 0.18 (test31): Nutzerlisten der Listenseiten – Desktop <art>UsersCollection/-Paging, mobil list/pagination; nicht gefunden ≠ leer
+test('xHamster: Seitenliste Desktop, mobil und nicht gefunden', async () => {
+  const r = await page.evaluate(() => {
+    const L = window.__xh.xhSeitenListe;
+    const d = L({ blockedUsersCollection: [{ id: 1 }], blockedUsersPaging: { maxPage: 3 } }, 'blocked');
+    const m = L({ list: [{ id: 2 }, { id: 3 }], pagination: { active: 1, maxPage: 2 } }, 'blocked');
+    const leer = L({ blockedUsersCollection: [], blockedUsersPaging: { maxPage: 1 } }, 'blocked');
+    const weg = L({ pk: 1, urls: {} }, 'blocked');
+    return { d: [d.list.length, d.max], m: [m.list.length, m.max], leer: [leer.list.length, leer.max], weg: [weg.list, weg.keys] };
+  });
+  assert.deepEqual(r.d, [1, 3]);
+  assert.deepEqual(r.m, [2, 2]);
+  assert.deepEqual(r.leer, [0, 1]);
+  assert.deepEqual(r.weg, [null, ['pk', 'urls']]);
+});
