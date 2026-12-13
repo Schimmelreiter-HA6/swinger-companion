@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test47
+// @version      0.18.0-test48
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -844,6 +844,9 @@ const __scGM = (() => {
       return p;
     }
     // Stufe des eigenen Ichs (1–3) und Bezeichnungen aus den Regeln
+    // 0.18 (Framework 36): Name der Quallen-Liste für alle Plattformen – Mehrzahl der höchsten Moppel-Stufe (Einstellung),
+    //  sonst „Quallen“ (vorher je Plattform eigen, mit „XXL“ oder „Quallen“ als Rückfall)
+    function quallenName(s) { try { const l = (((s || SC.Regeln.load()).moppel || {}).labels || [])[5]; return (l && String(l).trim()) || 'Quallen'; } catch (e) { return 'Quallen'; } }
     function moppelPille(stufe, s = SC.Regeln.load()) {
       if (!(stufe >= 1 && stufe <= 3)) return null;
       const lab = ((s.moppel && s.moppel.labels) || []);
@@ -1103,7 +1106,7 @@ const __scGM = (() => {
       if (sigEl) sigEl.__scTeile = [...sigEl.querySelectorAll('.sc-rahmen, .sc-pille, .sc-stapel, .sc-ring2')];
       return true;
     }
-    return Object.freeze({ MOPPEL, FICK, ROT, WEISS, PILLE, pille, moppelPille, fickPille, farben, farbenVon, rahmen, stapel, wissen, textFarbe, alterImText, ring, wortErsetzen, textAbstand, aufbau, alleWhitelist, alleWhitelistSetzen, zahlUndEinheit });
+    return Object.freeze({ quallenName, MOPPEL, FICK, ROT, WEISS, PILLE, pille, moppelPille, fickPille, farben, farbenVon, rahmen, stapel, wissen, textFarbe, alterImText, ring, wortErsetzen, textAbstand, aufbau, alleWhitelist, alleWhitelistSetzen, zahlUndEinheit });
   })();
 
   // =====================================================================
@@ -13580,7 +13583,7 @@ const __scGM = (() => {
           if (h1 && h1.dataset.scAlt != null) { h1.textContent = h1.dataset.scAlt; delete h1.dataset.scAlt; }
           return;
         }
-        const lb = (((SC.Regeln.load().moppel || {}).labels || [])[5] || 'Quallen') + '-Liste';
+        const lb = SC.Karte.quallenName() + '-Liste';   // 0.18: Kern
         if (document.title !== lb + ' – JOYclub') document.title = lb + ' – JOYclub';
         if (h1 && h1.textContent !== lb) { if (h1.dataset.scAlt == null) h1.dataset.scAlt = h1.textContent; h1.textContent = lb; }
         if (document.getElementById('sc-qu-kopf')) return;
@@ -15684,7 +15687,7 @@ const __scGM = (() => {
             if (scan) scan.before(li); else { const t = menu.querySelector('li.menu_title'); if (t) t.after(li); else menu.prepend(li); }
           }
           if (figCfg().on && !menu.querySelector('.jaf-menu-qu')) {
-            const lb = ((SC.Regeln.load().moppel || {}).labels || [])[5] || 'Quallen';
+            const lb = SC.Karte.quallenName();   // 0.18: Kern
             // 0.16: Moppel-Figur ohne Lupe (wie die Quallen-Liste auf Poppen und xHamster), Geschlecht der Gesuchten
             const quId = 'jaf-xxlm' + Math.random().toString(36).slice(2, 7);
             const quIcon = `<svg viewBox="0 0 64 64" width="20" height="20" fill="currentColor" aria-hidden="true">${SC.Gfx.XXL_ICON[ownIsMan() ? 'w' : 'm'].replace(/__ID__/g, quId)}</svg>`;
@@ -29078,7 +29081,7 @@ const __scGM = (() => {
     const XXL_ICON = SC.Gfx.XXL_ICON;
     let xxlIconN = 0;
     const xxlIconSvg = (g) => { const id = 'vaf-xxlm' + (xxlIconN++); return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="1em" height="1em" fill="currentColor" aria-hidden="true">${XXL_ICON[g === 'm' ? 'm' : 'w'].replace(/__ID__/g, id)}</svg>`; };
-    const xxlName = () => mopLabel(3, true) || 'XXL';
+    const xxlName = () => SC.Karte.quallenName(S());   // 0.18 (Framework 36): Kern
 
     // ---------- Hintergrund-Suche ----------
     // Je ausgewähltem Profiltyp von 18 bis unter die Grenze, ab der dieser Typ ignoriert würde, im eingestellten
@@ -32172,7 +32175,7 @@ const __scGM = (() => {
       const d = document.createElement('div');
       d.className = String(ps.className).replace(/\bxh-dropdown\b/, many ? 'xh-dropdown' : '').trim() + ' xhsc-mop-nav';
       d.dataset.sig = sig;
-      const label = (s.moppel.labels || [])[5] || 'XXL';
+      const label = SC.Karte.quallenName(s);   // 0.18: Kern
       const sub = many ? `<ul class="${esc(ul0 ? ul0.className : 'dropdown')}">${ccs.map((cc) => `<li><a class="${esc(li0 ? li0.className : '')}" href="${esc(mopUrl(cc))}"></a></li>`).join('')}</ul>` : '';
       d.innerHTML = `<a class="${esc(a0.className)}" href="${esc(mopUrl(ccs[0] || ''))}" tabindex="-1"><span class="${esc(ic0 ? ic0.className : 'xh-icon')}">${xxlIconSvg(mopSeek())}</span> <div class="${esc(tx0 ? tx0.className : '')}"></div>${many && arr0 ? arr0.outerHTML : ''}</a>${sub}`;
       d.querySelector('a > div').textContent = label;
@@ -32328,11 +32331,11 @@ const __scGM = (() => {
         ${setRow('Immer ausgenommen', 'Freunde, Abos (Subscriptions), Fickliste, Du selbst')}
         </div></section>
         <section><h3>Anzeige</h3><div class="xs-grid">
-        ${setRow('Moppel-Liebhaber', sw('xhsc-set-mop', !!s.moppel.on), s.moppel.on ? `Link „${esc((s.moppel.labels || [])[5] || 'XXL')}“ in der Kopfzeile` : '')}
+        ${setRow('Moppel-Liebhaber', sw('xhsc-set-mop', !!s.moppel.on), s.moppel.on ? `Link „${esc(SC.Karte.quallenName(s))}“ in der Kopfzeile` : '')}
         ${s.moppel.on ? setRow('', `<div class="xs-mop">${[0, 1, 2].map((i) => `<label class="xs-mop-bmi"><span>ab BMI</span><input class="xs-in" type="number" min="20" max="80" data-mopbmi="${i}" value="${esc((s.moppel.bmi || [])[i] ?? '')}"></label>`).join('')}${[0, 2, 4, 1, 3, 5].map((i) => `<input class="xs-in" data-moplab="${i}" value="${esc((s.moppel.labels || [])[i] || '')}" aria-label="Stufe ${(i >> 1) + 1}, ${i % 2 ? 'Mehrzahl' : 'Einzahl'}">`).join('')}</div>`) : ''}
-        ${s.moppel.on ? setRow(`Länder für „${(s.moppel.labels || [])[5] || 'XXL'}“`, `<input class="xs-in" data-k="mopcty" value="${esc(gm('xh_mop_cty', 'de'))}">`, 'Kürzel, durch Komma getrennt; mehrere = Aufklappmenü') : ''}
+        ${s.moppel.on ? setRow(`Länder für „${SC.Karte.quallenName(s)}“`, `<input class="xs-in" data-k="mopcty" value="${esc(gm('xh_mop_cty', 'de'))}">`, 'Kürzel, durch Komma getrennt; mehrere = Aufklappmenü') : ''}
         ${setRow(`${OWs()} in der Dating-Suche ausblenden`, sw('xhsc-set-hide', o.hide), 'aus = nur abdunkeln')}
-        ${s.moppel.on ? setRow(`${esc((s.moppel.labels || [])[5] || 'XXL')} zuerst`, sw('xhsc-set-mopsort', !!gm('xh_mop_sort', false)), 'Dating-Suche nach Körpertyp sortieren (bekannt aus Profilen und der Suche „Large“)') : ''}
+        ${s.moppel.on ? setRow(`${esc(SC.Karte.quallenName(s))} zuerst`, sw('xhsc-set-mopsort', !!gm('xh_mop_sort', false)), 'Dating-Suche nach Körpertyp sortieren (bekannt aus Profilen und der Suche „Large“)') : ''}
         </div></section>
         <section><h3>${OW()}-Scan</h3><div class="xs-grid">
         ${setRow('Länder', `<input class="xs-in" data-k="cty" value="${esc(gm('xh_oscan_cty', 'de,at,ch'))}">`, 'Kürzel, durch Komma getrennt; leer = alle')}
@@ -33870,7 +33873,7 @@ const __scGM = (() => {
     const ACTIONS = [
       { g: 'fl', icon: 'fick', label: () => 'Fickliste', fn: flOpen },
       // 0.8.15: „Quallen-Liste“ (Moppel-Suche) direkt hinter der Fickliste, nur für Moppel-Liebhaber
-      { g: 'fl', icon: 'xxl', label: () => `${(rules().moppel.labels || [])[5] || 'XXL'}-Liste`, fn: () => { location.href = mopUrl(mopCountries()[0] || ''); }, dd: () => !!rules().moppel.on, tm: false },
+      { g: 'fl', icon: 'xxl', label: () => `${SC.Karte.quallenName(rules())}-Liste`, fn: () => { location.href = mopUrl(mopCountries()[0] || ''); }, dd: () => !!rules().moppel.on, tm: false },
       // 0.8.15: Profil-Menü wie auf Poppen – ein Scan-Eintrag (Probelauf oder Blockieren wählt das Popup), Schutz mit Stift, Schalter
       { g: 'fl', icon: 'xhscan', label: () => SC.pfPlus('xhamster') + '-Scan', fn: scanWahl, dd: () => !running() && SC.hostErlaubt('massenScans') },
       { g: 'fl', icon: 'figurStift', label: () => SC.einstellungenLink('xhamster', SC.pfPlus('xhamster') + '-Einstellungen').label, ddLabel: () => SC.einstellungenLink('xhamster', SC.pfPlus('xhamster') + '-Einstellungen').label, fn: () => (SC.einstellungenLink('xhamster', '').oeffnen || setOpen)() },
@@ -37449,7 +37452,7 @@ const __scGM = (() => {
     const SEITE_OPA = 'settings.php#opa-schutz';
     const SEITE_FL = 'settings.php#fickliste';
     const SEITE_QU = 'search.php#quallen';
-    const quallenName = () => { try { return (R.load().moppel.labels || [])[5] || 'Quallen'; } catch (e) { return 'Quallen'; } };
+    const quallenName = () => SC.Karte.quallenName(R.load());   // 0.18 (Framework 36): Kern
     const moppelAn = () => { try { return !!(R.load().moppel || {}).on; } catch (e) { return false; } };
     const SEITEN_CSS = `
       #thebody .content_box > .navi_intern { display: flex !important; flex-wrap: nowrap !important; overflow-x: auto !important; scrollbar-width: none !important; }

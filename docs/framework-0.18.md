@@ -254,3 +254,9 @@ Grund. Das eigene Konto wird übergangen. Plattform-eigen bleiben: wie vermerkt 
 Gruppenliste und erneuter Prüfung ehemaliger Moderatoren; Poppen: `auto.lead` je Mitglied), Entsperren und Notiz.
 Kleine Angleichung: Poppen entfernt „nicht mehr in der Leitung“ jetzt je Gruppe sofort (vorher am Ende über alle Gruppen
 nach Zeitstempel – gleiches Ergebnis, ohne zweiten Durchgang über das ganze Gedächtnis).
+
+## Schritt 36: Name der Quallen-Liste im Kern (SC.Karte.quallenName)
+
+Menüeinträge, Überschriften und Einstellungen aller Plattformen nennen die Liste gleich: Mehrzahl der höchsten
+Moppel-Stufe aus den Einstellungen, sonst „Quallen“. Drift behoben: Poppen und xHamster fielen auf „XXL“ zurück,
+JOYclub und EroNity auf „Quallen“.

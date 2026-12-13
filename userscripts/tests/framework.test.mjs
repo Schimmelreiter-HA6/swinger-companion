@@ -826,3 +826,13 @@ test('Framework 35: SC.Gruppen.leitung – neu, weiter, entsperren, ehemalig, ei
   assert.deepEqual(r.vermerkt, ['2', '3']);
   assert.deepEqual(r.log, ['weil Besitzer von Gruppe Eins']);
 });
+
+// 0.18 (Framework 36): Name der Quallen-Liste im Kern
+test('Framework 36: SC.Karte.quallenName – Mehrzahl der höchsten Stufe, sonst „Quallen“', async () => {
+  const r = await page.evaluate(() => {
+    const K = window.__SC.Karte;
+    return [K.quallenName({ moppel: { labels: ['Mollig', 'Mollige', 'Mastschwein', 'Mastschweine', 'Qualle', 'Quallen'] } }),
+      K.quallenName({ moppel: { labels: ['a', 'b', 'c', 'd', 'XXL', ''] } }), K.quallenName({}), K.quallenName({ moppel: { labels: ['', '', '', '', '', '  Wale '] } })];
+  });
+  assert.deepEqual(r, ['Quallen', 'Quallen', 'Quallen', 'Wale']);
+});
