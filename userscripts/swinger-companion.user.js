@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test37
+// @version      0.18.0-test38
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -1057,7 +1057,10 @@ const __scGM = (() => {
       const alleWl = !!(d.rahmen && (d.rahmen.alleWl != null ? d.rahmen.alleWl : alleWhitelist()));
       if (sigEl) {
         const sig = [farb && farb.rahmen, farb && farb.alter, alleWl, w.moppel, w.fick, d.wort && d.wort.wort, d.alterText && d.alterText.titel, d.alterEl && d.alterEl.titel, ...(d.stapel || []).map((x) => (x.alter == null ? '' : x.alter) + '/' + (x.alterTitel || '') + '/' + (x.wort || ''))].join('|');
-        if (sigEl.__scSig === sig) return false;
+        // 0.18 (Profilbesucher blinkten): gleicher Stempel reicht nur, wenn unsere Teile noch da sind – zeichnet die Seite die
+        //  Karte im selben Element neu, fehlen sie, und es wird neu aufgebaut
+        const teile = sigEl.__scTeile;
+        if (sigEl.__scSig === sig && (!teile || teile.every((t) => t.isConnected && sigEl.contains(t)))) return false;
         sigEl.__scSig = sig;
       }
       const pillenAus = (inhalt, x) => (inhalt || []).map((k) => (k === 'moppel' ? moppelPille(w.moppel) : k === 'fick' ? fickPille(w.fick)
@@ -1095,6 +1098,7 @@ const __scGM = (() => {
           nn.el.after(g);
         }
       }
+      if (sigEl) sigEl.__scTeile = [...sigEl.querySelectorAll('.sc-rahmen, .sc-pille, .sc-stapel, .sc-ring2')];
       return true;
     }
     return Object.freeze({ MOPPEL, FICK, ROT, WEISS, PILLE, pille, moppelPille, fickPille, farben, farbenVon, rahmen, stapel, wissen, textFarbe, alterImText, ring, wortErsetzen, textAbstand, aufbau, alleWhitelist, alleWhitelistSetzen, zahlUndEinheit });
@@ -22223,6 +22227,20 @@ const __scGM = (() => {
 
     let markBusy = false, markAgain = false;
     let markZahl = 0;
+    // 0.18 (Nutzer 13.12., Profilbesucher blinkten): Poppen zeichnet Karten laufend neu (z. B. „vor x Minuten“). Bekannte Karten
+    //  werden deshalb sofort im MutationObserver wieder aufgebaut (vor dem nächsten Bild) statt erst nach dem Aufschub von markPage.
+    const dekoMerk = new Map();
+    function dekoSofort() {
+      if (!dekoMerk.size || /^\/inbox/.test(location.pathname)) return;
+      try {
+        for (const x of cardsOn(document)) {
+          const d = (x.uid && dekoMerk.get(String(x.uid))) || (x.nick && dekoMerk.get('n:' + norm(x.nick)));
+          if (!d || DELETED_NICK.test(x.nick)) continue;
+          if (!x.ages.length && d.m) { x.ages = d.m.ages || []; x.g = d.m.g || []; }
+          poppenKarte(x, d.info, d.m);   // Vergleichsstempel: unveränderte Karten bleiben unberührt
+        }
+      } catch (e) { warn('Karten sofort', e); }
+    }
     async function markPage() {
       if (markBusy) { markAgain = true; return; }
       markBusy = true;
@@ -22248,7 +22266,7 @@ const __scGM = (() => {
           else if (erfassen) spaeter.push(x);
           const info = markInfo(x, ps.src, m);
           if (x.inbox) { putMark(x.card, null); inboxDeko(x, info, m); }   // 0.17: Plan C
-          else { putMark(x.host, null); poppenKarte(x, info, m); }   // 0.16: gemeinsamer Aufbau
+          else { putMark(x.host, null); poppenKarte(x, info, m); const dm = { info, m }; if (x.uid) dekoMerk.set(String(x.uid), dm); if (x.nick) dekoMerk.set('n:' + norm(x.nick), dm); }   // 0.16: gemeinsamer Aufbau
           const c = info && info.c;
           weg.push({ el: x.card, gk: c && c.gk, weg: !!(c && c.gk && s.on !== false && s.groups[c.gk].visual && c.stage === 3 && !c.white && !c.unclear && !(x.uid && fl.has(String(x.uid)))) });
           if (auto && info && info.c.ignore && !(m && m.blk && !m.unblk) && !autoDone.has(x.nick)) {
@@ -22603,8 +22621,8 @@ const __scGM = (() => {
       // 0.17 (test6): höchstens 800 ms aufschieben – Poppen ändert die Seite beim Laden ständig, sonst wartete der Aufbau Sekunden
       let seit = 0;
       const run = () => { clearTimeout(t); const jetzt = Date.now(); if (!seit) seit = jetzt; t = setTimeout(() => { seit = 0; markPage(); decorateNotifications(); if (location.pathname.startsWith('/inbox')) { fixDeletedChatHeader(); chatSpalte().catch((e) => warn('Chat-Spalte', e)); } popFeed().catch((e) => warn('Beiträge', e)); }, jetzt - seit >= 800 ? 0 : 250); };
-      new MutationObserver(run).observe(document.body, { childList: true, subtree: true });
-      Bus.on('settings', run);
+      new MutationObserver((recs) => { if (recs.some((r) => r.removedNodes.length)) dekoSofort(); run(); }).observe(document.body, { childList: true, subtree: true });   // nur wenn etwas verschwand (Neuzeichnen)
+      Bus.on('settings', () => { dekoMerk.clear(); run(); });
       run();
     }
 

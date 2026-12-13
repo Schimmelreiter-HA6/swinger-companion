@@ -490,3 +490,24 @@ test('Poppen: Synchronisieren vermerkt von Hand Blockierte, ohne sie als Skript-
   assert.equal(r.h.opa, false); assert.equal(r.h.note, 'privat');
   await ctx.close();
 });
+
+// 0.18 (Nutzer 13.12.): Profilbesucher blinkten – Poppen zeichnet Karten neu; bekannte Karten werden sofort wieder aufgebaut
+test('Poppen: neu gezeichnete Karte ist vor dem nächsten Bild wieder markiert', async () => {
+  const api = poppenApi({ 'user/session/info': () => sessionInfo('free') });
+  const karte = '<div class="ant-card" style="border-radius:8px"><img src="data:," style="width:150px;height:150px"><a href="/p/opa_x" title="Opa_X">Opa_X</a><div><span>Mann · 70 Jahre · 5km</span></div></div>';
+  const html = `<html><head></head><body><header><a href="/inbox">Post</a></header><main><div class="ant-list"><div class="ant-list-item" id="k1">${karte}</div></div></main></body></html>`;
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/connection/visitors', html, gm: POP_GM, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop && window.__pop.Owner.state === 'ok'));
+  await page.evaluate(async () => { await window.__pop.Members.update('888', (x) => { x.uid = '888'; x.nick = 'Opa_X'; x.ages = [70]; x.g = ['m']; }); document.body.appendChild(document.createElement('i')); });
+  assert.ok(await waitFor(page, () => !!document.querySelector('#k1 .sc-rahmen')), 'zuerst markiert');
+  const r = await page.evaluate(async (k) => {
+    const li = document.getElementById('k1');
+    li.innerHTML = k;                                   // wie ein Neuzeichnen der Seite
+    const sofort = !!li.querySelector('.sc-rahmen');
+    await Promise.resolve(); await Promise.resolve();  // MutationObserver läuft als Mikroaufgabe – vor dem nächsten Bild
+    return { sofort, danach: !!li.querySelector('.sc-rahmen') };
+  }, karte);
+  assert.equal(r.sofort, false);
+  assert.equal(r.danach, true, 'ohne Aufschub wieder markiert');
+  await ctx.close();
+});
