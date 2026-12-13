@@ -144,3 +144,25 @@ test('Poppen: Fickliste öffnet auch nach Navigation ohne Neuladen (Hash #sc-fic
   assert.ok(await waitFor(page, () => !!document.getElementById('sc-fl-liste'), 5000), 'Liste geht auf');
   await ctx.close();
 });
+
+// 0.18 (test43): JOYclub baute sein Hauptmenü alle 1,5 s neu – unser Takt schrieb jedes Mal etwas in die Kopfleiste.
+//  Nach dem Aufbau darf das Skript in Kopfleiste und Menü nichts mehr ändern.
+test('JOYclub: Kopfleiste und Hauptmenü bleiben nach dem Aufbau ruhig', async () => {
+  const joyApi = (path, req) => {
+    if (path === '/webauth/access_token') return { json: { status_code: 200, content: { access_token: 'tok' } } };
+    if (req.url.startsWith('https://apiv2.joyclub.com/graph/')) return { json: { data: {} } };
+    return null;
+  };
+  const html = `<html><head><meta charset="utf-8"></head><body data-session-user-id="9000"><header><ul class="top_area_links"><li id="cl-toggler"><a href="#">Kontakte</a></li></ul>
+    <ul class="main_navigation_settings_menu"><li class="menu_title">Einstellungen</li><li><a href="/edit">Profil verwalten</a></li><li><a href="/edit/invisible">Unsichtbar</a></li><li><a href="/hilfe">Hilfe</a></li></ul></header><main></main></body></html>`;
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/my_joy/visitors/', html, api: joyApi, init: 'window.__scJoyTest = (x) => { window.__joy = x; };' });
+  assert.ok(await waitFor(page, () => !!document.getElementById('jaf-top-opa') && !!document.querySelector('.jaf-menu-fl')), 'Einträge da');
+  await wait(3500);
+  const r = await page.evaluate(async () => {
+    const log = []; const mo = new MutationObserver((recs) => { for (const x of recs) log.push(x.type + ' ' + (x.target.id || x.target.className || x.target.nodeName) + (x.attributeName ? ' @' + x.attributeName : '')); });
+    for (const el of document.querySelectorAll('header')) mo.observe(el, { childList: true, subtree: true, attributes: true, characterData: true });
+    await new Promise((x) => setTimeout(x, 4000)); mo.disconnect(); return log;
+  });
+  assert.deepEqual(r, [], 'keine Änderungen');
+  await ctx.close();
+});

@@ -15674,7 +15674,9 @@ const __scGM = (() => {
         const el = li.querySelector('.item_text');
         if (el.textContent !== t) el.textContent = t;
         const an = SC.Regeln.load().on !== false;
-        li.style.opacity = an ? '' : '.5';
+        // 0.18 (test43): nur Änderungen schreiben – jede Änderung in der Kopfleiste ließ JOYclub sein Hauptmenü neu aufbauen
+        //  (alle 1,5 s, samt unserer Einträge)
+        { const op = an ? '' : '0.5'; if (li.style.opacity !== op) li.style.opacity = op; }
         const tip = opaT(`Opa-Schutz ${an ? 'aktiv' : 'aus'} – Klick schaltet ${an ? 'aus' : 'ein'}`);
         if (li.title !== tip) li.title = tip;
       }
