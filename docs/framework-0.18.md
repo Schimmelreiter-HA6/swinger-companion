@@ -245,3 +245,12 @@ Pause zwischen Gruppen, Abbruch und schwere Fehler wie bisher. Was je Gruppe ges
 Moderatoren, Prüfen und Ignorieren; Poppen: Mitglieder blättern und einstufen), bleibt im Adapter.
 Drift behoben: Poppen prüfte immer in Listenreihenfolge (ein abgebrochener Lauf begann wieder vorn) und brach bei einem
 Fehler in einer Gruppe den ganzen Scan ab; jetzt wie JOYclub zuerst die ältesten, und eine fehlerhafte Gruppe wird übersprungen.
+
+## Schritt 35: Leitung einer Gruppe im Kern (SC.Gruppen.leitung)
+
+Ein Abgleich für JOYclub (Moderatoren) und Poppen (Besitzer und Moderatoren): wer die Gruppe leitet, steht auf der
+automatischen Whitelist und wird entsperrt, wenn das Skript ihn gesperrt hatte; wer sie nicht mehr leitet, verliert diesen
+Grund. Das eigene Konto wird übergangen. Plattform-eigen bleiben: wie vermerkt wird (JOYclub: dynamische Whitelist mit
+Gruppenliste und erneuter Prüfung ehemaliger Moderatoren; Poppen: `auto.lead` je Mitglied), Entsperren und Notiz.
+Kleine Angleichung: Poppen entfernt „nicht mehr in der Leitung“ jetzt je Gruppe sofort (vorher am Ende über alle Gruppen
+nach Zeitstempel – gleiches Ergebnis, ohne zweiten Durchgang über das ganze Gedächtnis).

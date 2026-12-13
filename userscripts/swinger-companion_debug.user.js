@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test46
+// @version      0.18.0-test47
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4506,6 +4506,31 @@ const __scGM = (() => {
       }
       if (o.phase) o.phase('', liste.length, liste.length);
       return st;
+    },
+    // 0.18 Framework 35: Leitung (Besitzer/Moderatoren) einer Gruppe abgleichen – JOYclub und Poppen führten das je eigen.
+    //  Wer die Gruppe leitet, steht auf der automatischen Whitelist (und wird entsperrt, wenn das Skript ihn gesperrt hatte);
+    //  wer sie nicht mehr leitet, verliert diesen Grund. o: { gruppe, aktuelle: [{ id, name, rolle }], bekannt: [id] (bisher
+    //  als Leitung dieser Gruppe vermerkt), ich (eigene ID, wird übergangen), setzen: async (p) => boolean (neu?),
+    //  entfernen: async (id) => { …ehemalig } | null, gesperrt: (p) => bool, entsperren: async (p, grund) => bool, testlauf }
+    //  Ergebnis: { neu, weiter, ehemalig: [Rückgaben von entfernen], entsperrt }
+    async leitung(o) {
+      const r = { neu: 0, weiter: 0, ehemalig: [], entsperrt: 0 };
+      const jetzt = new Set();
+      for (const p of o.aktuelle || []) {
+        if (!p || p.id == null || (o.ich != null && String(p.id) === String(o.ich))) continue;
+        jetzt.add(String(p.id));
+        if (await o.setzen(p)) r.neu++; else r.weiter++;
+        if (o.gesperrt && o.gesperrt(p) && o.entsperren) {
+          const rolle = p.rolle === 'owner' || p.rolle === 'Besitzer' ? 'Besitzer' : 'Moderator';
+          if (await o.entsperren(p, `weil ${rolle} von ${(o.gruppe && o.gruppe.name) || 'der Gruppe'}`)) r.entsperrt++;
+        }
+      }
+      for (const id of o.bekannt || []) {
+        if (jetzt.has(String(id))) continue;
+        const e = o.entfernen ? await o.entfernen(String(id)) : null;
+        if (e) r.ehemalig.push(e);
+      }
+      return r;
     },
   };
 
@@ -14906,22 +14931,42 @@ const __scGM = (() => {
               try { info = parseGroupStart(await fetchDoc(g.url), g); } catch (e) { if (e.fatal) throw e; st.failed++; return { komplett: false }; }
               const cur = Object.assign({}, g, info);
               st.groups++; st.mods += cur.mods.length;
-              // Moderatoren dauerhaft auf die Whitelist, gesperrte entsperren (+ Notiz)
+              // Moderatoren dauerhaft auf die Whitelist, gesperrte entsperren (+ Notiz) – 0.18 (Framework 35): Abgleich im Kern
               const noteJobs = [];
-              for (const m of cur.mods) {
-                addModerator(m, { key: cur.key, name: cur.name });
-                if (blockedIdMap().get(String(m.id || idOf(m.path)))) {
-                  if (CONFIG.DRY_RUN) continue;
+              const gref = { key: cur.key, name: cur.name };
+              const lr = await SC.Gruppen.leitung({
+                gruppe: gref,
+                aktuelle: cur.mods.map((m) => ({ id: norm(m.name), name: m.name, m })),
+                // nur wenn die Moderatoren-Liste der Gruppe gelesen werden konnte, gelten Fehlende als ehemalig
+                bekannt: info.modsFound ? Object.entries(getDynWhite()).filter(([, e]) => (e.modGroups || []).some((x) => sameGroup(x, gref))).map(([k]) => k) : [],
+                setzen: async (p) => { const vor = !!getDynWhite()[p.id]; addModerator(p.m, gref); return !vor; },
+                gesperrt: (p) => !CONFIG.DRY_RUN && !!blockedIdMap().get(String(p.m.id || idOf(p.m.path))),
+                entsperren: async (p) => {
+                  const m = p.m;
                   const u = await bgUnignore(m.id || idOf(m.path)).catch((x) => ({ ok: false, msg: x.message }));
-                  if (u.ok) {
-                    st.unblocked++;
-                    const logPath = Object.keys(getLog()).find((p) => idOf(p) === String(m.id || idOf(m.path))) || m.path;
-                    markUnblocked(logPath, m, `Moderator der Gruppe ${cur.name}`);
-                    noteJobs.push({ path: m.path, url: m.url, name: m.name, ages: [], action: 'note', line: SC.Notiz.text(CONFIG.MOD_NOTE_TEXT, { gruppe: cur.name }) });
+                  if (!u.ok) return false;
+                  st.unblocked++;
+                  const logPath = Object.keys(getLog()).find((q) => idOf(q) === String(m.id || idOf(m.path))) || m.path;
+                  markUnblocked(logPath, m, `Moderator der Gruppe ${cur.name}`);
+                  noteJobs.push({ path: m.path, url: m.url, name: m.name, ages: [], action: 'note', line: SC.Notiz.text(CONFIG.MOD_NOTE_TEXT, { gruppe: cur.name }) });
+                  return true;
+                },
+                // nicht mehr Moderator: Gruppe aus dem Eintrag; ohne weitere Gruppe und Begründung fliegt er von der Whitelist
+                //  und wird erneut geprüft (wie bisher dropFormerModerators)
+                entfernen: async (k) => {
+                  const w = getDynWhite(); const e = w[k];
+                  if (!e) return null;
+                  e.modGroups = (e.modGroups || []).filter((x) => !sameGroup(x, gref));
+                  let f = null;
+                  if (!e.modGroups.length && !(e.reasons || []).length) {
+                    delete w[k];
+                    if (!WHITELIST.some((x) => norm(x.name) === k)) f = { name: e.name, url: e.url, path: e.url ? cleanPath(new URL(e.url, location.origin).pathname) : '' };
                   }
-                }
-              }
-              if (info.modsFound) former = former.concat(dropFormerModerators({ key: cur.key, name: cur.name }, cur.mods).filter((f) => f.path));
+                  gmSet(K_WHITE, w);
+                  return f;
+                },
+              });
+              former = former.concat(lr.ehemalig.filter((f) => f && f.path));
               removeWhitelistedFromWatch();
               if (bgScan.stop) return { komplett: false };
               let res;
@@ -21506,7 +21551,9 @@ const __scGM = (() => {
           if (r === 'ok' || r === 'Test') { res.unblocked++; (ctx.notes || []).push(`${m.nick}: entsperrt, ${why}`); }
         }
       };
-      // 1) Leitung aller Gruppen
+      // 1) Leitung aller Gruppen – 0.18 (Framework 35): Abgleich je Gruppe im Kern (SC.Gruppen.leitung)
+      const bekanntJe = new Map();   // cms → [uid] bisher als Leitung vermerkt
+      await Members.each((m) => { const l = m.auto && m.auto.lead; if (l) for (const c of Object.keys(l)) { if (!bekanntJe.has(c)) bekanntJe.set(c, []); bekanntJe.get(c).push(String(m.uid)); } });
       let gi = 0;
       for (const g of all) {
         if (ctx.stop()) return res;
@@ -21515,22 +21562,28 @@ const __scGM = (() => {
         ctx.outer && ctx.outer(gi - 1, all.length * 2);
         const info = await groupLead(g.cms);
         if (g.subset === 'managed') alone[g.cms] = aloneIn(g, info);
-        for (const u of info.lead) {
-          if (u.uid === me) continue;
-          const m = await seen(u, 'Gruppen', { images: false });
-          if (!m) continue;
-          const was = !!(m.auto && m.auto.lead && m.auto.lead[g.cms]);
-          await Members.update(u.uid, (x) => { x.auto = x.auto || {}; x.auto.lead = x.auto.lead || {}; x.auto.lead[g.cms] = now(); });
-          if (!was) res.whitelisted++;
-          await unblock(m, `weil ${u.role === 'owner' ? 'Besitzer' : 'Moderator'} von ${g.name}`);
-        }
+        const mJe = new Map();
+        const r = await SC.Gruppen.leitung({
+          gruppe: { key: g.cms, name: g.name }, ich: me,
+          aktuelle: info.lead.map((u) => ({ id: u.uid, name: u.nick, rolle: u.role, u })),
+          bekannt: bekanntJe.get(String(g.cms)) || [],
+          setzen: async (p) => {
+            const m = await seen(p.u, 'Gruppen', { images: false });
+            if (!m) return false;
+            mJe.set(String(p.id), m);
+            const was = !!(m.auto && m.auto.lead && m.auto.lead[g.cms]);
+            await Members.update(p.u.uid, (x) => { x.auto = x.auto || {}; x.auto.lead = x.auto.lead || {}; x.auto.lead[g.cms] = now(); });
+            return !was;
+          },
+          gesperrt: (p) => { const m = mJe.get(String(p.id)); return !!(m && m.blk && m.blk.opa && !m.unblk); },
+          entsperren: async (p, grund) => { const m = mJe.get(String(p.id)); const n0 = res.unblocked; await unblock(m, grund); return res.unblocked > n0; },
+          // nicht mehr in der Leitung → Eintrag weg (die automatische Whitelist rechnet danach ohne diesen Grund)
+          entfernen: async (uid) => { await Members.update(uid, (x) => { if (x.auto && x.auto.lead) delete x.auto.lead[g.cms]; }); return null; },
+        });
+        res.whitelisted += r.neu;
         ctx.step(gi, all.length, `${g.name}: ${info.lead.length} in der Leitung`);
       }
-      // nicht mehr in der Leitung → Eintrag weg
-      const ids = new Set(all.map((g) => g.cms));
-      const stale = [];
-      await Members.each((m) => { const l = m.auto && m.auto.lead; if (l && Object.entries(l).some(([c, ts]) => ts < t0 && ids.has(c))) stale.push(m.uid); });
-      for (const uid of stale) await Members.update(uid, (x) => { for (const [c, ts] of Object.entries(x.auto.lead)) if (ts < t0 && ids.has(c)) delete x.auto.lead[c]; });
+      void t0;
       // 2) verwaltete Gruppen: Whitelist + besonders böse Popsters entfernen (über die Verwaltungsliste, unverschleiert)
       const managed = groups.managed;   // in allen verwalteten Gruppen kann entfernt werden
       const evil = evilTargets(s);
