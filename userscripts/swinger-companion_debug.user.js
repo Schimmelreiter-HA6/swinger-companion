@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test34
+// @version      0.18.0-test35
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -22139,6 +22139,7 @@ const __scGM = (() => {
         if (a.closest('header, .vaf-ov, #vaf-fick-sec, [data-vaf-skip], .ant-drawer, .ant-collapse')) continue;
         const card = a.closest('.ant-list-item, [data-item-id], .ant-card, [data-index]');
         if (!card || out.has(card)) continue;
+        if (/^\/groups\/feed/.test(location.pathname) && card.matches('[data-index]')) continue;   // 0.18: Beiträge macht feedMark (sonst zwei Rahmen)
         const nick = (a.getAttribute('title') || a.textContent || '').trim() || slugOf(a.getAttribute('href'));
         // 0.17: die Alterspille kann „xx J.“ zeigen – dann gilt ihr Originaltext (data-lang)
         const txtVon = (e) => (e.classList && e.classList.contains('sc-alter-txt') && e.dataset.lang) || e.textContent || '';
@@ -22481,7 +22482,7 @@ const __scGM = (() => {
       const s = S();
       const me = norm((Me.get() || {}).nick || '');
       for (const a of document.querySelectorAll('main a[href^="/p/"]')) {
-        if (a.dataset.scFeed || a.closest('.ant-card, .ant-list-item, [data-item-id], .vaf-ov, header, nav, .ant-modal, [data-vaf-skip]')) continue;
+        if (a.dataset.scFeed || a.closest('.ant-card, .ant-list-item, [data-item-id], .vaf-ov, header, nav, .ant-modal, [data-vaf-skip]:not([data-vaf-feed])')) continue;
         if (a.querySelector('img') && !(a.textContent || '').trim()) { await popRund(a, s); continue; }   // runde Bilder („Mach dich bemerkbar“)
         if (!(a.textContent || '').trim() || a.querySelector('img')) continue;   // nur Namens-Links (Bild-Links sind der Avatar)
         a.dataset.scFeed = '1';
@@ -29958,31 +29959,12 @@ const __scGM = (() => {
     // =====================================================================================
     // Gruppen-Newsfeed (/groups/feed): Quelle „Gruppen“
     //  - Verfasser (feed_list[].creator – NICHT cms_data.creator, das ist der Gruppenbesitzer) und Kommentierende merken
-    //  - Beitragskasten: Rahmen in der Farbe des Verfassers; Unterzeile nach dem Nick: „· Bezeichnung · Alter“ (+ Moppel-Stufe)
-    //  - Kommentare: „· Bezeichnung · Alter“ hinter dem Nick. Das Gruppenbild bleibt unverändert.
+    //  - Beitragskasten: Rahmen in der Farbe des Verfassers (Auflage über dem Foto); Pillen und Ringe setzt popFeed
+    //    wie auf Startseite und in Gruppen (0.18: vorher eigener Text „· Bezeichnung · Alter“ – Alter stand doppelt)
     // =====================================================================================
     onApi(/^feed\/groups$/, (d) => seenMany(((d && d.feed_list) || []).map((f) => f && f.creator).filter(validUid), 'Gruppen', { images: false }));
     onApi(/^v2\/comment\/list$/, (d) => seenMany((Array.isArray(d) ? d : []).map((c) => c && c.creator).filter(validUid), 'Gruppen', { images: false }));
 
-    function feedTagHtml(m, nick) {
-      const info = markInfo({ nick }, 'Gruppen', m);
-      const parts = [];
-      if (info) parts.push(`<span style="color:${info.color};font-weight:700">${esc(info.text)}</span>`);
-      try {
-        if (mopOn() && m && mopTypeOk(m)) {
-          const bi = bodyInfo(m);
-          const st = bi ? mopStage(bi.lo) : -1;
-          if (bi && (st >= 1 || (st === 0 && mopPlusDeclared(m)))) parts.push(`<span style="color:${MOP_COLORS[st]};font-weight:700">${esc(mopLabel(st))} · BMI ${Math.floor(bi.lo)}${bi.exact ? '' : '+'}</span>`);
-        }
-      } catch {}
-      return { info, html: parts.length ? ' · ' + parts.join(' · ') : '' };
-    }
-    function feedPutTag(after, html) {
-      let t = after.nextElementSibling && after.nextElementSibling.classList.contains('vaf-feedtag') ? after.nextElementSibling : null;
-      if (!html) { if (t) t.remove(); return; }
-      if (!t) { t = document.createElement('span'); t.className = 'vaf-feedtag'; after.after(t); }
-      if (t.innerHTML !== html) t.innerHTML = html;
-    }
     let feedBusy = false;
     async function feedMark() {
       if (feedBusy || !/^\/groups\/feed/.test(location.pathname)) return;
@@ -29992,22 +29974,26 @@ const __scGM = (() => {
           const sub = [...it.querySelectorAll('span.ant-typography-secondary')].find((s) => s.querySelector(':scope > a[href^="/p/"]') && s.querySelector('a[href^="/groups/"]'));
           if (!sub) continue;
           it.setAttribute('data-vaf-skip', '1');                       // nicht von der allgemeinen Listen-Markierung erfassen
+          it.setAttribute('data-vaf-feed', '1');                       // 0.18: Pillen und Ringe setzt popFeed (wie Startseite/Gruppen)
           for (const old of it.querySelectorAll(':scope > .vaf-mark')) old.remove();
+          for (const old of it.querySelectorAll('.vaf-feedtag')) old.remove();
+          for (const old of it.querySelectorAll(':scope > .sc-rahmen, :scope > .sc-stapel')) old.remove();   // falls die allgemeine Kartenmarkierung schneller war
+          it.__scSig = undefined;   // 0.18 (Nutzer 13.12.): Alter stand doppelt („Fotze · 35“ und „35 J.“)
           const box = [...it.children].find((c) => !c.classList.contains('vaf-mark')) || it;
           const a = sub.querySelector(':scope > a[href^="/p/"]');
           const nick = (a.textContent || '').trim();
           const m = nick ? await Members.byNick(nick) : null;
-          const { info, html } = feedTagHtml(m, nick);
-          feedPutTag(a, html);
-          if (info) { box.style.outline = `2px solid ${info.color}`; box.style.outlineOffset = '-2px'; if (!box.style.borderRadius) box.style.borderRadius = '16px'; }
-          else box.style.outline = '';
-          // Kommentare: Nick-Links mit Text (nicht die Avatar-Links) außerhalb der Unterzeile
-          for (const ca of it.querySelectorAll('a[href^="/p/"]')) {
-            if (sub.contains(ca) || !(ca.textContent || '').trim() || ca.querySelector('img')) continue;
-            const cn = ca.textContent.trim();
-            const cm = await Members.byNick(cn);
-            feedPutTag(ca, feedTagHtml(cm, cn).html);
+          // 0.18 (Nutzer 13.12.): ein Rahmen als Auflage (über dem Foto, Form des Kastens) statt outline – der wurde vom Foto
+          //  unterbrochen bzw. lag doppelt (rund und eckig)
+          box.style.outline = '';
+          let farbe = '';
+          if (m && (m.ages || []).length) {
+            const s = S(), c = classify({ ...m, nick }, 'Gruppen', s);
+            const visual = !!(c.gk && s.on !== false && s.groups[c.gk].visual);
+            if (visual || c.white) farbe = SC.Karte.farben(c.stage || 0, { weiss: !!c.white, rot: !c.white && !!(c.ignore || (m.blk && !m.unblk)) }).rahmen;
           }
+          if (!box.style.borderRadius && farbe) box.style.borderRadius = '16px';
+          SC.Karte.rahmen(box, farbe, { radius: 'inherit', z: POP_Z.rahmen });
         }
       } catch (e) { warn('Newsfeed', e); } finally { feedBusy = false; }
     }
