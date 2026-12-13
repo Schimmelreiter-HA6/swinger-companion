@@ -686,3 +686,28 @@ test('Framework 31: SC.Prueflauf.gemeinsam – Konto, Kontobindung, Ablage, Vorl
   assert.equal(r.bindung, 'err'); assert.equal(r.bindung2, 'ok');
   assert.deepEqual(r.z, { err: 1, warn: 1, ok: 2 });
 });
+
+// 0.18 (Speicher): Rettungsanker zugeschnitten – Notiz in blk nicht im Anker; beim Zurückholen bleibt sie in einem vorhandenen Eintrag
+test('Speicher: SC.Anker mit zuschnitt – blk ohne Notiz, Zusammenführen eine Ebene tief', async () => {
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC;
+    const T = SC.Tresor({ name: 'sc-test-anker2', schluessel: 'sc_test_anker2_k', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' } } });
+    await T.DB.putMany('members', [{ uid: '1', nick: 'Eins', nl: 'eins', last: 5, blk: { at: 3, src: 'Suche', note: 'lang' } }, { uid: '2', nick: 'Zwei', nl: 'zwei', last: 6, blk: { at: 4, note: 'x' } }]);
+    const G = { get: (k, d) => SC.gm('sc_test2_' + k, d), set: (k, v) => SC.gs('sc_test2_' + k, v) };
+    const A = SC.Anker({ G, DB: T.DB, Lock: { take: async () => true, release: () => {} }, ablage: 'members', felder: ['uid', 'nick', 'last', 'blk'], v: 3, bloecke: 2,
+      norm: (t) => String(t).toLowerCase(), now: () => Date.now(), sleep: (ms) => new Promise((x) => setTimeout(x, ms)),
+      zuschnitt: (x) => { if (x.blk && x.blk.note != null) { const { note, ...b } = x.blk; x.blk = b; } return x; },
+      frage: async () => true, meldung: () => ({ text: () => {}, weg: () => {} }), hinweis: () => {} });
+    await A.schreiben(true);
+    const roh = JSON.parse(await new Response(new Blob([SC.unb64(SC.gm('sc_test2_mir_m_' + A.block('1'), ''))]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+    // Eintrag 1 bleibt (älter), Eintrag 2 fehlt → zurückholen
+    await T.DB.put('members', { uid: '1', nick: 'Eins', nl: 'eins', last: 1, blk: { at: 3, src: 'Suche', note: 'lang' } });
+    await T.DB.del('members', '2');
+    await A.wiederherstellen(false);
+    return { notizImAnker: roh.some((x) => x.blk && 'note' in x.blk), m1: await T.DB.get('members', '1'), m2: await T.DB.get('members', '2') };
+  });
+  assert.equal(r.notizImAnker, false);
+  assert.equal(r.m1.blk.note, 'lang', 'vorhandene Notiz bleibt');
+  assert.equal(r.m1.last, 5);
+  assert.deepEqual(r.m2.blk, { at: 4 });
+});

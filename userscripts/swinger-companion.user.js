@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test29
+// @version      0.18.0-test30
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4193,7 +4193,7 @@ const __scGM = (() => {
         let n = 0;
         if (zuSchreiben.size) {
           const bl = new Map([...zuSchreiben].map((b) => [b, []]));
-          await DB.each(o.ablage, (m) => { n++; const arr = bl.get(block(m.uid)); if (arr) { const x = {}; for (const f of o.felder) if (m[f] !== undefined) x[f] = m[f]; arr.push(x); } });
+          await DB.each(o.ablage, (m) => { n++; const arr = bl.get(block(m.uid)); if (arr) { const x = {}; for (const f of o.felder) if (m[f] !== undefined) x[f] = m[f]; arr.push(o.zuschnitt ? o.zuschnitt(x) : x); } });
           for (const [b, arr] of bl) { G.set('mir_m_' + b, await gzB64(JSON.stringify(arr))); await o.sleep(0); }
         } else n = meta.n || 0;
         G.set('mir_dirty', []);
@@ -4223,7 +4223,12 @@ const __scGM = (() => {
           const fresh = [];
           for (const x of arr) {
             if (x.nick && !x.nl) x.nl = o.norm(x.nick);   // Suchindex (nicht im Anker)
-            const cur = await DB.get(o.ablage, x.uid); if (!cur || (cur.last || 0) < (x.last || 0)) fresh.push({ ...(cur || {}), ...x });
+            const cur = await DB.get(o.ablage, x.uid);
+            if (!cur || (cur.last || 0) < (x.last || 0)) {   // Objekte eine Ebene tief zusammenführen (Anker ist zugeschnitten, z. B. blk ohne Notiz)
+              const m = { ...(cur || {}), ...x };
+              if (cur) for (const k of Object.keys(x)) if (x[k] && cur[k] && typeof x[k] === 'object' && typeof cur[k] === 'object' && !Array.isArray(x[k])) m[k] = { ...cur[k], ...x[k] };
+              fresh.push(m);
+            }
           }
           await DB.putMany(o.ablage, fresh); n += fresh.length;
           tt.text(`Rettungsanker: Block ${b + 1}/${B} …`);
@@ -29523,11 +29528,15 @@ const __scGM = (() => {
     //  Mitglieder in 32 Blöcken (täglich nur geänderte, wöchentlich alle), Warteliste und Archiv täglich,
     //  Fickliste kurz nach jeder Änderung. Überlebt „Website-Daten löschen“.
     // 0.18 (Framework 23): Rettungsanker aus dem Kern (SC.Anker) – gleiche Schlüssel (vaf2_mir_…) und gleiches Format
-    const MIR_V = 2;
-    const MIR_FIELDS = ['uid', 'nick', 'nicks', 'g', 'ages', 'ageAt', 'birth', 'by', 'zod', 'pay', 'city', 'first', 'last', 'lastLogin', 'signup', 'dist', 'body', 'bodyUnk', 'figc', 'blk', 'unblk', 'auto', 'friend', 'pstate', 'msg', 'seen', 'del', 'tr', 'lf', 'fake'];
+    // 0.18 (Speicher): Format 3 – nur, was nach einem Datenverlust zählt. Weg: Sichtungen (seen), letzter Login, Anmeldedatum,
+    //  Stadt, Mitgliedschaft, Entfernung, auto, und die Notiz in blk (steht ohnehin in Poppens Ignorierliste und kommt beim
+    //  Abgleich zurück). Alles das füllt sich beim nächsten Sehen wieder. Gemessen 13.12.: 21,6 MB → etwa die Hälfte.
+    const MIR_V = 3;
+    const MIR_FIELDS = ['uid', 'nick', 'nicks', 'g', 'ages', 'ageAt', 'birth', 'by', 'zod', 'first', 'last', 'body', 'bodyUnk', 'figc', 'blk', 'unblk', 'friend', 'pstate', 'msg', 'del', 'tr', 'lf', 'fake'];
     var ANKER = null;   // var: Members meldet Änderungen schon, bevor diese Zeile erreicht ist
     function mirMark(uid) { if (ANKER) ANKER.markieren(uid); }
     ANKER = SC.Anker({ G, DB, Lock, ablage: 'members', felder: MIR_FIELDS, v: MIR_V, bloecke: 32, norm, now, sleep,
+      zuschnitt: (x) => { if (x.blk && x.blk.note != null) { const { note, ...b } = x.blk; x.blk = b; } return x; },
       zusatz: [
         { k: 'mir_q', lesen: () => DB.all('queue'), zurueck: async (l) => { for (const it of l) if (!(await DB.get('queue', it.uid))) await DB.put('queue', it); } },
         // Archiv: je Mitglied nur die letzten 5 Stände

@@ -211,3 +211,10 @@ Konto, Kontobindung, gemeinsame Ablage, Fickliste, Textvorlagen, Termin-Datei un
 JOYclub, Poppen und xHamster gleich; die Plattformen hängen ihre eigenen Prüfungen an. Drift behoben: JOYclub prüft jetzt
 auch Termin-Datei und Home Assistant, Poppen Textvorlagen und Termin-Datei, xHamster die Fickliste gleich wie die anderen.
 Test: framework.test „Framework 31“.
+
+## Speicher 1: Rettungsanker zugeschnitten (Poppen, Format 3)
+
+Im Anker nur noch, was nach einem Datenverlust zählt (ohne Sichtungen, letzten Login, Anmeldedatum, Stadt, Mitgliedschaft,
+Entfernung, auto und die Notiz in blk – die steht in Poppens Ignorierliste). Gemessen an der Sicherung von SizeQueenAC
+(200.608 Mitglieder): etwa 44 % der Rohdaten fallen weg. Zurückholen führt Objekte eine Ebene tief zusammen, damit
+vorhandene Notizen bleiben. Test: framework.test „Speicher: SC.Anker mit zuschnitt“.
