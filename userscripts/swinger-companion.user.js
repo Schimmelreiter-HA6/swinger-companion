@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test45
+// @version      0.18.0-test46
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -8823,7 +8823,9 @@ const __scGM = (() => {
         });
         if (abbruch) return abbruch;
         const own = ownIds();
-        const info = await apiUserInfo(ids.filter((id) => !own.has(id)));
+        const info = await apiUserInfo(ids.filter((id) => !own.has(id)), {
+          fortschritt: (i, n) => { prog(`${cur.name}: Profildaten ${i}/${n} gelesen …`, 0.5 + (n ? i / n / 2 : 0)); beat(); }, stop });
+        if (stop()) return { error: 'gestoppt' };
         const members = [];
         for (const [id, v] of info) {
           if (v.biz) continue;
@@ -11706,10 +11708,12 @@ const __scGM = (() => {
       }
 
       // fetch mit Wartungs-/Login-Erkennung: liefert { ok, status, url, html, doc }
+      // 0.18 (test44): Zeitgrenze für Anfragen – ohne sie hing ein Scan, wenn eine Antwort nie kam (Abbrechen wirkte nicht)
+      function zeitGrenze(ms) { try { return AbortSignal.timeout(ms); } catch (e) { return undefined; } }
       async function jfetch(url, opt = {}) {
         for (let i = 0; i < 50; i++) {
           await gateWaitStored();
-          const r = await fetch(url, Object.assign({ credentials: 'include' }, opt));
+          const r = await fetch(url, Object.assign({ credentials: 'include', signal: zeitGrenze(60000) }, opt));   // 0.18: Zeitgrenze
           const ct = (r.headers && r.headers.get && r.headers.get('content-type')) || '';
           const html = await r.text();
           if (!/html/i.test(ct) && !/^\s*</.test(html)) return { ok: r.ok, status: r.status, url: r.url, html, doc: null };
@@ -12134,7 +12138,7 @@ const __scGM = (() => {
       const UI_TTL = 6 * 3600000;
       const uiCache = new Map(); // id → { ts, v: { id, name, biz, gender, ages, online } }
       let uiBatch = 50;
-      async function apiUserInfo(ids) {
+      async function apiUserInfo(ids, { fortschritt = null, stop = null } = {}) {
         const out = new Map();
         const want = [...new Set((ids || []).map(String).filter((x) => /^\d+$/.test(x)))];
         const todo = [];
@@ -12161,6 +12165,8 @@ const __scGM = (() => {
           }
           for (const id of part) if (!out.has(id)) uiCache.set(id, { ts: Date.now(), v: null }); // gelöscht/gesperrt: nicht erneut fragen
           i += part.length;
+          if (fortschritt) { try { fortschritt(i, todo.length); } catch (e) { /* egal */ } }
+          if (stop && stop()) break;   // 0.18: Abbrechen auch mitten in einer großen Gruppe
           if (i < todo.length) await sleep(rand(300, 700));
         }
         return out;
@@ -13189,6 +13195,10 @@ const __scGM = (() => {
         const ov = bgPopup();
         ov.querySelector('.jaf-bg-title').textContent = title;
         ov.querySelector('.jaf-bg-warn').style.display = running ? '' : 'none';
+        // 0.18 (test44): Testmodus sichtbar wie bei Poppen
+        let t = ov.querySelector('.jaf-bg-test');
+        if (CONFIG.DRY_RUN && !t) { t = document.createElement('div'); t.className = 'jaf-bg-test'; t.style.cssText = 'color:#ffb300;font-weight:bold;margin:4px 0'; t.textContent = 'Testmodus: Es wird nichts ignoriert oder entsperrt, nur gezählt.'; ov.querySelector('.jaf-bg-title').after(t); }
+        else if (!CONFIG.DRY_RUN && t) t.remove();
       }
       // freier Inhalt zwischen Statistik und Buttons (z. B. Einstellungen); null = leeren
       function bgBody(node) {
@@ -18575,12 +18585,13 @@ const __scGM = (() => {
           const url = 'https://apiv2.joyclub.com' + path;
           let status, txt;
           try {
-            const r = await fetch(url, { method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: 'include' });
+            // 0.18 (test44, Gruppen-Scan hing minutenlang): jede Anfrage mit Zeitgrenze
+            const r = await fetch(url, { method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: 'include', signal: zeitGrenze(60000) });
             status = r.status; txt = await r.text();
           } catch (e) {
             // Rückfall ohne CORS-Grenzen
             ({ status, txt } = await new Promise((res, rej) => GM_xmlhttpRequest({ method, url, headers: h, data: body !== undefined ? JSON.stringify(body) : undefined,
-              onload: (x) => res({ status: x.status, txt: x.responseText }), onerror: () => rej(new Error('Netzwerkfehler')), ontimeout: () => rej(new Error('Zeitüberschreitung')) })));
+              timeout: 60000, onload: (x) => res({ status: x.status, txt: x.responseText }), onerror: () => rej(new Error('Netzwerkfehler')), ontimeout: () => rej(new Error('Zeitüberschreitung')) })));
           }
           return { status, txt };
         };
