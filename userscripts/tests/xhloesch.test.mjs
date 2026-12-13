@@ -132,3 +132,27 @@ test('xHamster 0.18: Videos mit „Paid“ ausgeblendet, freie bleiben, nachgela
   assert.deepEqual(await sicht(), ['v1', 'v3', 'v6']);
   await ctx.close();
 });
+
+// 0.18 (Nutzer 13.12.): Seite bleibt Englisch, die Bedienung erscheint auf Deutsch – Grundlage xHamsters Sprachdateien
+test('xHamster 0.18: Bedienung auf Deutsch, Videotitel und Namen bleiben, Erkennungen lesen weiter Englisch', async () => {
+  const LOC = 'https://static-ah.xhcdn.com/xh-shared/js/locales/';
+  const EN = '!function(){var e={a:"Edit profile",b:"Favorite",c:"Show more",d:"%s likes",f:"Cancel"};}()';
+  const DE = '!function(){var e={a:"Profil bearbeiten",b:"Favorit",c:"Mehr anzeigen",d:"%s Likes",f:"Abbrechen"};}()';
+  const html = `<html><head><meta charset="utf-8"><script src="${LOC}v111.en.js"></script></head><body>
+    <a id="ed" href="/my/edit/profile">Edit profile</a><button id="mehr">Show more</button><span id="lk">12 likes</span>
+    <div class="details-row"><b id="tage">881 days</b><span id="auf"> on xHamster </span></div>
+    <div class="thumb-list__item"><a id="titel" href="/videos/x-1">Show more</a></div>
+    <button id="fav" class="root-42775"><span class="root-c3aa6 brand-c3aa6 icon-42775"><svg><use href="/i.svg#heart"></use></svg></span><span>Favorite</span></button>
+  </body></html>`;
+  const ha = async (u) => {
+    if (u.startsWith('https://ge.xhamster.com/')) return { status: 200, text: `<html><script src="${LOC}v222.de.js"></script></html>` };
+    if (u === LOC + 'v111.en.js') return { status: 200, text: EN };
+    if (u === LOC + 'v222.de.js') return { status: 200, text: DE };
+    return null;
+  };
+  const { page, ctx } = await openPage(browser, { url: 'https://xhamster.com/users/beispiel', html, ha, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  assert.ok(await waitFor(page, () => document.getElementById('ed').textContent === 'Profil bearbeiten'), 'übersetzt');
+  const r = await page.evaluate(() => ['mehr', 'lk', 'tage', 'auf', 'titel', 'fav'].map((id) => document.getElementById(id).textContent.trim()));
+  assert.deepEqual(r, ['Mehr anzeigen', '12 Likes', '881 Tage', 'auf xHamster', 'Show more', 'Favorit']);
+  await ctx.close();
+});

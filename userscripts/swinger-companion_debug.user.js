@@ -5299,7 +5299,9 @@ const __scGM = (() => {
         } catch (e) { /* ohne Quallen-Seite */ }
       }
       // im Hintergrund-Frame keine Dauer-Timer (Markieren, Wächter …)
-      const setInterval = BG_FRAME ? (() => 0) : (fn, ms, ...a) => globalThis.setInterval(() => { if (!OWNER_BLOCK && (MEM.mode !== 'idb' || MEM.ready)) fn(...a); }, ms);
+      // 0.18 (13.12.): während JOYclubs Sperre („Ungewöhnlicher Zugriff“) ruhen alle Intervalle des Moduls
+      function intervallPause() { try { const g = SC.gm('jaf_gate', null); return !!(g && g.sperre && g.until && g.until > Date.now()); } catch (e) { return false; } }
+      const setInterval = BG_FRAME ? (() => 0) : (fn, ms, ...a) => globalThis.setInterval(() => { if (!OWNER_BLOCK && (MEM.mode !== 'idb' || MEM.ready) && !intervallPause()) fn(...a); }, ms);
 
       // ===================== EINSTELLUNGEN =====================
       const CONFIG = {
@@ -10649,9 +10651,15 @@ const __scGM = (() => {
       }
       // Zustand einer (geladenen oder abgerufenen) Seite: null = angemeldet, sonst { type:'login'|'maint', text, until }
       const GATE_MAINT_RE = /wartung|maintenance|nicht erreichbar|gleich wieder|bald wieder|zurück ?sein|überlastet|ueberlastet|service unavailable|bad gateway|gateway time-?out|too many requests|\b50[234]\b|\b429\b/i;
+      // 0.18 (13.12.): JOYclubs Sperrseite „Ungewöhnlicher Zugriff erkannt – Diese Seite ist temporär gesperrt“ kommt auch
+      //  angemeldet (mit Sitzungs-Kennung) – sie gilt als Wartung: alle Abrufe des Skripts pausieren eine Stunde (alle Tabs)
+      const GATE_SPERRE_RE = /Ungewöhnlicher Zugriff erkannt|Diese Seite ist temporär gesperrt|Der Zugriff wurde vorübergehend eingeschränkt/i;
+      const SPERRE_MS = 60 * 60000;
       function pageGate(doc = document, html = '') {
         const b = doc && doc.body;
         if (!b && !html) return null;
+        { const t0 = `${(doc.querySelector && (doc.querySelector('h1, h2') || {}).textContent) || ''} ${html ? html.slice(0, 20000) : ((b && b.textContent) || '').slice(0, 3000)}`;
+          if (GATE_SPERRE_RE.test(t0)) return { type: 'maint', sperre: true, text: 'Ungewöhnlicher Zugriff erkannt – Seite vorübergehend gesperrt', until: Date.now() + SPERRE_MS }; }
         if (b && (b.getAttribute('data-session-user-id') || '').trim()) return null;
         if (doc.querySelector('.navigation_user_box') || navUserInfo(doc)) return null;
         // Gast-Seite („Erst einloggen, dann loslegen – Fehler 401“) bzw. abgemeldet
@@ -10673,6 +10681,16 @@ const __scGM = (() => {
         if (document.getElementById('jaf-bg-popup')) bgUi(null, msg, null, null);
         else { try { panel(); log(msg); } catch (e) { /* egal */ } }
       }
+      // 0.18: während einer gespeicherten Pause (Wartung, Sperrseite) brechen Abrufe ohne Warteschleife sofort ab
+      const gatePausiert = () => { const g = gmGet(K_GATE, null); return !!(g && g.until && g.until > Date.now()); };
+      function gatePause() { if (gatePausiert()) throw Object.assign(new Error('JOYclub hat den Zugriff vorübergehend eingeschränkt – Pause'), { gatePause: true }); }
+      // die angezeigte Seite selbst ist die Sperrseite → Pause für alle Tabs merken
+      setTimeout(function sperreHier() {
+        try {
+          const g = pageGate(document);
+          if (g && g.sperre) { const prev = gmGet(K_GATE, null); if (!prev || !prev.until || prev.until < g.until) { gmSet(K_GATE, { type: 'maint', until: g.until, text: g.text, since: Date.now(), sperre: true }); console.warn('[Swinger Companion] JOYclub-Sperrseite – alle Abrufe pausieren bis', new Date(g.until).toLocaleTimeString('de-DE')); } }
+        } catch (e) { /* egal */ }
+      }, 1500);
       // gespeicherte Wartungspause (auch aus anderem Tab) abwarten
       async function gateWaitStored() {
         const g = gmGet(K_GATE, null);
@@ -10705,7 +10723,7 @@ const __scGM = (() => {
           const base = g.until || (Date.now() + 30 * 60000);
           const until = base + rand(5 * 60000, 10 * 60000);
           const prev = gmGet(K_GATE, null);
-          if (!prev || !prev.until || prev.until < until) gmSet(K_GATE, { type: 'maint', until, text: g.text || '', since: Date.now() });
+          if (!prev || !prev.until || prev.until < until) gmSet(K_GATE, { type: 'maint', until, text: g.text || '', since: Date.now(), sperre: !!g.sperre });
           console.log('[Alter-Filter] Wartungsseite erkannt – Pause bis', fmtTs(until), g.text);
           await gateWaitStored();
           return;
@@ -11016,6 +11034,7 @@ const __scGM = (() => {
         } finally { if (t) clearTimeout(t); }
       }
       async function joyGet(path) {
+        gatePause();
         const r = await fetch(location.origin + path, { credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
         const j = await r.json();
         if (!r.ok || !j || (j.status_code && j.status_code !== 200) || (j.error && j.error.code)) throw new Error(`HTTP ${r.status}${j && j.error && j.error.message ? ' – ' + j.error.message : ''}`);
@@ -17924,6 +17943,7 @@ const __scGM = (() => {
         return v;
       }
       async function api2(method, path, body) {
+        gatePause();
         const go = async (force) => {
           const tok = await api2Token(force);
           const h = { Accept: 'application/json', Authorization: `Bearer ${tok}`, 'X-Requested-With': 'XMLHttpRequest' };
@@ -32126,6 +32146,8 @@ const __scGM = (() => {
         const xhZeile = (l, ctl, h) => { const k = document.createElement('div'); k.className = 'xs-k'; k.textContent = l; if (h) { const sm = document.createElement('small'); sm.textContent = h; k.appendChild(sm); } const v = document.createElement('div'); v.appendChild(ctl); ziel.append(k, v); };
         const kopf = SC.Ausblenden.abschnitt('xhamster', { titel: '', schalter: xhSchalter, auswahl: xhAuswahl, zeile: xhZeile });
         ziel.before(kopf);
+        // 0.18 (Nutzer 13.12.): Seite intern Englisch, Bedienung auf Deutsch
+        xhZeile('Bedienung auf Deutsch', xhSchalter(gm('xh_de', true) !== false, (v) => { gs('xh_de', !!v); uiToast('Gilt nach dem Neuladen der Seite.'); }), 'xHamster bleibt intern Englisch (Videotitel und Kategorien im Original), Menüs und Knöpfe erscheinen auf Deutsch.');
       }
       q('#xhsc-set-scansicht').onchange = (e) => SC.Scans.setzen('xhamster', { sichtbar: !!e.target.checked });
       q('[data-k=max]').onchange = (e) => gs('xh_oscan_max', Math.max(1, parseInt(e.target.value, 10) || 200));

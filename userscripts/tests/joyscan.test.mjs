@@ -220,3 +220,15 @@ test('0.18: Quallen-Seite auf Basis der Mitgliedersuche – Figur fest „eher e
   await n.ctx.close();
 
 });
+
+// 0.18 (13.12.): JOYclubs Sperrseite „Ungewöhnlicher Zugriff erkannt“ – alle Abrufe pausieren (für alle Tabs gemerkt)
+test('0.18: Sperrseite „Ungewöhnlicher Zugriff“ setzt eine Pause von etwa einer Stunde, auch angemeldet', async () => {
+  const html = '<html><head><meta charset="utf-8"></head><body data-session-user-id="9000"><main><h1>Ungewöhnlicher Zugriff erkannt</h1><h2>Diese Seite ist temporär gesperrt</h2><p>Diese Seite ist im Moment nicht verfügbar. Der Zugriff wurde vorübergehend eingeschränkt.</p></main></body></html>';
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/member/', html, api: () => null, gm: { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 } }, init: HOOK });
+  assert.ok(await waitFor(page, () => !!window.__SC && !!window.__SC.gm('jaf_gate', null)), 'Pause gespeichert');
+  const g = await page.evaluate(() => window.__SC.gm('jaf_gate', null));
+  assert.equal(g.sperre, true);
+  const min = (g.until - Date.now()) / 60000;
+  assert.ok(min > 50 && min <= 61, 'etwa eine Stunde: ' + min);
+  await ctx.close();
+});
