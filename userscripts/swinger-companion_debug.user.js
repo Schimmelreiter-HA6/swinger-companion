@@ -30269,7 +30269,7 @@ const __scGM = (() => {
     if (window.top === window && /^[a-z0-9-]+\.xhamster\.com$/i.test(location.hostname) && !/^www\./i.test(location.hostname)) {
       let n = [];
       try { n = (JSON.parse(sessionStorage.getItem('sc_xh_heim') || '[]') || []).filter((t) => Date.now() - t < 600000); } catch (e) { n = []; }
-      if (n.length < 2) {
+      if (n.length < 5) {   // 0.18 (Nutzer, Abnahme Runde 4): nicht auf ge. hängen bleiben – jeder Versuch stellt die Kontosprache zurück
         try { sessionStorage.setItem('sc_xh_heim', JSON.stringify(n.concat(Date.now()))); } catch (e) { /* egal */ }
         // die Unterdomain ist die Sprache der Seite (Cookie „lang“ für .xhamster.com) – auf Englisch stellen, sonst leitet
         // xHamster gleich wieder auf die Länder-Unterdomain um
@@ -34092,9 +34092,9 @@ const __scGM = (() => {
     // (delete-scope self/everyone/hide). Gewünscht: eine schlichte eigene Rückfrage; „Remove“ blendet nur aus (hide),
     // „Clear“ löscht für alle (everyone). xHamsters Dialog wird danach unsichtbar ausgefüllt und bestätigt.
     const XH_LOESCH = {
-      'remove conversation': { titel: 'Remove conversation', text: 'Removes the conversation from the list', scope: 'hide', dialog: /^remove conversation$/i },
-      'clear all messages': { titel: 'Clear conversation', text: 'Delete for everyone', scope: 'everyone', dialog: /^clear all messages$/i },
-      'clear conversation': { titel: 'Clear conversation', text: 'Delete for everyone', scope: 'everyone', dialog: /^clear (all messages|conversation)$/i },
+      'remove conversation': { titel: 'Remove conversation', text: 'Removes the conversation from the list', de: ['Gespräch entfernen', 'Entfernt das Gespräch aus der Liste'], scope: 'hide', dialog: /^remove conversation$/i },
+      'clear all messages': { titel: 'Clear conversation', text: 'Delete for everyone', de: ['Gespräch leeren', 'Für alle löschen'], scope: 'everyone', dialog: /^clear all messages$/i },
+      'clear conversation': { titel: 'Clear conversation', text: 'Delete for everyone', de: ['Gespräch leeren', 'Für alle löschen'], scope: 'everyone', dialog: /^clear (all messages|conversation)$/i },
     };
     // 0.18 (Nutzer 13.12.): xHamster hängt den Klick-Empfänger inzwischen an ein inneres Element des Menüeintrags – der
     //  nachgereichte Klick auf den Eintrag öffnete nichts mehr. Darum jetzt umgekehrt: xHamsters Dialog öffnet sich wie
@@ -34109,7 +34109,10 @@ const __scGM = (() => {
           <h3 style="margin:0 0 10px;font-size:20px;font-weight:700"></h3><p style="margin:0 0 18px;color:#cfcfcf"></p>
           <div style="display:flex;justify-content:flex-end;gap:10px"><button type="button" data-a="0" style="background:transparent;color:#fff;border:0;border-radius:8px;padding:9px 16px;font-weight:700;cursor:pointer">Cancel</button>
           <button type="button" data-a="1" style="background:#f2b705;color:#111;border:0;border-radius:8px;padding:9px 16px;font-weight:700;cursor:pointer">Confirm</button></div></div>`;
-        hg.querySelector('h3').textContent = art.titel; hg.querySelector('p').textContent = art.text;
+        // 0.18 (Abnahme Runde 4): bei deutscher Bedienung die eigene Rückfrage auf Deutsch, sonst Englisch wie xHamster
+        const de = (() => { try { return xhDeAn(); } catch (e) { return false; } })();
+        hg.querySelector('h3').textContent = de ? art.de[0] : art.titel; hg.querySelector('p').textContent = de ? art.de[1] : art.text;
+        if (de) { hg.querySelector('button[data-a="0"]').textContent = 'Abbrechen'; hg.querySelector('button[data-a="1"]').textContent = 'Bestätigen'; }
         const zu = (v) => { hg.remove(); document.removeEventListener('keydown', taste, true); res(v); };
         const taste = (e) => { if (e.key === 'Escape') { e.preventDefault(); zu(false); } };
         hg.addEventListener('click', (e) => { const b = e.target.closest('button[data-a]'); if (b) zu(b.dataset.a === '1'); else if (e.target === hg) zu(false); });

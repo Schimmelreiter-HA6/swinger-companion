@@ -31,14 +31,14 @@ test('xHamster: Remove conversation → eigene Rückfrage, dann nur ausblenden (
   await wait(1500);
   const frage = async (sel) => { await page.click(sel); assert.ok(await waitFor(page, () => !!document.querySelector('.xhsc-loesch')), 'eigene Rückfrage'); return page.evaluate(() => [document.querySelector('.xhsc-loesch h3').textContent, document.querySelector('.xhsc-loesch p').textContent, (document.querySelector('.dialog-291a7') || {}).style?.opacity]); };
   // 0.18 (13.12.): xHamsters Dialog öffnet sich selbst (Klick-Empfänger am inneren Element) und bleibt unsichtbar dahinter
-  assert.deepEqual(await frage('#rm'), ['Remove conversation', 'Removes the conversation from the list', '0']);
+  assert.deepEqual(await frage('#rm'), ['Gespräch entfernen', 'Entfernt das Gespräch aus der Liste', '0']);   // deutsche Bedienung (Standard)
   await page.click('.xhsc-loesch button[data-a="0"]');
   await wait(400);
   assert.deepEqual(await page.evaluate(() => [window.__erg, !!document.querySelector('.dialog-291a7')]), [[], false], 'Cancel: xHamsters Dialog wird abgebrochen, nichts gelöscht');
   await frage('#rm');
   await page.click('.xhsc-loesch button[data-a="1"]');
   assert.ok(await waitFor(page, () => window.__erg.length === 1));
-  assert.deepEqual(await frage('#cl'), ['Clear conversation', 'Delete for everyone', '0']);
+  assert.deepEqual(await frage('#cl'), ['Gespräch leeren', 'Für alle löschen', '0']);
   await page.click('.xhsc-loesch button[data-a="1"]');
   assert.ok(await waitFor(page, () => window.__erg.length === 2));
   assert.deepEqual(await page.evaluate(() => window.__erg), [['Remove conversation', 'hide'], ['Clear all messages', 'everyone']]);
