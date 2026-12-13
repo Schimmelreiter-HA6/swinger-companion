@@ -128,11 +128,15 @@ test('0.18: Bestand gepackt, Journal, gleiche Sicht nach dem Neuladen', async ()
   assert.deepEqual(Object.keys(store.sc_f3_journal || {}), [], 'Journal nach dem Packen leer');
   // neue Seite mit dem gepackten Bestand und einer noch ungepackten Änderung im Journal
   const gm2 = { sc_f3_units: store.sc_f3_units, sc_f3_v: 2, sc_f3_journal: { 'f3/person/p:neu/typ': { ts: 9e12, by: 't', v: 'Paar' } } };
-  const { page: p2, ctx: c2 } = await openPage(b, { url: 'https://xhamster.com/', gm: gm2, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  const { page: p2, ctx: c2 } = await openPage(b, { url: 'https://xhamster.com/', gm: gm2, init: 'window.__scTest = (SC) => { window.__SC = SC; window.__gemeldet = 0; window.__frueh = Object.keys(SC.F3.view().ich).length; SC.F3.beiAenderung(() => { window.__gemeldet++; }); };' });
   for (let i = 0; i < 50 && !(await p2.evaluate(() => !!window.__SC)); i++) await wait(100);
   for (let i = 0; i < 50 && !(await p2.evaluate(() => { const V = window.__SC.F3.view(); return window.__SC.F3.bereit() && !!V.person['p:neu'] && Object.keys(V.konto).length > 0; })); i++) await wait(100);
   const r = await p2.evaluate(() => { const V = window.__SC.F3.view(); return [V.person['p:neu'].typ, Object.keys(V.konto).length]; });
   assert.equal(r[0], 'Paar', 'Journal gewinnt mit jüngerer Zeit');
+  // test25 (schwer): wer vor dem Entpacken las, bekam nichts – nach dem Entpacken melden, damit neu gezeichnet wird
+  const m = await p2.evaluate(() => [window.__frueh, window.__gemeldet, Object.keys(window.__SC.F3.view().ich).length]);
+  assert.ok(m[1] >= 1, 'nach dem Entpacken gemeldet');
+  assert.ok(m[2] > 0, 'danach eigene Personen sichtbar');
   assert.equal(r[1], JSON.parse(vorher).konto ? Object.keys(JSON.parse(vorher).konto).length : 0, 'alle Konten wieder da');
   await c2.close(); await c.close(); await b.close();
 });

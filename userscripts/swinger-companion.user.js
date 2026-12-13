@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test26
+// @version      0.18.0-test27
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -1179,7 +1179,9 @@ const __scGM = (() => {
       if (!gepackt(roh)) { basis = roh && typeof roh === 'object' ? roh : {}; basisRoh = null; return basis; }
       if (roh === basisRoh && basis) return basis;
       if (!laedt) {
-        laedt = entpacken(roh).then((o) => { basis = o; basisRoh = roh; lokal++; }).catch((e) => console.warn('[Swinger Companion] Fickliste entpacken', e))
+        // test25 (schwer): wer vor dem Entpacken las (Fickliste, „Ich“), bekam einen leeren Bestand und zeichnete nicht neu –
+        //  nach dem Entpacken alle Zuhörer benachrichtigen wie bei einer Änderung aus einem anderen Tab
+        laedt = entpacken(roh).then((o) => { basis = o; basisRoh = roh; lokal++; setTimeout(geladenMelden, 0); }).catch((e) => console.warn('[Swinger Companion] Fickliste entpacken', e))
           .finally(() => { laedt = null; });
       }
       return basis || {};
@@ -1437,6 +1439,9 @@ const __scGM = (() => {
     // Änderungen aus einem anderen Tab (Tampermonkey meldet geänderte Werte) und regelmäßig mit HA
     const hoerer = new Set();
     function beiAenderung(fn) { hoerer.add(fn); return () => hoerer.delete(fn); }
+    function geladenMelden() { cache = null; for (const fn of hoerer) { try { fn(); } catch (e) { console.warn(e); } } }
+    // gepackten Bestand gleich beim Start entpacken (nicht erst beim ersten Lesen)
+    try { basisAktuell(); } catch (e) { /* egal */ }
     try { GM_addValueChangeListener(K_V, () => { for (const fn of hoerer) { try { fn(); } catch (e) { console.warn(e); } } }); } catch (e) { /* egal */ }
     let geplant = null;
     function bald(ms = 1500) { clearTimeout(geplant); geplant = setTimeout(() => abgleichen().catch((e) => console.warn('[Swinger Companion] Format 3 Abgleich', e)), ms); }
@@ -38165,8 +38170,8 @@ const __scGM = (() => {
   if (window.top === window) setTimeout(() => { try { SC.speicherPflege(); } catch (e) { /* egal */ } }, 20000);
   try { SC.Regeln.umstellungVisuell(); } catch (e) { console.warn('[Swinger Companion] Umstellung visuelle Einstufung', e); }
   SC.F3.startAbgleich();   // 0.13: Fickliste Format 3 mit Home Assistant (nur im obersten Fenster)
-  // 0.18: einen noch ungepackten Bestand einmal packen (Speicher 62 von 64 MB) – erst wenn die Seite steht
-  if (window.top === window) setTimeout(() => { try { if (!SC.F3.gepackt(SC.gm('sc_f3_units', null))) SC.F3.packJetzt().catch((e) => console.warn('[Swinger Companion] Fickliste packen', e)); } catch (e) { /* egal */ } }, 15000);
+  // 0.18: einen noch ungepackten Bestand (oder ein liegengebliebenes Journal) packen – erst wenn die Seite steht
+  if (window.top === window) setTimeout(() => { try { if (!SC.F3.gepackt(SC.gm('sc_f3_units', null)) || Object.keys(SC.gm('sc_f3_journal', {}) || {}).length) SC.F3.packJetzt().catch((e) => console.warn('[Swinger Companion] Fickliste packen', e)); } catch (e) { /* egal */ } }, 15000);
   if (window.top === window) {
     try {
       GM_registerMenuCommand('Fickliste öffnen', () => SC.FL.liste());
