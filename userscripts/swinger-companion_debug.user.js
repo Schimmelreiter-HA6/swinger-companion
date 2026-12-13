@@ -1609,12 +1609,12 @@ const __scGM = (() => {
     // in 24 Stunden (Schutz gegen eine Lawine, falls doch zu viele eingetragen sind); was nicht geht, steht im Rekorder
     function videoWaechter(pf, laden, { alle = 120000, darf = () => true, proTag = 20 } = {}) {
       if (window.top !== window) return;
-      const K_TRY = 'sc_m_vid_' + pf, K_LOCK = 'sc_m_vid_lock_' + pf, K_TAG = 'sc_m_vid_tag_' + pf;
+      const K_TRY = 'sc_m_vid_' + pf, K_TAG = 'sc_m_vid_tag_' + pf;
+      const sperre = SC.Sperre('sc_m_vid_lock_' + pf, { ttl: 10 * 60000 });   // 0.18: Tab-Sperre aus dem Kern
       let busy = false;
       const tick = async () => {
         if (busy || !SC.haAdresse(SC.haUrl())) return;
-        const l = SC.gm(K_LOCK, null);
-        if (l && l.tab !== SC.TAB_ID && SC.now() - l.at < 10 * 60000) return;
+        if (sperre.fremd()) return;
         const tag = (SC.gm(K_TAG, []) || []).filter((t) => SC.now() - t < 864e5);
         if (tag.length >= proTag) return;
         const tries = SC.gm(K_TRY, {}) || {};
@@ -1626,7 +1626,8 @@ const __scGM = (() => {
           if (ziel) break;
         }
         if (!ziel) return;
-        busy = true; SC.gs(K_LOCK, { tab: SC.TAB_ID, at: SC.now() });
+        busy = true;
+        if (!(await sperre.nehmen('Video'))) { busy = false; return; }
         tries[ziel.k.id + '|' + ziel.m.k] = SC.now(); SC.gs(K_TRY, tries);
         // 0.16: vor jedem Stück nachsehen, ob das Video noch geladen werden soll (abgewählt → abbrechen)
         const noch = () => { const k = F.view().konto[ziel.k.id]; const m = k && (k.medien || []).find((x) => x.k === ziel.m.k); return !!(m && !m.sha && darf(m, k)); };
@@ -1639,7 +1640,7 @@ const __scGM = (() => {
           else if (q.teile) sha = await videoHls(q.teile, noch);
           if (sha && noch()) { mediumDatei(ziel.k.id, ziel.m.k, sha); tag.push(SC.now()); SC.gs(K_TAG, tag); }
         } catch (e) { if (String(e && e.message) === 'abgewählt') return; console.warn('[Swinger Companion] Video', pf, ziel.m.k, e.message || e); SC.Dbg.add(pf, 'Video nicht ladbar', { medium: ziel.m.k, grund: String(e.message || e).slice(0, 160) }); }
-        finally { busy = false; SC.gs(K_LOCK, null); }
+        finally { busy = false; sperre.freigeben(); }
       };
       setTimeout(tick, 30000);
       setInterval(tick, alle);
@@ -3143,19 +3144,20 @@ const __scGM = (() => {
     //  danach(konto, ergebnis) optional (z. B. JOYclub: fehlende Albumbilder holen)
     function lebendWaechter(pf, { pruefen, darf = () => true, danach = null, alle = 60000, tag = 864e5 }) {
       if (window.top !== window) return;
-      const K_CHK = 'sc_live_' + pf, K_LOCK = 'sc_live_lock_' + pf;
+      const K_CHK = 'sc_live_' + pf;
+      const sperre = SC.Sperre('sc_live_lock_' + pf, { ttl: 5 * 60000 });   // 0.18: Tab-Sperre aus dem Kern
       let busy = false;
       const tick = async () => {
         if (busy || !darf()) return;
-        const l = SC.gm(K_LOCK, null);
-        if (l && l.tab !== SC.TAB_ID && SC.now() - l.at < 5 * 60000) return;
+        if (sperre.fremd()) return;
         const chk = SC.gm(K_CHK, {}) || {};
         const mit = new Set(Object.values(F.view().eintrag).filter((e) => e.status).map((e) => e.id.split('/')[1]));
         const k0 = Object.values(F.view().konto).filter((x) => x.id.startsWith(pf + ':') && !/^(u|n):/.test(x.id.slice(pf.length + 1)) && (x.personen || []).some((p) => mit.has(p)))
           .filter((x) => SC.now() - (chk[x.id] || 0) > tag).sort((a, b) => (chk[a.id] || 0) - (chk[b.id] || 0))[0];
         if (!k0) return;
         const k = Object.assign({ uid: k0.id.slice(pf.length + 1) }, k0);
-        busy = true; SC.gs(K_LOCK, { tab: SC.TAB_ID, at: SC.now() });
+        busy = true;
+        if (!(await sperre.nehmen('Lebendprüfung'))) { busy = false; return; }
         chk[k.id] = SC.now(); SC.gs(K_CHK, chk);
         try {
           const r = await pruefen(k);
@@ -3168,7 +3170,7 @@ const __scGM = (() => {
           else if (st === 'ok' && k.tot) F.aendern([{ unit: U('konto', k.id, 'tot'), value: null }], quelle(pf));
           if (danach && st === 'ok') await danach(k);
         } catch (e) { console.warn('[Swinger Companion] Lebendprüfung', pf, k.nick, e.message || e); }
-        finally { busy = false; SC.gs(K_LOCK, null); }
+        finally { busy = false; sperre.freigeben(); }
       };
       setTimeout(tick, 45000);
       setInterval(tick, alle);
@@ -3331,6 +3333,39 @@ const __scGM = (() => {
   //  Platzhalter: {art}/{bezeichnung} (Stufenwort), {quelle} (fehlt sie, fällt „ ({quelle})“ weg), {datum}, {uhrzeit},
   //  dazu beliebige weitere ({party}, {gruppe} …) aus werte. lesen() erkennt Sperr-Notizen des Skripts aller Plattformen
   //  („… (Quelle) ignoriert am …“ auf JOYclub, „… geblockt am …“ auf Poppen) → { word, src, at } oder null.
+  // 0.18 (Framework): Tab-Sperre – nur ein Tab arbeitet an einer Aufgabe. Eine Sperre gilt bis ttl ms nach dem letzten
+  //  Lebenszeichen; wer sie hält, frischt sie alle 5 s auf (gehalten). Gleichzeitiges Nehmen: wer zuletzt schrieb, gewinnt
+  //  (nach kurzer Wartezeit gegengeprüft). Gespeichert als { tab, ts, info, page }.
+  //  SC.Sperre(schluessel, { ttl }) → { nehmen(info) → bool, freigeben(), fremd() → Sperre eines anderen Tabs | null, meine() }
+  SC.Sperre = (() => {
+    const gehalten = new Map();   // schluessel → true
+    setInterval(() => {
+      for (const k of gehalten.keys()) {
+        const l = SC.gm(k, null);
+        if (l && l.tab === SC.TAB_ID) SC.gs(k, Object.assign({}, l, { ts: SC.now() })); else gehalten.delete(k);
+      }
+    }, 5000);
+    try { window.addEventListener('pagehide', () => { for (const k of gehalten.keys()) { const l = SC.gm(k, null); if (l && l.tab === SC.TAB_ID) SC.gs(k, null); } }); } catch (e) { /* egal */ }
+    return function (schluessel, { ttl = 30000 } = {}) {
+      const lesen = () => SC.gm(schluessel, null);
+      const zeit = (l) => (l && (l.ts || l.at)) || 0;   // ältere Einträge trugen „at“
+      const fremd = () => { const l = lesen(); return l && l.tab !== SC.TAB_ID && SC.now() - zeit(l) < ttl ? l : null; };
+      return {
+        fremd,
+        meine: () => { const l = lesen(); return !!(l && l.tab === SC.TAB_ID); },
+        async nehmen(info = '') {
+          if (fremd()) return false;
+          SC.gs(schluessel, { tab: SC.TAB_ID, ts: SC.now(), info, page: location.pathname });
+          await new Promise((r) => setTimeout(r, 150 + Math.random() * 200));
+          const l = lesen();
+          if (l && l.tab === SC.TAB_ID) { gehalten.set(schluessel, true); return true; }
+          return false;
+        },
+        freigeben() { const l = lesen(); if (l && l.tab === SC.TAB_ID) SC.gs(schluessel, null); gehalten.delete(schluessel); },
+      };
+    };
+  })();
+
   SC.Notiz = (() => {
     const pad = (n) => String(n).padStart(2, '0');
     function text(vorlage, werte = {}) {
@@ -19549,32 +19584,16 @@ const __scGM = (() => {
     })();
 
     // ---------- Tab-Sperre: nur ein Tab arbeitet an einer Aufgabe ----------
+    // 0.18: Tab-Sperre aus dem Kern (SC.Sperre) – gleiche Schlüssel und gleiches Format wie bisher
     const Lock = (() => {
-      const STALE = 30000;
-      const key = (what) => 'vaf2_lock_' + what;
-      const held = new Set();
-      setInterval(() => {
-        for (const w of held) {
-          const l = GM_getValue(key(w), null);
-          if (l && l.tab === TAB_ID) GM_setValue(key(w), { ...l, ts: now() });
-          else held.delete(w);
-        }
-      }, 5000);
+      const sp = new Map();
+      const von = (what) => { if (!sp.has(what)) sp.set(what, SC.Sperre('vaf2_lock_' + what, { ttl: 30000 })); return sp.get(what); };
       return {
-        async take(what, info = '') {
-          const l = GM_getValue(key(what), null);
-          if (l && l.tab !== TAB_ID && now() - l.ts < STALE) return false;
-          GM_setValue(key(what), { tab: TAB_ID, ts: now(), info, page: location.pathname });
-          await sleep(200 + Math.random() * 300);
-          const l2 = GM_getValue(key(what), null);
-          if (l2 && l2.tab === TAB_ID) { held.add(what); return true; }
-          return false;
-        },
-        release(what) { const l = GM_getValue(key(what), null); if (l && l.tab === TAB_ID) GM_deleteValue(key(what)); held.delete(what); },
-        other(what) { const l = GM_getValue(key(what), null); return l && l.tab !== TAB_ID && now() - l.ts < STALE ? l : null; },
+        take: (what, info = '') => von(what).nehmen(info),
+        release: (what) => von(what).freigeben(),
+        other: (what) => von(what).fremd(),
       };
     })();
-    W.addEventListener('pagehide', () => { try { for (const k of GM_listValues()) if (k.startsWith('vaf2_lock_')) { const l = GM_getValue(k, null); if (l && l.tab === TAB_ID) GM_deleteValue(k); } } catch {} });
 
     // ---------- kleine Zustände ----------
     const G = {
