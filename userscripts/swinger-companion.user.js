@@ -4401,6 +4401,32 @@ const __scGM = (() => {
     return { zeile, kommende, alle, linkNorm };
   })();
 
+  // 0.18 Framework 31: gemeinsame Zeilen des Prüflaufs im Kern (Konto, Kontobindung, Ablage, Fickliste, Textvorlagen,
+  //  Termin-Datei, Home Assistant). Jede Plattform hängt ihre eigenen Prüfungen an und zeigt das Ergebnis selbst an.
+  //  add(grp, name, st, info) mit st 'ok' | 'warn' | 'err'. Drift behoben: alle Plattformen prüfen jetzt dieselben gemeinsamen Teile.
+  SC.Prueflauf = {
+    async gemeinsam(pf, add, { ich = null, besitzer = null, haKinds = ['msg'], haNamen = {} } = {}) {
+      add('Konto', 'Angemeldet', ich && ich.uid ? 'ok' : 'err', ich && ich.uid ? `${ich.nick || '?'} (${ich.uid})` : 'nicht angemeldet');
+      const gebunden = besitzer && ich && String(besitzer.uid) === String(ich.uid);
+      add('Konto', 'Kontobindung', besitzer ? (gebunden || !ich ? 'ok' : 'err') : 'warn', besitzer ? `gebunden an ${besitzer.nick || besitzer.uid}` : 'noch nicht gebunden');
+      let t0 = Date.now();
+      try { const r = await SC.SH.call('get', { s: 'meta', k: 'schema' }, 15000); add('Gemeinsame Ablage', 'Gemeinsame Ablage erreichbar', 'ok', `${Date.now() - t0} ms${r ? ' · Format ' + r.schema : ''}`); }
+      catch (e) { add('Gemeinsame Ablage', 'Gemeinsame Ablage erreichbar', 'err', String(e && e.message || e)); }
+      try { const i0 = SC.FL.ichAktiv(pf); add('Fickliste', 'Fickliste (Format 3)', i0 ? 'ok' : 'warn', i0 ? `${SC.F3.fickliste(i0).length} Einträge` : 'keine eigene Person zu diesem Konto'); }
+      catch (e) { add('Fickliste', 'Fickliste lesbar', 'err', String(e && e.message || e)); }
+      try { const l = (await SC.SH.call('all', { s: 'tpl' }, 20000)) || []; const n = l.filter((x) => x && !x.deleted).length; add('Gemeinsame Ablage', 'Textvorlagen lesbar', n ? 'ok' : 'warn', `${n} Vorlagen`); }
+      catch (e) { add('Gemeinsame Ablage', 'Textvorlagen lesbar', 'err', String(e && e.message || e)); }
+      try { const r = await SC.SH.call('get', { s: 'meta', k: 'termine_file' }, 15000); const t = SC.Termine.kommende((r && r.text) || '').list;
+        add('Gemeinsame Ablage', 'Termin-Datei', t.length ? 'ok' : 'warn', t.length ? `${t.length} kommende Termine` : 'keine kommenden Termine oder keine Datei'); }
+      catch (e) { add('Gemeinsame Ablage', 'Termin-Datei', 'err', String(e && e.message || e)); }
+      for (const x of SC.haStatus(pf, haKinds)) add('Home Assistant', haNamen[x.kind] || x.kind, x.art, x.text);
+    },
+    zaehlen(rows, st = (r) => r.st) {
+      const err = rows.filter((r) => st(r) === 'err').length, warn = rows.filter((r) => st(r) === 'warn').length;
+      return { err, warn, ok: rows.length - err - warn };
+    },
+  };
+
   SC.Textvorlagen = (() => {
     const absaetze = (t) => String(t || '').split(/\n\s*\n/);
     const stdKey = (x) => String(x || '').replace(/\s+/g, '').toLowerCase();
@@ -18150,15 +18176,10 @@ const __scGM = (() => {
         const res = [];
         const add = (grp, name, st, info) => res.push({ grp, name, st, info: info || '' });
         const uid = sessionId(), nick = ownNick();
-        add('Konto', 'Angemeldet', uid ? 'ok' : 'err', uid ? `${nick || '?'} (${uid})` : 'nicht angemeldet');
-        const o = GM_getValue(K_OWNER, null);
-        add('Konto', 'Kontobindung', o && uid && String(o.uid) === String(uid) ? 'ok' : (o ? 'err' : 'warn'), o ? `gebunden an ${o.nick || o.uid}` : 'noch nicht gebunden');
+        await SC.Prueflauf.gemeinsam('joyclub', add, { ich: uid ? { uid, nick } : null, besitzer: GM_getValue(K_OWNER, null), haKinds: ['msg', 'cal'] });   // 0.18: Kern
         add('Speicher', 'Gedächtnis', MEM.mode === 'idb' ? 'ok' : 'warn', `${MEM.mode === 'idb' ? 'verschlüsselt (IndexedDB)' : 'Skript-Speicher'} · ${memTotal().toLocaleString('de-DE')} Einträge`);
         add('Speicher', 'Bekannte Mitglieder', 'ok', `${Object.keys(getAccounts()).length.toLocaleString('de-DE')}`);
         let t0 = Date.now();
-        try { await SH.call('get', { s: 'meta', k: 'schema' }, 15000); add('Gemeinsame Ablage', 'Gemeinsame Ablage erreichbar', 'ok', `${Date.now() - t0} ms`); } catch (e) { add('Gemeinsame Ablage', 'Gemeinsame Ablage erreichbar', 'err', String(e && e.message || e)); }
-        try { const l = Object.keys(SC.F3.view().eintrag); add('Fickliste', 'Fickliste (Format 3)', 'ok', `${(l || []).length} Einträge`); } catch (e) { add('Gemeinsame Ablage', 'Fickliste lesbar', 'err', String(e && e.message || e)); }
-        try { const l = await SH.call('all', { s: 'tpl' }, 20000); add('Gemeinsame Ablage', 'Textvorlagen lesbar', (l || []).length ? 'ok' : 'warn', `${(l || []).length} Vorlagen`); } catch (e) { add('Gemeinsame Ablage', 'Textvorlagen lesbar', 'err', String(e && e.message || e)); }
         add('Gemeinsame Ablage', 'Abgleich', /aktiv/.test(bkStatusText()) ? 'ok' : 'warn', bkStatusText());
         const G = CONFIG.GROUPS || {};
         const thOf = (v) => (Array.isArray(v) ? [v[2]] : v && typeof v === 'object' ? Object.values(v).filter(Array.isArray).map((x) => x[2]) : []);
@@ -29965,9 +29986,8 @@ const __scGM = (() => {
       const tt = toast('Prüflauf läuft …', 0);
       try {
         const me = Me.get();
-        add('Konto', 'Eigenes Profil', me && me.uid ? 'ok' : 'err', me ? `${me.nick} (${me.uid})` : 'unbekannt – einmal neu laden');
-        const o = (typeof Owner !== 'undefined') ? Owner.get() : null;
-        add('Konto', 'Kontobindung', o ? 'ok' : 'warn', o ? `gebunden an ${o.nick}` : 'noch nicht gebunden');
+        await SC.Prueflauf.gemeinsam('poppen', add, { ich: me, besitzer: (typeof Owner !== 'undefined') ? Owner.get() : null, haKinds: ['msg', 'cal'],
+          haNamen: { msg: 'Nachrichten-Zähler', cal: 'Eigene Events' } });   // 0.18: Kern
         try { const d = await apiGet('user/session/info'); add('Poppen', 'Schnittstelle erreichbar', d ? 'ok' : 'warn', d ? 'session/info antwortet' : 'keine Antwort'); } catch (e) { add('Poppen', 'Schnittstelle erreichbar', 'err', e.message); }
         const s = S();
         const ign = GROUP_KEYS.filter((gk) => s.groups[gk].ignore).map((gk) => GROUP_NAMES[gk]);
@@ -29976,9 +29996,6 @@ const __scGM = (() => {
         try { add('Gedächtnis', 'Mitglieder', 'ok', `${fmtN(await Members.count())} gemerkt`); } catch (e) { add('Gedächtnis', 'Mitglieder', 'err', e.message); }
         try { add('Blockieren', 'Warteliste', 'ok', `${fmtN(await Queue.count())} warten`); } catch (e) { add('Blockieren', 'Warteliste', 'err', e.message); }
         add('Blockieren', 'Blockierliste', G.get('blocked_count', null) == null ? 'warn' : 'ok', G.get('blocked_count', null) == null ? 'noch nicht gezählt' : `${fmtN(G.get('blocked_count', 0))} Einträge`);
-        try { const i0 = SC.FL.ichAktiv('poppen'); add('Fickliste', 'Fickliste (Format 3)', i0 ? 'ok' : 'warn', i0 ? `${SC.F3.fickliste(i0).length} Einträge` : 'keine eigene Person zu diesem Konto'); } catch (e) { add('Fickliste', 'Fickliste lesbar', 'err', e.message); }
-        try { const r = await SC.SH.call('get', { s: 'meta', k: 'schema' }, 15000); add('Ablage', 'Gemeinsame Ablage', r ? 'ok' : 'warn', r ? 'Format ' + r.schema : 'leer'); } catch (e) { add('Ablage', 'Gemeinsame Ablage', 'err', e.message); }
-        for (const x of SC.haStatus('poppen', ['msg', 'cal'])) add('Home Assistant', { msg: 'Nachrichten-Zähler', cal: 'Eigene Events' }[x.kind] || x.kind, x.art, x.text);
         add('Rekorder', 'API-Rekorder', 'ok', s.expert.recorder ? 'läuft' : 'aus');
       } finally { tt.remove && tt.remove(); }
       const err = rows.filter((r) => r.art === 'err').length, wrn = rows.filter((r) => r.art === 'warn').length;
@@ -32907,18 +32924,12 @@ const __scGM = (() => {
       const path = location.pathname;
       // Konto und Speicher
       const m = me();
-      add('Konto', 'Angemeldetes Konto erkannt', m ? 'ok' : 'warn', m ? m.nick : 'nicht angemeldet oder Kopfzeile geändert');
       const o = gm(OWNER_K, null);
-      add('Konto', 'Kontobindung', ownerOk() ? 'ok' : 'err', o ? `gebunden an ${o.nick}${(o.also || []).length ? ' + ' + o.also.map((y) => y.nick).join(', ') : ''}` : 'noch nicht gebunden');
+      await SC.Prueflauf.gemeinsam('xhamster', add, { ich: m ? { uid: m.id, nick: m.nick } : null, besitzer: o ? { uid: ownerOk() && m ? m.id : (o.id || o.uid), nick: o.nick } : null });   // 0.18: Kern (ownerOk kennt auch weitere gebundene Konten)
       add('Konto', 'Eigenes Geschlecht und Geburtstag', gm('xh_me_gender', '') && gm('xh_me_bday', null) != null ? 'ok' : 'warn', `${gm('xh_me_gender', '') || '?'} · ${ageOf(gm('xh_me_bday', null)) || '?'} J.`);
-      let t0 = now();
-      try { const r = await SH.call('get', { s: 'meta', k: 'schema' }, 15000); add('Gemeinsame Ablage', 'Gemeinsame Ablage erreichbar', 'ok', `${now() - t0} ms${r ? ' · Format ' + r.schema : ''}`); } catch (e) { add('Gemeinsame Ablage', 'Gemeinsame Ablage erreichbar', 'err', e.message); }
       const plan = oscanPlan();
       add('Regeln', 'Ignorierte Gruppen', plan.length ? 'ok' : 'warn', plan.map((x) => `${GROUP_NAME[x.gk]} ab ${x.minAge}`).join(', ') || 'keine');
-      for (const x of SC.haStatus('xhamster', ['msg'])) add('Home Assistant', 'Nachrichten und Benachrichtigungen', x.art, x.text);
-      try { const i0 = SC.FL.ichAktiv('xhamster'); add('Fickliste', 'Fickliste (Format 3)', i0 ? 'ok' : 'warn', i0 ? `${SC.F3.fickliste(i0).length} Einträge · ${SC.FL.uidsMitStatus('xhamster').size} mit xHamster-Konto` : 'keine eigene Person zu diesem Konto'); } catch (e) { add('Fickliste', 'Fickliste (Format 3)', 'err', String(e.message || e)); }
-      try { const l = await tplAll(); add('Messenger', 'Textvorlagen lesbar', l.length ? 'ok' : 'warn', `${l.length} Vorlagen`); } catch (e) { add('Messenger', 'Textvorlagen lesbar', 'err', e.message); }
-      try { const t = await termUpcoming(); add('Messenger', 'Termin-Datei', t.length ? 'ok' : 'warn', t.length ? `${t.length} kommende Termine` : 'keine kommenden Termine oder keine Datei'); } catch (e) { add('Messenger', 'Termin-Datei', 'err', e.message); }
+      let t0 = now();
       // Hintergrund-Abrufe (nur lesen)
       t0 = now();
       try {

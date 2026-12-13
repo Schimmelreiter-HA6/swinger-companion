@@ -204,3 +204,10 @@ Dateinamen und Inhalte unverändert. Test: framework.test „Framework 29“.
 Ein Leser für die gemeinsame Termin-Datei („wann - wo - was - Link“) statt drei Fassungen (JOYclub, Poppen, xHamster).
 Drift behoben: JOYclub kannte keine Zeiträume und ließ laufende Termine weg; zweistellige Jahre jetzt überall;
 xHamster sortiert wie die anderen nach Beginn; JOYclub-Links überall vereinheitlicht. Test: framework.test „Framework 30“.
+
+## Schritt 31: Prüflauf, gemeinsame Zeilen (SC.Prueflauf)
+
+Konto, Kontobindung, gemeinsame Ablage, Fickliste, Textvorlagen, Termin-Datei und Home Assistant prüft der Kern für
+JOYclub, Poppen und xHamster gleich; die Plattformen hängen ihre eigenen Prüfungen an. Drift behoben: JOYclub prüft jetzt
+auch Termin-Datei und Home Assistant, Poppen Textvorlagen und Termin-Datei, xHamster die Fickliste gleich wie die anderen.
+Test: framework.test „Framework 31“.

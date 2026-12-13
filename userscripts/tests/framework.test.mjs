@@ -672,3 +672,17 @@ test('Framework 30: SC.Termine – Zeitraum, laufend, zweistelliges Jahr, Link, 
   assert.equal(r.link, 'https://www.joyclub.de/event/1.x.html');
   assert.deepEqual(r.z, ['2026-12-28', 2027, 'Urlaub']);
 });
+
+// 0.18 (Framework 31): gemeinsame Zeilen des Prüflaufs im Kern (SC.Prueflauf)
+test('Framework 31: SC.Prueflauf.gemeinsam – Konto, Kontobindung, Ablage, Vorlagen, Termine; zählen', async () => {
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC, rows = [];
+    await SC.Prueflauf.gemeinsam('poppen', (grp, name, st, info) => rows.push({ grp, name, st, info }), { ich: { uid: '1', nick: 'A' }, besitzer: { uid: '2', nick: 'B' } });
+    const rows2 = [];
+    await SC.Prueflauf.gemeinsam('poppen', (grp, name, st) => rows2.push({ name, st }), { ich: { uid: '1', nick: 'A' }, besitzer: { uid: '1', nick: 'A' } });
+    return { namen: rows.map((x) => x.name), bindung: rows.find((x) => x.name === 'Kontobindung').st, bindung2: rows2.find((x) => x.name === 'Kontobindung').st, z: SC.Prueflauf.zaehlen([{ st: 'ok' }, { st: 'warn' }, { st: 'err' }, { st: 'ok' }]) };
+  });
+  for (const n of ['Angemeldet', 'Kontobindung', 'Gemeinsame Ablage erreichbar', 'Fickliste (Format 3)', 'Textvorlagen lesbar', 'Termin-Datei']) assert.ok(r.namen.includes(n), n);
+  assert.equal(r.bindung, 'err'); assert.equal(r.bindung2, 'ok');
+  assert.deepEqual(r.z, { err: 1, warn: 1, ok: 2 });
+});
