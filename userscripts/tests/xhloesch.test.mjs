@@ -93,3 +93,27 @@ test('xHamster 0.15: mobiles Seitenmenü umsortiert', async () => {
   assert.ok(c > 0 && r[c + 1] === 'Edit profile,Log out', r.join(' | '));
   await ctx.close();
 });
+
+// 0.18 (Nutzer 13.12.): „Favorite“ – nach dem Hinzufügen öffnet sich sofort die Playlist-Auswahl (statt ungefragt die letzte)
+const FAV = `<html><head></head><body><button id="fav" class="root-42775 secondary-f2fd2"><span class="root-c3aa6 primary-c3aa6 icon-42775"><svg viewBox="0 0 20 20"><use href="/icons.svg#heart"></use></svg></span><span class="text-42775">Favorite</span></button>
+<script>
+  window.__fav = []; const b = document.getElementById('fav'), ic = b.querySelector('span');
+  b.addEventListener('click', () => {
+    if (ic.className.includes('primary-')) { window.__fav.push('add'); b.classList.add('disabled-42775'); setTimeout(() => { ic.className = 'root-c3aa6 brand-c3aa6 icon-42775'; b.classList.remove('disabled-42775'); }, 300); }
+    else { window.__fav.push('choose'); const d = document.createElement('div'); d.className = 'dialog-cb32d'; d.textContent = 'Choose playlist'; document.body.append(d); }
+  });
+</script></body></html>`;
+
+test('xHamster 0.18: Favorite öffnet nach dem Hinzufügen gleich „Choose playlist“; ist es schon drin, nur einmal', async () => {
+  const { page, ctx } = await openPage(browser, { url: 'https://xhamster.com/videos/beispiel-1', html: FAV, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  assert.ok(await waitFor(page, () => !!window.__SC));
+  await wait(1500);
+  await page.click('#fav');
+  assert.ok(await waitFor(page, () => !!document.querySelector('.dialog-cb32d'), 4000), 'Auswahl offen');
+  assert.deepEqual(await page.evaluate(() => window.__fav), ['add', 'choose']);
+  await page.evaluate(() => document.querySelector('.dialog-cb32d').remove());
+  await page.click('#fav');
+  await wait(800);
+  assert.deepEqual(await page.evaluate(() => window.__fav), ['add', 'choose', 'choose'], 'schon in den Favoriten: kein zusätzlicher Klick');
+  await ctx.close();
+});

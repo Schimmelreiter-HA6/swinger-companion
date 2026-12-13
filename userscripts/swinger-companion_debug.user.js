@@ -34104,6 +34104,26 @@ const __scGM = (() => {
       new MutationObserver(pruefen).observe(document.documentElement, { childList: true, subtree: true });
       pruefen();
     }
+    // 0.18 (Nutzer 13.12.): „Favorite“ auf der Videoseite legt ein neues Video ungefragt in die zuletzt benutzte Playlist;
+    //  erst der zweite Klick öffnet „Choose playlist“. Darum: nach dem Hinzufügen öffnet das Skript die Auswahl sofort selbst
+    //  (der Knopf zeigt den Zustand am Herz: Klasse „primary-…“ = nicht in den Favoriten, „brand-…“ = drin).
+    const xhFavDrin = (b) => { const ic = b && b.querySelector('span[class*="icon-"]'); return !!(ic && /(^|\s)brand-/.test(ic.className)); };
+    const xhFavKnopf = (el) => { const b = el && el.closest && el.closest('button'); return b && /^favorite\b/i.test((b.textContent || '').trim()) && b.querySelector('use[href$="#heart"], use[*|href$="#heart"]') ? b : null; };
+    function xhFavInstall() {
+      if (xhFavInstall.da) return; xhFavInstall.da = true;
+      document.addEventListener('click', (e) => {
+        const b = xhFavKnopf(e.target);
+        if (!b || !e.isTrusted || xhFavDrin(b)) return;
+        // xHamster fügt hinzu; sobald das Herz rot ist, die Playlist-Auswahl öffnen
+        const t0 = Date.now();
+        const warte = () => {
+          if (!b.isConnected || Date.now() - t0 > 5000) return;
+          if (xhFavDrin(b) && !/disabled-/.test(b.className)) { b.click(); return; }
+          setTimeout(warte, 150);
+        };
+        setTimeout(warte, 200);
+      }, true);
+    }
     // Nachrichten: Creator mit FapHouse-Fanclub lassen sich nur noch über FapHouse (kostenpflichtig) anschreiben
     // (initials.conversationCollection[].partner.isCreator + hasFapHouseFanClub). Markiert in der Liste und im offenen Chat.
     function xhChatFlags() {
@@ -34192,6 +34212,7 @@ const __scGM = (() => {
       // 0.7.5: ungelesene Nachrichten und Benachrichtigungen an Home Assistant (nur bei Änderungen)
       if (window.top === window) { SC.haGrund('xhamster', 'msg', 'Zähler-Abfrage geplant, noch nicht gelaufen'); setTimeout(xhZaehler, 20000); setInterval(xhZaehler, 3 * 60000); }
       try { xhLoeschInstall(); } catch (e) { /* egal */ }
+      try { xhFavInstall(); } catch (e) { /* egal */ }
       setInterval(() => { try { xhHeadIcon(); xhFriendsUi(); xhRetiredUi(); xhDeletedUi(); xhVideoAuthorUi(); xhChatFlags(); } catch (e) { /* nächstes Mal */ } }, 2000); setTimeout(() => { try { xhHeadIcon(); } catch (e) { /* egal */ } }, 500);
       recPage();
       collect();
