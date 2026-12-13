@@ -228,8 +228,10 @@ Grundsatz Nutzer 13.12.: von Hand Gesperrte fasst der Abgleich nie an (nur verme
 
 ## Schritt 33: Moppel-Stufe und Vermessung im Kern (SC.Scans.moppelVon / vermessenMerken)
 
-Eine Regel für alle Plattformen: ein echter BMI entscheidet nach den Grenzen; ohne BMI zählt eine erklärte Moppel-Figur
-(Körperbau, Suchfilter „eher etwas mehr“, Körpertyp „Large“) höchstens als niedrigste Stufe. Ob eine Plattform vermessen
+Eine Regel für alle Plattformen (Klarstellung Nutzer 13.12.): unsere drei Stufen benennen die Figur-Stufen der Plattform
+um, soweit sie sich decken – xHamster „Large“, JOYclub „eher etwas mehr“, Poppen „Plus-size“ = Stufe 1; EroNity
+Mollig = 1, Übergewichtig = 2 (`figur`). Eine eigene Vermessung (BMI) gewinnt immer; ohne Vermessung bleibt die Stufe
+laut Profil. Drift behoben: EroNity „Übergewichtig“ zählte seit 0.15 nur als Stufe 1. Ob eine Plattform vermessen
 kann, meldet ihr Adapter (`kann.vermessen`: JOYclub, Poppen, EroNity ja; xHamster nein – dort nur der Körpertyp).
 `vermessenMerken` legt das Ergebnis einer Vermessung ab (Tatsache ins gemeinsame Gedächtnis, Stufe je eigenem Ich);
 JOYclub, Poppen und EroNity nutzen es (EroNity merkt ohne Angaben „kein Moppel“, Stufe 0, wie bisher). Kleine Angleichung: Poppen merkt bei vorhandener Größe den BMI aus der Figur, wenn die

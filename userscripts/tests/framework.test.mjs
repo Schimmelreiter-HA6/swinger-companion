@@ -742,9 +742,11 @@ test('Framework 33: SC.Scans.moppelVon – BMI, Figur, Körpertyp, Plattform ohn
     const m = (pf, a, sonst) => SC.Scans.moppelVon(pf, a, s, sonst);
     return [m('t_mess', { bmi: 26 }), m('t_mess', { bmi: 41 }), m('t_mess', { bmi: 50 }), m('t_mess', { bmi: 22, plus: true }),
       m('t_mess', { fig: { p: [{ h: 160, w: 120, g: 'w' }] } }), m('t_mess', { plus: true }), m('t_mess', {}), m('t_mess', {}, -1),
-      m('t_ohne', { bmi: 50, plus: true }), m('t_ohne', { bmi: 50 }), m('unbekannt', { bmi: 41 })];
+      m('t_ohne', { bmi: 50, plus: true }), m('t_ohne', { bmi: 50 }), m('unbekannt', { bmi: 41 }),
+      // Klarstellung Nutzer 13.12.: Stufe laut Plattform (EroNity Übergewichtig = 2) gilt ohne Vermessung; BMI gewinnt immer
+      m('t_mess', { figur: 2 }), m('t_mess', { figur: 2, bmi: 26 }), m('t_mess', { figur: 1, bmi: 46 }), m('t_ohne', { figur: 2, bmi: 26 })];
   });
-  assert.deepEqual(r, [1, 2, 3, 0, 3, 1, 0, -1, 1, 0, 2]);
+  assert.deepEqual(r, [1, 2, 3, 0, 3, 1, 0, -1, 1, 0, 2, 2, 1, 3, 2]);
 });
 
 test('Framework 33: SC.Scans.vermessenMerken – Tatsache und Stufe je Ich, ohne Größe nur die Stufe', async () => {

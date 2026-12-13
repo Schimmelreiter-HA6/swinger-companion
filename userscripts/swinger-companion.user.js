@@ -5074,26 +5074,31 @@ const __scGM = (() => {
       if (!(bmi > 0)) return -1;
       return bmi >= b[2] ? 3 : bmi >= b[1] ? 2 : bmi >= b[0] ? 1 : 0;
     }
-    // 0.18 (Framework, Schritt 33): Moppel-Stufe eines Profils für alle Plattformen. Regel (0.15): ein echter BMI entscheidet
-    //  nach den Grenzen; ohne BMI zählt eine erklärte Moppel-Figur (Körperbau, Suchfilter) höchstens als niedrigste Stufe.
-    //  Ob eine Plattform überhaupt vermessen kann, meldet ihr Adapter (kann.vermessen; xHamster nicht – dort gibt es nur
-    //  den Körpertyp). angaben: { bmi, fig, eigen, plus }; sonst: Stufe, wenn nichts bekannt ist (0 oder -1 = unbekannt).
+    // 0.18 (Framework, Schritt 33; Klarstellung Nutzer 13.12.): Moppel-Stufe eines Profils für alle Plattformen.
+    //  Unsere drei Stufen (z. B. Mollig / Mastschwein / Qualle) benennen die Figur-Stufen der Plattform um, soweit sie sich
+    //  decken: unsere unterste ist immer eine, die auch die Plattform hat (xHamster „Large“, JOYclub „eher etwas mehr“,
+    //  Poppen „Plus-size“ = 1); kennt die Plattform mehrere, decken sich auch mehrere (EroNity Mollig = 1,
+    //  Übergewichtig = 2). Eine eigene Vermessung (BMI) gewinnt immer und verschiebt nach unseren Grenzen; wer nicht
+    //  vermessen werden kann, bleibt in der Stufe laut Profil. Ob eine Plattform vermessen kann, meldet ihr Adapter
+    //  (kann.vermessen; xHamster nicht). angaben: { bmi, fig, eigen, figur (Stufe laut Plattform 0–3), plus (= figur 1) };
+    //  sonst: Stufe, wenn nichts bekannt ist (0 oder -1 = unbekannt).
     function moppelVon(pf, angaben = {}, s = SC.Regeln.load(), sonst = 0) {
       const a = angaben || {};
       const kannMessen = !(SC.Plattform.holen(pf).kann && SC.Plattform.holen(pf).kann.vermessen === false);
       const bmi = kannMessen ? (a.bmi > 0 ? a.bmi : a.fig ? bmiAus(a.fig, a.eigen || '') : null) : null;
       if (bmi > 0) return moppelStufe(bmi, s);
-      return a.plus ? 1 : sonst;
+      const figur = Math.max(0, Math.min(3, Number(a.figur) || 0)) || (a.plus ? 1 : 0);
+      return figur || sonst;
     }
     // 0.18 (Schritt 33): Ergebnis einer Vermessung ablegen – Tatsache (Größe/Gewicht) ins gemeinsame Gedächtnis, Stufe je
-    //  eigenem Ich. o: { ich, eigen, plus, bmi, stufe (fest vorgegeben), immer (auch ohne Größe als Tatsache ablegen),
+    //  eigenem Ich. o: { ich, eigen, plus, figur, bmi, stufe (fest vorgegeben), immer (auch ohne Größe als Tatsache ablegen),
     //  sonst (Stufe ohne BMI und ohne Moppel-Figur: -1 = nichts merken, 0 = „kein Moppel“ merken) }
     function vermessenMerken(pf, prof, fig, o = {}) {
       const s = o.s || SC.Regeln.load();
       const mitGroesse = !!(fig && Array.isArray(fig.p) && fig.p.some((x) => x && x.h > 0));
       if (fig && (mitGroesse || o.immer)) faktMerken(pf, prof, fig);
       const b = o.bmi > 0 ? o.bmi : fig ? bmiAus(fig, o.eigen || '') : null;
-      const st = o.stufe != null ? o.stufe : moppelVon(pf, { bmi: b, plus: o.plus }, s, o.sonst == null ? -1 : o.sonst);
+      const st = o.stufe != null ? o.stufe : moppelVon(pf, { bmi: b, plus: o.plus, figur: o.figur }, s, o.sonst == null ? -1 : o.sonst);
       if (st >= 0) einstufungMerken(o.ich || SC.FL.ichFuer(pf), pf, prof.uid, st, b || null);
       return { stufe: st, bmi: b || null };
     }
@@ -36332,10 +36337,12 @@ const __scGM = (() => {
     const quallen = () => SC.gm(K_QU, {}) || {};
     const QU_SEX = { w: 'Frau', p: 'Paar', m: 'Mann' };
     const QU_KB = { 10: 'Mollig', 11: 'Übergewichtig' };
+    // 0.18 (Klarstellung Nutzer 13.12.): EroNitys Körperbau deckt sich mit unseren Stufen – Mollig = 1, Übergewichtig = 2
+    const QU_KB_STUFE = { 10: 1, 11: 2 };
     SC.Plattform.setzen('eronity', { kann: { vermessen: true } });   // 0.18 (Schritt 33): Größe/Gewicht im Profil
     function quStufe(x, s = R.load()) {
-      // 0.18 (Framework, Schritt 33): Rechnung im Kern; ohne echten BMI höchstens die niedrigste Stufe (Körperbau Mollig/Übergewichtig)
-      return SC.Scans.moppelVon('eronity', { bmi: x.bmi, plus: x.kb >= 10 }, s);
+      // 0.18 (Framework, Schritt 33): Rechnung im Kern; ohne echten BMI die Stufe laut Körperbau (Mollig 1, Übergewichtig 2)
+      return SC.Scans.moppelVon('eronity', { bmi: x.bmi, figur: QU_KB_STUFE[x.kb] || 0 }, s);
     }
     // still (0.14, Hintergrundscan): Ziele nach dem eigenen Typ (SC.Scans.moppelZiele), mit eigener PLZ im Umkreis von 150 km
     function quSchritte(s, still = false) {
@@ -36671,7 +36678,7 @@ const __scGM = (() => {
       try {
         // 0.18 (Schritt 33): Ablage über den Kern; ohne BMI zählt Körperbau Mollig/Übergewichtig als niedrigste Stufe
         SC.Scans.vermessenMerken('eronity', { uid: k, nick: x.n, typ: ERN_TYP[x.t] || '' }, { at: x.vm || Date.now(), p: personen, kb },
-          { immer: true, ich: SC.FL.ichFuer('eronity'), eigen: ichTyp(), bmi: x.bmi, plus: x.kb >= 10, sonst: 0 });
+          { immer: true, ich: SC.FL.ichFuer('eronity'), eigen: ichTyp(), bmi: x.bmi, figur: QU_KB_STUFE[x.kb] || 0, sonst: 0 });
       } catch (e) { console.warn('[Swinger Companion] Moppel-Gedächtnis', e); }
     }
     // Tatsache aus Format 3 (auch von einem anderen Exemplar) in die Quallen-Liste übernehmen, Stufe für dieses Ich merken
