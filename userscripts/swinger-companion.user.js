@@ -3664,6 +3664,507 @@ const __scGM = (() => {
     };
   };
 
+  // 0.18 (Framework 22): JOYclubs Gedächtnis-Speicher im Kern (bis 0.17 im JOYclub-Modul, ab 1.98): Listen von Einträgen,
+  //  verschlüsselt in der Datenbank der Seite, je Liste 64 Blöcke; Schreib-Journal im Tampermonkey-Speicher, Sperre und
+  //  Kanal über die Tabs, Rettungsanker gepackt im Tampermonkey-Speicher, Ablage für große Werte (Bilder/Archiv).
+  //  Format auf der Platte unverändert. Was das Modul beisteuert, kommt über opt:
+  //  { namen: [Listen], bin: { name, re }, idb (IndexedDB erlaubt), imRahmen, gesperrt(), gm: { get, set, del, list, hoeren },
+  //    roh: { get, del, list } (Tampermonkey ohne Umleitung der großen Werte), fragen(popup), titel(t), melden(t, ms),
+  //    zeit(ts), binBereit(api) }
+  SC.Blockspeicher = function Blockspeicher(opt) {
+    const o = opt;
+    const GM_getValue = o.gm.get, GM_setValue = o.gm.set, GM_deleteValue = o.gm.del, GM_listValues = o.gm.list, GM_addValueChangeListener = o.gm.hoeren;
+    const BIG_KEYS = o.namen;
+    // 0.8.25: Ablage für große Werte der Fickliste (Bilder, Profil-Archiv) – im Gedächtnis, aber nicht im Rettungsanker
+    const BIN = o.bin.name, BIN_RE = o.bin.re;
+    const MEM_NAMES = [...BIG_KEYS, BIN];
+    const STORE_TAB = Math.random().toString(36).slice(2, 9);
+    const hasListen = typeof GM_addValueChangeListener === 'function';
+    const BIG = {};
+    // ---------- ab 1.98: Gedächtnis verschlüsselt in der Datenbank des Browsers (IndexedDB auf www.joyclub.de) ----------
+    // Unauffälliger Name, Inhalt AES-GCM, Datensatz-Namen per HMAC. Je Liste 64 Blöcke (ein Datensatz je Block), im Speicher
+    // wie bisher als Liste. Schreiben: sofort ins Schreib-Journal (Tampermonkey), gesammelt in die Datenbank, Blöcke unter einer
+    // Browser-Sperre gelesen–gemischt–geschrieben (mehrere Tabs verlieren nichts), andere Tabs erfahren es über einen Kanal.
+    // Schlüssel im Tampermonkey-Speicher und als Kopie im Briefkasten (meta.joyclub_dbk). Rettungsanker: gepackte Blöcke im
+    // Tampermonkey-Speicher (täglich geänderte, wöchentlich alle). Altbestand im Tampermonkey-Speicher wird 14 Tage nach dem Umzug gelöscht.
+    const MEM_NB = 64;
+    const MEM_DB = 'keyval-cache', MEM_OS = 'kv', MEM_LOCK = 'kv-cache-w', MEM_BC = 'kv-cache';
+    const K_DBK = 'jaf_dbk', K_MEMDB = 'jaf_memdb', K_ANC = 'jaf_anc', WAL_PRE = 'jaf_wal|', ANC_PRE = 'jaf_anc|';
+    const MEM = { mode: (o.idb && typeof indexedDB !== 'undefined' && window.crypto && crypto.subtle && navigator.locks) ? 'idb' : 'gm',
+      ready: false, gen: 1, db: null, aes: null, hk: null, rid: new Map(), ids: new Map(), pend: new Map(), timer: 0,
+      bc: null, owner: null, ownerRid: '', migRid: '', early: new Set(), err: '', after: [], inflight: new Map(), chain: Promise.resolve(), first: 0, snaps: new WeakMap() };
+    // erst nach dem Laden des Gedächtnisses ausführen
+    const memLater = (fn) => { if (MEM.mode !== 'idb' || MEM.ready) { try { fn(); } catch (e) { /* egal */ } } else MEM.after.push(fn); };
+    const memFnv = (s) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return h >>> 0; };
+    const memBucket = (k) => memFnv(String(k)) % MEM_NB;
+    const memB64 = (buf) => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+    const memUnB64 = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
+    function memSt(name) {
+      let st = BIG[name];
+      if (!st) st = BIG[name] = { loaded: true, idb: true, strs: new Map(), bk: Array.from({ length: MEM_NB }, () => new Set()), byId: null, born: new Map(), snap: 0 };
+      return st;
+    }
+    // ein Eintrag im Speicher setzen/löschen (ohne Schreiben)
+    function memPut(st, k, s) {
+      const n = memBucket(k);
+      if (s === undefined) { st.strs.delete(k); st.bk[n].delete(k); st.born.delete(k); if (st.byId) { const id = idOfKey(k); if (id && st.byId.get(id) === k) st.byId.delete(id); } return; }
+      if (!st.strs.has(k)) { st.bk[n].add(k); st.born.set(k, ++MEM.gen); if (st.byId) { const id = idOfKey(k); if (id) st.byId.set(id, k); } }
+      st.strs.set(k, s);
+    }
+    const idOfKey = (k) => (/^\d+$/.test(k) ? k : (String(k).match(/\/(?:profile|my)\/(\d+)\./) || [])[1] || '');
+    // lokale Änderung vormerken: Journal + Block als „zu schreiben“
+    // Journal-Eintrag: { __w, t: Tab, g: Zähler, v | d } – gelöscht wird er nur vom Tab, der ihn (zuletzt) geschrieben hat
+    function memDirty(name, k, v, wal = true) {
+      const bk = name + '|' + memBucket(k);
+      let m = MEM.pend.get(bk); if (!m) MEM.pend.set(bk, m = new Map());
+      let stamp = null;
+      if (wal) { stamp = { t: STORE_TAB, g: ++MEM.gen }; GM_setValue(WAL_PRE + name + '|' + k, v === undefined ? { __w: 1, t: stamp.t, g: stamp.g, d: 1 } : { __w: 1, t: stamp.t, g: stamp.g, v }); }
+      m.set(k, stamp);
+      memSchedule();
+    }
+    function memSchedule() {
+      if (!MEM.first) MEM.first = Date.now();
+      clearTimeout(MEM.timer);
+      const wait = Date.now() - MEM.first > 2000 ? 0 : 250; // bei Dauer-Schreiben spätestens nach 2 s
+      MEM.timer = setTimeout(() => { memFlush().catch(() => {}); }, wait);
+    }
+    async function memOpen() {
+      return new Promise((res, rej) => {
+        const r = indexedDB.open(MEM_DB, 1);
+        r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains(MEM_OS)) r.result.createObjectStore(MEM_OS); };
+        r.onsuccess = () => { const db = r.result; db.onversionchange = () => { try { db.close(); } catch (e) { /* egal */ } }; res(db); };
+        r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error('Datenbank blockiert'));
+      });
+    }
+    const memTx = (mode, fn) => new Promise((res, rej) => {
+      const tx = MEM.db.transaction(MEM_OS, mode); const os = tx.objectStore(MEM_OS); let out;
+      try { out = fn(os); } catch (e) { rej(e); return; }
+      tx.oncomplete = () => res(out && out.__r ? out.__r.result : out); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('abgebrochen'));
+    });
+    async function memGetMany(ids) {
+      const out = new Map();
+      await memTx('readonly', (os) => { for (const id of ids) { const r = os.get(id); r.onsuccess = () => { if (r.result) out.set(id, r.result); }; } });
+      return out;
+    }
+    async function memAll() {
+      const out = new Map();
+      await memTx('readonly', (os) => { const r = os.openCursor(); r.onsuccess = () => { const c = r.result; if (c) { out.set(String(c.key), c.value); c.continue(); } }; });
+      return out;
+    }
+    async function memKeys(raw) {
+      const base = await crypto.subtle.importKey('raw', raw, 'HKDF', false, ['deriveKey']);
+      const info = (t) => new TextEncoder().encode(t);
+      MEM.aes = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: info('kv-cache'), info: info('enc') }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+      MEM.hk = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: info('kv-cache'), info: info('idx') }, base, { name: 'HMAC', hash: 'SHA-256', length: 256 }, false, ['sign']);
+      const hm = async (t) => memB64(await crypto.subtle.sign('HMAC', MEM.hk, info(t))).replace(/[+/=]/g, (c) => ({ '+': '-', '/': '_', '=': '' })[c]).slice(0, 24);
+      MEM.rid.clear(); MEM.ids.clear();
+      const all = []; for (const name of MEM_NAMES) for (let n = 0; n < MEM_NB; n++) all.push([name, n]);
+      const hs = await Promise.all(all.map(([name, n]) => hm(name + '|' + n)));
+      all.forEach(([name, n], i) => { MEM.rid.set(name + '|' + n, hs[i]); MEM.ids.set(hs[i], [name, n]); });
+      MEM.ownerRid = await hm('owner'); MEM.migRid = await hm('mig');
+    }
+    async function memEnc(str) {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const d = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, MEM.aes, new TextEncoder().encode(str));
+      return { iv, d };
+    }
+    async function memDec(rec) { return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: rec.iv }, MEM.aes, rec.d)); }
+    // Block aus der Datenbank in den Speicher übernehmen (lokal noch nicht geschriebene Einträge bleiben)
+    function memApplyBucket(name, n, obj) {
+      const bk = name + '|' + n, pend = MEM.pend.get(bk), fl = MEM.inflight.get(bk), st = memSt(name);
+      const mine = (k) => (pend && pend.has(k)) || (fl && fl.has(k));
+      let ch = false;
+      for (const k of [...st.bk[n]]) if (!(k in obj) && !mine(k)) { memPut(st, k, undefined); ch = true; }
+      for (const [k, v] of Object.entries(obj)) {
+        if (mine(k)) continue;
+        const s = JSON.stringify(v);
+        if (st.strs.get(k) !== s) { memPut(st, k, s); st.born.set(k, ++MEM.gen); ch = true; }
+      }
+      return ch;
+    }
+    async function memFlushOnce() {
+      if (o.gesperrt() || !MEM.pend.size || !MEM.ready && !MEM.migrating) return;
+      const pend = MEM.pend; MEM.pend = new Map(); MEM.first = 0;
+      // Werte zum Zeitpunkt der Übernahme festhalten; solange sie unterwegs sind, überschreibt kein fremder Block sie
+      const snap = new Map();
+      for (const [bk, keys] of pend) { const st = memSt(bk.split('|')[0]); const m = new Map(); for (const k of keys.keys()) m.set(k, st.strs.get(k)); snap.set(bk, m); MEM.inflight.set(bk, m); }
+      const done = [];
+      try {
+        await navigator.locks.request(MEM_LOCK, async () => {
+          const rids = [...pend.keys()].map((bk) => MEM.rid.get(bk));
+          const recs = await memGetMany(rids);
+          const outs = [], aside = [];
+          for (const [bk, vals] of snap) {
+            const [name, ns] = bk.split('|'); const rid = MEM.rid.get(bk);
+            let cur = {};
+            const r = recs.get(rid);
+            if (r) { try { cur = JSON.parse(await memDec(r)); } catch (e) { aside.push([rid + '~' + Date.now().toString(36), r]); cur = {}; } } // unlesbar: beiseitelegen
+            for (const [k, sv] of vals) { if (sv === undefined) delete cur[k]; else cur[k] = JSON.parse(sv); }
+            outs.push([rid, Object.keys(cur).length ? await memEnc(JSON.stringify(cur)) : null, name, Number(ns), cur]);
+            done.push(rid);
+          }
+          await memTx('readwrite', (os) => { for (const [id, rec] of aside) os.put(rec, id); for (const [rid, e] of outs) { if (e) os.put(e, rid); else os.delete(rid); } });
+          for (const [bk] of snap) MEM.inflight.delete(bk);
+          for (const [, , name, n, cur] of outs) memApplyBucket(name, n, cur);
+        });
+      } catch (e) {
+        for (const [bk] of snap) MEM.inflight.delete(bk);
+        // zurücklegen und später erneut versuchen (Journal bleibt erhalten)
+        for (const [bk, keys] of pend) { let m = MEM.pend.get(bk); if (!m) MEM.pend.set(bk, m = new Map()); for (const [k, g] of keys) if (!m.has(k)) m.set(k, g); }
+        MEM.err = e.message || String(e);
+        clearTimeout(MEM.timer); MEM.timer = setTimeout(() => { memFlush().catch(() => {}); }, 5000);
+        throw e;
+      }
+      for (const [bk, keys] of pend) {
+        const name = bk.split('|')[0];
+        for (const [k, stamp] of keys) {
+          if (!stamp) continue;
+          const wk = WAL_PRE + name + '|' + k, cur = GM_getValue(wk, null);
+          if (cur && cur.t === stamp.t && cur.g === stamp.g) GM_deleteValue(wk);
+        }
+      }
+      MEM.err = '';
+      try { if (MEM.bc && done.length) MEM.bc.postMessage({ t: 'u', ids: done, from: STORE_TAB }); } catch (e) { /* egal */ }
+    }
+    // alle Schreibvorgänge nacheinander (eine Kette je Tab)
+    function memFlush() {
+      if (MEM.mode !== 'idb') return Promise.resolve();
+      const run = MEM.chain.catch(() => {}).then(async () => { for (let i = 0; i < 5 && MEM.pend.size; i++) await memFlushOnce(); });
+      MEM.chain = run;
+      return run;
+    }
+    // andere Tabs: geänderte Blöcke neu lesen
+    async function memRemote(ids) {
+      const recs = await memGetMany(ids);
+      for (const id of ids) {
+        const w = MEM.ids.get(id); if (!w) continue;
+        const r = recs.get(id);
+        let obj = {};
+        if (r) { try { obj = JSON.parse(await memDec(r)); } catch (e) { continue; } }
+        memApplyBucket(w[0], w[1], obj);
+      }
+    }
+    function memDeleteLegacy() {
+      for (const k of GM_listValues()) for (const name of BIG_KEYS) if (k === name || k === name + '#v' || k.startsWith(name + '|')) { GM_deleteValue(k); break; }
+    }
+    const memTotal = () => (MEM.mode === 'idb' ? BIG_KEYS.reduce((s, n) => s + (BIG[n] ? BIG[n].strs.size : 0), 0) : 0);
+    async function memSetOwner(o) {
+      if (MEM.mode !== 'idb' || !MEM.ready || !o || !o.uid || o.gesperrt()) return;
+      if (MEM.owner && String(MEM.owner.uid) === String(o.uid) && MEM.owner.nick === (o.nick || '')) return;
+      MEM.owner = { uid: String(o.uid), nick: o.nick || '' };
+      const e = await memEnc(JSON.stringify(MEM.owner));
+      await memTx('readwrite', (os) => { os.put(e, MEM.ownerRid); });
+    }
+    // ---- Start: Schlüssel, Laden, Umzug, Journal, Rettung ----
+    async function memInit() {
+      if (MEM.mode !== 'idb' || MEM.ready) return true;
+      try {
+        MEM.step = 'Datenbank öffnen'; MEM.db = await memOpen();
+        MEM.step = 'lesen'; let recs = await memAll();
+        let key = GM_getValue(K_DBK, '');
+        if (!key && recs.size) {
+          {
+            if (o.imRahmen) return false;
+            const v = await o.fragen({ title: o.titel('Opa-Scan: Gedächtnis nicht lesbar'), warn: true, lines: [
+              'Das verschlüsselte Gedächtnis in diesem Browser ist da, aber der Schlüssel fehlt (Skript neu installiert?).',
+              '„Später“ lässt das Skript auf dieser Seite aus und versucht es beim nächsten Seitenaufruf erneut.'],
+            buttons: [{ label: 'Später', value: 'later', focus: true }, { label: 'Neu beginnen (altes Gedächtnis verwerfen)', value: 'new' }] });
+            if (v !== 'new') { MEM.err = 'Schlüssel fehlt'; return false; }
+            await memTx('readwrite', (os) => { os.clear(); });
+            recs = new Map();
+          }
+          GM_setValue(K_DBK, key || '');
+        }
+        if (!key) { key = memB64(crypto.getRandomValues(new Uint8Array(32))); GM_setValue(K_DBK, key); }
+        MEM.step = 'Schlüssel'; await memKeys(memUnB64(key));
+        MEM.step = 'entschlüsseln';
+        for (const name of MEM_NAMES) memSt(name);
+        let bad = 0, good = 0;
+        const plain = new Map(await Promise.all([...recs].filter(([id]) => id === MEM.ownerRid || id === MEM.migRid || MEM.ids.has(id)).map(async ([id, rec]) => { try { return [id, await memDec(rec)]; } catch (e) { return [id, null]; } })));
+        for (const [id, txt] of plain) {
+          if (txt == null) { bad++; continue; }
+          if (id === MEM.ownerRid) { try { MEM.owner = JSON.parse(txt); } catch (e) { bad++; } continue; }
+          if (id === MEM.migRid) continue;
+          const w = MEM.ids.get(id);
+          let obj;
+          try { obj = JSON.parse(txt); good++; } catch (e) { bad++; continue; }
+          const st = memSt(w[0]);
+          for (const [k, v] of Object.entries(obj)) { const s = JSON.stringify(v); st.strs.set(k, s); st.bk[w[1]].add(k); st.born.set(k, 0); }
+        }
+        if (bad && !good) throw new Error('Schlüssel passt nicht zum Gedächtnis');
+        const mm = GM_getValue(K_MEMDB, null) || {};
+        // Journal: noch nicht geschriebene Änderungen beendeter Tabs nachtragen (lebende Tabs halten ihre Sperre und schreiben selbst)
+        MEM.step = 'Journal'; let live = new Set();
+        try { const q = await navigator.locks.query(); live = new Set((q.held || []).map((l) => l.name)); } catch (e) { /* egal */ }
+        navigator.locks.request('kv-cache-t-' + STORE_TAB, () => new Promise(() => {})).catch(() => {});
+        for (const wk of GM_listValues()) {
+          if (!wk.startsWith(WAL_PRE)) continue;
+          const rest = wk.slice(WAL_PRE.length), i = rest.indexOf('|'); if (i < 0) { GM_deleteValue(wk); continue; }
+          const name = rest.slice(0, i), k = rest.slice(i + 1);
+          if (!MEM_NAMES.includes(name)) { GM_deleteValue(wk); continue; }
+          const e = GM_getValue(wk);
+          if (!e || !e.__w) { GM_deleteValue(wk); continue; }
+          if (live.has('kv-cache-t-' + e.t)) continue;
+          const st = memSt(name);
+          memPut(st, k, e.d ? undefined : JSON.stringify(e.v));
+          const bk = name + '|' + memBucket(k); let m = MEM.pend.get(bk); if (!m) MEM.pend.set(bk, m = new Map());
+          m.set(k, { t: e.t, g: e.g });
+        }
+        // 0.8.25: Bilder/Archiv der Fickliste aus dem Tampermonkey-Speicher ins Gedächtnis (bei jedem Start, nur im Haupttab)
+        if (!o.imRahmen) { MEM.step = 'Bilder umziehen'; await binMove(); }
+        MEM.step = 'fertig'; MEM.ready = true;
+        if (!o.imRahmen) binRepair();
+        o.binBereit(binApi);
+        for (const fn of MEM.after.splice(0)) { try { fn(); } catch (e) { /* egal */ } }
+        if (MEM.early.size) console.warn('[Alter-Filter] Listen vor dem Laden gelesen:', [...MEM.early].join(', '));
+        try { MEM.bc = new BroadcastChannel(MEM_BC); MEM.bc.onmessage = (ev) => { const m = ev.data; if (m && m.t === 'u' && m.from !== STORE_TAB && Array.isArray(m.ids)) memRemote(m.ids).catch(() => {}); }; } catch (e) { /* egal */ }
+        window.addEventListener('pagehide', () => { if (MEM.pend.size) memFlush().catch(() => {}); });
+        if (MEM.pend.size) memSchedule();
+        if (!o.imRahmen) {
+          // gelöscht? → Rettungsanker anbieten
+          const a = GM_getValue(K_ANC, null);
+          const total = memTotal();
+          if (a && a.total >= 20 && total < a.total * 0.5) {
+            const v = await o.fragen({ title: o.titel('Opa-Scan: Daten gelöscht?'), warn: true, lines: [
+              `Deine Daten scheinen gelöscht worden zu sein (${total.toLocaleString('de-DE')} statt ${a.total.toLocaleString('de-DE')} Einträge).`,
+              `Aus dem Rettungsanker vom ${o.zeit(a.ts)} wiederherstellen?`],
+            buttons: [{ label: 'Wiederherstellen', value: 'yes' }, { label: 'Nicht jetzt', value: 'no', focus: true }] });
+            if (v === 'yes') { const n = await memAnchorRestore(); o.melden(`Rettungsanker: ${n.toLocaleString('de-DE')} Einträge wiederhergestellt`, 5000); }
+          }
+          // Altbestand 14 Tage nach dem Umzug löschen (nur mit aktuellem Rettungsanker)
+          if (mm && mm.mig && !mm.del && a && a.ts > mm.mig) { memDeleteLegacy(); GM_setValue(K_MEMDB, Object.assign({}, mm, { del: Date.now() })); }   // 0.9.0: Altbestand gleich löschen (mit aktuellem Rettungsanker)
+          setTimeout(() => memAnchorTick().catch(() => {}), 90000);
+          globalThis.setInterval(() => { if (!o.gesperrt()) memAnchorTick().catch(() => {}); }, 3600e3);
+        }
+        return true;
+      } catch (e) {
+        console.warn('[Alter-Filter] Gedächtnis', e);
+        MEM.err = e.message || String(e);
+        if (!o.imRahmen) o.melden(`Opa-Scan: Gedächtnis nicht verfügbar (${MEM.err}) – Skript diesmal aus`, 8000);
+        return false;
+      }
+    }
+    // ---- 0.8.25: Ablage für Bilder und Profil-Archiv der Fickliste ----
+    const binApi = {
+      ready: () => MEM.mode === 'idb' && MEM.ready,
+      on: (k) => MEM.mode === 'idb' && MEM.ready && BIN_RE.test(String(k)),
+      get(k, d) { const s = memSt(BIN).strs.get(k); return s === undefined ? d : JSON.parse(s); },
+      set(k, v) {
+        if (v === undefined) return binApi.del(k);
+        const st = memSt(BIN), s = JSON.stringify(v);
+        if (st.strs.get(k) !== s) { memPut(st, k, s); memDirty(BIN, k, v, false); }
+        return undefined;
+      },
+      del(k) {
+        const st = memSt(BIN);
+        if (st.strs.has(k)) { memPut(st, k, undefined); memDirty(BIN, k, undefined, false); }
+        if (o.roh.get(k) !== undefined) o.roh.del(k);
+        return undefined;
+      },
+      keys: () => [...memSt(BIN).strs.keys()],
+    };
+    // vorhandene Werte aus dem Tampermonkey-Speicher übernehmen und dort erst nach dem Schreiben löschen
+    async function binMove(extra) {
+      const src = extra || new Map(o.roh.list().filter((k) => BIN_RE.test(k)).map((k) => [k, null]));
+      if (!src.size) return 0;
+      return navigator.locks.request('kv-cache-m', async () => {
+        const st = memSt(BIN);
+        let n = 0;
+        for (const [k, v0] of src) {
+          const v = v0 === null ? o.roh.get(k) : v0;
+          if (v === undefined || st.strs.has(k)) continue;
+          memPut(st, k, JSON.stringify(v)); memDirty(BIN, k, v, false); n++;
+        }
+        if (n) {
+          MEM.migrating = true;
+          try { await memFlush(); } finally { MEM.migrating = false; }
+          if (MEM.pend.size) throw new Error('Umzug der Bilder ins Gedächtnis fehlgeschlagen');
+        }
+        if (!extra) for (const k of src.keys()) if (st.strs.has(k)) o.roh.del(k);
+        if (n) console.log(`[Alter-Filter] Fickliste: ${n} Bilder/Archiv-Einträge ins Gedächtnis übernommen`);
+        return n;
+      });
+    }
+    // 0.8.28: Werte aus einem Tampermonkey-Export tragen ein Typzeichen vorn („s“ Text, „o“ JSON, „n“ Zahl, „b“ ja/nein)
+    const binDecode = (v) => {
+      if (typeof v !== 'string') return v;
+      if (/^sdata:/.test(v)) return v.slice(1);
+      if (/^o[[{]/.test(v)) { try { return JSON.parse(v.slice(1)); } catch (e) { return v; } }
+      return v;
+    };
+    // schon übernommene Werte mit Typzeichen (Einlesen mit 0.8.25–0.8.27) richtigstellen
+    function binRepair() {
+      const st = memSt(BIN);
+      let n = 0;
+      for (const [k, s] of st.strs) {
+        if (!/^"(sdata:|o[[{])/.test(s)) continue;
+        const v = binDecode(JSON.parse(s));
+        if (typeof v === 'string' && /^(sdata:|o[[{])/.test(v)) continue;
+        memPut(st, k, JSON.stringify(v)); memDirty(BIN, k, v, false); n++;
+      }
+      if (n) console.log(`[Alter-Filter] Fickliste: ${n} eingelesene Bilder/Archiv-Stände richtiggestellt`);
+      return n;
+    }
+    // Datei mit ausgelagerten Werten ({ "jaf_flp_…": "data:…", … }) einlesen; vorhandene bleiben
+    async function binImportFile(file) {
+      const o = JSON.parse(await file.text());
+      const m = new Map(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k]) => BIN_RE.test(k)).map(([k, v]) => [k, binDecode(v)]));
+      if (!m.size) throw new Error('Keine Bilder oder Archiv-Einträge in der Datei.');
+      return binMove(m);
+    }
+    // ---- Rettungsanker (gepackt im Tampermonkey-Speicher) ----
+    async function memGzip(str) {
+      const cs = new CompressionStream('gzip');
+      return memB64(await new Response(new Blob([str]).stream().pipeThrough(cs)).arrayBuffer());
+    }
+    async function memGunzip(b) {
+      const ds = new DecompressionStream('gzip');
+      return new Response(new Blob([memUnB64(b)]).stream().pipeThrough(ds)).text();
+    }
+    function memBucketJson(name, n) {
+      const st = memSt(name), parts = [];
+      for (const k of [...st.bk[n]].sort()) parts.push(JSON.stringify(k) + ':' + st.strs.get(k));
+      return '{' + parts.join(',') + '}';
+    }
+    async function memAnchor(full) {
+      if (MEM.mode !== 'idb' || !MEM.ready || o.gesperrt()) return null;
+      return navigator.locks.request('kv-cache-a', { ifAvailable: true }, async (lock) => {
+        if (!lock) return null;
+        const a = GM_getValue(K_ANC, null) || { h: {} };
+        a.h = a.h || {};
+        let size = 0, wrote = 0;
+        const n = {};
+        for (const name of BIG_KEYS) {
+          n[name] = memSt(name).strs.size;
+          for (let b = 0; b < MEM_NB; b++) {
+            const bk = name + '|' + b, s = memBucketJson(name, b), h = String(memFnv(s)) + ':' + s.length;
+            if (full || a.h[bk] !== h || (s.length > 2 && !GM_getValue(ANC_PRE + bk, ''))) {
+              if (s.length <= 2) GM_deleteValue(ANC_PRE + bk);
+              else { const z = await memGzip(s); GM_setValue(ANC_PRE + bk, z); }
+              a.h[bk] = h; wrote++;
+              if (wrote % 8 === 0) await SC.sleep(30);
+            }
+            const z = s.length > 2 ? GM_getValue(ANC_PRE + bk, '') : '';
+            size += z ? z.length : 0;
+          }
+        }
+        a.n = n; a.total = Object.values(n).reduce((x, y) => x + y, 0); a.size = size; a.ts = Date.now(); if (full) a.full = a.ts;
+        GM_setValue(K_ANC, a);
+        return a;
+      });
+    }
+    async function memAnchorTick() {
+      if (o.imRahmen || MEM.mode !== 'idb' || !MEM.ready) return;
+      const a = GM_getValue(K_ANC, null);
+      if (a && Date.now() - a.ts < 864e5) return;
+      if (a && a.total >= 20 && memTotal() < a.total * 0.5) return; // nach einem Datenverlust den Anker nicht überschreiben (nur von Hand)
+      await memAnchor(!a || !a.full || Date.now() - a.full > 7 * 864e5);
+    }
+    // Rettungsanker → Gedächtnis (vorhandene Einträge bleiben)
+    async function memAnchorRestore() {
+      let n = 0;
+      for (const name of BIG_KEYS) {
+        const st = memSt(name);
+        for (let b = 0; b < MEM_NB; b++) {
+          const z = GM_getValue(ANC_PRE + name + '|' + b, '');
+          if (!z) continue;
+          let obj; try { obj = JSON.parse(await memGunzip(z)); } catch (e) { continue; }
+          for (const [k, v] of Object.entries(obj)) { if (st.strs.has(k)) continue; memPut(st, k, JSON.stringify(v)); memDirty(name, k, v, false); n++; }
+        }
+      }
+      await memFlush();
+      return n;
+    }
+    // Stand für den Abschnitt „Sicherung“
+    function memStatus() {
+      const a = GM_getValue(K_ANC, null), mm = GM_getValue(K_MEMDB, null) || {};
+      return { mode: MEM.mode, ready: MEM.ready, total: memTotal(), err: MEM.err, anc: a, mig: mm.mig || 0, del: mm.del || 0 };
+    }
+    // vor dem Laden (sollte nicht vorkommen): leere, nicht beschreibbare Liste
+    const memEarly = (name) => { MEM.early.add(name); return { loaded: true, idb: true, early: true, strs: new Map(), bk: Array.from({ length: MEM_NB }, () => new Set()), born: new Map(), snap: 0 }; };
+    function bigLoad(name) {
+      if (MEM.mode === 'idb') return MEM.ready ? memSt(name) : memEarly(name);
+      let st = BIG[name];
+      if (st && st.loaded) return st;
+      st = BIG[name] = st || { loaded: false, strs: new Map() };
+      st.strs.clear();
+      const pre = name + '|';
+      for (const k of GM_listValues()) if (k.startsWith(pre)) { const v = GM_getValue(k); if (v !== undefined) st.strs.set(k.slice(pre.length), JSON.stringify(v)); }
+      st.loaded = true;
+      if (!st.listen && hasListen) {
+        st.listen = true;
+        GM_addValueChangeListener(name + '#v', (k, o, n, remote) => {
+          if (!remote || !BIG[name].loaded) return;
+          const s2 = BIG[name];
+          if (n && Array.isArray(n.keys)) {
+            for (const x of n.keys) { const v = GM_getValue(name + '|' + x); if (v === undefined) s2.strs.delete(x); else s2.strs.set(x, JSON.stringify(v)); }
+          } else s2.loaded = false;
+        });
+      }
+      return st;
+    }
+    // 0.15.1: das zusammengesetzte Objekt gilt bis zum Ende des Tasks – getIgnored()/getAccounts() je Karte setzten
+    //  sonst jedes Mal alle Einträge neu zusammen (JSON.parse je Eintrag). Schreiben verwirft es.
+    const bigKurz = new Map();
+    let bigKurzT = 0;
+    function bigGet(name, d) {
+      if (bigKurz.has(name)) return bigKurz.get(name);
+      const st = bigLoad(name);
+      if (st.idb) st.snap = MEM.gen;
+      if (!st.strs.size) return d === undefined || d === null ? (d === null ? null : {}) : d;
+      const o = {};
+      for (const [k, v] of st.strs) o[k] = JSON.parse(v);
+      if (st.idb) MEM.snaps.set(o, MEM.gen); // Stand dieses Objekts (für den Löschschutz in bigSet)
+      bigKurz.set(name, o);
+      if (!bigKurzT) bigKurzT = setTimeout(() => { bigKurz.clear(); bigKurzT = 0; }, 0);
+      return o;
+    }
+    // replace = alles ersetzen (Wiederherstellen); sonst werden Einträge, die nach dem letzten Lesen dazukamen, nicht gelöscht
+    function bigSet(name, m, replace = false, wal = true) {
+      bigKurz.delete(name);
+      const st = bigLoad(name);
+      m = m || {};
+      const changed = [];
+      if (st.idb) {
+        if (st.early) { console.warn('[Alter-Filter] Schreiben vor dem Laden verworfen:', name); return; }
+        for (const [k, v] of Object.entries(m)) {
+          if (v === undefined) continue;
+          const s2 = JSON.stringify(v);
+          if (st.strs.get(k) !== s2) { memPut(st, k, s2); memDirty(name, k, v, wal); }
+        }
+        const snap = MEM.snaps.has(m) ? MEM.snaps.get(m) : st.snap;
+        for (const k of [...st.strs.keys()]) if ((!(k in m) || m[k] === undefined) && (replace || (st.born.get(k) || 0) <= snap)) { memPut(st, k, undefined); memDirty(name, k, undefined, wal); }
+        return;
+      }
+      for (const [k, v] of Object.entries(m)) {
+        if (v === undefined) continue;
+        const s2 = JSON.stringify(v);
+        if (st.strs.get(k) !== s2) { GM_setValue(name + '|' + k, v); st.strs.set(k, s2); changed.push(k); }
+      }
+      for (const k of [...st.strs.keys()]) if (!(k in m) || m[k] === undefined) { GM_deleteValue(name + '|' + k); st.strs.delete(k); changed.push(k); }
+      if (!changed.length) return;
+      GM_setValue(name + '#v', { ts: Date.now(), tab: STORE_TAB, keys: changed.length > 300 ? null : changed });
+    }
+    // einzelne Einträge (ohne die ganze Liste zu bauen)
+    function bigGet1(name, key) { const v = bigLoad(name).strs.get(key); return v === undefined ? undefined : JSON.parse(v); }
+    function bigSet1(name, key, v) {
+      bigKurz.delete(name);
+      const st = bigLoad(name);
+      if (st.idb) {
+        if (st.early) { console.warn('[Alter-Filter] Schreiben vor dem Laden verworfen:', name); return; }
+        const s2 = v === undefined ? undefined : JSON.stringify(v);
+        if (st.strs.get(key) === s2) return;
+        memPut(st, key, s2); memDirty(name, key, v);
+        return;
+      }
+      const s2 = v === undefined ? undefined : JSON.stringify(v);
+      if (st.strs.get(key) === s2) return;
+      if (v === undefined) { GM_deleteValue(name + '|' + key); st.strs.delete(key); } else { GM_setValue(name + '|' + key, v); st.strs.set(key, s2); }
+      GM_setValue(name + '#v', { ts: Date.now(), tab: STORE_TAB, keys: [key] });
+    }
+    return { BIG, BIG_KEYS, BIN, MEM, bigGet, bigGet1, bigLoad, bigSet, bigSet1, binImportFile, idOfKey, memAnchor, memAnchorRestore, memFlush, memInit, memLater, memSetOwner, memStatus, memTotal };
+  };
+
   SC.Notiz = (() => {
     const pad = (n) => String(n).padStart(2, '0');
     function text(vorlage, werte = {}) {
@@ -4970,494 +5471,15 @@ const __scGM = (() => {
       // EIN Tampermonkey-Wert JE MITGLIED („jaf_log|/profile/…“) statt als ein riesiger Wert. Der Rest des Skripts
       // sieht weiter ganze Listen: gmGet liefert die Liste, gmSet schreibt nur geänderte Einträge.
       // Andere Tabs erfahren über „<name>#v“, welche Einträge sich geändert haben.
-      const BIG_KEYS = ['jaf_log', 'jaf_ignored', 'jaf_accounts', 'jaf_checked', 'jaf_watch', 'jaf_mem'];
-      // 0.8.25: Ablage für große Werte der Fickliste (Bilder, Profil-Archiv) – im Gedächtnis, aber nicht im Rettungsanker
-      const BIN = 'jaf_flbin', BIN_RE = /^jaf_fl[pait]_/;
-      const MEM_NAMES = [...BIG_KEYS, BIN];
-      const STORE_TAB = Math.random().toString(36).slice(2, 9);
-      const hasListen = typeof GM_addValueChangeListener === 'function';
-      const BIG = {};
-      // ---------- ab 1.98: Gedächtnis verschlüsselt in der Datenbank des Browsers (IndexedDB auf www.joyclub.de) ----------
-      // Unauffälliger Name, Inhalt AES-GCM, Datensatz-Namen per HMAC. Je Liste 64 Blöcke (ein Datensatz je Block), im Speicher
-      // wie bisher als Liste. Schreiben: sofort ins Schreib-Journal (Tampermonkey), gesammelt in die Datenbank, Blöcke unter einer
-      // Browser-Sperre gelesen–gemischt–geschrieben (mehrere Tabs verlieren nichts), andere Tabs erfahren es über einen Kanal.
-      // Schlüssel im Tampermonkey-Speicher und als Kopie im Briefkasten (meta.joyclub_dbk). Rettungsanker: gepackte Blöcke im
-      // Tampermonkey-Speicher (täglich geänderte, wöchentlich alle). Altbestand im Tampermonkey-Speicher wird 14 Tage nach dem Umzug gelöscht.
-      const MEM_NB = 64;
-      const MEM_DB = 'keyval-cache', MEM_OS = 'kv', MEM_LOCK = 'kv-cache-w', MEM_BC = 'kv-cache';
-      const K_DBK = 'jaf_dbk', K_MEMDB = 'jaf_memdb', K_ANC = 'jaf_anc', WAL_PRE = 'jaf_wal|', ANC_PRE = 'jaf_anc|';
-      const MEM = { mode: (location.hostname === 'www.joyclub.de' && typeof indexedDB !== 'undefined' && window.crypto && crypto.subtle && navigator.locks) ? 'idb' : 'gm',
-        ready: false, gen: 1, db: null, aes: null, hk: null, rid: new Map(), ids: new Map(), pend: new Map(), timer: 0,
-        bc: null, owner: null, ownerRid: '', migRid: '', early: new Set(), err: '', after: [], inflight: new Map(), chain: Promise.resolve(), first: 0, snaps: new WeakMap() };
-      // erst nach dem Laden des Gedächtnisses ausführen
-      const memLater = (fn) => { if (MEM.mode !== 'idb' || MEM.ready) { try { fn(); } catch (e) { /* egal */ } } else MEM.after.push(fn); };
-      const memFnv = (s) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return h >>> 0; };
-      const memBucket = (k) => memFnv(String(k)) % MEM_NB;
-      const memB64 = (buf) => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
-      const memUnB64 = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
-      function memSt(name) {
-        let st = BIG[name];
-        if (!st) st = BIG[name] = { loaded: true, idb: true, strs: new Map(), bk: Array.from({ length: MEM_NB }, () => new Set()), byId: null, born: new Map(), snap: 0 };
-        return st;
-      }
-      // ein Eintrag im Speicher setzen/löschen (ohne Schreiben)
-      function memPut(st, k, s) {
-        const n = memBucket(k);
-        if (s === undefined) { st.strs.delete(k); st.bk[n].delete(k); st.born.delete(k); if (st.byId) { const id = idOfKey(k); if (id && st.byId.get(id) === k) st.byId.delete(id); } return; }
-        if (!st.strs.has(k)) { st.bk[n].add(k); st.born.set(k, ++MEM.gen); if (st.byId) { const id = idOfKey(k); if (id) st.byId.set(id, k); } }
-        st.strs.set(k, s);
-      }
-      const idOfKey = (k) => (/^\d+$/.test(k) ? k : (String(k).match(/\/(?:profile|my)\/(\d+)\./) || [])[1] || '');
-      // lokale Änderung vormerken: Journal + Block als „zu schreiben“
-      // Journal-Eintrag: { __w, t: Tab, g: Zähler, v | d } – gelöscht wird er nur vom Tab, der ihn (zuletzt) geschrieben hat
-      function memDirty(name, k, v, wal = true) {
-        const bk = name + '|' + memBucket(k);
-        let m = MEM.pend.get(bk); if (!m) MEM.pend.set(bk, m = new Map());
-        let stamp = null;
-        if (wal) { stamp = { t: STORE_TAB, g: ++MEM.gen }; GM_setValue(WAL_PRE + name + '|' + k, v === undefined ? { __w: 1, t: stamp.t, g: stamp.g, d: 1 } : { __w: 1, t: stamp.t, g: stamp.g, v }); }
-        m.set(k, stamp);
-        memSchedule();
-      }
-      function memSchedule() {
-        if (!MEM.first) MEM.first = Date.now();
-        clearTimeout(MEM.timer);
-        const wait = Date.now() - MEM.first > 2000 ? 0 : 250; // bei Dauer-Schreiben spätestens nach 2 s
-        MEM.timer = setTimeout(() => { memFlush().catch(() => {}); }, wait);
-      }
-      async function memOpen() {
-        return new Promise((res, rej) => {
-          const r = indexedDB.open(MEM_DB, 1);
-          r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains(MEM_OS)) r.result.createObjectStore(MEM_OS); };
-          r.onsuccess = () => { const db = r.result; db.onversionchange = () => { try { db.close(); } catch (e) { /* egal */ } }; res(db); };
-          r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error('Datenbank blockiert'));
-        });
-      }
-      const memTx = (mode, fn) => new Promise((res, rej) => {
-        const tx = MEM.db.transaction(MEM_OS, mode); const os = tx.objectStore(MEM_OS); let out;
-        try { out = fn(os); } catch (e) { rej(e); return; }
-        tx.oncomplete = () => res(out && out.__r ? out.__r.result : out); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('abgebrochen'));
+      // 0.18 (Framework 22): Gedächtnis-Speicher aus dem Kern (SC.Blockspeicher) – gleiche Namen, gleiches Format
+      const BS = SC.Blockspeicher({
+        namen: ['jaf_log', 'jaf_ignored', 'jaf_accounts', 'jaf_checked', 'jaf_watch', 'jaf_mem'], bin: { name: 'jaf_flbin', re: /^jaf_fl[pait]_/ },
+        idb: location.hostname === 'www.joyclub.de', imRahmen: window.top !== window, gesperrt: () => OWNER_BLOCK,
+        gm: { get: GM_getValue, set: GM_setValue, del: GM_deleteValue, list: GM_listValues, hoeren: typeof GM_addValueChangeListener === 'function' ? GM_addValueChangeListener : undefined },
+        roh: { get: __jafGmGet, del: __jafGmDel, list: __jafGmList },
+        fragen: (x) => askPopup(x), titel: (t) => opaT(t), melden: (t, ms) => flToast(t, ms), zeit: (ts) => fmtTs(ts), binBereit: (api) => { __jafBin = api; },
       });
-      async function memGetMany(ids) {
-        const out = new Map();
-        await memTx('readonly', (os) => { for (const id of ids) { const r = os.get(id); r.onsuccess = () => { if (r.result) out.set(id, r.result); }; } });
-        return out;
-      }
-      async function memAll() {
-        const out = new Map();
-        await memTx('readonly', (os) => { const r = os.openCursor(); r.onsuccess = () => { const c = r.result; if (c) { out.set(String(c.key), c.value); c.continue(); } }; });
-        return out;
-      }
-      async function memKeys(raw) {
-        const base = await crypto.subtle.importKey('raw', raw, 'HKDF', false, ['deriveKey']);
-        const info = (t) => new TextEncoder().encode(t);
-        MEM.aes = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: info('kv-cache'), info: info('enc') }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-        MEM.hk = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: info('kv-cache'), info: info('idx') }, base, { name: 'HMAC', hash: 'SHA-256', length: 256 }, false, ['sign']);
-        const hm = async (t) => memB64(await crypto.subtle.sign('HMAC', MEM.hk, info(t))).replace(/[+/=]/g, (c) => ({ '+': '-', '/': '_', '=': '' })[c]).slice(0, 24);
-        MEM.rid.clear(); MEM.ids.clear();
-        const all = []; for (const name of MEM_NAMES) for (let n = 0; n < MEM_NB; n++) all.push([name, n]);
-        const hs = await Promise.all(all.map(([name, n]) => hm(name + '|' + n)));
-        all.forEach(([name, n], i) => { MEM.rid.set(name + '|' + n, hs[i]); MEM.ids.set(hs[i], [name, n]); });
-        MEM.ownerRid = await hm('owner'); MEM.migRid = await hm('mig');
-      }
-      async function memEnc(str) {
-        const iv = crypto.getRandomValues(new Uint8Array(12));
-        const d = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, MEM.aes, new TextEncoder().encode(str));
-        return { iv, d };
-      }
-      async function memDec(rec) { return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: rec.iv }, MEM.aes, rec.d)); }
-      // Block aus der Datenbank in den Speicher übernehmen (lokal noch nicht geschriebene Einträge bleiben)
-      function memApplyBucket(name, n, obj) {
-        const bk = name + '|' + n, pend = MEM.pend.get(bk), fl = MEM.inflight.get(bk), st = memSt(name);
-        const mine = (k) => (pend && pend.has(k)) || (fl && fl.has(k));
-        let ch = false;
-        for (const k of [...st.bk[n]]) if (!(k in obj) && !mine(k)) { memPut(st, k, undefined); ch = true; }
-        for (const [k, v] of Object.entries(obj)) {
-          if (mine(k)) continue;
-          const s = JSON.stringify(v);
-          if (st.strs.get(k) !== s) { memPut(st, k, s); st.born.set(k, ++MEM.gen); ch = true; }
-        }
-        return ch;
-      }
-      async function memFlushOnce() {
-        if (OWNER_BLOCK || !MEM.pend.size || !MEM.ready && !MEM.migrating) return;
-        const pend = MEM.pend; MEM.pend = new Map(); MEM.first = 0;
-        // Werte zum Zeitpunkt der Übernahme festhalten; solange sie unterwegs sind, überschreibt kein fremder Block sie
-        const snap = new Map();
-        for (const [bk, keys] of pend) { const st = memSt(bk.split('|')[0]); const m = new Map(); for (const k of keys.keys()) m.set(k, st.strs.get(k)); snap.set(bk, m); MEM.inflight.set(bk, m); }
-        const done = [];
-        try {
-          await navigator.locks.request(MEM_LOCK, async () => {
-            const rids = [...pend.keys()].map((bk) => MEM.rid.get(bk));
-            const recs = await memGetMany(rids);
-            const outs = [], aside = [];
-            for (const [bk, vals] of snap) {
-              const [name, ns] = bk.split('|'); const rid = MEM.rid.get(bk);
-              let cur = {};
-              const r = recs.get(rid);
-              if (r) { try { cur = JSON.parse(await memDec(r)); } catch (e) { aside.push([rid + '~' + Date.now().toString(36), r]); cur = {}; } } // unlesbar: beiseitelegen
-              for (const [k, sv] of vals) { if (sv === undefined) delete cur[k]; else cur[k] = JSON.parse(sv); }
-              outs.push([rid, Object.keys(cur).length ? await memEnc(JSON.stringify(cur)) : null, name, Number(ns), cur]);
-              done.push(rid);
-            }
-            await memTx('readwrite', (os) => { for (const [id, rec] of aside) os.put(rec, id); for (const [rid, e] of outs) { if (e) os.put(e, rid); else os.delete(rid); } });
-            for (const [bk] of snap) MEM.inflight.delete(bk);
-            for (const [, , name, n, cur] of outs) memApplyBucket(name, n, cur);
-          });
-        } catch (e) {
-          for (const [bk] of snap) MEM.inflight.delete(bk);
-          // zurücklegen und später erneut versuchen (Journal bleibt erhalten)
-          for (const [bk, keys] of pend) { let m = MEM.pend.get(bk); if (!m) MEM.pend.set(bk, m = new Map()); for (const [k, g] of keys) if (!m.has(k)) m.set(k, g); }
-          MEM.err = e.message || String(e);
-          clearTimeout(MEM.timer); MEM.timer = setTimeout(() => { memFlush().catch(() => {}); }, 5000);
-          throw e;
-        }
-        for (const [bk, keys] of pend) {
-          const name = bk.split('|')[0];
-          for (const [k, stamp] of keys) {
-            if (!stamp) continue;
-            const wk = WAL_PRE + name + '|' + k, cur = GM_getValue(wk, null);
-            if (cur && cur.t === stamp.t && cur.g === stamp.g) GM_deleteValue(wk);
-          }
-        }
-        MEM.err = '';
-        try { if (MEM.bc && done.length) MEM.bc.postMessage({ t: 'u', ids: done, from: STORE_TAB }); } catch (e) { /* egal */ }
-      }
-      // alle Schreibvorgänge nacheinander (eine Kette je Tab)
-      function memFlush() {
-        if (MEM.mode !== 'idb') return Promise.resolve();
-        const run = MEM.chain.catch(() => {}).then(async () => { for (let i = 0; i < 5 && MEM.pend.size; i++) await memFlushOnce(); });
-        MEM.chain = run;
-        return run;
-      }
-      // andere Tabs: geänderte Blöcke neu lesen
-      async function memRemote(ids) {
-        const recs = await memGetMany(ids);
-        for (const id of ids) {
-          const w = MEM.ids.get(id); if (!w) continue;
-          const r = recs.get(id);
-          let obj = {};
-          if (r) { try { obj = JSON.parse(await memDec(r)); } catch (e) { continue; } }
-          memApplyBucket(w[0], w[1], obj);
-        }
-      }
-      function memDeleteLegacy() {
-        for (const k of GM_listValues()) for (const name of BIG_KEYS) if (k === name || k === name + '#v' || k.startsWith(name + '|')) { GM_deleteValue(k); break; }
-      }
-      const memTotal = () => (MEM.mode === 'idb' ? BIG_KEYS.reduce((s, n) => s + (BIG[n] ? BIG[n].strs.size : 0), 0) : 0);
-      async function memSetOwner(o) {
-        if (MEM.mode !== 'idb' || !MEM.ready || !o || !o.uid || OWNER_BLOCK) return;
-        if (MEM.owner && String(MEM.owner.uid) === String(o.uid) && MEM.owner.nick === (o.nick || '')) return;
-        MEM.owner = { uid: String(o.uid), nick: o.nick || '' };
-        const e = await memEnc(JSON.stringify(MEM.owner));
-        await memTx('readwrite', (os) => { os.put(e, MEM.ownerRid); });
-      }
-      // ---- Start: Schlüssel, Laden, Umzug, Journal, Rettung ----
-      async function memInit() {
-        if (MEM.mode !== 'idb' || MEM.ready) return true;
-        try {
-          MEM.step = 'Datenbank öffnen'; MEM.db = await memOpen();
-          MEM.step = 'lesen'; let recs = await memAll();
-          let key = GM_getValue(K_DBK, '');
-          if (!key && recs.size) {
-            {
-              if (IN_FRAME) return false;
-              const v = await askPopup({ title: opaT('Opa-Scan: Gedächtnis nicht lesbar'), warn: true, lines: [
-                'Das verschlüsselte Gedächtnis in diesem Browser ist da, aber der Schlüssel fehlt (Skript neu installiert?).',
-                '„Später“ lässt das Skript auf dieser Seite aus und versucht es beim nächsten Seitenaufruf erneut.'],
-              buttons: [{ label: 'Später', value: 'later', focus: true }, { label: 'Neu beginnen (altes Gedächtnis verwerfen)', value: 'new' }] });
-              if (v !== 'new') { MEM.err = 'Schlüssel fehlt'; return false; }
-              await memTx('readwrite', (os) => { os.clear(); });
-              recs = new Map();
-            }
-            GM_setValue(K_DBK, key || '');
-          }
-          if (!key) { key = memB64(crypto.getRandomValues(new Uint8Array(32))); GM_setValue(K_DBK, key); }
-          MEM.step = 'Schlüssel'; await memKeys(memUnB64(key));
-          MEM.step = 'entschlüsseln';
-          for (const name of MEM_NAMES) memSt(name);
-          let bad = 0, good = 0;
-          const plain = new Map(await Promise.all([...recs].filter(([id]) => id === MEM.ownerRid || id === MEM.migRid || MEM.ids.has(id)).map(async ([id, rec]) => { try { return [id, await memDec(rec)]; } catch (e) { return [id, null]; } })));
-          for (const [id, txt] of plain) {
-            if (txt == null) { bad++; continue; }
-            if (id === MEM.ownerRid) { try { MEM.owner = JSON.parse(txt); } catch (e) { bad++; } continue; }
-            if (id === MEM.migRid) continue;
-            const w = MEM.ids.get(id);
-            let obj;
-            try { obj = JSON.parse(txt); good++; } catch (e) { bad++; continue; }
-            const st = memSt(w[0]);
-            for (const [k, v] of Object.entries(obj)) { const s = JSON.stringify(v); st.strs.set(k, s); st.bk[w[1]].add(k); st.born.set(k, 0); }
-          }
-          if (bad && !good) throw new Error('Schlüssel passt nicht zum Gedächtnis');
-          const mm = GM_getValue(K_MEMDB, null) || {};
-          // Journal: noch nicht geschriebene Änderungen beendeter Tabs nachtragen (lebende Tabs halten ihre Sperre und schreiben selbst)
-          MEM.step = 'Journal'; let live = new Set();
-          try { const q = await navigator.locks.query(); live = new Set((q.held || []).map((l) => l.name)); } catch (e) { /* egal */ }
-          navigator.locks.request('kv-cache-t-' + STORE_TAB, () => new Promise(() => {})).catch(() => {});
-          for (const wk of GM_listValues()) {
-            if (!wk.startsWith(WAL_PRE)) continue;
-            const rest = wk.slice(WAL_PRE.length), i = rest.indexOf('|'); if (i < 0) { GM_deleteValue(wk); continue; }
-            const name = rest.slice(0, i), k = rest.slice(i + 1);
-            if (!MEM_NAMES.includes(name)) { GM_deleteValue(wk); continue; }
-            const e = GM_getValue(wk);
-            if (!e || !e.__w) { GM_deleteValue(wk); continue; }
-            if (live.has('kv-cache-t-' + e.t)) continue;
-            const st = memSt(name);
-            memPut(st, k, e.d ? undefined : JSON.stringify(e.v));
-            const bk = name + '|' + memBucket(k); let m = MEM.pend.get(bk); if (!m) MEM.pend.set(bk, m = new Map());
-            m.set(k, { t: e.t, g: e.g });
-          }
-          // 0.8.25: Bilder/Archiv der Fickliste aus dem Tampermonkey-Speicher ins Gedächtnis (bei jedem Start, nur im Haupttab)
-          if (!IN_FRAME) { MEM.step = 'Bilder umziehen'; await binMove(); }
-          MEM.step = 'fertig'; MEM.ready = true;
-          if (!IN_FRAME) binRepair();
-          __jafBin = binApi;
-          for (const fn of MEM.after.splice(0)) { try { fn(); } catch (e) { /* egal */ } }
-          if (MEM.early.size) console.warn('[Alter-Filter] Listen vor dem Laden gelesen:', [...MEM.early].join(', '));
-          try { MEM.bc = new BroadcastChannel(MEM_BC); MEM.bc.onmessage = (ev) => { const m = ev.data; if (m && m.t === 'u' && m.from !== STORE_TAB && Array.isArray(m.ids)) memRemote(m.ids).catch(() => {}); }; } catch (e) { /* egal */ }
-          window.addEventListener('pagehide', () => { if (MEM.pend.size) memFlush().catch(() => {}); });
-          if (MEM.pend.size) memSchedule();
-          if (!IN_FRAME) {
-            // gelöscht? → Rettungsanker anbieten
-            const a = GM_getValue(K_ANC, null);
-            const total = memTotal();
-            if (a && a.total >= 20 && total < a.total * 0.5) {
-              const v = await askPopup({ title: opaT('Opa-Scan: Daten gelöscht?'), warn: true, lines: [
-                `Deine Daten scheinen gelöscht worden zu sein (${total.toLocaleString('de-DE')} statt ${a.total.toLocaleString('de-DE')} Einträge).`,
-                `Aus dem Rettungsanker vom ${fmtTs(a.ts)} wiederherstellen?`],
-              buttons: [{ label: 'Wiederherstellen', value: 'yes' }, { label: 'Nicht jetzt', value: 'no', focus: true }] });
-              if (v === 'yes') { const n = await memAnchorRestore(); flToast(`Rettungsanker: ${n.toLocaleString('de-DE')} Einträge wiederhergestellt`, 5000); }
-            }
-            // Altbestand 14 Tage nach dem Umzug löschen (nur mit aktuellem Rettungsanker)
-            if (mm && mm.mig && !mm.del && a && a.ts > mm.mig) { memDeleteLegacy(); GM_setValue(K_MEMDB, Object.assign({}, mm, { del: Date.now() })); }   // 0.9.0: Altbestand gleich löschen (mit aktuellem Rettungsanker)
-            setTimeout(() => memAnchorTick().catch(() => {}), 90000);
-            globalThis.setInterval(() => { if (!OWNER_BLOCK) memAnchorTick().catch(() => {}); }, 3600e3);
-          }
-          return true;
-        } catch (e) {
-          console.warn('[Alter-Filter] Gedächtnis', e);
-          MEM.err = e.message || String(e);
-          if (!IN_FRAME) flToast(`Opa-Scan: Gedächtnis nicht verfügbar (${MEM.err}) – Skript diesmal aus`, 8000);
-          return false;
-        }
-      }
-      // ---- 0.8.25: Ablage für Bilder und Profil-Archiv der Fickliste ----
-      const binApi = {
-        ready: () => MEM.mode === 'idb' && MEM.ready,
-        on: (k) => MEM.mode === 'idb' && MEM.ready && BIN_RE.test(String(k)),
-        get(k, d) { const s = memSt(BIN).strs.get(k); return s === undefined ? d : JSON.parse(s); },
-        set(k, v) {
-          if (v === undefined) return binApi.del(k);
-          const st = memSt(BIN), s = JSON.stringify(v);
-          if (st.strs.get(k) !== s) { memPut(st, k, s); memDirty(BIN, k, v, false); }
-          return undefined;
-        },
-        del(k) {
-          const st = memSt(BIN);
-          if (st.strs.has(k)) { memPut(st, k, undefined); memDirty(BIN, k, undefined, false); }
-          if (__jafGmGet(k) !== undefined) __jafGmDel(k);
-          return undefined;
-        },
-        keys: () => [...memSt(BIN).strs.keys()],
-      };
-      // vorhandene Werte aus dem Tampermonkey-Speicher übernehmen und dort erst nach dem Schreiben löschen
-      async function binMove(extra) {
-        const src = extra || new Map(__jafGmList().filter((k) => BIN_RE.test(k)).map((k) => [k, null]));
-        if (!src.size) return 0;
-        return navigator.locks.request('kv-cache-m', async () => {
-          const st = memSt(BIN);
-          let n = 0;
-          for (const [k, v0] of src) {
-            const v = v0 === null ? __jafGmGet(k) : v0;
-            if (v === undefined || st.strs.has(k)) continue;
-            memPut(st, k, JSON.stringify(v)); memDirty(BIN, k, v, false); n++;
-          }
-          if (n) {
-            MEM.migrating = true;
-            try { await memFlush(); } finally { MEM.migrating = false; }
-            if (MEM.pend.size) throw new Error('Umzug der Bilder ins Gedächtnis fehlgeschlagen');
-          }
-          if (!extra) for (const k of src.keys()) if (st.strs.has(k)) __jafGmDel(k);
-          if (n) console.log(`[Alter-Filter] Fickliste: ${n} Bilder/Archiv-Einträge ins Gedächtnis übernommen`);
-          return n;
-        });
-      }
-      // 0.8.28: Werte aus einem Tampermonkey-Export tragen ein Typzeichen vorn („s“ Text, „o“ JSON, „n“ Zahl, „b“ ja/nein)
-      const binDecode = (v) => {
-        if (typeof v !== 'string') return v;
-        if (/^sdata:/.test(v)) return v.slice(1);
-        if (/^o[[{]/.test(v)) { try { return JSON.parse(v.slice(1)); } catch (e) { return v; } }
-        return v;
-      };
-      // schon übernommene Werte mit Typzeichen (Einlesen mit 0.8.25–0.8.27) richtigstellen
-      function binRepair() {
-        const st = memSt(BIN);
-        let n = 0;
-        for (const [k, s] of st.strs) {
-          if (!/^"(sdata:|o[[{])/.test(s)) continue;
-          const v = binDecode(JSON.parse(s));
-          if (typeof v === 'string' && /^(sdata:|o[[{])/.test(v)) continue;
-          memPut(st, k, JSON.stringify(v)); memDirty(BIN, k, v, false); n++;
-        }
-        if (n) console.log(`[Alter-Filter] Fickliste: ${n} eingelesene Bilder/Archiv-Stände richtiggestellt`);
-        return n;
-      }
-      // Datei mit ausgelagerten Werten ({ "jaf_flp_…": "data:…", … }) einlesen; vorhandene bleiben
-      async function binImportFile(file) {
-        const o = JSON.parse(await file.text());
-        const m = new Map(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k]) => BIN_RE.test(k)).map(([k, v]) => [k, binDecode(v)]));
-        if (!m.size) throw new Error('Keine Bilder oder Archiv-Einträge in der Datei.');
-        return binMove(m);
-      }
-      // ---- Rettungsanker (gepackt im Tampermonkey-Speicher) ----
-      async function memGzip(str) {
-        const cs = new CompressionStream('gzip');
-        return memB64(await new Response(new Blob([str]).stream().pipeThrough(cs)).arrayBuffer());
-      }
-      async function memGunzip(b) {
-        const ds = new DecompressionStream('gzip');
-        return new Response(new Blob([memUnB64(b)]).stream().pipeThrough(ds)).text();
-      }
-      function memBucketJson(name, n) {
-        const st = memSt(name), parts = [];
-        for (const k of [...st.bk[n]].sort()) parts.push(JSON.stringify(k) + ':' + st.strs.get(k));
-        return '{' + parts.join(',') + '}';
-      }
-      async function memAnchor(full) {
-        if (MEM.mode !== 'idb' || !MEM.ready || OWNER_BLOCK) return null;
-        return navigator.locks.request('kv-cache-a', { ifAvailable: true }, async (lock) => {
-          if (!lock) return null;
-          const a = GM_getValue(K_ANC, null) || { h: {} };
-          a.h = a.h || {};
-          let size = 0, wrote = 0;
-          const n = {};
-          for (const name of BIG_KEYS) {
-            n[name] = memSt(name).strs.size;
-            for (let b = 0; b < MEM_NB; b++) {
-              const bk = name + '|' + b, s = memBucketJson(name, b), h = String(memFnv(s)) + ':' + s.length;
-              if (full || a.h[bk] !== h || (s.length > 2 && !GM_getValue(ANC_PRE + bk, ''))) {
-                if (s.length <= 2) GM_deleteValue(ANC_PRE + bk);
-                else { const z = await memGzip(s); GM_setValue(ANC_PRE + bk, z); }
-                a.h[bk] = h; wrote++;
-                if (wrote % 8 === 0) await sleep(30);
-              }
-              const z = s.length > 2 ? GM_getValue(ANC_PRE + bk, '') : '';
-              size += z ? z.length : 0;
-            }
-          }
-          a.n = n; a.total = Object.values(n).reduce((x, y) => x + y, 0); a.size = size; a.ts = Date.now(); if (full) a.full = a.ts;
-          GM_setValue(K_ANC, a);
-          return a;
-        });
-      }
-      async function memAnchorTick() {
-        if (IN_FRAME || MEM.mode !== 'idb' || !MEM.ready) return;
-        const a = GM_getValue(K_ANC, null);
-        if (a && Date.now() - a.ts < 864e5) return;
-        if (a && a.total >= 20 && memTotal() < a.total * 0.5) return; // nach einem Datenverlust den Anker nicht überschreiben (nur von Hand)
-        await memAnchor(!a || !a.full || Date.now() - a.full > 7 * 864e5);
-      }
-      // Rettungsanker → Gedächtnis (vorhandene Einträge bleiben)
-      async function memAnchorRestore() {
-        let n = 0;
-        for (const name of BIG_KEYS) {
-          const st = memSt(name);
-          for (let b = 0; b < MEM_NB; b++) {
-            const z = GM_getValue(ANC_PRE + name + '|' + b, '');
-            if (!z) continue;
-            let obj; try { obj = JSON.parse(await memGunzip(z)); } catch (e) { continue; }
-            for (const [k, v] of Object.entries(obj)) { if (st.strs.has(k)) continue; memPut(st, k, JSON.stringify(v)); memDirty(name, k, v, false); n++; }
-          }
-        }
-        await memFlush();
-        return n;
-      }
-      // Stand für den Abschnitt „Sicherung“
-      function memStatus() {
-        const a = GM_getValue(K_ANC, null), mm = GM_getValue(K_MEMDB, null) || {};
-        return { mode: MEM.mode, ready: MEM.ready, total: memTotal(), err: MEM.err, anc: a, mig: mm.mig || 0, del: mm.del || 0 };
-      }
-      // vor dem Laden (sollte nicht vorkommen): leere, nicht beschreibbare Liste
-      const memEarly = (name) => { MEM.early.add(name); return { loaded: true, idb: true, early: true, strs: new Map(), bk: Array.from({ length: MEM_NB }, () => new Set()), born: new Map(), snap: 0 }; };
-      function bigLoad(name) {
-        if (MEM.mode === 'idb') return MEM.ready ? memSt(name) : memEarly(name);
-        let st = BIG[name];
-        if (st && st.loaded) return st;
-        st = BIG[name] = st || { loaded: false, strs: new Map() };
-        st.strs.clear();
-        const pre = name + '|';
-        for (const k of GM_listValues()) if (k.startsWith(pre)) { const v = GM_getValue(k); if (v !== undefined) st.strs.set(k.slice(pre.length), JSON.stringify(v)); }
-        st.loaded = true;
-        if (!st.listen && hasListen) {
-          st.listen = true;
-          GM_addValueChangeListener(name + '#v', (k, o, n, remote) => {
-            if (!remote || !BIG[name].loaded) return;
-            const s2 = BIG[name];
-            if (n && Array.isArray(n.keys)) {
-              for (const x of n.keys) { const v = GM_getValue(name + '|' + x); if (v === undefined) s2.strs.delete(x); else s2.strs.set(x, JSON.stringify(v)); }
-            } else s2.loaded = false;
-          });
-        }
-        return st;
-      }
-      // 0.15.1: das zusammengesetzte Objekt gilt bis zum Ende des Tasks – getIgnored()/getAccounts() je Karte setzten
-      //  sonst jedes Mal alle Einträge neu zusammen (JSON.parse je Eintrag). Schreiben verwirft es.
-      const bigKurz = new Map();
-      let bigKurzT = 0;
-      function bigGet(name, d) {
-        if (bigKurz.has(name)) return bigKurz.get(name);
-        const st = bigLoad(name);
-        if (st.idb) st.snap = MEM.gen;
-        if (!st.strs.size) return d === undefined || d === null ? (d === null ? null : {}) : d;
-        const o = {};
-        for (const [k, v] of st.strs) o[k] = JSON.parse(v);
-        if (st.idb) MEM.snaps.set(o, MEM.gen); // Stand dieses Objekts (für den Löschschutz in bigSet)
-        bigKurz.set(name, o);
-        if (!bigKurzT) bigKurzT = setTimeout(() => { bigKurz.clear(); bigKurzT = 0; }, 0);
-        return o;
-      }
-      // replace = alles ersetzen (Wiederherstellen); sonst werden Einträge, die nach dem letzten Lesen dazukamen, nicht gelöscht
-      function bigSet(name, m, replace = false, wal = true) {
-        bigKurz.delete(name);
-        const st = bigLoad(name);
-        m = m || {};
-        const changed = [];
-        if (st.idb) {
-          if (st.early) { console.warn('[Alter-Filter] Schreiben vor dem Laden verworfen:', name); return; }
-          for (const [k, v] of Object.entries(m)) {
-            if (v === undefined) continue;
-            const s2 = JSON.stringify(v);
-            if (st.strs.get(k) !== s2) { memPut(st, k, s2); memDirty(name, k, v, wal); }
-          }
-          const snap = MEM.snaps.has(m) ? MEM.snaps.get(m) : st.snap;
-          for (const k of [...st.strs.keys()]) if ((!(k in m) || m[k] === undefined) && (replace || (st.born.get(k) || 0) <= snap)) { memPut(st, k, undefined); memDirty(name, k, undefined, wal); }
-          return;
-        }
-        for (const [k, v] of Object.entries(m)) {
-          if (v === undefined) continue;
-          const s2 = JSON.stringify(v);
-          if (st.strs.get(k) !== s2) { GM_setValue(name + '|' + k, v); st.strs.set(k, s2); changed.push(k); }
-        }
-        for (const k of [...st.strs.keys()]) if (!(k in m) || m[k] === undefined) { GM_deleteValue(name + '|' + k); st.strs.delete(k); changed.push(k); }
-        if (!changed.length) return;
-        GM_setValue(name + '#v', { ts: Date.now(), tab: STORE_TAB, keys: changed.length > 300 ? null : changed });
-      }
-      // einzelne Einträge (ohne die ganze Liste zu bauen)
-      function bigGet1(name, key) { const v = bigLoad(name).strs.get(key); return v === undefined ? undefined : JSON.parse(v); }
-      function bigSet1(name, key, v) {
-        bigKurz.delete(name);
-        const st = bigLoad(name);
-        if (st.idb) {
-          if (st.early) { console.warn('[Alter-Filter] Schreiben vor dem Laden verworfen:', name); return; }
-          const s2 = v === undefined ? undefined : JSON.stringify(v);
-          if (st.strs.get(key) === s2) return;
-          memPut(st, key, s2); memDirty(name, key, v);
-          return;
-        }
-        const s2 = v === undefined ? undefined : JSON.stringify(v);
-        if (st.strs.get(key) === s2) return;
-        if (v === undefined) { GM_deleteValue(name + '|' + key); st.strs.delete(key); } else { GM_setValue(name + '|' + key, v); st.strs.set(key, s2); }
-        GM_setValue(name + '#v', { ts: Date.now(), tab: STORE_TAB, keys: [key] });
-      }
+      const { BIG, BIG_KEYS, MEM, bigGet, bigGet1, bigLoad, bigSet, bigSet1, binImportFile, idOfKey, memAnchor, memAnchorRestore, memFlush, memInit, memLater, memSetOwner, memStatus, memTotal } = BS;
       // Schlüssel zu einer Profil-ID (ohne die ganze Liste zu bauen)
       function bigKeyById(name, id) {
         id = String(id || ''); if (!id) return '';

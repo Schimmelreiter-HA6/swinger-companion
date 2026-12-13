@@ -133,3 +133,6 @@ nächsten; Ende = ab „Kern: Debug-Version“.
     danach JOYclubs 64-Block-Gedächtnis umzieht.
 21. Gedächtnis aller Mitglieder im Kern (SC.Gedaechtnis: Zwischenspeicher, gebündeltes Schreiben nach 2 s und beim
     Verlassen, Kanal zu anderen Tabs, Nick-Suche über den Index). Poppens „Members“ nutzt es unverändert.
+22. JOYclubs Gedächtnis-Speicher im Kern (SC.Blockspeicher: Listen in 64 verschlüsselten Blöcken, Schreib-Journal,
+    Sperre und Kanal über Tabs, Rettungsanker, Ablage für Bilder/Archiv). Format unverändert; was nur JOYclub hat
+    (Kontobindung, Rückfragen, Meldungen) kommt über Optionen.
