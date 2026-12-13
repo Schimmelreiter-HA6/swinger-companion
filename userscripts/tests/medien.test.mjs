@@ -216,11 +216,13 @@ test('xHamster mobil: Seitenleiste bekommt „Fickliste“ und „xHamster+-Eins
   await ctx.close();
 });
 
-test('Vorschauen: Videos und zu große Daten bleiben nicht im Tampermonkey-Speicher (0.14.18)', async () => {
+test('Vorschauen: nicht im Tampermonkey-Speicher, sondern in der Medien-Datenbank; Videos und zu große verworfen (0.14.18/0.18)', async () => {
   const gross = 'data:image/jpeg;base64,' + 'A'.repeat(90000);
   const b2 = await openPage(browser, { url: 'https://xhamster.com/', gm: { sc_m_t_aaa: 'data:image/jpeg;base64,AAAA', sc_m_t_bbb: 'data:video/mp4;base64,AAAA', sc_m_t_ccc: gross, sc_m_vorschau_check: 0 }, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
   for (let i = 0; i < 50 && !(await b2.page.evaluate(() => !!window.__SC)); i++) await wait(100);
-  const r = await b2.page.evaluate(() => { window.__SC.gs('sc_m_vorschau_check', 0); const n = window.__SC.M.vorschauAufraeumen(); return [n, ['aaa', 'bbb', 'ccc'].map((k) => !!window.__SC.gm('sc_m_t_' + k, ''))]; });
-  assert.deepEqual(r, [2, [true, false, false]]);
+  // 0.18: alle Vorschauen ziehen in die Medien-Datenbank der Seite um (zu große und Videos werden verworfen), der
+  //  Tampermonkey-Speicher ist danach frei davon; die gute Vorschau kommt weiter über vorschauUrl
+  const r = await b2.page.evaluate(async () => { const n = await window.__SC.M.vorschauAufraeumen(); return [n, ['aaa', 'bbb', 'ccc'].map((k) => !!window.__SC.gm('sc_m_t_' + k, '')), await window.__SC.M.vorschauUrl('aaa'), await window.__SC.M.vorschauUrl('ccc').catch(() => '')]; });
+  assert.deepEqual(r, [3, [false, false, false], 'data:image/jpeg;base64,AAAA', '']);
   await b2.ctx.close();
 });

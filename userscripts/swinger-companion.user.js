@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test24
+// @version      0.18.0-test25
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -1154,10 +1154,81 @@ const __scGM = (() => {
       }
       return null;
     }
-    const einheiten = () => SC.gm(K_U, {}) || {};
+    // ---- 0.18 (Nutzer 13.12., Speicher 62 von 64 MB): Ablage gepackt ----
+    //  sc_f3_units liegt als „z1:“ + gzip (Base64) im Tampermonkey-Speicher (22 → etwa 5 MB). Damit keine Änderung
+    //  verloren geht (Packen ist asynchron, ein Tab kann vorher schließen), schreibt jede Änderung zuerst sofort in ein
+    //  kleines Journal (sc_f3_journal, ungepackt); gepackt wird gebündelt, unter einer Sperre über die Tabs, und das
+    //  Journal danach nur um das Gepackte gekürzt. Gelesen wird: gepackter Bestand + Journal (der jüngere Stand gewinnt).
+    //  Ohne CompressionStream (alte Browser) bleibt alles wie bisher ungepackt.
+    const K_J = 'sc_f3_journal', K_PV = 'sc_f3_packv', ZP = 'z1:';
+    const KANN_PACKEN = typeof CompressionStream === 'function' && typeof DecompressionStream === 'function' && typeof Response === 'function';
+    const gepackt = (x) => typeof x === 'string' && x.startsWith(ZP);
+    async function entpacken(x) {
+      if (!gepackt(x)) return x && typeof x === 'object' ? x : {};
+      const strom = new Blob([SC.unb64(x.slice(ZP.length))]).stream().pipeThrough(new DecompressionStream('gzip'));
+      return JSON.parse(await new Response(strom).text());
+    }
+    async function packen(o) {
+      const strom = new Blob([JSON.stringify(o)]).stream().pipeThrough(new CompressionStream('gzip'));
+      return ZP + SC.b64(new Uint8Array(await new Response(strom).arrayBuffer()));
+    }
+    let basis = null, basisRoh = null, laedt = null, lokal = 0;
+    // Bestand ohne Journal: ungepackt sofort, gepackt nach dem Entpacken (bis dahin nur das Journal)
+    function basisAktuell() {
+      const roh = SC.gm(K_U, null);
+      if (!gepackt(roh)) { basis = roh && typeof roh === 'object' ? roh : {}; basisRoh = null; return basis; }
+      if (roh === basisRoh && basis) return basis;
+      if (!laedt) {
+        laedt = entpacken(roh).then((o) => { basis = o; basisRoh = roh; lokal++; }).catch((e) => console.warn('[Swinger Companion] Fickliste entpacken', e))
+          .finally(() => { laedt = null; });
+      }
+      return basis || {};
+    }
+    const bereit = () => { const roh = SC.gm(K_U, null); return !gepackt(roh) || (roh === basisRoh && !!basis); };
+    function einheiten() {
+      const b = basisAktuell(), j = SC.gm(K_J, null);
+      if (!j || typeof j !== 'object' || !Object.keys(j).length) return b;
+      const us = Object.assign({}, b);
+      for (const [u, x] of Object.entries(j)) if (x && (!us[u] || (us[u].ts || 0) <= (x.ts || 0))) us[u] = x;
+      return us;
+    }
+    // Änderungen ablegen: ins Journal (sofort), gepackt wird später gebündelt
+    let packT = null, packLaeuft = null;
+    function ablegen(neu) {
+      if (!KANN_PACKEN) { const us = einheiten(); Object.assign(us, neu); SC.gs(K_U, us); return; }
+      const j = SC.gm(K_J, {}) || {};
+      for (const [u, x] of Object.entries(neu)) if (!j[u] || (j[u].ts || 0) <= (x.ts || 0)) j[u] = x;
+      SC.gs(K_J, j);
+      clearTimeout(packT);
+      packT = setTimeout(() => { packT = null; packJetzt().catch(() => {}); }, Object.keys(j).length > 2000 ? 200 : 4000);
+    }
+    let packSperre = null;
+    async function packJetzt() {
+      if (!KANN_PACKEN) return false;
+      if (packLaeuft) return packLaeuft;
+      packLaeuft = (async () => {
+        packSperre = packSperre || SC.Sperre('sc_f3_pack', { ttl: 60000 });
+        if (!(await packSperre.nehmen('Fickliste packen'))) { clearTimeout(packT); packT = setTimeout(() => { packT = null; packJetzt().catch(() => {}); }, 8000); return false; }
+        try {
+          const packV = SC.gm(K_PV, 0), roh = SC.gm(K_U, null);
+          const b = gepackt(roh) && roh === basisRoh && basis ? basis : await entpacken(roh);
+          const j = SC.gm(K_J, {}) || {};
+          const us = Object.assign({}, b);
+          for (const [u, x] of Object.entries(j)) if (x && (!us[u] || (us[u].ts || 0) <= (x.ts || 0))) us[u] = x;
+          const neuRoh = await packen(us);
+          if (SC.gm(K_PV, 0) !== packV) return false;   // ein anderer Tab hat inzwischen gepackt – beim nächsten Mal
+          SC.gs(K_U, neuRoh); SC.gs(K_PV, packV + 1); basis = us; basisRoh = neuRoh;
+          const j2 = SC.gm(K_J, {}) || {};
+          for (const u of Object.keys(j2)) if (us[u] && (us[u].ts || 0) >= (j2[u].ts || 0)) delete j2[u];
+          SC.gs(K_J, j2);
+          return true;
+        } finally { packSperre.freigeben(); }
+      })().finally(() => { packLaeuft = null; });
+      return packLaeuft;
+    }
     let cacheV = null, cache = null;
     function view() {
-      const v = SC.gm(K_V, 0);
+      const v = SC.gm(K_V, 0) + ':' + lokal + ':' + (bereit() ? 1 : 0);
       if (cache && cacheV === v) return cache;
       const us = einheiten();
       const out = Object.fromEntries(COLS.map((c) => [c, {}]));
@@ -1190,34 +1261,34 @@ const __scGM = (() => {
     }
     // lokale Änderungen: [{ unit, value } | { unit, deleted: true }] – je Einheit mit der Zeit jetzt
     function aendern(liste, quelle) {
-      const us = einheiten(), pend = SC.gm(K_P, {}) || {};
+      const us = einheiten(), pend = SC.gm(K_P, {}) || {}, neu = {};
       let ts = SC.now();
       const by = String(quelle || `script ${SC.VER}`).slice(0, 80);
       for (const c of liste || []) {
         if (!c || !parse(c.unit)) throw new Error('Format 3: unbekannte Einheit ' + (c && c.unit));
         const alt = us[c.unit];
         if (alt && alt.ts >= ts) ts = alt.ts + 1;
-        us[c.unit] = c.deleted ? { ts, by, del: true } : { ts, by, v: JSON.parse(JSON.stringify(c.value)) };
+        neu[c.unit] = c.deleted ? { ts, by, del: true } : { ts, by, v: JSON.parse(JSON.stringify(c.value)) };
         pend[c.unit] = ts;
       }
-      SC.gs(K_U, us); SC.gs(K_P, pend); SC.gs(K_V, SC.now() + Math.random());
+      ablegen(neu); SC.gs(K_P, pend); SC.gs(K_V, SC.now() + Math.random());
       bald();
       return ts;
     }
     // Stände aus Home Assistant (oder einem anderen Exemplar): { unit, ts, by, value | deleted }; der jüngere gewinnt
     // senden: true = übernommene Stände auch an HA schicken (Import einer Datei)
     function empfangen(items, { senden = false } = {}) {
-      const us = einheiten(), pend = SC.gm(K_P, {}) || {};
+      const us = einheiten(), pend = SC.gm(K_P, {}) || {}, neu = {};
       let n = 0;
       for (const it of items || []) {
         if (!it || !parse(String(it.unit || ''))) continue;
         const ts = Number(it.ts) || 0, alt = us[it.unit];
         if (alt && alt.ts >= ts) continue;
-        us[it.unit] = it.deleted ? { ts, by: it.by || '', del: true } : { ts, by: it.by || '', v: it.value };
+        neu[it.unit] = it.deleted ? { ts, by: it.by || '', del: true } : { ts, by: it.by || '', v: it.value };
         if (senden) pend[it.unit] = ts; else if (pend[it.unit] && pend[it.unit] <= ts) delete pend[it.unit];
         n++;
       }
-      if (n) { SC.gs(K_U, us); SC.gs(K_P, pend); SC.gs(K_V, SC.now() + Math.random()); if (senden) bald(); }
+      if (n) { ablegen(neu); SC.gs(K_P, pend); SC.gs(K_V, SC.now() + Math.random()); if (senden) bald(); }
       return n;
     }
     function ausstehend(max = 400) {
@@ -1375,7 +1446,7 @@ const __scGM = (() => {
       setInterval(() => bald(0), 60000);
       beiAenderung(() => { if (Object.keys(SC.gm(K_P, {}) || {}).length) bald(); });
     }
-    return Object.freeze({ parse, view, aendern, empfangen, ausstehend, quittiert, neueId, kontenVon, eintrag, anzeigename, fickliste, bezuegeVon, treffenVon, medienFuer, markieren, abgleichen, stand, standText, beiAenderung, bald, startAbgleich });
+    return Object.freeze({ parse, view, aendern, empfangen, ausstehend, quittiert, neueId, alle: () => einheiten(), bereit, packJetzt, gepackt, kontenVon, eintrag, anzeigename, fickliste, bezuegeVon, treffenVon, medienFuer, markieren, abgleichen, stand, standText, beiAenderung, bald, startAbgleich });
   })();
 
   // =====================================================================
@@ -1412,7 +1483,15 @@ const __scGM = (() => {
       t.getContext('2d').drawImage(bm, 0, 0, t.width, t.height);
       return { px, dhash: bits.toString(16).padStart(16, '0'), thumb: t.toDataURL('image/jpeg', 0.72) };
     }
-    const vorschau = (sha) => SC.gm(T_PRE + sha, '') || '';
+    // 0.18 (Nutzer 13.12., Speicher 62 von 64 MB): Vorschauen in der Medien-Datenbank der Seite (Schlüssel „t:<sha>“) statt im
+    //  Tampermonkey-Speicher; fehlt eine, holt das Skript sie aus Home Assistant. Alte Einträge werden einmal umgezogen.
+    async function vorschau(sha) {
+      try { const d = await db(); const v = await P(d.transaction(OS).objectStore(OS).get('t:' + sha)); if (v && typeof v.thumb === 'string') return v.thumb; } catch (e) { /* weiter */ }
+      return SC.gm(T_PRE + sha, '') || '';
+    }
+    async function vorschauSetzen(sha, thumb) {
+      try { const d = await db(); await P(d.transaction(OS, 'readwrite').objectStore(OS).put({ thumb, at: SC.now() }, 't:' + sha)); } catch (e) { /* Datenbank gesperrt: dann ohne */ }
+    }
     // Datei laden (auch fremde Adressen, mit den Cookies der Seite)
     function holen(url) {
       return new Promise((res, rej) => GM_xmlhttpRequest({ method: 'GET', url, responseType: 'blob', timeout: 60000,
@@ -1424,7 +1503,7 @@ const __scGM = (() => {
       let info = {};
       if (/^image\//.test(blob.type)) { try { info = await bildInfo(blob); } catch (e) { /* kein lesbares Bild */ } }
       try { await lokalSetzen(sha, blob); } catch (e) { /* Datenbank voll oder gesperrt: dann nur HA */ }
-      if (info.thumb && !vorschau(sha)) SC.gs(T_PRE + sha, info.thumb);
+      if (info.thumb && !(await vorschau(sha))) await vorschauSetzen(sha, info.thumb);
       const up = SC.gm(K_UP, []) || [];
       if (!up.includes(sha)) { up.push(sha); SC.gs(K_UP, up.slice(-5000)); }
       setTimeout(() => hochladen().catch(() => {}), 2000);
@@ -1510,33 +1589,33 @@ const __scGM = (() => {
     // Vorschau eines Mediums (data-URL) – lokal, sonst aus HA (und dann gemerkt)
     async function vorschauUrl(sha) {
       if (!sha) return '';
-      const v = vorschau(sha);
+      const v = await vorschau(sha);
       if (v) return v;
       const l = await lokal(sha);
-      if (l && l.blob && /^image\//.test(l.type || '')) { try { const i = await bildInfo(l.blob); SC.gs(T_PRE + sha, i.thumb); return i.thumb; } catch (e) { /* weiter */ } }
+      if (l && l.blob && /^image\//.test(l.type || '')) { try { const i = await bildInfo(l.blob); await vorschauSetzen(sha, i.thumb); return i.thumb; } catch (e) { /* weiter */ } }
       // 0.14.18: nur echte kleine Vorschaubilder merken – bei Videos lieferte HA die ganze Datei (bis mehrere MB je Stück),
       // der Tampermonkey-Speicher wuchs über 64 MB und das Skript startete nicht mehr
-      try { const d = await ausHa(sha, THUMB); if (d && vorschauOk(d)) { SC.gs(T_PRE + sha, d); return d; } } catch (e) { /* ohne HA */ }
+      try { const d = await ausHa(sha, THUMB); if (d && vorschauOk(d)) { await vorschauSetzen(sha, d); return d; } } catch (e) { /* ohne HA */ }
       return '';
     }
     const VORSCHAU_MAX = 80000;
     const vorschauOk = (d) => typeof d === 'string' && /^data:image\//.test(d) && d.length <= VORSCHAU_MAX;
     // beim Start einmal je Tag: zu große oder falsche Vorschauen aus dem Tampermonkey-Speicher entfernen
-    function vorschauAufraeumen() {
+    // 0.18: alle Vorschauen aus dem Tampermonkey-Speicher in die Datenbank der Seite umziehen (zu große werfen) und dort löschen
+    async function vorschauAufraeumen() {
       try {
-        if (SC.now() - (SC.gm('sc_m_vorschau_check', 0) || 0) < 86400000) return 0;
-        SC.gs('sc_m_vorschau_check', SC.now());
         let n = 0;
         for (const k of GM_listValues()) {
           if (!k.startsWith(T_PRE)) continue;
           const v = SC.gm(k, '');
-          if (!vorschauOk(v)) { GM_deleteValue(k); n++; }
+          if (vorschauOk(v)) await vorschauSetzen(k.slice(T_PRE.length), v);
+          GM_deleteValue(k); n++;
         }
-        if (n) console.info(`[Swinger Companion] ${n} zu große Vorschauen aus dem Tampermonkey-Speicher entfernt`);
+        if (n) console.info(`[Swinger Companion] ${n} Vorschauen aus dem Tampermonkey-Speicher in die Medien-Datenbank umgezogen`);
         return n;
       } catch (e) { return 0; }
     }
-    setTimeout(vorschauAufraeumen, 5000);
+    if (window.top === window) setTimeout(() => { vorschauAufraeumen().catch(() => {}); }, 5000);
     // Original als Objekt-URL – lokal, aus HA oder (ohne HA) über ein Fenster der Herkunftsseite
     async function originalUrl(sha, herkunft) {
       let l = await lokal(sha);
@@ -2379,7 +2458,7 @@ const __scGM = (() => {
     async function exportieren() {
       const pw = prompt('Fickliste exportieren – Passwort zum Verschlüsseln (leer = unverschlüsselt):', '');
       if (pw === null) return;
-      const units = SC.gm('sc_f3_units', {}) || {};
+      const units = SC.F3.alle();   // 0.18: gepackter Bestand + Journal
       let datei = { format: 'swinger-companion-f3', v: 1, at: SC.now(), script: SC.VER, units };
       if (pw) {
         const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
@@ -38016,7 +38095,7 @@ const __scGM = (() => {
     SC.gs(K, SC.now());
     let n = 0;
     try {
-      const f3 = SC.gm('sc_f3_units', null);
+      const f3 = SC.F3.bereit() ? SC.F3.alle() : null;
       if (f3 && typeof f3 === 'object' && Object.keys(f3).length > 50) {
         for (const k of ['sc_db_fick', 'sc_dbv_fick', 'sc_db_seq_fick', 'pop_ha_fick', 'vaf2_mir_fick']) {
           if (SC.gm(k, undefined) !== undefined) { try { GM_deleteValue(k); n++; } catch (e) { /* egal */ } }
@@ -38041,6 +38120,8 @@ const __scGM = (() => {
   if (window.top === window) setTimeout(() => { try { SC.speicherPflege(); } catch (e) { /* egal */ } }, 20000);
   try { SC.Regeln.umstellungVisuell(); } catch (e) { console.warn('[Swinger Companion] Umstellung visuelle Einstufung', e); }
   SC.F3.startAbgleich();   // 0.13: Fickliste Format 3 mit Home Assistant (nur im obersten Fenster)
+  // 0.18: einen noch ungepackten Bestand einmal packen (Speicher 62 von 64 MB) – erst wenn die Seite steht
+  if (window.top === window) setTimeout(() => { try { if (!SC.F3.gepackt(SC.gm('sc_f3_units', null))) SC.F3.packJetzt().catch((e) => console.warn('[Swinger Companion] Fickliste packen', e)); } catch (e) { /* egal */ } }, 15000);
   if (window.top === window) {
     try {
       GM_registerMenuCommand('Fickliste öffnen', () => SC.FL.liste());

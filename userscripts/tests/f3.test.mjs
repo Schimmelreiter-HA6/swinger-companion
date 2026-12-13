@@ -108,3 +108,31 @@ test('Angaben einer Person: Paarprofil verseucht kein Einzelprofil, liefert nur 
   assert.equal(r.gleich.alt, '', 'zwei Frauen im Paar: unklar, kein Alter');
   assert.equal(r.nurPaar.typ, ''); assert.equal(r.nurPaar.alt, '');
 });
+
+// 0.18 (Nutzer 13.12., Speicher 62 von 64 MB): sc_f3_units gepackt; Änderungen zuerst ins Journal, gepackt wird gebündelt.
+// Nach dem Neuladen (gepackter Bestand) dieselbe Sicht; Änderungen vor dem Entpacken gehen nicht verloren.
+test('0.18: Bestand gepackt, Journal, gleiche Sicht nach dem Neuladen', async () => {
+  const b = await launch();
+  const { page: p, ctx: c, store } = await openPage(b, { url: 'https://xhamster.com/', gm: { sc_f3_units: FIX.units, sc_f3_v: 1 }, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  for (let i = 0; i < 50 && !(await p.evaluate(() => !!window.__SC)); i++) await wait(100);
+  const vorher = await p.evaluate(() => JSON.stringify(window.__SC.F3.view()));
+  assert.equal(await p.evaluate(() => window.__SC.F3.packJetzt()), true, 'gepackt');
+  assert.match(String(store.sc_f3_units), /^z1:/);
+  assert.ok(String(store.sc_f3_units).length < JSON.stringify(FIX.units).length, 'kleiner als vorher');
+  assert.equal(await p.evaluate(() => JSON.stringify(window.__SC.F3.view())), vorher, 'Sicht unverändert');
+  // Änderung: sofort im Journal und in der Sicht, gepackt erst später
+  await p.evaluate(() => window.__SC.F3.aendern([{ unit: 'f3/person/p:neu', value: true }, { unit: 'f3/person/p:neu/typ', value: 'Frau' }], 'test'));
+  assert.ok(store.sc_f3_journal && store.sc_f3_journal['f3/person/p:neu/typ'], 'im Journal');
+  assert.equal(await p.evaluate(() => window.__SC.F3.view().person['p:neu'].typ), 'Frau');
+  assert.equal(await p.evaluate(() => window.__SC.F3.packJetzt()), true);
+  assert.deepEqual(Object.keys(store.sc_f3_journal || {}), [], 'Journal nach dem Packen leer');
+  // neue Seite mit dem gepackten Bestand und einer noch ungepackten Änderung im Journal
+  const gm2 = { sc_f3_units: store.sc_f3_units, sc_f3_v: 2, sc_f3_journal: { 'f3/person/p:neu/typ': { ts: 9e12, by: 't', v: 'Paar' } } };
+  const { page: p2, ctx: c2 } = await openPage(b, { url: 'https://xhamster.com/', gm: gm2, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  for (let i = 0; i < 50 && !(await p2.evaluate(() => !!window.__SC)); i++) await wait(100);
+  for (let i = 0; i < 50 && !(await p2.evaluate(() => { const V = window.__SC.F3.view(); return window.__SC.F3.bereit() && !!V.person['p:neu'] && Object.keys(V.konto).length > 0; })); i++) await wait(100);
+  const r = await p2.evaluate(() => { const V = window.__SC.F3.view(); return [V.person['p:neu'].typ, Object.keys(V.konto).length]; });
+  assert.equal(r[0], 'Paar', 'Journal gewinnt mit jüngerer Zeit');
+  assert.equal(r[1], JSON.parse(vorher).konto ? Object.keys(JSON.parse(vorher).konto).length : 0, 'alle Konten wieder da');
+  await c2.close(); await c.close(); await b.close();
+});
