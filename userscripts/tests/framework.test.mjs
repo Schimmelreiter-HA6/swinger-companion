@@ -381,3 +381,37 @@ test('Framework 21: SC.Gedaechtnis – update, flush, byNick, Kanal', async () =
   assert.deepEqual(r.geaendert, ['5', '5']);
   assert.equal(r.n, 1);
 });
+
+// 0.18 (Framework 22): JOYclubs Gedächtnis-Speicher aus dem Kern (SC.Blockspeicher) – lädt auf www.joyclub.de in die
+// verschlüsselte Datenbank, schreibt über das Journal und liest nach dem Neuladen dasselbe
+test('Framework 22: SC.Blockspeicher – JOYclub-Gedächtnis schreiben, verschlüsselt ablegen, nach Neuladen lesen', async () => {
+  const b = await launch();
+  const c = await b.newContext();
+  const html = '<html><head></head><body data-session-user-id="9000"><main></main></body></html>';
+  const { openPageIn } = await import('./harness.mjs').then((m) => ({ openPageIn: m.openPage }));
+  const { page: p, ctx: k } = await openPageIn(b, { url: 'https://www.joyclub.de/', html, gm: { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 } }, init: HOOK });
+  const bereit = async (pg) => { for (let i = 0; i < 80; i++) { if (await pg.evaluate(() => !!(window.__joy && window.__joy.BS && window.__joy.BS.MEM.ready))) return true; await wait(100); } return false; };
+  assert.ok(await bereit(p), 'Gedächtnis geladen');
+  const r1 = await p.evaluate(async () => {
+    const BS = window.__joy.BS;
+    BS.bigSet1('jaf_mem', '/profile/123.testfrau.html', { name: 'Testfrau', status: 'blocked', ts: 1 });
+    await BS.memFlush();
+    const roh = await new Promise((res) => { const rq = indexedDB.open('keyval-cache'); rq.onsuccess = () => { const t = rq.result.transaction('kv').objectStore('kv').getAll(); t.onsuccess = () => res(t.result); }; });
+    return { mode: BS.MEM.mode, n: roh.length, klar: JSON.stringify(roh.map((x) => Object.keys(x))).includes('Testfrau'), total: BS.memTotal() };
+  });
+  assert.equal(r1.mode, 'idb');
+  assert.ok(r1.n >= 1, 'Block in der Datenbank');
+  assert.equal(r1.klar, false);
+  assert.equal(r1.total, 1);
+  // zweites Exemplar (wie ein neuer Tab): liest denselben Block aus der Datenbank
+  const r2 = await p.evaluate(async () => {
+    const g = { get: (k, d) => GM_getValue(k, d), set: (k, v) => GM_setValue(k, v), del: (k) => GM_deleteValue(k), list: () => GM_listValues() };
+    const BS2 = window.__SC.Blockspeicher({ namen: ['jaf_log', 'jaf_ignored', 'jaf_accounts', 'jaf_checked', 'jaf_watch', 'jaf_mem'], bin: { name: 'jaf_flbin', re: /^jaf_fl[pait]_/ },
+      idb: true, imRahmen: true, gesperrt: () => false, gm: g, roh: { get: g.get, del: g.del, list: g.list },
+      fragen: async () => 'later', titel: (t) => t, melden: () => {}, zeit: String, binBereit: () => {} });
+    await BS2.memInit();
+    return BS2.bigGet1('jaf_mem', '/profile/123.testfrau.html');
+  });
+  assert.deepEqual(r2, { name: 'Testfrau', status: 'blocked', ts: 1 });
+  await k.close(); await c.close(); await b.close();
+});
