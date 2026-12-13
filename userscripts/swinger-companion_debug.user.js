@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test42
+// @version      0.18.0-test43
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -2687,6 +2687,7 @@ const __scGM = (() => {
       // 0.17 (Fire TV, test1): gemerkt wird der Link des Elements (sonst die Stelle); wiederhergestellt wird mehrmals, bis es da
       //  ist und den Fokus hält (die Seite baut nach „Zurück“ noch um und nahm ihn vorher mit – Fokus landete auf BODY)
       let gemerkt = null;
+      const TOUCH = () => { try { return (navigator.maxTouchPoints || 0) > 0 && matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } };
       try { gemerkt = schluessel ? JSON.parse(sessionStorage.getItem(merk) || 'null') : null; } catch (e) { gemerkt = null; }
       const ziel = () => {
         const alle = bedienbar();
@@ -2699,7 +2700,10 @@ const __scGM = (() => {
       const setzen = () => {
         if (!host.isConnected) return;
         const { f: g, alle } = ziel();
-        const f = g || (!gemerkt || versuche >= 6 ? (typeof erst === 'function' ? erst() : erst) || alle[0] : null);
+        let f = g || (!gemerkt || versuche >= 6 ? (typeof erst === 'function' ? erst() : erst) || alle[0] : null);
+        // 0.18 (test42, Handy): auf Touch-Geräten kein Fokus in ein Textfeld – sonst geht die Bildschirmtastatur auf und das
+        //  erste „Zurück“ schließt nur sie. Fernbedienung (Fire TV) und Tastatur behalten den Fokus wie bisher.
+        if (f && f.matches && f.matches('input:not([type=checkbox]):not([type=radio]):not([type=button]), textarea') && TOUCH()) return;
         if (f && sr.activeElement !== f) { f.focus({ preventScroll: f === alle[0] }); if (f !== alle[0]) try { f.scrollIntoView({ block: 'center' }); } catch (e) { /* egal */ } }
         // 0.17 (test9): länger versuchen (Poppen baut nach „Zurück“ bis zu ~10 s um) und auch dann, wenn der Fokus inzwischen
         //  auf BODY gefallen ist
