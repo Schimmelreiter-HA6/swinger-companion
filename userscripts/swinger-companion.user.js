@@ -26739,8 +26739,13 @@ const __scGM = (() => {
       const pop = document.createElement('div'); pop.id = 'vaf-tpl-pop';
       pop.style.cssText = `position:fixed;left:${Math.round(r.left)}px;bottom:${Math.round(innerHeight - r.top + 8)}px;z-index:2147483600;background:#1f1f1f;border:1px solid #333;border-radius:14px;padding:8px 0;min-width:220px;max-height:60vh;overflow:auto;box-shadow:0 8px 28px rgba(0,0,0,.6);font:600 15px system-ui,sans-serif;color:#fff`;
       pop.innerHTML = tpls.length ? tpls.map((t, i) => `<div class="vaf-tpl-pi" data-i="${i}" style="padding:9px 18px;cursor:pointer;white-space:nowrap">${esc(t.name)}</div>`).join('')
-        : '<div style="padding:9px 18px;color:#8c8c8c;font-weight:400">Noch keine Textvorlagen – über ⋮ → Textvorlagen anlegen</div>';
+        : '<div style="padding:9px 18px;color:#8c8c8c;font-weight:400">Noch keine Textvorlagen</div>';
+      // 0.18 (test29): Verwaltung auch von hier – auf dem Handy fehlt Poppens Drei-Punkte-Menü mit „Nachrichtenfilter“
+      pop.insertAdjacentHTML('beforeend', '<div style="border-top:1px solid #333;margin:6px 0 2px"></div><div id="vaf-tpl-verw" style="padding:9px 18px;cursor:pointer;white-space:nowrap;color:#8c8c8c">Textvorlagen verwalten …</div>');
       document.body.appendChild(pop);
+      const verw = pop.querySelector('#vaf-tpl-verw');
+      verw.addEventListener('mouseenter', () => (verw.style.background = '#2c2c2c')); verw.addEventListener('mouseleave', () => (verw.style.background = ''));
+      verw.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); pop.remove(); openTemplates(); });
       pop.querySelectorAll('.vaf-tpl-pi').forEach((el) => { el.addEventListener('mouseenter', () => (el.style.background = '#2c2c2c')); el.addEventListener('mouseleave', () => (el.style.background = '')); el.addEventListener('click', () => { pop.remove(); insertTemplate(tpls[+el.dataset.i]); }); });
       const close = (e) => { if (!pop.contains(e.target) && e.target !== anchor) { pop.remove(); document.removeEventListener('mousedown', close, true); } };
       setTimeout(() => document.addEventListener('mousedown', close, true), 0);

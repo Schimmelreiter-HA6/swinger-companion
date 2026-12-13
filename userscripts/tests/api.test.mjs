@@ -412,3 +412,17 @@ test('Textvorlagen: Poppen legt eigene in die Ablage und holt JOYclubs', async (
   assert.ok(loc.find((x) => x.id === 'j:5' && x.text === 'Von JOY'), JSON.stringify(loc));
   await ctx.close();
 });
+
+// 0.18 (test29): Textvorlagen auf dem Handy verwalten – Eintrag im Einfüge-Popup öffnet die Verwaltung
+test('Poppen: Einfüge-Popup der Textvorlagen hat „Textvorlagen verwalten …“', async () => {
+  const api = poppenApi({ 'user/session/info': () => sessionInfo('free') });
+  const html = '<html><head></head><body><header><a href="/inbox">Post</a></header><main><div class="sNIvTu"><button type="button">GIF</button></div></main></body></html>';
+  const gm = Object.assign({}, POP_GM, { vaf2_templates: [{ id: 't1', name: 'Gruß', text: 'Hallo', updatedAt: 1 }] });
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/inbox/p/jemand', html, gm, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!document.querySelector('#vaf-tpl-btn')), 'Vorlagen-Knopf eingebaut');
+  await page.click('#vaf-tpl-btn');
+  assert.ok(await waitFor(page, () => !!document.querySelector('#vaf-tpl-verw')));
+  await page.click('#vaf-tpl-verw');
+  assert.ok(await waitFor(page, () => !!document.querySelector('#vaf-tpl-ov')), 'Verwaltung offen');
+  await ctx.close();
+});
