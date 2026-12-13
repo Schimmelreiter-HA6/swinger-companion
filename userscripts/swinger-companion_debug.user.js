@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test50
+// @version      0.18.0-test51
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -8729,6 +8729,9 @@ const __scGM = (() => {
           opaT('<span style="white-space:nowrap">Opa-Scan</span>');
         b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); comboOpen(); });   // 0.18: JOY+-Scan
         anchor.after(b);
+        // 0.18 (test50): passt die Filterzeile nicht in die Breite, bricht sie um, statt die Seite zu verbreitern
+        const row = b.parentElement;
+        if (row) { row.style.flexWrap = 'wrap'; row.style.rowGap = '8px'; row.style.maxWidth = '100%'; }
         return true;
       }
 
