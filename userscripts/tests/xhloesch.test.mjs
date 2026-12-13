@@ -165,7 +165,8 @@ test('xHamster 0.18: Bedienung auf Deutsch, Videotitel und Namen bleiben, Erkenn
     <div class="thumb-list__item"><a id="titel" href="/videos/x-1">Show more</a></div>
     <div class="list-68ebe"><li class="container-1b05e subItem-69233"><a id="deutsch" href="https://ge.xhamster.com/users/beispiel"><div>Deutsch</div></a></li></div>
     <button id="fav" class="root-42775"><span class="root-c3aa6 brand-c3aa6 icon-42775"><svg><use href="/i.svg#heart"></use></svg></span><span>Favorite</span></button>
-    <button id="about">About video</button><span id="free">Free Porn Videos</span><span id="zahl">2.8K</span><span id="views">1.2M views</span>
+    <button id="about">About video</button><span id="free">Free Porn Videos</span><span id="zahl">2.8K</span><span id="views">1.2M views</span><span id="dat">Dec 12</span><span id="dat2">Aug 1, 2025</span><span id="anz">227,855</span>
+    <nav class="root-62b54 opened-62b54"><div class="block-50b87"><div class="root-f477f"><div class="content-f477f"><a id="en-handy" class="link-0322f" href="https://xhamster.com/users/beispiel"><div class="text-1"><span class="label-1">English</span></div></a></div></div></div></nav>
   </body></html>`;
   const ha = async (u) => {
     if (u.startsWith('https://ge.xhamster.com/')) return { status: 200, text: `<html><script src="${LOC}v222.de.js"></script></html>` };
@@ -175,12 +176,34 @@ test('xHamster 0.18: Bedienung auf Deutsch, Videotitel und Namen bleiben, Erkenn
   };
   const { page, ctx, store } = await openPage(browser, { url: 'https://xhamster.com/users/beispiel', html, ha, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
   assert.ok(await waitFor(page, () => document.getElementById('ed').textContent === 'Profil bearbeiten'), 'übersetzt');
-  const r = await page.evaluate(() => ['mehr', 'lk', 'tage', 'auf', 'titel', 'fav', 'about', 'free', 'zahl', 'views'].map((id) => document.getElementById(id).textContent.trim()));
-  assert.deepEqual(r, ['Mehr anzeigen', '12 Likes', '881 Tage', 'auf xHamster', 'Show more', 'Favorit', 'Über das Video', 'Kostenlose Pornovideos', '2,8K', '1,2M Aufrufe']);
+  const r = await page.evaluate(() => ['mehr', 'lk', 'tage', 'auf', 'titel', 'fav', 'about', 'free', 'zahl', 'views', 'dat', 'dat2', 'anz'].map((id) => document.getElementById(id).textContent.trim()));
+  assert.deepEqual(r, ['Mehr anzeigen', '12 Likes', '881 Tage', 'auf xHamster', 'Show more', 'Favorit', 'Über das Video', 'Kostenlose Pornovideos', '2,8K', '1,2M Aufrufe', '12. Dez.', '1. Aug. 2025', '227.855']);
   // xHamsters Sprach-Umschalter: „Deutsch“ wechselt nicht auf ge.<Seite>, sondern schaltet die deutsche Bedienung (bleibt Englisch)
   await page.click('#deutsch');
   await page.waitForTimeout(1500);
   assert.equal(new URL(page.url()).hostname, 'xhamster.com', 'kein Wechsel auf ge.');
   assert.equal(store.xh_de, true, 'deutsche Bedienung gemerkt');
+  // Handy-Menü (test18 S1): Link ohne Listen-Hülle – „English“ schaltet die deutsche Bedienung aus
+  await page.click('#en-handy');
+  await page.waitForTimeout(1500);
+  assert.equal(new URL(page.url()).hostname, 'xhamster.com');
+  assert.equal(store.xh_de, false, 'deutsche Bedienung aus');
+  await ctx.close();
+});
+
+// 0.18 (test18 S2): angemeldet merkt xHamster die Sprache im Konto – auf ge.<Seite> erst die Kontosprache auf Englisch
+// (POST settings/preferred-locale wie xHamsters Sprachmenü), dann zurück auf die englische Seite mit deutscher Bedienung
+test('xHamster 0.18: von ge.<Seite> zurück – Kontosprache vorher auf Englisch', async () => {
+  const { page, ctx, calls, store } = await openPage(browser, {
+    url: 'https://ge.xhamster.com/videos/beispiel-4',
+    init: "document.cookie = 'x_csrf_token=testwert; path=/';",
+    api: (path, { method }) => (method === 'POST' && path === '/api/front/settings/preferred-locale' ? { status: 200, json: {} } : null),
+  });
+  assert.ok(await waitFor(page, () => location.hostname === 'xhamster.com', 8000), 'zurück auf xhamster.com');
+  const post = calls.find((c) => c.method === 'POST' && c.path === '/api/front/settings/preferred-locale');
+  assert.ok(post, 'Kontosprache gesetzt');
+  assert.deepEqual(post.body, { locale: 'en' });
+  assert.ok(calls.indexOf(post) < calls.findIndex((c) => c.url.startsWith('https://xhamster.com/videos/beispiel-4')), 'erst Konto, dann Seite');
+  assert.equal(store.xh_de, true);
   await ctx.close();
 });

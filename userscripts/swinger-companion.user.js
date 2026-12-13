@@ -30254,6 +30254,15 @@ const __scGM = (() => {
   // =====================================================================
   // Seitenmodul xHamster
   // =====================================================================
+  // 0.18 (test18 S2): Kontosprache auf Englisch (wie xHamsters Sprachmenü: POST settings/preferred-locale mit dem
+  // CSRF-Wert aus dem Cookie). Ohne Anmeldung (kein Cookie) nichts zu tun. Fehler sind egal, höchstens 4 s.
+  function xhKontoEnglisch() {
+    const tok = decodeURIComponent((document.cookie.match(/(?:^|; )x_csrf_token=([^;]*)/) || [])[1] || '');
+    if (!tok) return Promise.resolve(false);
+    const f = fetch('/api/front/settings/preferred-locale', { method: 'POST', credentials: 'include', headers: { 'x-csrf-token': tok, 'content-type': 'application/json' }, body: JSON.stringify({ locale: 'en' }) })
+      .then((r) => r.ok).catch(() => false);
+    return Promise.race([f, new Promise((r) => setTimeout(() => r(false), 4000))]);
+  }
   SC.seite('xhamster', 'xHamster', (host) => /(^|\.)xhamster\.com$/.test(host), function () {
     // 0.16: Länder-Unterdomain (z. B. ge.xhamster.com) → zurück auf xhamster.com. Leitet xHamster gleich wieder um,
     // nicht noch einmal versuchen (höchstens zweimal in zehn Minuten, dann bleibt die Seite, wo sie ist)
@@ -30267,7 +30276,10 @@ const __scGM = (() => {
         try { document.cookie = 'lang=en; domain=.xhamster.com; path=/; max-age=31536000; secure; samesite=lax'; } catch (e) { /* egal */ }
         // 0.18 (Nutzer 13.12.): wer auf der deutschen Seite gelandet ist, bekommt die englische Seite mit deutscher Bedienung
         if (/^ge\./i.test(location.hostname)) try { SC.gs('xh_de', true); } catch (e) { /* egal */ }
-        location.replace('https://xhamster.com' + location.pathname + location.search + location.hash);
+        // 0.18 (test18 S2): angemeldet merkt xHamster die Sprache im Konto (jeder Besuch der Länderseite stellt sie um) –
+        // erst die Kontosprache auf Englisch setzen wie xHamsters eigenes Sprachmenü, dann zurück
+        const ziel = 'https://xhamster.com' + location.pathname + location.search + location.hash;
+        xhKontoEnglisch().finally(() => location.replace(ziel));
         return;
       }
     }
@@ -34157,7 +34169,10 @@ const __scGM = (() => {
     // (Nutzer: „881 Tage auf xHamster“, nicht „881 Tagen“; „Kommentare übrig“ ist falsch übersetzt)
     const XH_DE_EIGEN = [
       [/^Language: English$/, () => 'Sprache: Deutsch'],
-      [/^(\d+)\.(\d+)([KM])$/, (m) => `${m[1]},${m[2]}${m[3]}`],   // 0.18 (test17 X4): 2.8K → 2,8K   // xHamsters Sprach-Umschalter zeigt die Wahl des Skripts
+      [/^(\d+)\.(\d+)([KM])$/, (m) => `${m[1]},${m[2]}${m[3]}`],   // 0.18 (test17 X4): 2.8K → 2,8K
+      [/^\d{1,3}(,\d{3})+$/, (m) => m[0].replace(/,/g, '.')],   // 0.18 (test18): 227,855 → 227.855
+      // 0.18 (test18): Datumsangaben der Nachrichten („Dec 12“, „Aug 1, 2025“) – xHamster übersetzt sie selbst nicht
+      [/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2})(?:, (\d{4}))?$/, (m) => `${m[2]}. ${{ Jan: 'Jan.', Feb: 'Feb.', Mar: 'März', Apr: 'Apr.', May: 'Mai', Jun: 'Juni', Jul: 'Juli', Aug: 'Aug.', Sep: 'Sep.', Oct: 'Okt.', Nov: 'Nov.', Dec: 'Dez.' }[m[1]]}${m[3] ? ' ' + m[3] : ''}`],   // xHamsters Sprach-Umschalter zeigt die Wahl des Skripts
       [/^(\d[\d.,]*) days?$/, (m) => `${m[1]} ${m[1] === '1' ? 'Tag' : 'Tage'}`],
       [/^on xHamster$/, () => 'auf xHamster'],
       [/^([\d.,]+[KM]?) profile views?$/, (m) => `${m[1].replace('.', ',')} Profilaufrufe`],
@@ -34180,13 +34195,21 @@ const __scGM = (() => {
     let xhLex = null;
     async function xhLexLaden() {
       const en = [...new Set([...document.scripts].map((x) => x.src).filter((u) => /\/locales\/v[0-9a-f]+\.en(-[\w-]+)?\.js$/.test(u)))];
-      if (!en.length) return null;
+      if (!en.length) return gm(K_XH_DE, null);   // 0.18 (test18): Seiten ohne Sprachdateien (404) nutzen das gemerkte Lexikon
       const sig = en.map((u) => u.split('/').pop()).sort().join(',');
       const c = gm(K_XH_DE, null);
       if (c && c.sig === sig && Date.now() - (c.at || 0) < 7 * 86400000 && Array.isArray(c.ex)) return c;
-      const html = await xhGet(`https://ge.${location.hostname.replace(/^(www|[a-z]{2})\./, '')}${location.pathname}`, true);
-      const deNamen = [...new Set([...html.matchAll(/\/locales\/(v[0-9a-f]+\.de(-[\w-]+)?\.js)/g)].map((x) => x[1]))];
+      const geUrl = `https://ge.${location.hostname.replace(/^(www|[a-z]{2})\./, '')}${location.pathname}`;
+      const html = await xhGet(geUrl, true);
+      const deAus = (h) => [...new Set([...h.matchAll(/\/locales\/(v[0-9a-f]+\.de(-[\w-]+)?\.js)/g)].map((x) => x[1]))];
+      let deNamen = deAus(html);
       const teil = (u) => ((u.match(/\.(?:en|de)(-[\w-]+)?\.js$/) || [])[1] || '');
+      // 0.18 (test18): Dateien nur für Angemeldete (z. B. -with-auth: Nachrichten, Dialoge) liefert die deutsche Seite nur
+      // angemeldet – dieser Abruf stellt aber die Kontosprache um, also gleich danach zurück auf Englisch
+      if (en.some((u) => !deNamen.some((d) => teil(d) === teil(u))) && /(?:^|; )x_csrf_token=/.test(document.cookie)) {
+        try { deNamen = [...new Set(deNamen.concat(deAus(await xhGet(geUrl, false))))]; } catch (e) { /* egal */ }
+        await xhKontoEnglisch();
+      }
       const basis = en[0].replace(/[^/]+$/, '');
       const E = new Map(), D = new Map();
       for (const u of en) for (const [k, v] of xhLexParse(await xhGet(u))) if (!E.has(k)) E.set(k, v);
@@ -34199,6 +34222,23 @@ const __scGM = (() => {
         const key = v.replace(/\s+/g, ' ').trim();
         if (key && !ex.has(key)) ex.set(key, d.replace(/\s+/g, ' ').trim());
       }
+      // 0.18 (test18): Menütexte, die xHamster in die Seitendaten schreibt (Seitenmenü, Kopf), stehen in keiner
+      // Sprachdatei – paarweise aus den Seitendaten beider Seiten (nur „layout“, keine Kategorien oder Titel)
+      try {
+        const ini = (h) => { const i = h.indexOf('window.initials'); const a = h.indexOf('{', i), e = h.indexOf('</script>', a); return i < 0 ? null : JSON.parse(h.slice(a, h.lastIndexOf('}', e) + 1)); };
+        const E2 = ini(await xhGet(location.origin + location.pathname, true)), D2 = ini(html);
+        const lauf = (x, y, t) => {
+          if (t > 10 || !x || !y || typeof x !== 'object') return;
+          for (const k of Object.keys(x)) {
+            const a = x[k], b = y[k];
+            if (typeof a === 'string' && typeof b === 'string') {
+              const key = a.replace(/\s+/g, ' ').trim();
+              if (a !== b && key.length < 60 && /[A-Za-z]/.test(a) && !/^https?:|[/<]/.test(a) && !/^https?:/.test(b) && !ex.has(key)) ex.set(key, b.replace(/\s+/g, ' ').trim());
+            } else lauf(a, b, t + 1);
+          }
+        };
+        if (E2 && D2) lauf(E2.layout, D2.layout, 0);
+      } catch (e) { /* egal */ }
       const neu = { sig, at: Date.now(), ex: [...ex], tp };
       gs(K_XH_DE, neu);
       return neu;
@@ -34214,7 +34254,7 @@ const __scGM = (() => {
     }
     function xhDeText(t) {
       const roh = t.replace(/\s+/g, ' ').trim();
-      if (!roh || roh.length > 120 || !/[A-Za-z]/.test(roh)) return null;
+      if (!roh || roh.length > 120 || (!/[A-Za-z]/.test(roh) && !/^\d{1,3}(,\d{3})+$/.test(roh))) return null;
       let d = XH_DE_VOR.has(roh) ? XH_DE_VOR.get(roh) : xhLex.ex.get(roh);
       if (d == null) for (const [re, f] of XH_DE_EIGEN) { const m = roh.match(re); if (m) { d = f(m); break; } }
       if (d == null) for (const x of xhLex.tp) { const m = roh.match(x.re); if (!m) continue; let i = 0; d = x.d.replace(/%\{(\w+)\}|%s|%d/g, (z, n) => { const j = n ? x.namen.indexOf(n) : i++; return m[(j < 0 ? i : j) + 1] || ''; }); break; }
@@ -34259,7 +34299,7 @@ const __scGM = (() => {
       const basis = location.hostname.replace(/^(www|[a-z]{2})\./, '');
       document.addEventListener('click', (e) => {
         const a = e.target.closest && e.target.closest('a[href]');
-        if (!a || !a.closest('li[class*="subItem"], [class*="list-"]')) return;
+        if (!a) return;   // 0.18 (test18 S1): Handy-Menü hängt den Link anders ein – nur Ziel und Text zählen
         let u; try { u = new URL(a.getAttribute('href'), location.href); } catch (x) { return; }
         const de = u.hostname === 'ge.' + basis, en = u.hostname === basis || u.hostname === 'www.' + basis;
         if (!de && !en) return;
@@ -34267,7 +34307,7 @@ const __scGM = (() => {
         if (!/^(Deutsch|English)\b/.test(t)) return;
         e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
         gs('xh_de', de);
-        location.reload();
+        xhKontoEnglisch().finally(() => location.reload());   // xHamsters eigene Umstellung unterbleibt; Konto bleibt Englisch
       }, true);
     }
     async function xhDeInstall() {
@@ -34351,6 +34391,14 @@ const __scGM = (() => {
         b.title = 'Creator mit FapHouse-Fanclub: anschreiben nur noch über FapHouse (kostenpflichtig)';
         b.style.cssText = 'margin-left:6px;font:600 10.5px/1.3 system-ui,sans-serif;color:#ffb74d';
         un.after(b);
+        // 0.18 (test18): das Datum schwebt rechts, die Zeile bricht nicht um – wird sie durch das Abzeichen zu lang,
+        // schiebt sich der Rest unter das Datum („No♂28“). Dann den Namen kürzen (er hat schon „…“-Kürzung).
+        const zeile = un.parentElement, dat = zeile && zeile.querySelector('.date');
+        if (zeile && dat) {
+          let platz = zeile.getBoundingClientRect().width - dat.getBoundingClientRect().width - 8, rest = 0;
+          for (const k of zeile.children) if (k !== dat && getComputedStyle(k).float === 'none' && getComputedStyle(k).display !== 'none') rest += k.getBoundingClientRect().width + (parseFloat(getComputedStyle(k).marginLeft) || 0) + (parseFloat(getComputedStyle(k).marginRight) || 0);
+          if (rest > platz) un.style.maxWidth = Math.max(40, un.getBoundingClientRect().width - (rest - platz)) + 'px';
+        }
       }
       const m = decodeURIComponent(location.pathname).match(/^\/my\/messages\/[^/]+\/([^/?#]+)/);
       const c = m && by.get(m[1].toLowerCase());
