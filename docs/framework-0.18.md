@@ -158,3 +158,9 @@ von Hand immer) und der Scan-Lauf (`scanLauf`) liegen im Kern; vorher je eine Ko
 Die Plattformen liefern Speicher (Schlüssel unverändert), Schritte und Meldungen. Angeglichen: alle drei werten jetzt die
 verschlüsselte Antwort von Home Assistant aus (vorher nur xHamster) und melden eine Ablehnung als Fehler.
 Test: framework.test „Framework 26“.
+
+## Schritt 27: Haushalt freigeben (SC.Blockieren.haushaltFreigeben)
+
+Steht ein Konto des Haushalts in der Sperrliste der Plattform, wird es entsperrt – vorher je eine Kopie in JOYclub,
+Poppen, xHamster und EroNity. Angeglichen: jede Freigabe steht jetzt auf allen Plattformen gleich im Fehlerprotokoll.
+Test: framework.test „Framework 27“.

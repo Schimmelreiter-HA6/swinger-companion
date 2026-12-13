@@ -4488,7 +4488,25 @@ const __scGM = (() => {
       return e.wortAlt && e.wortNeu && e.wortAlt !== e.wortNeu ? 'notiz' : 'nichts';
     }
     const typwechselText = (von, nach) => `Typ geändert: ${von} → ${nach}`;   // ein Wortlaut für Gedächtnis und Fickliste
-    return Object.freeze({ lauf, opfer, sichten, typwechsel, typwechselText });
+    // 0.18 Framework 27: Konten des Haushalts nie blockieren – stehen welche in der Sperrliste der Plattform, werden sie entsperrt.
+    //  eintraege: beliebig; opt: { pf, nick(e), id(e), entsperren(e) → true bei Erfolg, weg(e) (aus der eigenen Liste nehmen), vermerk?(e) }
+    //  Ein Fehlschlag bleibt still (nächster Abgleich). Ergebnis: Anzahl entsperrt.
+    async function haushaltFreigeben(eintraege, opt) {
+      let n = 0;
+      for (const e of [...(eintraege || [])]) {
+        const nick = opt.nick(e) || '', id = opt.id ? opt.id(e) : '';
+        if (!SC.Regeln.imHaushalt(nick, opt.pf, id)) continue;
+        try {
+          if (!(await opt.entsperren(e))) continue;
+          if (opt.weg) opt.weg(e);
+          if (opt.vermerk) opt.vermerk(e);
+          SC.Dbg.add(opt.pf, 'Haushalt entsperrt', { nick: nick || String(id) }, true);
+          n++;
+        } catch (x) { /* nächster Abgleich */ }
+      }
+      return n;
+    }
+    return Object.freeze({ lauf, opfer, sichten, typwechsel, typwechselText, haushaltFreigeben });
   })();
 
   // Gehört die gemeinsame Ablage diesem Browser? Ja, wenn jede in den Textvorlagen eingetragene Eigentümer-Kennung
@@ -7510,11 +7528,10 @@ const __scGM = (() => {
           const html = r.html;
           const list = parseIgnoreList(new DOMParser().parseFromString(html, 'text/html'));
           if (Object.keys(list).length || /user_ignore_name/.test(html)) saveIgnored(list);
-          // 0.16: Konten des Haushalts nie ignorieren – steht eins in der Liste, wird es entsperrt
-          for (const [path, info] of Object.entries(list)) {
-            if (!SC.Regeln.imHaushalt(info.name, 'joyclub', info.id)) continue;
-            try { const r = await bgUnignore(info.id); if (r && r.ok) { markUnblocked(path, info, 'Haushalt'); delete list[path]; SC.Dbg.add('joyclub', 'Haushalt entsperrt', { nick: info.name }, true); } } catch (x) { /* nächster Abgleich */ }
-          }
+          // 0.16: Konten des Haushalts nie ignorieren – steht eins in der Liste, wird es entsperrt (0.18: Kern)
+          await SC.Blockieren.haushaltFreigeben(Object.entries(list), { pf: 'joyclub', nick: ([, i]) => i.name, id: ([, i]) => i.id,
+            entsperren: async ([, i]) => { const r = await bgUnignore(i.id); return !!(r && r.ok); },
+            weg: ([path, i]) => { markUnblocked(path, i, 'Haushalt'); delete list[path]; } });
           return list;
         } catch (e) {
           console.warn('[Alter-Filter] Ignorierliste nicht abrufbar', e);
@@ -22529,12 +22546,9 @@ const __scGM = (() => {
       const total = uids ? uids.length : G.get('blocked_count', 0) || 0;
       const onList = uids ? new Set(uids) : new Set();
       // 0.16: Konten des Haushalts nie blockieren – steht eins in der Liste, wird es entsperrt
-      for (const id of R.haushalt().ids) {
-        const m0 = /^poppen:(\d+)$/.exec(id);
-        if (!m0 || !onList.has(m0[1])) continue;
-        const ko = SC.F3.view().konto[id] || {};
-        try { await BL.del(m0[1], ko.nick || ''); onList.delete(m0[1]); SC.Dbg.add('poppen', 'Haushalt entsperrt', { nick: ko.nick || m0[1] }, true); } catch (e) { /* nächster Abgleich */ }
-      }
+      const hh = R.haushalt().ids.map((id) => /^poppen:(\d+)$/.exec(id)).filter((m0) => m0 && onList.has(m0[1])).map((m0) => ({ uid: m0[1], nick: (SC.F3.view().konto[m0[0]] || {}).nick || '' }));
+      await SC.Blockieren.haushaltFreigeben(hh, { pf: 'poppen', nick: (e) => e.nick, id: (e) => e.uid,
+        entsperren: async (e) => { await BL.del(e.uid, e.nick); return true; }, weg: (e) => onList.delete(e.uid) });
       let opa = 0, manual = 0, read = 0;
       ingestProg('lesen', 0, total);
       let list = [];
@@ -32470,10 +32484,9 @@ const __scGM = (() => {
       if (abgekuerzt) { const alt = gm(BINFO_K, {}) || {}; for (const id of bekannt) { ids.add(id); if (!info[id] && alt[id]) info[id] = alt[id]; } }
       else gs('xh_blocksync_voll_at', now());
       // 0.16: Konten des Haushalts nie blockieren – steht eins in der Liste, wird es entsperrt
-      for (const id of [...ids]) {
-        if (!R.imHaushalt((info[id] || {}).nick, 'xhamster', id)) continue;
-        try { const r = await blockUser(id, false); if (r && r.ok) { ids.delete(id); recEvent('Haushalt entsperrt', { info: (info[id] || {}).nick || id }); } } catch (e) { /* nächster Abgleich */ }
-      }
+      await SC.Blockieren.haushaltFreigeben([...ids], { pf: 'xhamster', nick: (id) => (info[id] || {}).nick, id: (id) => id,
+        entsperren: async (id) => { const r = await blockUser(id, false); return !!(r && r.ok); }, weg: (id) => ids.delete(id),
+        vermerk: (id) => recEvent('Haushalt entsperrt', { info: (info[id] || {}).nick || id }) });
       const lists = gm(K.lists, {}) || {};
       const before = new Set(lists.blocked || []);
       // 0.8.15: Viele Einträge „verschwunden“ (01.12.: −374/−476 bei je ~460 Blocks zuvor)? Stichprobe: Profile der Verschwundenen
@@ -35707,10 +35720,8 @@ const __scGM = (() => {
       for (const e of r.liste) if (e.nick) liste[nk(e.nick)] = Object.assign({}, liste[nk(e.nick)] || {}, { nick: e.nick, id: e.id, at: (liste[nk(e.nick)] || {}).at || Date.now() });
       if (voll) SC.gs('ern_ign_voll_at', Date.now());
       // 0.16: Konten des Haushalts nie ignorieren – steht eins in der Liste, wird es begnadigt
-      for (const e of Object.values(liste)) {
-        if (!R.imHaushalt(e.nick)) continue;
-        try { if (await begnadigeId(e.id)) { delete liste[nk(e.nick)]; SC.Dbg.add('eronity', 'Haushalt entsperrt', { nick: e.nick }, true); } } catch (x) { console.warn('[Swinger Companion] EroNity: Haushalt entsperren', x); }
-      }
+      await SC.Blockieren.haushaltFreigeben(Object.values(liste), { pf: 'eronity', nick: (e) => e.nick, id: (e) => e.id,
+        entsperren: (e) => begnadigeId(e.id), weg: (e) => { delete liste[nk(e.nick)]; } });
       SC.gs(K_IGN, liste); kurzWeg(K_IGN);
       SC.gs('ern_ign_at', Date.now());
       try { warteBereinigen(liste); } catch (e) { /* egal */ }

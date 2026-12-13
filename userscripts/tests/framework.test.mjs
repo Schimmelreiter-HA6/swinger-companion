@@ -543,3 +543,19 @@ test('Framework 26: SC.Rekorder – Testkonto, Senden (25 Minuten, nur bei Ände
   assert.equal(r.nachSammeln, 1);
   assert.equal(r.fertig, 1); assert.equal(r.st, null);
 });
+
+// 0.18 (Framework 27): Haushalt nie blockieren – ein Freigeben im Kern für JOYclub, Poppen, xHamster und EroNity
+test('Framework 27: SC.Blockieren.haushaltFreigeben – nur Haushalt, Fehlschlag still, aus der Liste genommen', async () => {
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC, alt = SC.Regeln.imHaushalt;
+    SC.Regeln.imHaushalt = (nick, pf, id) => nick === 'Haus' || (pf === 'poppen' && id === '7');
+    const liste = new Set(['a', 'b', 'c', 'd']), info = { a: 'Haus', b: 'Fremd', c: '', d: 'Haus' }, vermerkt = [];
+    const n = await SC.Blockieren.haushaltFreigeben([...liste], { pf: 'poppen', nick: (x) => info[x], id: (x) => (x === 'c' ? '7' : x),
+      entsperren: async (x) => { if (x === 'd') throw new Error('weg'); return true; }, weg: (x) => liste.delete(x), vermerk: (x) => vermerkt.push(x) });
+    SC.Regeln.imHaushalt = alt;
+    return { n, rest: [...liste], vermerkt };
+  });
+  assert.equal(r.n, 2);
+  assert.deepEqual(r.rest, ['b', 'd']);
+  assert.deepEqual(r.vermerkt, ['a', 'c']);
+});
