@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test36
+// @version      0.18.0-test37
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -883,6 +883,16 @@ const __scGM = (() => {
       }
       return r;
     }
+    // 0.18 (Festlegung Nutzer 13.12.): Zahl und Einheit nie trennen („500 km“, „56 J.“, „44 Jahre“) – in Textknoten ein geschütztes
+    //  Leerzeichen setzen, wenn eine Zeile umbrechen darf
+    function zahlUndEinheit(el) {
+      if (!el) return;
+      const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+        const neu = n.nodeValue.replace(/(\d)[ \t]+(km|m|J\.|Jahre|cm|kg)(?![\wäöüß])/g, '$1\u00a0$2');
+        if (neu !== n.nodeValue) n.nodeValue = neu;
+      }
+    }
     // Pillen gestapelt in einer Ecke ('or' oben rechts, 'ur' unten rechts, 'ol', 'ul')
     // 0.17: klasse – mehrere Stapel in einem Element (z. B. Fickliste unten links, Moppel unten rechts); z – Ebene;
     //  ecke 'um' = unten mittig. Breite max-content (Poppen setzt Breiten auf Blöcke)
@@ -1087,7 +1097,7 @@ const __scGM = (() => {
       }
       return true;
     }
-    return Object.freeze({ MOPPEL, FICK, ROT, WEISS, PILLE, pille, moppelPille, fickPille, farben, farbenVon, rahmen, stapel, wissen, textFarbe, alterImText, ring, wortErsetzen, textAbstand, aufbau, alleWhitelist, alleWhitelistSetzen });
+    return Object.freeze({ MOPPEL, FICK, ROT, WEISS, PILLE, pille, moppelPille, fickPille, farben, farbenVon, rahmen, stapel, wissen, textFarbe, alterImText, ring, wortErsetzen, textAbstand, aufbau, alleWhitelist, alleWhitelistSetzen, zahlUndEinheit });
   })();
 
   // =====================================================================
@@ -22518,7 +22528,7 @@ const __scGM = (() => {
         // 0.18 (test35): Poppens Unterzeile ist einzeilig mit „…“ – auf dem Handy verschwanden Pillen, km und Gruppe dahinter.
         //  Dann darf die Zeile umbrechen (Grundsatz: nichts abschneiden).
         const zeile = g.parentElement;
-        if (zeile) { const cs = getComputedStyle(zeile); if (cs.whiteSpace === 'nowrap' && zeile.scrollWidth > zeile.clientWidth + 1) { zeile.style.setProperty('white-space', 'normal', 'important'); zeile.style.setProperty('text-overflow', 'clip'); zeile.style.setProperty('overflow', 'visible'); } }
+        if (zeile) { const cs = getComputedStyle(zeile); if (cs.whiteSpace === 'nowrap' && zeile.scrollWidth > zeile.clientWidth + 1) { zeile.style.setProperty('white-space', 'normal', 'important'); zeile.style.setProperty('text-overflow', 'clip'); zeile.style.setProperty('overflow', 'visible'); SC.Karte.zahlUndEinheit(zeile); } }
       }
     }
     // 0.14.17: im Messenger (/inbox) öffnen angeklickte Links immer einen neuen Tab – außer der Navigation innerhalb des
