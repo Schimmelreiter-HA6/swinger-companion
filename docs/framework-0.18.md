@@ -300,3 +300,9 @@ liefert die ganze Liste). Verhalten unverändert; neue Tests für beide Plattfor
 SC.pad2, SC.rand, SC.norm (dazu SC.sleep): JOYclub, Poppen, xHamster und die Fickliste führten je eigene Kopien. Drift:
 JOYclubs rand schloss die Obergrenze aus (Poppen ein); betrifft nur Wartezeiten (eine Millisekunde mehr möglich).
 xHamsters norm (ohne Zusammenfassen von Leerzeichen) und die URL-Normierung der Fickliste bleiben eigen.
+
+### Schritt 42: Datum und Uhrzeit im Kern (test57)
+
+SC.datum (TT.MM.JJJJ), SC.uhrzeit (hh:mm), SC.isoTag (JJJJ-MM-TT): JOYclub (fmtTs, fmtDay, Gruppen-Abzeichen, Party-
+Termine), Poppen (deDate/deTime/isoDay, Event-Termine, ddmmyyyy), Fickliste, Notiz-Vorlage, Geburtszeiträume und
+Termine nutzen eine Rechnung. Formate unverändert.

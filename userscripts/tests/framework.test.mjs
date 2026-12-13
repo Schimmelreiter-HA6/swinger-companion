@@ -896,3 +896,12 @@ test('Framework 40: SC.AutoWhite.abgleich', async () => {
   assert.deepEqual(r.pop, { setzen: ['c'], weg: ['a', 'b'] });
   await ctx.close();
 });
+
+// 0.18 Framework 42: Datum/Uhrzeit im Kern
+test('Framework 42: SC.datum, SC.uhrzeit, SC.isoTag', async () => {
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/', html: '<html><head><meta charset="utf-8"></head><body></body></html>', api: () => null, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  await wait(1500);
+  const r = await page.evaluate(() => { const d = new Date(2026, 0, 5, 7, 3); const S = window.__SC; return [S.datum(d), S.uhrzeit(d.getTime()), S.isoTag(d), S.Geburt ? 'g' : '']; });
+  assert.deepEqual(r, ['05.01.2026', '07:03', '2026-01-05', 'g']);
+  await ctx.close();
+});

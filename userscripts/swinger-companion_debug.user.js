@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test56
+// @version      0.18.0-test57
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -82,6 +82,11 @@ const __scGM = (() => {
     const pad2 = (n) => String(n).padStart(2, '0');
     const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
     const norm = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase();
+    // 0.18 Framework 42: Datum und Uhrzeit (Ortszeit) – jedes Modul baute sie selbst
+    const zuDatum = (t) => (t instanceof Date ? t : new Date(t));
+    const datum = (t) => { const d = zuDatum(t); return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}`; };
+    const uhrzeit = (t) => { const d = zuDatum(t); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+    const isoTag = (t) => { const d = zuDatum(t); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
     // 0.15.1: GM_getValue liefert bei jedem Aufruf eine vollständige Kopie. Wer je Mitglied auf der Seite eine große Liste
     //  liest (Ignore-Liste, Gedächtnis, Konten), kopiert so schnell über 100 MB (Fire TV: über 40 s Ladezeit). Gelesenes
     //  gilt deshalb bis zum Ende des laufenden Tasks; Schreiben über gs() verwirft den Eintrag.
@@ -283,7 +288,7 @@ const __scGM = (() => {
         try { s.start(); } catch (e) { console.error(`[Swinger Companion] ${s.titel}`, e); }
       }
     }
-    return { DEBUG: SC_DEBUG, W, VER, TAB_ID, now, sleep, pad2, rand, norm, gm, gs, gmVergessen, b64, unb64, b64url, haKey, haPost, sha16, esc, stable, haUrl, haUrlSet, SH, STORES, VERSIONED, dbKey, verKey, tabelle, beiAenderung, seite, starten, haAdresse, haFrage, haMelden, haGrund, haStatus, namensLink, vorrangPf };
+    return { DEBUG: SC_DEBUG, W, VER, TAB_ID, now, sleep, pad2, rand, norm, datum, uhrzeit, isoTag, gm, gs, gmVergessen, b64, unb64, b64url, haKey, haPost, sha16, esc, stable, haUrl, haUrlSet, SH, STORES, VERSIONED, dbKey, verKey, tabelle, beiAenderung, seite, starten, haAdresse, haFrage, haMelden, haGrund, haStatus, namensLink, vorrangPf };
   })();
 
   // =====================================================================
@@ -680,7 +685,7 @@ const __scGM = (() => {
   // 0.18 (Framework, Schritt 2): Geburtszeiträume für alle Plattformen (vorher je eine Kopie in JOYclub und Poppen).
   //  Aus „Alter a am Tag t“ folgt: Geburtstag liegt in (t − (a+1) Jahre, t − a Jahre]. Jede Sichtung grenzt ein.
   SC.Geburt = (() => {
-    const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const isoDay = (d) => SC.isoTag(d);   // 0.18: Kern
     function zeitraum(alter, t = new Date()) {
       const y = t.getFullYear(), m = t.getMonth(), d = t.getDate();
       return { lo: isoDay(new Date(y - alter - 1, m, d + 1)), hi: isoDay(new Date(y - alter, m, d)) };
@@ -2163,7 +2168,7 @@ const __scGM = (() => {
     function partyAlsTreffen(x) {
       const d = x.start ? new Date(x.start) : null;
       const ok = d && !isNaN(d);
-      return { wo: x.name || '', club: x.club || x.wo || '', datum: ok ? `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}` : '',
+      return { wo: x.name || '', club: x.club || x.wo || '', datum: ok ? SC.isoTag(d) : '',
         zeit: ok && (d.getHours() || d.getMinutes()) ? `${pad2(d.getHours())}:${pad2(d.getMinutes())}` : '', link: x.link || '', aus: 'historie', id: x.id };
     }
     // vergangene oder laufende Partys der Historie, jüngste zuerst; q filtert nach Name/Club/Ort
@@ -4387,7 +4392,7 @@ const __scGM = (() => {
     const RE = new RegExp(`^\\s*${D}(?:\\s*[-–]\\s*${D})?(?=\\s*(?:[-–]\\s|$))`);
     const jahr = (y) => (y == null || y === '' ? null : String(y).length === 2 ? 2000 + +y : +y);
     const p2 = (n) => String(n).padStart(2, '0');
-    const iso = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+    const iso = (d) => SC.isoTag(d);
     const linkNorm = (u) => String(u || '').replace(/^(?:https?:\/\/)?(?:www\.)?joyclub\.(?:de|com)\//i, 'https://www.joyclub.de/').replace(/^www\./i, 'https://www.');
     function zeile(line, heute = new Date()) {
       const m = RE.exec(line);
@@ -4815,7 +4820,7 @@ const __scGM = (() => {
       t = werte.quelle ? t.replace('{quelle}', werte.quelle) : t.replace(/\s*\(\{quelle\}\)|\s*\{quelle\}/, '');
       if (werte.zeit != null || t.includes('{datum}') || t.includes('{uhrzeit}')) {
         const d = new Date(werte.zeit != null ? werte.zeit : Date.now());
-        t = t.replace('{datum}', werte.datum != null ? String(werte.datum) : `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`)
+        t = t.replace('{datum}', werte.datum != null ? String(werte.datum) : SC.datum(d))
           .replace('{uhrzeit}', `${pad(d.getHours())}:${pad(d.getMinutes())}`);
       }
       for (const [k, v] of Object.entries(werte)) if (!['wort', 'art', 'bezeichnung', 'quelle', 'zeit', 'datum'].includes(k)) t = t.split('{' + k + '}').join(String(v));
@@ -8387,7 +8392,7 @@ const __scGM = (() => {
       // ---------- Export ----------
       const pad2 = SC.pad2;   // 0.18: Kern
 
-      const fmtTs = (t) => { const d = new Date(t); return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+      const fmtTs = (t) => `${SC.datum(t)} ${SC.uhrzeit(t)}`;   // 0.18: Kern
       const deDay = (iso) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : '');
 
       // ---------- Sicherung aller Daten (JSON) ----------
@@ -8730,7 +8735,7 @@ const __scGM = (() => {
           if (!box) return;
           const e = done[card.getAttribute('data-key')];
           const d = e && e.ts ? new Date(e.ts) : null;
-          const txt = d ? `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}` : '--.--.----';
+          const txt = d ? SC.datum(d) : '--.--.----';
           let b = box.querySelector('.jaf-group-badge');
           if (!b) {
             b = document.createElement('j-badge');
@@ -9087,7 +9092,7 @@ const __scGM = (() => {
       // =====================================================================
       const isEventPage = () => CONFIG.EVENT_PAGE_RE.test(location.pathname);
       const eventIdOf = (p) => (String(p).match(/\/event\/(\d+)\./) || [])[1] || '';
-      const fmtDay = (t) => { const d = new Date(t); return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}`; };
+      const fmtDay = (t) => SC.datum(t);   // 0.18: Kern
       function eventInfo(doc = document) {
         const h = doc.querySelector('h1.event_name') || doc.querySelector('h1');
         const name = h ? h.textContent.trim() : '';
@@ -16976,7 +16981,7 @@ const __scGM = (() => {
           if (ctx && !l.some((e) => e.id === ctx.id)) l.unshift(ctx);
           return l.map((e) => {
             const t = flEvStart(e), d = t ? new Date(t) : null, pad = (n) => String(n).padStart(2, '0');
-            return { wo: e.name, club: e.club || e.location || '', datum: d ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` : '', zeit: d && (d.getHours() || d.getMinutes()) ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : '', link: e.url || (e.id ? `${location.origin}/event/${e.id}.html` : '') };
+            return { wo: e.name, club: e.club || e.location || '', datum: d ? SC.isoTag(d) : '', zeit: d && (d.getHours() || d.getMinutes()) ? SC.uhrzeit(d) : '', link: e.url || (e.id ? `${location.origin}/event/${e.id}.html` : '') };
           });
         },
       });
@@ -19569,9 +19574,7 @@ const __scGM = (() => {
     const norm = SC.norm;   // 0.18: Kern
     const esc = SC.esc;
     const pad2 = SC.pad2;   // 0.18: Kern
-    const isoDay = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-    const deDate = (d) => `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}`;
-    const deTime = (d) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+    const isoDay = SC.isoTag, deDate = SC.datum, deTime = SC.uhrzeit;   // 0.18: Kern
     const deDateTime = (ts) => { const d = new Date(ts); return `${deDate(d)} ${deTime(d)}`; };
     const DAY = 86400000;
     const now = () => Date.now();
@@ -29699,7 +29702,7 @@ const __scGM = (() => {
       const d = new Date(+ev.start_time || now());
       const pad = (n) => String(n).padStart(2, '0');
       const where = ev.is_online_event ? 'Online' : [ev.raw_location && !ev.raw_location.hide_location_street ? ev.raw_location.location_street : '', ev.geo_location && ev.geo_location.city].filter(Boolean).join(', ');
-      return { date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, time: `${pad(d.getHours())}:${pad(d.getMinutes())}`, where: String(ev.name || '').trim(), club: where, link: 'https://www.poppen.de' + (ev.profile_url || location.pathname), pf: 'poppen' };
+      return { date: SC.isoTag(d), time: SC.uhrzeit(d), where: String(ev.name || '').trim(), club: where, link: 'https://www.poppen.de' + (ev.profile_url || location.pathname), pf: 'poppen' };
     }
     async function evtPageButton() {
       const id = evtIdOfPath();
@@ -29773,7 +29776,7 @@ const __scGM = (() => {
     const AWO_COLORS = [[10, '#9ccc65', '#000000'], [25, '#43a047', '#ffffff'], [35, '#fb8c00', '#000000'], [Infinity, '#e53935', '#ffffff']];
     const awoColor = (v) => (v == null ? ['rgba(0,0,0,.75)', '#ffffff'] : AWO_COLORS.find(([t]) => v < t).slice(1));
     const deNum1 = (v) => String(v.toFixed(1)).replace('.', ',');
-    const ddmmyyyy = (t) => { const d = new Date(t); const p = (n) => String(n).padStart(2, '0'); return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`; };
+    const ddmmyyyy = (t) => SC.datum(t);   // 0.18: Kern
     const OPA_MINI = () => `<svg viewBox="0 0 640 1280" width="10" height="12" fill="currentColor" style="margin-right:4px;flex:none" aria-hidden="true"><g transform="translate(0,1280) scale(0.1,-0.1)"><path d="${OLD_MAN_PATH}"/></g></svg>`;
     // Plaketten auf den Event-Karten der Event-Suche
     function awoBadges() {
