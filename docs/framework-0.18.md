@@ -294,3 +294,9 @@ Drift behoben; „sc-fresh-…“ ist der Name für künftige Fenster aller Plat
 SC.AutoWhite.abgleich entscheidet, wann ein Listengrund (Freund, Favorit, Kontakt) wegfällt. Die Schonfrist ist eine
 Eigenschaft der Plattform: JOYclub 30 Tage (die Kontakte-Seite zeigt Unsichtbare nicht), Poppen 0 (die Schnittstelle
 liefert die ganze Liste). Verhalten unverändert; neue Tests für beide Plattformen.
+
+### Schritt 41: kleine Helfer im Kern (test56)
+
+SC.pad2, SC.rand, SC.norm (dazu SC.sleep): JOYclub, Poppen, xHamster und die Fickliste führten je eigene Kopien. Drift:
+JOYclubs rand schloss die Obergrenze aus (Poppen ein); betrifft nur Wartezeiten (eine Millisekunde mehr möglich).
+xHamsters norm (ohne Zusammenfassen von Leerzeichen) und die URL-Normierung der Fickliste bleiben eigen.

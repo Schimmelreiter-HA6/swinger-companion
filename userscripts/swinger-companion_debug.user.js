@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test55
+// @version      0.18.0-test56
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -78,6 +78,10 @@ const __scGM = (() => {
     const VER = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '';
     const now = () => Date.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // 0.18 Framework 41: kleine Helfer, die jedes Modul eigen führte (rand schloss auf JOYclub die Obergrenze aus, auf Poppen ein)
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+    const norm = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase();
     // 0.15.1: GM_getValue liefert bei jedem Aufruf eine vollständige Kopie. Wer je Mitglied auf der Seite eine große Liste
     //  liest (Ignore-Liste, Gedächtnis, Konten), kopiert so schnell über 100 MB (Fire TV: über 40 s Ladezeit). Gelesenes
     //  gilt deshalb bis zum Ende des laufenden Tasks; Schreiben über gs() verwirft den Eintrag.
@@ -279,7 +283,7 @@ const __scGM = (() => {
         try { s.start(); } catch (e) { console.error(`[Swinger Companion] ${s.titel}`, e); }
       }
     }
-    return { DEBUG: SC_DEBUG, W, VER, TAB_ID, now, sleep, gm, gs, gmVergessen, b64, unb64, b64url, haKey, haPost, sha16, esc, stable, haUrl, haUrlSet, SH, STORES, VERSIONED, dbKey, verKey, tabelle, beiAenderung, seite, starten, haAdresse, haFrage, haMelden, haGrund, haStatus, namensLink, vorrangPf };
+    return { DEBUG: SC_DEBUG, W, VER, TAB_ID, now, sleep, pad2, rand, norm, gm, gs, gmVergessen, b64, unb64, b64url, haKey, haPost, sha16, esc, stable, haUrl, haUrlSet, SH, STORES, VERSIONED, dbKey, verKey, tabelle, beiAenderung, seite, starten, haAdresse, haFrage, haMelden, haGrund, haStatus, namensLink, vorrangPf };
   })();
 
   // =====================================================================
@@ -2155,7 +2159,7 @@ const __scGM = (() => {
     }
 
     // ---------- Event-Historie (f3/party, von Home Assistant geführt) für Treffen ----------
-    const pad2 = (n) => String(n).padStart(2, '0');
+    const pad2 = SC.pad2;   // 0.18: Kern
     function partyAlsTreffen(x) {
       const d = x.start ? new Date(x.start) : null;
       const ok = d && !isNaN(d);
@@ -6570,7 +6574,7 @@ const __scGM = (() => {
         NOTE_SAVE_TEXTS: ['speichern', 'übernehmen', 'fertig', 'ok'],
       };
       const REPO_URL = 'https://github.com/Schimmelreiter/swinger-companion';
-      const norm = (s) => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      const norm = SC.norm;   // 0.18: Kern
       const normType = (t) => norm(t).replace(/[-\s]/g, '');
       const SCAN_SOURCES = ['Likes', 'Besucher', 'Party', 'Gruppen', 'Suche'];
       const ALTBESTAND = 'Altbestand'; // interne Quelle: Konten ohne bekannte Quelle, immer ganz unten
@@ -6861,8 +6865,8 @@ const __scGM = (() => {
         el.title = Object.keys(t).sort().map((k) => `${k}: ${t[k].join(', ')}`).join('\n');
       }
 
-      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-      const rand = (a, b) => a + Math.floor(Math.random() * (b - a));
+      const sleep = SC.sleep;   // 0.18: Kern
+      const rand = SC.rand;   // 0.18: Kern (Obergrenze jetzt eingeschlossen wie auf Poppen)
       const pad = (n) => String(n).padStart(2, '0');
       const cleanPath = (p) => p.replace(/\/+$/, '') || '/';
 
@@ -8381,7 +8385,7 @@ const __scGM = (() => {
       }
 
       // ---------- Export ----------
-      const pad2 = (n) => String(n).padStart(2, '0');
+      const pad2 = SC.pad2;   // 0.18: Kern
 
       const fmtTs = (t) => { const d = new Date(t); return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
       const deDay = (iso) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : '');
@@ -19558,13 +19562,13 @@ const __scGM = (() => {
     // =====================================================================================
     // Hilfsfunktionen
     // =====================================================================================
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const sleep = SC.sleep;   // 0.18: Kern
     const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16); }));
     async function sha256hex(str) { const b = await SUB.digest('SHA-256', new TextEncoder().encode(String(str))); return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join(''); }
-    const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
-    const norm = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase();
+    const rand = SC.rand;   // 0.18: Kern
+    const norm = SC.norm;   // 0.18: Kern
     const esc = SC.esc;
-    const pad2 = (n) => String(n).padStart(2, '0');
+    const pad2 = SC.pad2;   // 0.18: Kern
     const isoDay = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
     const deDate = (d) => `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}`;
     const deTime = (d) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
@@ -30287,7 +30291,7 @@ const __scGM = (() => {
       lists: 'xh_lists', opa: 'xh_opa', tests: 'xh_testmsgs', oscan: 'xh_oscan',
     };
     const now = () => Date.now();
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const sleep = SC.sleep;   // 0.18: Kern
     const gm = SC.gm;
     const gs = SC.gs;
     const esc = SC.esc;
