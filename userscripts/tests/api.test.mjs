@@ -455,15 +455,16 @@ test('Poppen: Synchronisieren entsperrt nur, wer auch in der Nummernliste fehlt'
 test('Poppen /groups/feed: ein Rahmen über dem Foto, Alter nur als Pille', async () => {
   const api = poppenApi({ 'user/session/info': () => sessionInfo('free') });
   const html = `<html><head></head><body><header><a href="/inbox">Post</a></header><main><div data-index="0"><div class="post" style="border-radius:16px">
-    <div class="kopf"><img src="data:," style="width:40px;height:40px"><span class="ant-typography ant-typography-secondary">vor 1 Stunde · <a href="/p/Opa_Test">Opa_Test</a> · <a href="/groups/123">Erotik</a></span></div>
+    <div class="kopf"><img src="data:," style="width:40px;height:40px"><span class="ant-typography ant-typography-secondary" style="display:block;width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">vor 1 Stunde · <a href="/p/Opa_Test">Opa_Test</a> · <a href="/groups/123">Erotik</a></span></div>
     <div style="position:relative"><img src="data:," style="width:300px;height:200px;position:relative"></div></div></div></main></body></html>`;
   const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/groups/feed', html, gm: POP_GM, api, init: HOOK_POP });
   assert.ok(await waitFor(page, () => !!window.__pop && window.__pop.Owner.state === 'ok'));
   await page.evaluate(async () => { await window.__pop.Members.update('777', (x) => { x.uid = '777'; x.nick = 'Opa_Test'; x.ages = [70]; x.g = ['m']; }); document.body.appendChild(document.createElement('i')); });
   assert.ok(await waitFor(page, () => document.querySelectorAll('.post > .sc-rahmen').length === 1 && !!document.querySelector('.sc-feed-pillen')), 'Rahmen und Pillen');
   const r = await page.evaluate(() => ({ outline: document.querySelector('.post').style.outline, tags: document.querySelectorAll('.vaf-feedtag').length,
-    rahmen: document.querySelectorAll('.sc-rahmen').length, wo: [...document.querySelectorAll('.sc-rahmen')].map((r) => r.parentElement.className + '/' + r.parentElement.tagName), alter: [...document.querySelectorAll('.sc-feed-pillen')].map((g) => g.textContent).join('|') }));
+    rahmen: document.querySelectorAll('.sc-rahmen').length, wo: [...document.querySelectorAll('.sc-rahmen')].map((r) => r.parentElement.className + '/' + r.parentElement.tagName), alter: [...document.querySelectorAll('.sc-feed-pillen')].map((g) => g.textContent).join('|'), umbruch: getComputedStyle(document.querySelector('.sc-feed-pillen').parentElement).whiteSpace }));
   assert.equal(r.outline, ''); assert.equal(r.tags, 0); assert.equal(r.rahmen, 1, JSON.stringify(r.wo));
   assert.match(r.alter, /70 J\./);
+  assert.equal(r.umbruch, 'normal', 'abgeschnittene Unterzeile darf umbrechen');
   await ctx.close();
 });

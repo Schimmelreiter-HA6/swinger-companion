@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test35
+// @version      0.18.0-test36
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -22515,6 +22515,10 @@ const __scGM = (() => {
         g.style.cssText = 'display:inline-flex;gap:4px;margin-left:6px;vertical-align:middle;width:max-content';
         g.append(...l.map((p) => { p.style.setProperty('height', '18px'); p.style.setProperty('padding', '0 7px'); return p; }));
         a.after(g);
+        // 0.18 (test35): Poppens Unterzeile ist einzeilig mit „…“ – auf dem Handy verschwanden Pillen, km und Gruppe dahinter.
+        //  Dann darf die Zeile umbrechen (Grundsatz: nichts abschneiden).
+        const zeile = g.parentElement;
+        if (zeile) { const cs = getComputedStyle(zeile); if (cs.whiteSpace === 'nowrap' && zeile.scrollWidth > zeile.clientWidth + 1) { zeile.style.setProperty('white-space', 'normal', 'important'); zeile.style.setProperty('text-overflow', 'clip'); zeile.style.setProperty('overflow', 'visible'); } }
       }
     }
     // 0.14.17: im Messenger (/inbox) öffnen angeklickte Links immer einen neuen Tab – außer der Navigation innerhalb des
