@@ -247,7 +247,8 @@ test('eroNity Phone: Leiste unten mit fünf Einträgen, Menü „Mitglieder“ m
 test('eroNity 0.18: Quallen-Liste mit Karten, Stufe statt Geschlechtswort, ohne Erklärtext und Scan-Knopf', async () => {
   const html = '<html><head></head><body id="thebody"><nav class="mobmenu"><a href="profil.php?n=Ich">Mein Profil</a><a href="logout.php?job=logout">Logout</a></nav><div class="content_box"><div class="navi_intern"><div class="navi_intern_active">Amateur suchen</div><a class="navi_intern_link" href="halloffame.php">Hall of Fame</a></div><form>Suche</form></div></body></html>';
   const jetzt = Date.now();
-  const gm = { vaf2_settings: { on: { v: true, src: false }, 'moppel.on': { v: true, src: false }, 'groups.w.visual': { v: true, src: false } }, ern_design_on: true,
+  const gm = { vaf2_settings: { on: { v: true, src: false }, 'moppel.on': { v: true, src: false }, 'groups.w.visual': { v: true, src: false },
+    'moppel.types': { v: ['w', 'pw'], src: ['m', 'w'] }, 'moppel.labels': { v: ['Mollig', 'Mollige', 'Mastschwein', 'Mastschweine', 'Qualle', 'Quallen'], src: ['Kurvig', 'Kurvige', 'Üppig', 'Üppige', 'XXL', 'XXL'] } }, ern_design_on: true,
     ern_quallen: { testfrau: { n: 'TestFrau', t: 'w', a: '41', ort: 'Teststadt', kb: 11, bmi: 55.8, first: jetzt - 86400000, at: jetzt },
       testpaar: { n: 'TestPaar', t: 'p', a: '38/40', ort: 'Musterdorf', kb: 10, first: jetzt, at: jetzt } } };
   const { page, ctx } = await openPage(browser, { url: 'https://www.eronity.com/search.php#quallen', html, gm });
