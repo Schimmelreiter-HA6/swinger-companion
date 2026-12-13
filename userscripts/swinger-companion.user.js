@@ -32357,32 +32357,28 @@ const __scGM = (() => {
     // alle Seiten einer Liste eines Profils (videos, shorts, photos) → Einträge
     async function listPages(nick, kind, pick, maxPages = 30, ohne = false) {
       const base = `/users/${encodeURIComponent(nick.toLowerCase())}/${kind}`;
-      let url = location.origin + base, page = 1;
       const out = [];
-      while (url && page <= maxPages) {
-        const html = await getHtml(url, ohne);
-        const ini = initialsOf(html);
-        const items = ini ? pick(ini) : [];
-        if (!items.length) break;
-        out.push(...items);
-        url = nextLink(html, base, page); page++;
-        await sleep(1500 + Math.random() * 1500);
-      }
+      let seite = 1;
+      await SC.Quelle.blaettern({ start: location.origin + base, maxSeiten: maxPages, pause: () => sleep(1500 + Math.random() * 1500),   // 0.18
+        holen: async (url) => { const html = await getHtml(url, ohne); const ini = initialsOf(html); const items = ini ? pick(ini) : []; const weiter = items.length ? nextLink(html, base, seite) : null; seite++; return { items, weiter }; },
+        seite: ({ items }) => { if (!items.length) return false; out.push(...items); },
+      });
       return out;
     }
     async function galleryPhotos(gurl) {
       const out = [];
-      let url = gurl, page = 1;
-      while (url && page <= 40) {
-        const ini = initialsOf(await getHtml(url));
-        const g = ini && ini.galleryPage;
-        if (!g) break;
-        for (const x of g.photoItems || []) if (x && x.id && x.imgSrc && !x.isBlurredMedia) out.push({ k: 'xhamster-' + x.id, src: x.imgSrc, pf: 'xhamster', at: now() });
-        const pg = g.paginationProps || {};
-        if (!pg.lastPageNumber || page >= pg.lastPageNumber || !pg.pageLinkTemplate) break;
-        page++; url = String(pg.pageLinkTemplate).replace('{#}', page);
-        await sleep(1200 + Math.random() * 1200);
-      }
+      let page = 1;
+      await SC.Quelle.blaettern({ start: gurl, maxSeiten: 40, pause: () => sleep(1200 + Math.random() * 1200),   // 0.18
+        holen: async (url) => {
+          const ini = initialsOf(await getHtml(url));
+          const g = ini && ini.galleryPage;
+          const pg = (g && g.paginationProps) || {};
+          const weiter = g && pg.lastPageNumber && page < pg.lastPageNumber && pg.pageLinkTemplate ? String(pg.pageLinkTemplate).replace('{#}', page + 1) : null;
+          page++;
+          return { g, weiter };
+        },
+        seite: ({ g }) => { if (!g) return false; for (const x of g.photoItems || []) if (x && x.id && x.imgSrc && !x.isBlurredMedia) out.push({ k: 'xhamster-' + x.id, src: x.imgSrc, pf: 'xhamster', at: now() }); },
+      });
       return out;
     }
     // ---------- an Home Assistant ----------
@@ -33151,15 +33147,10 @@ const __scGM = (() => {
       const m = me();
       if (!m) throw new Error('nicht angemeldet');
       const out = [];
-      let page = 1, max = 1;
-      do {
-        const r = await xapiHole(name, Object.assign({ profileId: Number(m.id), page }, extra));
-        out.push(...r.daten);
-        max = Math.min(200, Number(r.paging.maxPages) || 1);
-        if (onSeite) onSeite(page, max);
-        page++;
-        if (page <= max) await sleep(700 + Math.random() * 700);
-      } while (page <= max);
+      await SC.Quelle.blaettern({ maxSeiten: 200, pause: () => sleep(700 + Math.random() * 700),   // 0.18: gemeinsames Blättern
+        holen: async (page) => { const r = await xapiHole(name, Object.assign({ profileId: Number(m.id), page }, extra)); const max = Math.min(200, Number(r.paging.maxPages) || 1); return { r, max, weiter: page < max ? page + 1 : null }; },
+        seite: ({ r, max }, nr, page) => { out.push(...r.daten); if (onSeite) onSeite(page, max); },
+      });
       return out;
     }
     async function xhAufraeumen({ still = false, nurAnzeigen = false } = {}) {

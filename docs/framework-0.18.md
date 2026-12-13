@@ -117,3 +117,5 @@ nächsten; Ende = ab „Kern: Debug-Version“.
     passte die Notiz bei geänderter Bezeichnung nicht an (JOYclub schon); Poppens Fickliste-Vermerk hatte ein eigenes Format.
 16. Notizen im Kern (SC.Notiz.text/lesen): JOYclubs und Poppens Sperr-Notizen aus einer Vorlage-Rechnung; Erkennen je
     Plattformwort (Poppen nur „geblockt am“, wie bisher).
+17. xHamster-Listen auf SC.Quelle.blaettern: Kontolisten (xhListeAlle), Video-/Short-/Fotolisten eines Profils (listPages),
+    Galeriefotos (galleryPhotos).
