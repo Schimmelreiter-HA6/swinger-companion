@@ -270,3 +270,11 @@ gemerkter alter Lauf (jaf_opa.running) wird beim Laden nur beendet. Gruppen-Abze
 bleiben. Rund 220 Zeilen weniger.
 
 - Kosmetik (für den Schluss): xHamster Konto-Menü „Requests“/„Messages“ englisch (xHamster-eigene Texte, test49).
+
+### Schritt 38: Notiz-Teile im Kern (test52)
+
+SC.Notiz.teile/fuegen/setzen: JOYclub (Zeilen) und Poppen (Abschnitte „ / “) entfernen eigene Teile und fügen einen neuen
+an derselben Stelle ein (writeWhitelistNote, cleanOwnNote, noteWhitelisted, noteCleaned; grDecisionNoteText, gaSegs,
+gaRemovedNote, Entscheidung zurücknehmen). Neu: „Entfernt aus …“ wird nicht doppelt angehängt, wenn es schon da steht.
+
+- Kosmetik (für den Schluss): /groups/ „Opa-Scan“ in Zeile 2 ca. 8 px weiter eingerückt als „Kategorien“ (test51).

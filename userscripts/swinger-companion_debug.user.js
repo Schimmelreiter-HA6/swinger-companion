@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test51
+// @version      0.18.0-test52
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4807,7 +4807,29 @@ const __scGM = (() => {
       if (!m) return null;
       return { word: m[1], src: m[2] || '', at: new Date(+m[5], +m[4] - 1, +m[3], +(m[6] || 0), +(m[7] || 0)).getTime() };
     }
-    return Object.freeze({ text, lesen });
+    // 0.18 (Framework 38): Notiz in Teile zerlegen und wieder zusammensetzen – JOYclub trennt mit Zeilen ('\n'),
+    // Poppen mit ' / '. Leere Randzeilen fallen weg, Leerzeilen innen bleiben (JOYclub).
+    function teile(note, trenner = '\n') {
+      if (trenner === '\n') return String(note || '').split(/\r?\n/);
+      return String(note || '').split(trenner).map((x) => x.trim()).filter(Boolean);
+    }
+    function fuegen(teileListe, trenner = '\n') {
+      if (trenner !== '\n') return teileListe.join(trenner);
+      const l = teileListe.slice();
+      while (l.length && !l[0].trim()) l.shift();
+      while (l.length && !l[l.length - 1].trim()) l.pop();
+      return l.join('\n');
+    }
+    // weg: welche Teile entfernt werden; zeile: neuer Teil (hinten, mit vorn:true vorne), nur wenn nicht schon vorhanden
+    function setzen(note, { weg = () => false, zeile = null, vorn = false, trenner = '\n' } = {}) {
+      const alle = teile(note, trenner);
+      const entfernt = alle.filter((x) => x.trim() && weg(x));
+      const rest = alle.filter((x) => !(x.trim() && weg(x)));
+      if (trenner === '\n') { while (rest.length && !rest[0].trim()) rest.shift(); while (rest.length && !rest[rest.length - 1].trim()) rest.pop(); }
+      if (zeile != null && !rest.some((x) => x.trim() === zeile)) { if (vorn) rest.unshift(zeile); else rest.push(zeile); }
+      return { wert: fuegen(rest, trenner), entfernt };
+    }
+    return Object.freeze({ text, lesen, teile, fuegen, setzen });
   })();
 
   SC.Blockieren = (() => {
@@ -7755,11 +7777,7 @@ const __scGM = (() => {
         const ed = await openNoteEditor();
         if (ed.error) return { ok: false, msg: ed.error };
         const old = (ed.ta.value || ed.host.getAttribute('value') || '');
-        const lines = old.split(/\r?\n/);
-        const removed = lines.filter((l) => ownNoteRe().test(l));
-        const kept = lines.filter((l) => !ownNoteRe().test(l)).filter((l, i, arr) => l.trim() || (i > 0 && i < arr.length - 1));
-        if (!kept.some((l) => l.trim() === line)) kept.push(line);
-        const value = kept.join('\n').replace(/^\n+|\n+$/g, '');
+        const { wert: value, entfernt: removed } = SC.Notiz.setzen(old, { weg: (l) => ownNoteRe().test(l), zeile: line });   // 0.18: Kern
         if (value === old.trim()) { await cancelNote(ed); return { ok: true, msg: 'Notiz war bereits aktuell' }; }
         const r = await commitNote(ed, value, line, removed.map((x) => x.trim()).filter(Boolean), force);
         if (r.ok && removed.length) r.msg += ` – ${removed.length} alte Zeile(n) entfernt`;
@@ -9618,10 +9636,8 @@ const __scGM = (() => {
         const ed = await openNoteEditor();
         if (ed.error) return { ok: false, msg: ed.error };
         const old = (ed.ta.value || ed.host.getAttribute('value') || '');
-        const lines = old.split(/\r?\n/);
-        const removed = lines.filter((l) => ownNoteRe().test(l));
+        const { wert: value, entfernt: removed } = SC.Notiz.setzen(old, { weg: (l) => ownNoteRe().test(l) });   // 0.18: Kern
         if (!removed.length) { await cancelNote(ed); return { ok: true, msg: 'keine Skript-Notiz vorhanden' }; }
-        const value = lines.filter((l) => !ownNoteRe().test(l)).join('\n').replace(/^\n+|\n+$/g, '');
         const marker = value.split('\n').filter((l) => l.trim())[0] || '';
         const r = await commitNote(ed, value, marker, removed.map((x) => x.trim()), true);
         if (r.ok) r.msg = `Notiz bereinigt (${removed.length} Zeile(n) entfernt)`;
@@ -11769,16 +11785,12 @@ const __scGM = (() => {
         return old ? `${old}\n${text}` : text;
       }
       function noteWhitelisted(old, line) {
-        const lines = old.split(/\r?\n/);
-        const kept = lines.filter((l) => !ownNoteRe().test(l)).filter((l, i, arr) => l.trim() || (i > 0 && i < arr.length - 1));
-        if (!kept.some((l) => l.trim() === line)) kept.push(line);
-        const v = kept.join('\n').replace(/^\n+|\n+$/g, '');
+        const v = SC.Notiz.setzen(old, { weg: (l) => ownNoteRe().test(l), zeile: line }).wert;   // 0.18: Kern
         return v === old.trim() ? null : v;
       }
       function noteCleaned(old) {
-        const lines = old.split(/\r?\n/);
-        if (!lines.some((l) => ownNoteRe().test(l))) return null;
-        return lines.filter((l) => !ownNoteRe().test(l)).join('\n').replace(/^\n+|\n+$/g, '');
+        const r = SC.Notiz.setzen(old, { weg: (l) => ownNoteRe().test(l) });   // 0.18: Kern
+        return r.entfernt.length ? r.wert : null;
       }
       // Auftrag ohne Profilaufruf erledigen; null = Seitenweg nötig
       // ---------- Profildaten gesammelt über die Schnittstelle (getUserListByIdList): Alter, Geschlecht, online ----------
@@ -27343,8 +27355,7 @@ const __scGM = (() => {
       let note = `${verdict === 'accept' ? 'Angenommen' : 'Abgelehnt'} in "${gname}"`;
       if (reason) note += ` wegen ${reason}`;
       note += ` am ${deDate(new Date())}`;
-      const keep = String(existingNote || '').split(' / ').map((s) => s.trim()).filter((s) => s && !GR_DECISION_RE.test(s));
-      return [note, ...keep].join(' / ');
+      return SC.Notiz.setzen(existingNote, { weg: (x) => GR_DECISION_RE.test(x), zeile: note, vorn: true, trenner: ' / ' }).wert;   // 0.18: Kern
     }
     async function grWriteDecisionNote(cms, nick, verdict, reason, existingNote) {
       if (!cms || !nick || (verdict !== 'accept' && verdict !== 'reject') || (typeof dry === 'function' && dry())) return;
@@ -28298,7 +28309,7 @@ const __scGM = (() => {
     };
 
     // ---------- Notizen ----------
-    const gaSegs = (note) => String(note || '').split(' / ').map((s) => s.trim()).filter(Boolean);
+    const gaSegs = (note) => SC.Notiz.teile(note, ' / ');   // 0.18: Kern
     // gehört ein Notiz-Abschnitt zum Skript (Ignorieren, Whitelist, Entscheidung, Entfernen)?
     const gaRelated = (seg) => !!parseNote(seg) || GR_DECISION_RE.test(seg) || /^Entfernt aus "/.test(seg) || /whitelist/i.test(seg);
     // Notiz aus dem Notizfeld bei manueller Entscheidung: Fremder Text wird zur Begründung
@@ -28308,8 +28319,7 @@ const __scGM = (() => {
     }
     const gaIsDecisionFor = (cms, seg) => GR_DECISION_RE.test(seg) && seg.includes(`in "${gaGroupName(cms)}"`);
     function gaRemovedNote(cms, note) {
-      const segs = gaSegs(note).filter((s) => !gaIsDecisionFor(cms, s));
-      return [...segs, `Entfernt aus "${gaGroupName(cms)}" am ${deDate(new Date())}`].join(' / ');
+      return SC.Notiz.setzen(note, { weg: (x) => gaIsDecisionFor(cms, x), zeile: `Entfernt aus "${gaGroupName(cms)}" am ${deDate(new Date())}`, trenner: ' / ' }).wert;   // 0.18: Kern
     }
     async function gaSetNote(cms, nick, note) {
       if (dry()) return;
@@ -28527,7 +28537,7 @@ const __scGM = (() => {
           if (!dry()) await apiPost('group/attendee/kick', { cms_id: cms, nickname: e.nick }, { _version: 2 });
           toast(`${esc(e.nick)} aus „${esc(gaGroupName(cms))}“ entfernt.`);
         } else {
-          if (cur != null) await gaSetNote(cms, e.nick, gaSegs(cur).filter((s) => !gaIsDecisionFor(cms, s)).join(' / '));
+          if (cur != null) await gaSetNote(cms, e.nick, SC.Notiz.setzen(cur, { weg: (x) => gaIsDecisionFor(cms, x), trenner: ' / ' }).wert);
           else await gaSetNote(cms, e.nick, '').catch(() => {});
           // Erneutes Anfragen freischalten: Schnittstelle noch unbekannt (wird nachgerüstet, sobald mitgeschnitten)
           toast(`${esc(e.nick)} aus der Liste genommen.`);

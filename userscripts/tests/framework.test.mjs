@@ -836,3 +836,27 @@ test('Framework 36: SC.Karte.quallenName – Mehrzahl der höchsten Stufe, sonst
   });
   assert.deepEqual(r, ['Quallen', 'Quallen', 'Quallen', 'Wale']);
 });
+
+// 0.18 (Framework 38): Notiz-Teile im Kern (JOYclub Zeilen, Poppen „ / “)
+test('Framework 38: SC.Notiz.setzen/teile – Zeilen und Abschnitte', async () => {
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/', html: '<html><head><meta charset="utf-8"></head><body></body></html>', api: () => null, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  await wait(1500);
+  const r = await page.evaluate(() => {
+    const N = window.__SC.Notiz, weg = (l) => /ignoriert am/.test(l);
+    return {
+      a: N.setzen('Hand\n\nOpa ignoriert am 1.1.2026\n', { weg, zeile: 'WL' }),
+      b: N.setzen('Hand\nWL', { weg, zeile: 'WL' }).wert,
+      c: N.setzen('Hand', { weg }).entfernt.length,
+      d: N.setzen('Abgelehnt in "G" am 1.1.2026 / Hand', { weg: (x) => /^Abgelehnt in/.test(x), zeile: 'Angenommen in "G" am 2.1.2026', vorn: true, trenner: ' / ' }).wert,
+      e: N.teile(' a /  b / ', ' / '),
+      f: N.setzen('A\n\n', { zeile: 'L' }).wert,
+    };
+  });
+  assert.deepEqual(r.a, { wert: 'Hand\nWL', entfernt: ['Opa ignoriert am 1.1.2026'] });
+  assert.equal(r.b, 'Hand\nWL');
+  assert.equal(r.c, 0);
+  assert.equal(r.d, 'Angenommen in "G" am 2.1.2026 / Hand');
+  assert.deepEqual(r.e, ['a', 'b']);
+  assert.equal(r.f, 'A\nL');
+  await ctx.close();
+});
