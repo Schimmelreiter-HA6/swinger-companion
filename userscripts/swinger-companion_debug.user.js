@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.17.0
+// @version      0.18.0-test24
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -33896,6 +33896,9 @@ const __scGM = (() => {
       ['Removes the conversation from the list', 'Entfernt das Gespräch aus der Liste'], ['Cancel', 'Abbrechen'], ['Confirm', 'Bestätigen'],
       ['Appearance:', 'Darstellung:'], ['Page not found', 'Seite nicht gefunden'], ['Popular Videos', 'Beliebte Videos'],
       ['About me:', 'Über mich:'], ['About me', 'Über mich'], ['Today', 'Heute'], ['Yesterday', 'Gestern'],
+      // test23: Dating-Seite
+      ['Free Online Dating & Adult Personals', 'Kostenloses Online-Dating & Kontaktanzeigen'], ['New Women', 'Neue Frauen'], ['New Men', 'Neue Männer'],
+      ['New Lesbians', 'Neue Lesben'], ['New Gays', 'Neue Schwule'], ['New Couples', 'Neue Paare'],
       ['subscribers', 'Abonnenten'], ['subscriber', 'Abonnent'], ['views', 'Aufrufe'], ['view', 'Aufruf']]);
     const xhUnEsc = (v) => v.replace(/\\x([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\u([0-9a-f]{4})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\(["\\/'])/g, '$1').replace(/\\n/g, ' ');
     function xhLexParse(t) { const m = new Map(); for (const x of t.matchAll(/([A-Za-z_$][\w$]*):"((?:[^"\\]|\\.)*)"/g)) if (!m.has(x[1])) m.set(x[1], xhUnEsc(x[2])); return m; }
@@ -34000,16 +34003,29 @@ const __scGM = (() => {
     function xhSprachFlagge(el) {
       const kopf = el && (el.closest('[class*="headerContent"]') || el.parentElement);
       if (!kopf || kopf.querySelector('.xhsc-flagge')) return;
+      // test23: gleiche Form und Größe wie die Flagge der Länderzeile – deren Grafik samt Klasse übernehmen; gibt es noch
+      //  keine Flagge auf der Seite (Menü noch nicht aufgebaut), später erneut versuchen statt eine eigene zu malen
+      const vorbild = [...document.querySelectorAll('svg')].find((g) => !g.closest('.xhsc-flagge') && [...g.querySelectorAll('use')].some((u) => /\/flags\.[^#]*\.svg#/.test(u.getAttribute('xlink:href') || u.getAttribute('href') || '')));
+      if (!vorbild) return;
       const kugel = [...kopf.querySelectorAll('use')].find((u) => /#earth$/.test(u.getAttribute('xlink:href') || u.getAttribute('href') || ''));
       const hulle = kugel && (kugel.closest('.xh-icon') || kugel.closest('svg'));
-      const quelle = [...document.querySelectorAll('use')].map((u) => u.getAttribute('xlink:href') || u.getAttribute('href') || '').find((h) => /\/flags\.[^#]*\.svg#/.test(h));
-      const NS = 'http://www.w3.org/2000/svg';
-      const svg = document.createElementNS(NS, 'svg');
-      svg.setAttribute('viewBox', '0 0 20 20'); svg.setAttribute('width', '20'); svg.setAttribute('class', 'xhsc-flagge');
-      svg.style.cssText = 'flex:none;vertical-align:middle;margin-right:4px';
-      if (quelle) { const u = document.createElementNS(NS, 'use'); u.setAttribute('href', quelle.replace(/#.*$/, '#de')); u.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', quelle.replace(/#.*$/, '#de')); svg.appendChild(u); }
-      else svg.innerHTML = '<clipPath id="xhsc-fl-k"><circle cx="10" cy="10" r="10"/></clipPath><g clip-path="url(#xhsc-fl-k)"><rect width="20" height="7" fill="#000"/><rect y="6.6" width="20" height="7" fill="#dd0000"/><rect y="13.3" width="20" height="7" fill="#ffce00"/></g>';
+      const svg = vorbild.cloneNode(true);
+      svg.classList.add('xhsc-flagge');
+      for (const u of svg.querySelectorAll('use')) {
+        const h = (u.getAttribute('xlink:href') || u.getAttribute('href') || '').replace(/#.*$/, '#de');
+        if (u.hasAttribute('href')) u.setAttribute('href', h);
+        u.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', h);
+        u.removeAttribute('id');
+      }
       if (hulle) { hulle.style.display = 'none'; hulle.after(svg); } else el.before(svg);
+    }
+    // Sprachzeilen, deren Flagge noch fehlt (nach dem Übersetzen hatte die Seite noch keine Vorbild-Flagge)
+    function xhSprachFlaggenNach() {
+      for (const k of document.querySelectorAll('[class*="headerContent"]')) {
+        if (k.querySelector('.xhsc-flagge')) continue;
+        const sp = [...k.querySelectorAll('span, div')].find((e) => !e.children.length && e.textContent.trim() === 'Deutsch' && !e.closest('a[href]'));
+        if (sp && [...k.querySelectorAll('use')].some((u) => /#earth$/.test(u.getAttribute('xlink:href') || u.getAttribute('href') || ''))) xhSprachFlagge(sp);
+      }
     }
     function xhDeUebersetzen(wurzel) {
       if (!xhLex) return;
@@ -34026,6 +34042,7 @@ const __scGM = (() => {
         if (d != null) los.push([t, en, d]); else if (XH_ORIG.has(t)) XH_ORIG.delete(t);
       }
       for (const [t, en, d] of los) { XH_ORIG.set(t, en); t.__xhDe = d; t.data = d; if (en.trim() === 'English' && d.trim() === 'Deutsch') xhSprachFlagge(t.parentElement); }
+      try { xhSprachFlaggenNach(); } catch (e) { /* egal */ }
       // 0.18 (Abnahme Runde 7): nie mitten im Wort abschneiden – wird ein übersetzter Text mit „…“ gekürzt, darf er umbrechen
       if (los.length) requestAnimationFrame(() => {
         for (const el of new Set(los.map(([t]) => t.parentElement).filter(Boolean))) {
