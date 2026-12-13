@@ -133,17 +133,39 @@ test('xHamster 0.18: Videos mit „Paid“ ausgeblendet, freie bleiben, nachgela
   await ctx.close();
 });
 
+// 0.18 (test17 X5): Handy-Liste – Werbezellen (FapHouse „Paid“, Lade-Skelett, Flirt-Link, leerer Platzhalter) weg,
+// Videos und nachladende Video-Platzhalter bleiben
+test('xHamster 0.18: Handy-Liste ohne Lücken durch Paid- und Werbezellen', async () => {
+  const v = (n) => `<li class="thumb-list-mobile-item thumb-list-mobile-item--type-video page-1" id="m${n}"><div class="mobile-video-thumb role-pop"><a href="/videos/x-${n}"><img></a><a href="/videos/x-${n}">Video ${n}</a></div></li>`;
+  const html = `<html><head></head><body><ul class="thumb-list-mobile thumb-list" style="display:flex;flex-wrap:wrap">
+    ${v(1)}
+    <li class="thumbContainer-3d71a thumb-list-mobile-item page-1" id="skel"><div class="root-a2073 skeleton-3d71a" data-testid="fh-thumb-widget-skeleton"></div></li>
+    ${v(2)}
+    <li class="thumb-list-mobile-item thumb-list-mobile-item--type-video page-1" id="leer"><div class="default-4d453"><div class="root-a2073 renderPlaceholder-88a92"></div></div></li>
+    <li class="thumbContainer-3d71a thumb-list-mobile-item page-1" id="fh"><div class="thumb-e7d59 native-e7d59"><a href="/fh/out?url=%2Fvideos%2Fy"><div class="badgeText-2b359">Paid</div><img></a></div></li>
+    <li class="thumb-list-mobile-item page-2" id="ff"><div class="mobile-video-thumb"><a href="/ff/out?path=%2Fshorts%2Fz"><img></a></div></li>
+    <li class="thumb-list-mobile-item role-pop thumb-placeholder page-3" id="lazy"><div class="root-a2073 renderPlaceholder-88a92"></div></li>
+    ${v(3)}</ul></body></html>`;
+  const { page, ctx } = await openPage(browser, { url: 'https://xhamster.com/videos/beispiel-3', html, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  assert.ok(await waitFor(page, () => !!window.__SC));
+  assert.ok(await waitFor(page, () => getComputedStyle(document.getElementById('fh')).display === 'none'));
+  const sicht = await page.evaluate(() => [...document.querySelectorAll('.thumb-list-mobile-item')].filter((t) => getComputedStyle(t).display !== 'none').map((t) => t.id));
+  assert.deepEqual(sicht, ['m1', 'm2', 'lazy', 'm3']);
+  await ctx.close();
+});
+
 // 0.18 (Nutzer 13.12.): Seite bleibt Englisch, die Bedienung erscheint auf Deutsch – Grundlage xHamsters Sprachdateien
 test('xHamster 0.18: Bedienung auf Deutsch, Videotitel und Namen bleiben, Erkennungen lesen weiter Englisch', async () => {
   const LOC = 'https://static-ah.xhcdn.com/xh-shared/js/locales/';
-  const EN = '!function(){var e={a:"Edit profile",b:"Favorite",c:"Show more",d:"%s likes",f:"Cancel"};}()';
-  const DE = '!function(){var e={a:"Profil bearbeiten",b:"Favorit",c:"Mehr anzeigen",d:"%s Likes",f:"Abbrechen"};}()';
+  const EN = '!function(){var e={a:"Edit profile",b:"Favorite",c:"Show more",d:"%s likes",f:"Cancel",g:"About video",h:"Free Porn Videos"};}()';
+  const DE = '!function(){var e={a:"Profil bearbeiten",b:"Zu Favoriten",c:"Mehr anzeigen",d:"%s Likes",f:"Abbrechen",g:"Über Video",h:"Kostenlose Porno Videos"};}()';
   const html = `<html><head><meta charset="utf-8"><script src="${LOC}v111.en.js"></script></head><body>
     <a id="ed" href="/my/edit/profile">Edit profile</a><button id="mehr">Show more</button><span id="lk">12 likes</span>
     <div class="details-row"><b id="tage">881 days</b><span id="auf"> on xHamster </span></div>
     <div class="thumb-list__item"><a id="titel" href="/videos/x-1">Show more</a></div>
     <div class="list-68ebe"><li class="container-1b05e subItem-69233"><a id="deutsch" href="https://ge.xhamster.com/users/beispiel"><div>Deutsch</div></a></li></div>
     <button id="fav" class="root-42775"><span class="root-c3aa6 brand-c3aa6 icon-42775"><svg><use href="/i.svg#heart"></use></svg></span><span>Favorite</span></button>
+    <button id="about">About video</button><span id="free">Free Porn Videos</span><span id="zahl">2.8K</span><span id="views">1.2M views</span>
   </body></html>`;
   const ha = async (u) => {
     if (u.startsWith('https://ge.xhamster.com/')) return { status: 200, text: `<html><script src="${LOC}v222.de.js"></script></html>` };
@@ -153,8 +175,8 @@ test('xHamster 0.18: Bedienung auf Deutsch, Videotitel und Namen bleiben, Erkenn
   };
   const { page, ctx, store } = await openPage(browser, { url: 'https://xhamster.com/users/beispiel', html, ha, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
   assert.ok(await waitFor(page, () => document.getElementById('ed').textContent === 'Profil bearbeiten'), 'übersetzt');
-  const r = await page.evaluate(() => ['mehr', 'lk', 'tage', 'auf', 'titel', 'fav'].map((id) => document.getElementById(id).textContent.trim()));
-  assert.deepEqual(r, ['Mehr anzeigen', '12 Likes', '881 Tage', 'auf xHamster', 'Show more', 'Favorit']);
+  const r = await page.evaluate(() => ['mehr', 'lk', 'tage', 'auf', 'titel', 'fav', 'about', 'free', 'zahl', 'views'].map((id) => document.getElementById(id).textContent.trim()));
+  assert.deepEqual(r, ['Mehr anzeigen', '12 Likes', '881 Tage', 'auf xHamster', 'Show more', 'Favorit', 'Über das Video', 'Kostenlose Pornovideos', '2,8K', '1,2M Aufrufe']);
   // xHamsters Sprach-Umschalter: „Deutsch“ wechselt nicht auf ge.<Seite>, sondern schaltet die deutsche Bedienung (bleibt Englisch)
   await page.click('#deutsch');
   await page.waitForTimeout(1500);

@@ -34156,7 +34156,8 @@ const __scGM = (() => {
     // eigene Ergänzungen: Texte, die xHamster vom Server schickt (nicht in den Sprachdateien), und bessere Übersetzungen
     // (Nutzer: „881 Tage auf xHamster“, nicht „881 Tagen“; „Kommentare übrig“ ist falsch übersetzt)
     const XH_DE_EIGEN = [
-      [/^Language: English$/, () => 'Sprache: Deutsch'],   // xHamsters Sprach-Umschalter zeigt die Wahl des Skripts
+      [/^Language: English$/, () => 'Sprache: Deutsch'],
+      [/^(\d+)\.(\d+)([KM])$/, (m) => `${m[1]},${m[2]}${m[3]}`],   // 0.18 (test17 X4): 2.8K → 2,8K   // xHamsters Sprach-Umschalter zeigt die Wahl des Skripts
       [/^(\d[\d.,]*) days?$/, (m) => `${m[1]} ${m[1] === '1' ? 'Tag' : 'Tage'}`],
       [/^on xHamster$/, () => 'auf xHamster'],
       [/^([\d.,]+[KM]?) profile views?$/, (m) => `${m[1].replace('.', ',')} Profilaufrufe`],
@@ -34166,7 +34167,9 @@ const __scGM = (() => {
       [/^(a|an) (second|minute|hour|day|week|month|year) ago$/, (m) => ({ second: 'vor einer Sekunde', minute: 'vor einer Minute', hour: 'vor einer Stunde', day: 'vor einem Tag', week: 'vor einer Woche', month: 'vor einem Monat', year: 'vor einem Jahr' })[m[2]]],
       [/^([\d.,]+[KM]?) views?$/, (m) => `${m[1].replace('.', ',')} Aufrufe`],
     ];
-    const XH_DE_BESSER = [[/(\d) Tagen auf xHamster/g, '$1 Tage auf xHamster'], [/Kommentare übrig/g, 'Kommentare geschrieben']];
+    const XH_DE_BESSER = [[/(\d) Tagen auf xHamster/g, '$1 Tage auf xHamster'], [/Kommentare übrig/g, 'Kommentare geschrieben'], [/(\d)\.(\d+[KM])\b/g, '$1,$2']];
+    // 0.18 (test17 X1–X3): feste Texte vor dem Lexikon – dessen Übersetzung passt hier nicht (zu lang oder falsch)
+    const XH_DE_VOR = new Map([['About video', 'Über das Video'], ['Favorite', 'Favorit'], ['Free Porn Videos', 'Kostenlose Pornovideos']]);
     const xhUnEsc = (v) => v.replace(/\\x([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\u([0-9a-f]{4})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\(["\\/'])/g, '$1').replace(/\\n/g, ' ');
     function xhLexParse(t) { const m = new Map(); for (const x of t.matchAll(/([A-Za-z_$][\w$]*):"((?:[^"\\]|\\.)*)"/g)) if (!m.has(x[1])) m.set(x[1], xhUnEsc(x[2])); return m; }
     const xhGet = (url, anonym) => new Promise((res, rej) => {
@@ -34212,7 +34215,7 @@ const __scGM = (() => {
     function xhDeText(t) {
       const roh = t.replace(/\s+/g, ' ').trim();
       if (!roh || roh.length > 120 || !/[A-Za-z]/.test(roh)) return null;
-      let d = xhLex.ex.get(roh);
+      let d = XH_DE_VOR.has(roh) ? XH_DE_VOR.get(roh) : xhLex.ex.get(roh);
       if (d == null) for (const [re, f] of XH_DE_EIGEN) { const m = roh.match(re); if (m) { d = f(m); break; } }
       if (d == null) for (const x of xhLex.tp) { const m = roh.match(x.re); if (!m) continue; let i = 0; d = x.d.replace(/%\{(\w+)\}|%s|%d/g, (z, n) => { const j = n ? x.namen.indexOf(n) : i++; return m[(j < 0 ? i : j) + 1] || ''; }); break; }
       if (d == null) return null;
@@ -34302,9 +34305,16 @@ const __scGM = (() => {
     }
     // 0.18 (Nutzer 13.12.): Videos mit xHamsters Abzeichen „Paid“ in allen Vorschau-Listen ausblenden, die freien rücken nach
     function xhPaidWeg() {
-      if (!document.getElementById('xhsc-paid-stil')) { const st = document.createElement('style'); st.id = 'xhsc-paid-stil'; st.textContent = '.thumb-list__item[data-xhsc-paid="1"]{display:none!important}'; (document.head || document.documentElement).append(st); }
-      for (const t of document.querySelectorAll('.thumb-list__item:not([data-xhsc-paid="1"])')) {   // auch spät nachgereichte Abzeichen
-        const paid = [...t.querySelectorAll('[class*="badgeText-"], [class*="badge-"]')].some((e) => !e.children.length && /^paid$/i.test((xhTx(e) || '').trim()));
+      if (!document.getElementById('xhsc-paid-stil')) { const st = document.createElement('style'); st.id = 'xhsc-paid-stil'; st.textContent = '.thumb-list__item[data-xhsc-paid="1"],.thumb-list-mobile-item[data-xhsc-paid="1"]{display:none!important}'; (document.head || document.documentElement).append(st); }
+      // 0.18 (test17 X5): Handy-Listen sind li.thumb-list-mobile-item, nicht .thumb-list__item. Die Lücken dort sind
+      //  Werbezellen: FapHouse-Kachel (/fh/out, „Paid“), deren Lade-Skelett (data-testid fh-thumb-widget-*), Flirt-/Cam-
+      //  Links (/ff/out, /cam/out) und leere Werbe-Platzhalter. Nachladende Video-Platzhalter (thumb-placeholder) bleiben.
+      for (const t of document.querySelectorAll('.thumb-list__item:not([data-xhsc-paid="1"]), .thumb-list-mobile-item:not([data-xhsc-paid="1"])')) {   // auch spät nachgereichte Abzeichen
+        let paid = [...t.querySelectorAll('[class*="badgeText-"], [class*="badge-"]')].some((e) => !e.children.length && /^paid$/i.test((xhTx(e) || '').trim()));
+        if (!paid && !/thumb-placeholder|role-pop/.test(t.className) && !t.querySelector('a[href*="/videos/"]')) {
+          paid = !!(t.querySelector('[data-testid^="fh-thumb-widget"], ' + AD_LINK)
+            || (!t.querySelector('a, img, .mobile-video-thumb, .video-thumb') && !(t.textContent || '').trim() && t.querySelector('[class*="renderPlaceholder-"], [class*="skeleton-"]')));
+        }
         if (t.dataset.xhscPaid !== (paid ? '1' : '0')) t.dataset.xhscPaid = paid ? '1' : '0';
       }
     }
