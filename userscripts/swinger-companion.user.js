@@ -15349,6 +15349,11 @@ const __scGM = (() => {
               const p = plan.removed[i], e = log_[p] || {};
               bgUi('Entsperren', `${i + 1}/${plan.removed.length} · ${e.name || p}`, 0.3 + 0.2 * i / plan.removed.length, stats());
               if (CONFIG.DRY_RUN) { st.unblocked++; continue; }
+              // 0.18 (13.12.): rund 1.000 Entsperrungen ohne Pause lösten JOYclubs Sperre „Ungewöhnlicher Zugriff“ aus –
+              //  Pause wie beim Sperren, nach je 25 eine längere; eine gemerkte Sperre abwarten
+              if (i) await sleep(rand(CONFIG.IGNORE_DELAY_MIN_MS, CONFIG.IGNORE_DELAY_MAX_MS));
+              if (i && i % 25 === 0) { bgUi('Entsperren', `${i}/${plan.removed.length} · kurze Pause (JOYclub mag keine Eile)`, 0.3 + 0.2 * i / plan.removed.length, stats()); await sleep(rand(45000, 90000)); }
+              await gateWaitStored();
               let r;
               try { r = await bgUnignore(idOf(p)); } catch (err) { if (err.fatal) throw err; r = { ok: false }; }
               if (!r.ok) { st.failed++; continue; }
@@ -15363,6 +15368,7 @@ const __scGM = (() => {
               const v = pickVictim({ source: CONFIG.SOURCE_RANK[0], kind: 'sd', type: 'Paar' });
               if (!v) break;
               bgUi('Limit', `entsperre ${v.e.name} (${v.why})`, 0.5, stats());
+              await sleep(rand(CONFIG.IGNORE_DELAY_MIN_MS, CONFIG.IGNORE_DELAY_MAX_MS)); await gateWaitStored();
               let r;
               try { r = await bgUnignore(idOf(v.p)); } catch (err) { if (err.fatal) throw err; r = { ok: false }; }
               if (!r.ok) { st.failed++; break; }
@@ -30259,6 +30265,8 @@ const __scGM = (() => {
         // die Unterdomain ist die Sprache der Seite (Cookie „lang“ für .xhamster.com) – auf Englisch stellen, sonst leitet
         // xHamster gleich wieder auf die Länder-Unterdomain um
         try { document.cookie = 'lang=en; domain=.xhamster.com; path=/; max-age=31536000; secure; samesite=lax'; } catch (e) { /* egal */ }
+        // 0.18 (Nutzer 13.12.): wer auf der deutschen Seite gelandet ist, bekommt die englische Seite mit deutscher Bedienung
+        if (/^ge\./i.test(location.hostname)) try { SC.gs('xh_de', true); } catch (e) { /* egal */ }
         location.replace('https://xhamster.com' + location.pathname + location.search + location.hash);
         return;
       }
@@ -32146,8 +32154,6 @@ const __scGM = (() => {
         const xhZeile = (l, ctl, h) => { const k = document.createElement('div'); k.className = 'xs-k'; k.textContent = l; if (h) { const sm = document.createElement('small'); sm.textContent = h; k.appendChild(sm); } const v = document.createElement('div'); v.appendChild(ctl); ziel.append(k, v); };
         const kopf = SC.Ausblenden.abschnitt('xhamster', { titel: '', schalter: xhSchalter, auswahl: xhAuswahl, zeile: xhZeile });
         ziel.before(kopf);
-        // 0.18 (Nutzer 13.12.): Seite intern Englisch, Bedienung auf Deutsch
-        xhZeile('Bedienung auf Deutsch', xhSchalter(gm('xh_de', true) !== false, (v) => { gs('xh_de', !!v); uiToast('Gilt nach dem Neuladen der Seite.'); }), 'xHamster bleibt intern Englisch (Videotitel und Kategorien im Original), Menüs und Knöpfe erscheinen auf Deutsch.');
       }
       q('#xhsc-set-scansicht').onchange = (e) => SC.Scans.setzen('xhamster', { sichtbar: !!e.target.checked });
       q('[data-k=max]').onchange = (e) => gs('xh_oscan_max', Math.max(1, parseInt(e.target.value, 10) || 200));
@@ -34150,6 +34156,7 @@ const __scGM = (() => {
     // eigene Ergänzungen: Texte, die xHamster vom Server schickt (nicht in den Sprachdateien), und bessere Übersetzungen
     // (Nutzer: „881 Tage auf xHamster“, nicht „881 Tagen“; „Kommentare übrig“ ist falsch übersetzt)
     const XH_DE_EIGEN = [
+      [/^Language: English$/, () => 'Sprache: Deutsch'],   // xHamsters Sprach-Umschalter zeigt die Wahl des Skripts
       [/^(\d[\d.,]*) days?$/, (m) => `${m[1]} ${m[1] === '1' ? 'Tag' : 'Tage'}`],
       [/^on xHamster$/, () => 'auf xHamster'],
       [/^([\d.,]+[KM]?) profile views?$/, (m) => `${m[1].replace('.', ',')} Profilaufrufe`],
@@ -34242,7 +34249,26 @@ const __scGM = (() => {
         }
       }
     }
+    // 0.18 (Nutzer 13.12.): xHamsters eigener Sprach-Umschalter schaltet die deutsche Bedienung, statt auf ge.<Seite> zu
+    //  wechseln (dort übersetzt xHamster Videotitel und Kategorien maschinell); „English“ schaltet sie aus
+    function xhSprachUmschalter() {
+      if (xhSprachUmschalter.da || window.top !== window) return; xhSprachUmschalter.da = true;
+      const basis = location.hostname.replace(/^(www|[a-z]{2})\./, '');
+      document.addEventListener('click', (e) => {
+        const a = e.target.closest && e.target.closest('a[href]');
+        if (!a || !a.closest('li[class*="subItem"], [class*="list-"]')) return;
+        let u; try { u = new URL(a.getAttribute('href'), location.href); } catch (x) { return; }
+        const de = u.hostname === 'ge.' + basis, en = u.hostname === basis || u.hostname === 'www.' + basis;
+        if (!de && !en) return;
+        const t = xhTx(a).replace(/\s+/g, ' ').trim();
+        if (!/^(Deutsch|English)\b/.test(t)) return;
+        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+        gs('xh_de', de);
+        location.reload();
+      }, true);
+    }
     async function xhDeInstall() {
+      try { xhSprachUmschalter(); } catch (e) { /* egal */ }
       if (xhDeInstall.da || !xhDeAn() || window.top !== window) return; xhDeInstall.da = true;
       let c;
       try { c = await xhLexLaden(); } catch (e) { console.warn('[Swinger Companion] xHamster deutsch:', e); return; }

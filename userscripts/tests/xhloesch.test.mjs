@@ -142,6 +142,7 @@ test('xHamster 0.18: Bedienung auf Deutsch, Videotitel und Namen bleiben, Erkenn
     <a id="ed" href="/my/edit/profile">Edit profile</a><button id="mehr">Show more</button><span id="lk">12 likes</span>
     <div class="details-row"><b id="tage">881 days</b><span id="auf"> on xHamster </span></div>
     <div class="thumb-list__item"><a id="titel" href="/videos/x-1">Show more</a></div>
+    <div class="list-68ebe"><li class="container-1b05e subItem-69233"><a id="deutsch" href="https://ge.xhamster.com/users/beispiel"><div>Deutsch</div></a></li></div>
     <button id="fav" class="root-42775"><span class="root-c3aa6 brand-c3aa6 icon-42775"><svg><use href="/i.svg#heart"></use></svg></span><span>Favorite</span></button>
   </body></html>`;
   const ha = async (u) => {
@@ -150,9 +151,14 @@ test('xHamster 0.18: Bedienung auf Deutsch, Videotitel und Namen bleiben, Erkenn
     if (u === LOC + 'v222.de.js') return { status: 200, text: DE };
     return null;
   };
-  const { page, ctx } = await openPage(browser, { url: 'https://xhamster.com/users/beispiel', html, ha, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  const { page, ctx, store } = await openPage(browser, { url: 'https://xhamster.com/users/beispiel', html, ha, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
   assert.ok(await waitFor(page, () => document.getElementById('ed').textContent === 'Profil bearbeiten'), 'übersetzt');
   const r = await page.evaluate(() => ['mehr', 'lk', 'tage', 'auf', 'titel', 'fav'].map((id) => document.getElementById(id).textContent.trim()));
   assert.deepEqual(r, ['Mehr anzeigen', '12 Likes', '881 Tage', 'auf xHamster', 'Show more', 'Favorit']);
+  // xHamsters Sprach-Umschalter: „Deutsch“ wechselt nicht auf ge.<Seite>, sondern schaltet die deutsche Bedienung (bleibt Englisch)
+  await page.click('#deutsch');
+  await page.waitForTimeout(1500);
+  assert.equal(new URL(page.url()).hostname, 'xhamster.com', 'kein Wechsel auf ge.');
+  assert.equal(store.xh_de, true, 'deutsche Bedienung gemerkt');
   await ctx.close();
 });
