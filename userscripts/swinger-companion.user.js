@@ -30606,10 +30606,10 @@ const __scGM = (() => {
       return true;
     }
     const sameNick = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
-    const itemNick = (it) => { const a = it.querySelector('.info-line a[href*="/users/"], .info-line .retired'); return a ? a.textContent.trim() : ''; };
+    const itemNick = (it) => { const a = it.querySelector('.info-line a[href*="/users/"], .info-line .retired'); return a ? xhTx(a).trim() : ''; };
     // Bestätigungsdialog nach einem Klick (falls einer kommt)
     async function confirmDialog(name) {
-      const btn = await waitFor(() => [...document.querySelectorAll('button, a.xh-button, [role=button]')].find((b) => visible(b) && /^(yes|ok|delete|remove|unfriend|confirm|block|unblock|ja|löschen|entfernen)$/i.test(b.textContent.trim()) && b.closest('[role=dialog], .modal, .popup, .xh-popup, .dialog, [class*="modal"], [class*="popup"], [class*="dialog"]')), 2500);
+      const btn = await waitFor(() => [...document.querySelectorAll('button, a.xh-button, [role=button]')].find((b) => visible(b) && /^(yes|ok|delete|remove|unfriend|confirm|block|unblock|ja|löschen|entfernen)$/i.test(xhTx(b).trim()) && b.closest('[role=dialog], .modal, .popup, .xh-popup, .dialog, [class*="modal"], [class*="popup"], [class*="dialog"]')), 2500);
       if (btn) { recDom(name + ': Dialog', btn.closest('[role=dialog], .modal, .popup, .xh-popup, .dialog, [class*="modal"], [class*="popup"], [class*="dialog"]')); click(btn); return true; }
       return false;
     }
@@ -30653,7 +30653,7 @@ const __scGM = (() => {
         return abs(c.pageURL) === location.href ? 'here' : goOnce(st, s, abs(c.pageURL));
       }
       if (s === '@datingMore') {
-        const nx = [...document.querySelectorAll('a, button')].find((e) => visible(e) && /^(next|show more|load more|more|weiter|mehr)$/i.test(e.textContent.trim()));
+        const nx = [...document.querySelectorAll('a, button')].find((e) => visible(e) && /^(next|show more|load more|more|weiter|mehr)$/i.test(xhTx(e).trim()));
         if (nx) { recDom('Dating: weiter-Knopf', nx); click(nx); await sleep(5000); }
         return 'here';
       }
@@ -30890,7 +30890,7 @@ const __scGM = (() => {
           const box = document.querySelector('[data-role="message-input-component"]') || document.querySelector('[data-role="input-box"]');
           if (i === a.i) recDom('Chat: Eingabe nach Enter (nichts gesendet)', box);
           const btn = box && (box.querySelector('button[class*="sendButton-"]') || [...box.querySelectorAll('button, [role=button]')].find((b) => visible(b) && !/attach|emoji|image/i.test((b.getAttribute('data-tooltip') || '') + ' ' + (b.getAttribute('aria-label') || '')) &&
-            /^(send|senden)$/i.test(b.textContent.trim())));
+            /^(send|senden)$/i.test(xhTx(b).trim())));
           if (btn) {
             // der Knopf ist gesperrt, solange xHamster keinen Text erkannt hat
             if (btn.disabled) { ed.dispatchEvent(new Event('change', { bubbles: true })); ed.dispatchEvent(new KeyboardEvent('keyup', { key: 'a', bubbles: true })); await waitFor(() => !btn.disabled, 3000); }
@@ -30901,7 +30901,7 @@ const __scGM = (() => {
         const sent = actSave({}) || a;
         if (!el) {
           const fails = (a.fails || 0) + 1; a.fails = fails;
-          recEvent('Nachricht nicht erschienen', { info: `Variante ${i + 1}`, sent: text, editor: maskStr(String(ed.textContent || '').slice(0, 200)) });
+          recEvent('Nachricht nicht erschienen', { info: `Variante ${i + 1}`, sent: text, editor: maskStr(String(xhTx(ed) || '').slice(0, 200)) });
           recDom('Chat: nach dem Senden (nichts erschienen)', document.querySelector('.message-list') || document.body);
           try { document.execCommand('selectAll', false); document.execCommand('delete', false); } catch (e) { ed.textContent = ''; }
           if (fails >= 2) { recEvent('Senden klappt nicht – Nachrichtenteil übersprungen (Rekorder an HA senden, ich passe das Skript an)'); actSave({ i: i + 1 }); next((sent.sent || []).length ? 'del' : 'unfriend'); return; }
@@ -31306,8 +31306,8 @@ const __scGM = (() => {
         const un = it.matches('.conversation-list-item') ? it.querySelector('.username') : null;
         let p = null;
         if (a) p = People.byUrl.get(urlKey(a.href)) || null;
-        if (!p && r && !DELETED_RE.test(r.textContent || '') && (r.textContent || '').trim()) p = People.byNick.get(r.textContent.trim().toLowerCase()) || null;
-        if (!p && un) p = People.byNick.get(un.textContent.trim().toLowerCase()) || null;
+        if (!p && r && !DELETED_RE.test(xhTx(r) || '') && (xhTx(r) || '').trim()) p = People.byNick.get(xhTx(r).trim().toLowerCase()) || null;
+        if (!p && un) p = People.byNick.get(xhTx(un).trim().toLowerCase()) || null;
         if (!p) continue;
         // nur die kleinste passende Karte schmücken
         if (!it.matches('.xhsc-noti') && [...it.querySelectorAll('.item.friend, [class*="card"], [class*="Card"], li')].some((c) => c.querySelector('a[href*="/users/"]'))) continue;
@@ -31327,7 +31327,7 @@ const __scGM = (() => {
           const farb = c.visual && c.stage ? SC.Karte.farben(c.stage, { weiss: !!c.white, rot: !!c.ignore }) : null;
           // 0.17 (Grundsatz 12.12.): Aufbau über den Kern
           // 0.17 (Nutzer 12.12.): Alterspille in der Infozeile, wo xHamster dort ein Alter zeigt (statt der bloßen Zahl)
-          const ageEl = p.age ? [...it.querySelectorAll('span, div')].find((e) => !e.children.length && !e.closest('.sc-stapel') && e.textContent.trim() === String(p.age)) : null;
+          const ageEl = p.age ? [...it.querySelectorAll('span, div')].find((e) => !e.children.length && !e.closest('.sc-stapel') && xhTx(e).trim() === String(p.age)) : null;
           const titel = c.white ? c.white : c.label || '';
           SC.Karte.aufbau({ sig: it, farb, w, rahmen: { host: inner, radius: '8px' },
             alterEl: ageEl ? { el: ageEl, titel } : null,
@@ -31409,7 +31409,7 @@ const __scGM = (() => {
       const out = [];
       for (const a of root.querySelectorAll('.notifications-row a.event-user[href*="/users/"], .xhsc-noti div[class*="title-"] a[href*="/users/"], div[class*="title-"] a[href*="/users/"]')) {
         const m = /\/users\/(?:profiles\/)?([^/?#]+)/.exec(a.getAttribute('href') || '');
-        const n = m ? decodeURIComponent(m[1]) : a.textContent.trim();
+        const n = m ? decodeURIComponent(m[1]) : xhTx(a).trim();
         if (n && !out.some((x) => norm(x) === norm(n))) out.push(n);
       }
       return out;
@@ -31441,7 +31441,7 @@ const __scGM = (() => {
       const info = {};
       for (const r of doc.querySelectorAll('.info-row')) {
         const l = r.querySelector('.label'), v = r.querySelector('.value');
-        if (l && v) info[l.textContent.replace(/:\s*$/, '').trim()] = v.textContent.replace(/\s+/g, ' ').trim();
+        if (l && v) info[xhTx(l).replace(/:\s*$/, '').trim()] = xhTx(v).replace(/\s+/g, ' ').trim();
       }
       const iam = info['I am'] || '';
       const age = (/(\d{1,3}) years old/.exec(iam) || [])[1];
@@ -31456,7 +31456,7 @@ const __scGM = (() => {
       const mine = /blocked by you/i.test(why) || p.relation === 'blocked';
       const blocksMe = !!why && !mine && /\bblock/i.test(why);
       const ok = v === true ? true : why ? false : null;
-      const friendsOnly = [...document.querySelectorAll('.userpage-status .status-text')].some((x) => /visible to friends only/i.test(x.textContent || ''));
+      const friendsOnly = [...document.querySelectorAll('.userpage-status .status-text')].some((x) => /visible to friends only/i.test(xhTx(x) || ''));
       const m = gm('xh_msgok', {}) || {};
       if (ok !== null) { m[p.id] = { ok, why: why.slice(0, 200), at: now() }; gs('xh_msgok', m); }
       const b = gm('xh_blocks_me', {}) || {};
@@ -31680,7 +31680,7 @@ const __scGM = (() => {
     }, 20000);
     function archData(p, ini = initials() || {}, doc = document) {
       const dm = ini.displayUserModel || {};
-      const details = [...doc.querySelectorAll('.user-details .details-row')].map((r) => r.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean);
+      const details = [...doc.querySelectorAll('.user-details .details-row')].map((r) => xhTx(r).replace(/\s+/g, ' ').trim()).filter(Boolean);
       const about = ((ini.profileEditableAboutMe || {}).about) || ((doc.querySelector('.about-me-block-container') || {}).textContent || '').replace(/\s+/g, ' ').trim();
       const interests = (((ini.interests || {}).interestsList) || []).map((x) => (x && (x.name || x.title || x.label)) || x).filter((x) => typeof x === 'string');
       const zahlen = Object.fromEntries(Object.entries(ini.counters || {}).filter(([k]) => /galler|video|short|photo|friend/i.test(k)));
@@ -31778,7 +31778,7 @@ const __scGM = (() => {
         wrap = document.createElement('div');
         wrap.className = 'xhsc-fl-btn';
         // 0.15: wie die Symbol-Knöpfe daneben (Häkchen, Brief): deren Klasse, Größe und Abstand; nicht schrumpfen
-        const ikon = [...ctr.querySelectorAll('button, a')].find((b) => b !== grow && !b.closest('.xhsc-fl-btn') && b.querySelector('svg') && !(b.textContent || '').trim());
+        const ikon = [...ctr.querySelectorAll('button, a')].find((b) => b !== grow && !b.closest('.xhsc-fl-btn') && b.querySelector('svg') && !(xhTx(b) || '').trim());
         const vorbild = ikon || proto;
         wrap.style.cssText = 'display:inline-flex;flex:none;align-items:stretch';
         const cls = ikon ? String(ikon.className).replace(/\S*(disabled|active)\S*/g, '')
@@ -32213,7 +32213,7 @@ const __scGM = (() => {
       const ul = document.querySelector('[data-role="edit-menu"] ul');
       if (!ul || ul.querySelector('.xhsc-set-li')) return;
       const lis = [...ul.children];
-      const priv = lis.find((li) => /^\s*privacy\s*$/i.test(li.textContent)) || lis[lis.length - 1];
+      const priv = lis.find((li) => /^\s*privacy\s*$/i.test(xhTx(li))) || lis[lis.length - 1];
       const proto = lis.find((li) => li.getAttribute('aria-current') !== 'page') || lis[0];
       if (!priv || !proto) return;
       const li = proto.cloneNode(true);
@@ -32321,7 +32321,7 @@ const __scGM = (() => {
       try { dt = new DataTransfer(); dt.setData('text/plain', t); } catch (e) { dt = null; }
       const handled = dt ? !ed.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })) : false;
       if (!handled) { try { document.execCommand('insertText', false, t); } catch (e) { ed.append(t); } }
-      const full = (ed.innerText || ed.textContent || '');
+      const full = (ed.innerText || xhTx(ed) || '');
       if (needStars(full)) {
         try {
           const r = document.createRange(); r.setStart(ed, 0); r.collapse(true);
@@ -33736,7 +33736,7 @@ const __scGM = (() => {
     // Creator-Einträge (PC: li im Aufklappmenü) in einen eigenen Abschnitt vor die Trennlinie über „Edit profile“
     function xhCreatorAbschnitt(ul, edit) {
       if (!edit || ul.querySelector('.xhsc-creator')) return;
-      const lis = [...ul.children].filter((li) => !li.classList.contains('xhsc-dd') && XH_CREATOR.test((li.textContent || '').replace(/\s+/g, ' ').trim()));
+      const lis = [...ul.children].filter((li) => !li.classList.contains('xhsc-dd') && XH_CREATOR.test((xhTx(li) || '').replace(/\s+/g, ' ').trim()));
       if (!lis.length) return;
       const vor = edit.previousElementSibling && edit.previousElementSibling.matches('li.separator') ? edit.previousElementSibling : edit;
       const trenn = document.createElement('li'); trenn.className = 'user-dropdown-item separator xhsc-creator';
@@ -33758,12 +33758,12 @@ const __scGM = (() => {
     //  Creator-Einträge in einen eigenen Kasten vor dem mit „Edit profile“. Aufbau nach dem Bild des Seitenmenüs; die Zeilen
     //  und Kästen werden aus vorhandenen geklont, damit sie wie xHamsters eigene aussehen.
     function xhMobilMenue() {
-      const nav = [...document.querySelectorAll('nav')].find((n) => !n.closest('.user-dropdown') && /Creator Dashboard|Watch History/i.test(n.textContent || '') && n.querySelector('a[href*="/my/edit/profile"]'));
+      const nav = [...document.querySelectorAll('nav')].find((n) => !n.closest('.user-dropdown') && /Creator Dashboard|Watch History/i.test(xhTx(n) || '') && n.querySelector('a[href*="/my/edit/profile"]'));
       if (!nav || nav.querySelector('.xhsc-mm')) return;
-      const anker = (re) => [...nav.querySelectorAll('a')].find((a) => re.test((a.textContent || '').replace(/\s+/g, ' ').trim()));
+      const anker = (re) => [...nav.querySelectorAll('a')].find((a) => re.test((xhTx(a) || '').replace(/\s+/g, ' ').trim()));
       const zeile = (a) => { let r = a; while (r.parentElement && r.parentElement !== nav && r.parentElement.querySelectorAll('a').length === 1) r = r.parentElement; return r; };
       // 0.17: nur „Videos“/„Galleries“ des eigenen Profils als Vorlage – nicht die Kategorien der Kopfzeile (Desktop: liegen im selben nav)
-      const kandidaten = (re) => [...nav.querySelectorAll('a')].filter((a) => re.test((a.textContent || '').replace(/\s+/g, ' ').trim()) && !a.closest('[data-role="header-top-menu"], .top-menu-container'));
+      const kandidaten = (re) => [...nav.querySelectorAll('a')].filter((a) => re.test((xhTx(a) || '').replace(/\s+/g, ' ').trim()) && !a.closest('[data-role="header-top-menu"], .top-menu-container'));
       const eigen = (re) => { const l = kandidaten(re); return l.find((a) => /\/(my|users)\//.test(a.getAttribute('href') || '')) || l[0]; };
       const vorlage = eigen(/^Videos$/i) || eigen(/^Galleries$/i);
       if (!vorlage) return;
@@ -33783,7 +33783,7 @@ const __scGM = (() => {
         const a = z.matches('a') ? z : z.querySelector('a');
         a.setAttribute('href', '#');
         // Beschriftung: das Blatt-Element mit dem Text der Vorlage
-        const blatt = [...z.querySelectorAll('*')].filter((e) => !e.children.length && (e.textContent || '').trim() === vorlage.textContent.trim())[0];
+        const blatt = [...z.querySelectorAll('*')].filter((e) => !e.children.length && (xhTx(e) || '').trim() === xhTx(vorlage).trim())[0];
         const text = x.ddLabel ? x.ddLabel() : x.label();
         if (blatt) blatt.textContent = text; else a.append(text);
         const svg = z.querySelector('svg');
@@ -33825,7 +33825,7 @@ const __scGM = (() => {
         if (eKasten) eKasten.before(ck); else ebene.appendChild(ck);
       }
       // leer gewordene Kästen ausblenden
-      for (const k of [...ebene.children]) if (k !== kasten && !k.querySelector('a') && !(k.textContent || '').trim()) k.style.display = 'none';
+      for (const k of [...ebene.children]) if (k !== kasten && !k.querySelector('a') && !(xhTx(k) || '').trim()) k.style.display = 'none';
     }
 
     // Fehler 503 (Server überlastet): mit steigendem Abstand neu laden, das fängt sich von selbst
@@ -33925,7 +33925,7 @@ const __scGM = (() => {
       if (fig && fig.dataset.f !== figNeu.length + OW()) { fig.innerHTML = figNeu; fig.dataset.f = figNeu.length + OW(); }
       const n = a.querySelector('.xhsc-head-n');
       const t = '';   // 0.14.2: ohne Zahl der Blockierten (der Platz reicht nicht); die Zahl steht im Tooltip
-      if (n.textContent !== t) n.textContent = t;
+      if (xhTx(n) !== t) n.textContent = t;
       n.style.display = t ? '' : 'none';
     }
     // Freundschaft: Zeitpunkt der Annahme (eigene Annahme auf /my/friend-requests); Altbestand = erster Blick in die Freundesliste
@@ -33957,8 +33957,8 @@ const __scGM = (() => {
         const row = el.closest('.notifications-row, .item.friend, .conversation-list-item, li') || el.parentElement;
         if (!row || row.__xhRet) continue;
         const nameEl = row.querySelector('.event-user, .username, .info-line .retired, span.retired:not(.xh-avatar)') ||
-          [...row.querySelectorAll('[data-tooltip="User is retired"]')].find((x) => !x.classList.contains('xh-avatar') && (x.textContent || '').trim());
-        const nick = ((nameEl && nameEl.textContent) || '').trim();
+          [...row.querySelectorAll('[data-tooltip="User is retired"]')].find((x) => !x.classList.contains('xh-avatar') && (xhTx(x) || '').trim());
+        const nick = ((nameEl && xhTx(nameEl)) || '').trim();
         if (!nick) continue;
         row.__xhRet = true;
         if (DELETED_RE.test(nick)) continue;   // ohne Namen: xhDeletedUi ordnet über die Seitendaten zu
@@ -34020,8 +34020,8 @@ const __scGM = (() => {
         const el = box.closest('.entity-author-container__name') || box.querySelector('.entity-author-container__name') || box;
         if (seen.has(el)) continue;
         seen.add(el);
-        const nameEl = [...el.querySelectorAll('span, a')].find((x) => !x.children.length && (x.textContent || '').trim()) || el;
-        const raw = (nameEl.textContent || '').trim();
+        const nameEl = [...el.querySelectorAll('span, a')].find((x) => !x.children.length && (xhTx(x) || '').trim()) || el;
+        const raw = (xhTx(nameEl) || '').trim();
         if (!raw || el.__xhAut === raw) continue;
         el.__xhAut = raw;
         el.parentNode.querySelectorAll(':scope > .xhsc-aut').forEach((x) => x.remove());
@@ -34081,13 +34081,13 @@ const __scGM = (() => {
     function xhLoeschDialog(dlg) {
       if (dlg.__xhscLoesch) return;
       const h = dlg.querySelector('h3, h2, [class*="title-"]');
-      const titel = ((h && h.textContent) || '').replace(/\s+/g, ' ').trim();
+      const titel = ((h && xhTx(h)) || '').replace(/\s+/g, ' ').trim();
       const art = Object.values(XH_LOESCH).find((x) => x.dialog.test(titel));
       if (!art || !dlg.querySelector('input[name="delete-scope"]')) return;
       dlg.__xhscLoesch = true;
       const huelle = dlg;
       huelle.style.opacity = '0';
-      const knopf = (re) => [...dlg.querySelectorAll('button')].find((b) => re.test((b.textContent || '').trim()));
+      const knopf = (re) => [...dlg.querySelectorAll('button')].find((b) => re.test((xhTx(b) || '').trim()));
       xhLoeschFrage(art).then((ja) => {
         if (!dlg.isConnected) return;
         if (!ja) { const c = knopf(/^cancel$/i); if (c) c.click(); huelle.style.opacity = ''; return; }
@@ -34104,11 +34104,139 @@ const __scGM = (() => {
       new MutationObserver(pruefen).observe(document.documentElement, { childList: true, subtree: true });
       pruefen();
     }
+    // =====================================================================
+    // 0.18 (Nutzer 13.12.): xHamster bleibt intern Englisch (Videotitel und Kategorien im Original, die Erkennungen des
+    //  Skripts lesen Englisch), die Bedienung erscheint auf Deutsch. Grundlage sind xHamsters eigene Sprachdateien
+    //  (static-ah.xhcdn.com/…/locales/v<hash>.en[-teil].js und .de[-teil].js, gleiche Schlüssel); die deutschen Dateinamen
+    //  liefert die Länderseite ge.<host> ohne Anmeldung. Ersetzt werden nur ganze Texte, die genau einem Bedienungstext
+    //  entsprechen – nie in Videotiteln, Postings, Nachrichten oder Profiltexten. Das Original bleibt gemerkt (xhTx).
+    // =====================================================================
+    var XH_ORIG = new WeakMap();   // Textknoten → englischer Originaltext (var: xhTx kann vor dieser Zeile laufen)
+    // Originaltext eines Elements (übersetzte Textknoten zählen mit ihrem englischen Text) – alle Erkennungen lesen hierüber
+    function xhTx(n) {
+      if (!n) return '';
+      if (!XH_ORIG) return n.textContent || '';
+      if (n.nodeType === 3) return XH_ORIG.has(n) ? XH_ORIG.get(n) : n.data;
+      if (n.nodeType !== 1 && n.nodeType !== 9 && n.nodeType !== 11) return n.textContent || '';
+      let s = '';
+      const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
+      for (let t = w.nextNode(); t; t = w.nextNode()) s += XH_ORIG.has(t) ? XH_ORIG.get(t) : t.data;
+      return s;
+    }
+    const K_XH_DE = 'xh_de_lex';      // { sig, at, ex: [[en, de]…], tp: [[muster, de]…] }
+    const xhDeAn = () => gm('xh_de', true) !== false;
+    // eigene Ergänzungen: Texte, die xHamster vom Server schickt (nicht in den Sprachdateien), und bessere Übersetzungen
+    // (Nutzer: „881 Tage auf xHamster“, nicht „881 Tagen“; „Kommentare übrig“ ist falsch übersetzt)
+    const XH_DE_EIGEN = [
+      [/^(\d[\d.,]*) days?$/, (m) => `${m[1]} ${m[1] === '1' ? 'Tag' : 'Tage'}`],
+      [/^on xHamster$/, () => 'auf xHamster'],
+      [/^([\d.,]+[KM]?) profile views?$/, (m) => `${m[1].replace('.', ',')} Profilaufrufe`],
+      [/^([\d.,]+[KM]?) subscribers?$/, (m) => `${m[1].replace('.', ',')} Abonnenten`],
+      [/^([\d.,]+[KM]?) comments? left$/, (m) => `${m[1].replace('.', ',')} Kommentare geschrieben`],
+      [/^(\d+) (second|minute|hour|day|week|month|year)s? ago$/, (m) => { const e = { second: ['Sekunde', 'Sekunden'], minute: ['Minute', 'Minuten'], hour: ['Stunde', 'Stunden'], day: ['Tag', 'Tagen'], week: ['Woche', 'Wochen'], month: ['Monat', 'Monaten'], year: ['Jahr', 'Jahren'] }[m[2]]; return `vor ${m[1]} ${m[1] === '1' ? e[0] : e[1]}`; }],
+      [/^(a|an) (second|minute|hour|day|week|month|year) ago$/, (m) => ({ second: 'vor einer Sekunde', minute: 'vor einer Minute', hour: 'vor einer Stunde', day: 'vor einem Tag', week: 'vor einer Woche', month: 'vor einem Monat', year: 'vor einem Jahr' })[m[2]]],
+      [/^([\d.,]+[KM]?) views?$/, (m) => `${m[1].replace('.', ',')} Aufrufe`],
+    ];
+    const XH_DE_BESSER = [[/(\d) Tagen auf xHamster/g, '$1 Tage auf xHamster'], [/Kommentare übrig/g, 'Kommentare geschrieben']];
+    const xhUnEsc = (v) => v.replace(/\\x([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\u([0-9a-f]{4})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\(["\\/'])/g, '$1').replace(/\\n/g, ' ');
+    function xhLexParse(t) { const m = new Map(); for (const x of t.matchAll(/([A-Za-z_$][\w$]*):"((?:[^"\\]|\\.)*)"/g)) if (!m.has(x[1])) m.set(x[1], xhUnEsc(x[2])); return m; }
+    const xhGet = (url, anonym) => new Promise((res, rej) => {
+      try { GM_xmlhttpRequest({ method: 'GET', url, anonymous: !!anonym, timeout: 20000, onload: (r) => (r.status >= 200 && r.status < 300 ? res(r.responseText) : rej(new Error('HTTP ' + r.status))), onerror: () => rej(new Error('Netz')), ontimeout: () => rej(new Error('Zeit')) }); }
+      catch (e) { fetch(url, { credentials: anonym ? 'omit' : 'include' }).then((r) => (r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status)))).then(res, rej); }
+    });
+    // Lexikon: EN-Text → DE-Text (ganze Texte) und Muster mit Platzhaltern (%s, %{name})
+    let xhLex = null;
+    async function xhLexLaden() {
+      const en = [...new Set([...document.scripts].map((x) => x.src).filter((u) => /\/locales\/v[0-9a-f]+\.en(-[\w-]+)?\.js$/.test(u)))];
+      if (!en.length) return null;
+      const sig = en.map((u) => u.split('/').pop()).sort().join(',');
+      const c = gm(K_XH_DE, null);
+      if (c && c.sig === sig && Date.now() - (c.at || 0) < 7 * 86400000 && Array.isArray(c.ex)) return c;
+      const html = await xhGet(`https://ge.${location.hostname.replace(/^(www|[a-z]{2})\./, '')}${location.pathname}`, true);
+      const deNamen = [...new Set([...html.matchAll(/\/locales\/(v[0-9a-f]+\.de(-[\w-]+)?\.js)/g)].map((x) => x[1]))];
+      const teil = (u) => ((u.match(/\.(?:en|de)(-[\w-]+)?\.js$/) || [])[1] || '');
+      const basis = en[0].replace(/[^/]+$/, '');
+      const E = new Map(), D = new Map();
+      for (const u of en) for (const [k, v] of xhLexParse(await xhGet(u))) if (!E.has(k)) E.set(k, v);
+      for (const d of deNamen.filter((d) => en.some((u) => teil(u) === teil(d)))) for (const [k, v] of xhLexParse(await xhGet(basis + d))) if (!D.has(k)) D.set(k, v);
+      const ex = new Map(), tp = [];
+      for (const [k, v] of E) {
+        const d = D.get(k);
+        if (!d || d === v || /<[a-z/]/i.test(v) || v.length > 120) continue;
+        if (/%s|%\{\w+\}|%d/.test(v)) { if (tp.length < 600) tp.push([v, d]); continue; }
+        const key = v.replace(/\s+/g, ' ').trim();
+        if (key && !ex.has(key)) ex.set(key, d.replace(/\s+/g, ' ').trim());
+      }
+      const neu = { sig, at: Date.now(), ex: [...ex], tp };
+      gs(K_XH_DE, neu);
+      return neu;
+    }
+    function xhLexBauen(c) {
+      const ex = new Map(c.ex);
+      const tp = (c.tp || []).map(([v, d]) => {
+        const namen = [];
+        const re = new RegExp('^' + v.replace(/[.*+?^${}()|[\]\\]/g, (z) => '\\' + z).replace(/%\\\{(\w+)\\\}|%s|%d/g, (z, n) => { namen.push(n || '#' + namen.length); return '(.+?)'; }) + '$');
+        return { re, d, namen };
+      });
+      return { ex, tp };
+    }
+    function xhDeText(t) {
+      const roh = t.replace(/\s+/g, ' ').trim();
+      if (!roh || roh.length > 120 || !/[A-Za-z]/.test(roh)) return null;
+      let d = xhLex.ex.get(roh);
+      if (d == null) for (const [re, f] of XH_DE_EIGEN) { const m = roh.match(re); if (m) { d = f(m); break; } }
+      if (d == null) for (const x of xhLex.tp) { const m = roh.match(x.re); if (!m) continue; let i = 0; d = x.d.replace(/%\{(\w+)\}|%s|%d/g, (z, n) => { const j = n ? x.namen.indexOf(n) : i++; return m[(j < 0 ? i : j) + 1] || ''; }); break; }
+      if (d == null) return null;
+      for (const [re, z] of XH_DE_BESSER) d = d.replace(re, z);
+      // führende und folgende Leerzeichen wie im Original
+      return t.replace(roh, d) === t ? null : (t.match(/^\s*/)[0] + d + t.match(/\s*$/)[0]);
+    }
+    // Bereiche mit Inhalten von Mitgliedern (nie übersetzen) und eigene Elemente des Skripts
+    const XH_DE_NIE = 'script,style,textarea,input,select,code,pre,[contenteditable],' +
+      '.thumb-list__item [class*="title"],.thumb-list__item a[href*="/videos/"],.video-thumb-info__name,[class*="videoTitle"],[class*="video-title"],.with-player-container h1,' +
+      '.message,.messages-list,[class*="message-text"],.post-content,[class*="postText"],[class*="commentText"],.comment-text,[class*="about"],.userpage-about,' +
+      '.username,[class*="username"],.user-name,[class*="userName"],[class*="nickname"],[id^="xhsc"],[class*="xhsc"],[class*="sc-"],.sc-stapel,#sc-fl-liste';
+    const XH_DE_ATTR = ['placeholder', 'title', 'aria-label', 'data-tooltip'];
+    function xhDeUebersetzen(wurzel) {
+      if (!xhLex) return;
+      const w = document.createTreeWalker(wurzel, NodeFilter.SHOW_TEXT);
+      const los = [];
+      for (let t = w.nextNode(); t; t = w.nextNode()) {
+        if (XH_ORIG.has(t) && t.data === t.__xhDe) continue;
+        const p = t.parentElement;
+        if (!p || p.closest(XH_DE_NIE)) continue;
+        const en = XH_ORIG.has(t) ? (t.data === t.__xhDe ? XH_ORIG.get(t) : t.data) : t.data;
+        const d = xhDeText(en);
+        if (d != null) los.push([t, en, d]); else if (XH_ORIG.has(t)) XH_ORIG.delete(t);
+      }
+      for (const [t, en, d] of los) { XH_ORIG.set(t, en); t.__xhDe = d; t.data = d; }
+      for (const el of (wurzel.querySelectorAll ? wurzel.querySelectorAll(XH_DE_ATTR.map((a) => `[${a}]`).join(',')) : [])) {
+        if (el.closest(XH_DE_NIE)) continue;
+        for (const a of XH_DE_ATTR) {
+          const v = el.getAttribute(a);
+          if (!v || el.dataset['xhscDe' + a.replace(/-./g, (z) => z[1].toUpperCase())] === v) continue;
+          const d = xhDeText(v);
+          if (d != null) { el.setAttribute('data-xhsc-en-' + a, v); el.setAttribute(a, d); el.dataset['xhscDe' + a.replace(/-./g, (z) => z[1].toUpperCase())] = d; }
+        }
+      }
+    }
+    async function xhDeInstall() {
+      if (xhDeInstall.da || !xhDeAn() || window.top !== window) return; xhDeInstall.da = true;
+      let c;
+      try { c = await xhLexLaden(); } catch (e) { console.warn('[Swinger Companion] xHamster deutsch:', e); return; }
+      if (!c) return;
+      xhLex = xhLexBauen(c);
+      document.documentElement.lang = 'de';
+      let t = 0;
+      const lauf = () => { t = 0; try { xhDeUebersetzen(document.body); } catch (e) { /* egal */ } };
+      new MutationObserver(() => { if (!t) t = setTimeout(lauf, 120); }).observe(document.body, { childList: true, subtree: true, characterData: true });
+      lauf();
+    }
     // 0.18 (Nutzer 13.12.): „Favorite“ auf der Videoseite legt ein neues Video ungefragt in die zuletzt benutzte Playlist;
     //  erst der zweite Klick öffnet „Choose playlist“. Darum: nach dem Hinzufügen öffnet das Skript die Auswahl sofort selbst
     //  (der Knopf zeigt den Zustand am Herz: Klasse „primary-…“ = nicht in den Favoriten, „brand-…“ = drin).
     const xhFavDrin = (b) => { const ic = b && b.querySelector('span[class*="icon-"]'); return !!(ic && /(^|\s)brand-/.test(ic.className)); };
-    const xhFavKnopf = (el) => { const b = el && el.closest && el.closest('button'); return b && /^favorite\b/i.test((b.textContent || '').trim()) && b.querySelector('use[href$="#heart"], use[*|href$="#heart"]') ? b : null; };
+    const xhFavKnopf = (el) => { const b = el && el.closest && el.closest('button'); return b && /^favorite\b/i.test((xhTx(b) || '').trim()) && b.querySelector('use[href$="#heart"], use[*|href$="#heart"]') ? b : null; };
     function xhFavInstall() {
       if (xhFavInstall.da) return; xhFavInstall.da = true;
       document.addEventListener('click', (e) => {
@@ -34128,7 +34256,7 @@ const __scGM = (() => {
     function xhPaidWeg() {
       if (!document.getElementById('xhsc-paid-stil')) { const st = document.createElement('style'); st.id = 'xhsc-paid-stil'; st.textContent = '.thumb-list__item[data-xhsc-paid="1"]{display:none!important}'; (document.head || document.documentElement).append(st); }
       for (const t of document.querySelectorAll('.thumb-list__item:not([data-xhsc-paid="1"])')) {   // auch spät nachgereichte Abzeichen
-        const paid = [...t.querySelectorAll('[class*="badgeText-"], [class*="badge-"]')].some((e) => !e.children.length && /^paid$/i.test((e.textContent || '').trim()));
+        const paid = [...t.querySelectorAll('[class*="badgeText-"], [class*="badge-"]')].some((e) => !e.children.length && /^paid$/i.test((xhTx(e) || '').trim()));
         if (t.dataset.xhscPaid !== (paid ? '1' : '0')) t.dataset.xhscPaid = paid ? '1' : '0';
       }
     }
@@ -34152,7 +34280,7 @@ const __scGM = (() => {
       for (const it of document.querySelectorAll('.conversation-list-item')) {
         if (it.querySelector('.xhsc-fh')) continue;
         const un = it.querySelector('.username');
-        const c = un && by.get(un.textContent.trim().toLowerCase());
+        const c = un && by.get(xhTx(un).trim().toLowerCase());
         if (c && c.partner.retired && !it.querySelector('.xhsc-ret')) {
           const r = document.createElement('span'); r.className = 'xhsc-ret'; r.textContent = 'entfernt';
           r.title = 'Von xHamster entfernt oder gelöscht – Profil lässt sich nicht mehr aufrufen';
@@ -34199,8 +34327,8 @@ const __scGM = (() => {
       const old = document.getElementById('xhsc-chat-since');
       const t = m ? friendText(m[1]) : '';
       if (!t) { if (old) old.remove(); return; }
-      if (old && old.dataset.nick === m[1] && old.textContent === t) return;
-      const a = [...document.querySelectorAll('a[href*="/users/"]')].find((x) => !x.closest('.conversation-list-item, header, #xhsc-box') && sameNick((x.textContent || '').trim(), m[1]));
+      if (old && old.dataset.nick === m[1] && xhTx(old) === t) return;
+      const a = [...document.querySelectorAll('a[href*="/users/"]')].find((x) => !x.closest('.conversation-list-item, header, #xhsc-box') && sameNick((xhTx(x) || '').trim(), m[1]));
       if (!a) return;
       const d = old || document.createElement('div');
       d.id = 'xhsc-chat-since'; d.dataset.nick = m[1];
@@ -34228,6 +34356,7 @@ const __scGM = (() => {
       try { xhLoeschInstall(); } catch (e) { /* egal */ }
       try { xhFavInstall(); } catch (e) { /* egal */ }
       try { xhPaidInstall(); } catch (e) { /* egal */ }
+      try { xhDeInstall(); } catch (e) { /* egal */ }
       setInterval(() => { try { xhHeadIcon(); xhFriendsUi(); xhRetiredUi(); xhDeletedUi(); xhVideoAuthorUi(); xhChatFlags(); } catch (e) { /* nächstes Mal */ } }, 2000); setTimeout(() => { try { xhHeadIcon(); } catch (e) { /* egal */ } }, 500);
       recPage();
       collect();
