@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test44
+// @version      0.18.0-test45
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -375,7 +375,9 @@ const __scGM = (() => {
         if (!e || typeof e !== 'object' || !('v' in e)) continue;
         const d = p in flatDef ? flatDef[p] : getPath(def, p);
         // eigene Whitelist-Namen und -Gruppen gelten immer (kein Werkswert im Quelltext, gespeichert teils ohne src)
-        if (d !== undefined && !same(d, e.src) && p !== 'whitelist.names' && p !== 'whitelist.groups') continue;
+        // 0.18 (test44): der Testlauf gilt immer, wenn er gespeichert ist – er schützt; vorher sah Poppen einen Eintrag ohne
+        //  passenden Werkswert nicht, JOYclub schon (Poppen scannte echt, während JOYclub „Testmodus“ anzeigte)
+        if (d !== undefined && !same(d, e.src) && p !== 'whitelist.names' && p !== 'whitelist.groups' && p !== 'expert.dryRun') continue;
         setPath(s, p, clone(e.v));
       }
       s.on = lokalAn(s.on !== false);
@@ -5451,7 +5453,8 @@ const __scGM = (() => {
         <section>${o.stand ? `<p class="sc-sd-stand">${o.stand}</p>` : ''}
           <div class="sc-sd-zeilen">${(o.zeilen || []).map((z) => zeile(z, 'checkbox')).join('')}</div>
           ${o.modus && o.modus.length ? `<div class="sc-sd-modus">${o.modus.map((z) => zeile(z, 'radio', n)).join('')}</div>` : ''}
-          ${o.hinweis ? `<p class="sc-sd-hinweis">${esc(o.hinweis)}</p>` : ''}</section>
+          ${o.hinweis ? `<p class="sc-sd-hinweis">${esc(o.hinweis)}</p>` : ''}
+          ${(() => { try { return SC.Regeln.load().expert.dryRun; } catch (e) { return false; } })() ? '<p class="sc-sd-hinweis sc-sd-test" style="color:#ffb300;font-weight:bold">Testlauf: Es wird nichts blockiert oder entsperrt, nur gezählt.</p>' : ''}</section>
         <footer><button type="button" class="sc-sd-knopf sc-sd-start">${esc(o.start || 'Scan starten')}</button>${(o.knoepfe || []).map((k, i) => `<button type="button" class="sc-sd-knopf sc-sd-ab" data-i="${i}">${esc(k.text)}</button>`).join('')}<button type="button" class="sc-sd-knopf sc-sd-ab" data-ab="1">Abbrechen</button></footer></div>`;
       const box = hg.querySelector('.sc-sd');
       const zu = () => { hg.remove(); document.removeEventListener('keydown', taste, true); };

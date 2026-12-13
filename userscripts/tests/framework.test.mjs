@@ -791,3 +791,17 @@ test('Framework 34: SC.Gruppen.lauf – Reihenfolge, nur vollständige als erled
   assert.equal(r.st2.abgebrochen, true);
   assert.equal(r.fatal, 'Sperre', 'schwere Fehler brechen ab');
 });
+
+// 0.18 (test44): Testlauf aus dem Speicher gilt immer (auch ohne passenden Werkswert) – Poppen und JOYclub sehen dasselbe
+test('Regeln: gespeicherter Testlauf gilt auch ohne src', async () => {
+  const r = await page.evaluate(() => {
+    const SC = window.__SC; const K = SC.Regeln.K; const alt = SC.gm(K, {});
+    SC.gs(K, Object.assign({}, alt, { 'expert.dryRun': { v: true } }));
+    const an = SC.Regeln.load().expert.dryRun;
+    SC.gs(K, Object.assign({}, alt, { 'expert.dryRun': { v: false } }));
+    const aus = SC.Regeln.load().expert.dryRun;
+    SC.gs(K, alt);
+    return { an, aus };
+  });
+  assert.deepEqual(r, { an: true, aus: false });
+});
