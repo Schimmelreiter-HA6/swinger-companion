@@ -202,6 +202,7 @@ test('0.18: Quallen-Seite auf Basis der Mitgliedersuche – Figur fest „eher e
   assert.match(kopf.h1, /-Liste$/, 'Überschrift ersetzt: ' + kopf.h1);
   assert.equal(kopf.scan, false, 'kein Scan-Knopf auf der Quallen-Seite');
   assert.equal(kopf.text, 'SucheBMIA–Z', 'nur Sortierpillen, kein Erklärtext');
+  assert.ok(await waitFor(page, () => getComputedStyle(document.querySelector('.member_search_header > .page_header_info')).display === 'none'), 'Abnahme Runde 2 A5: keine Kopf-Angaben (blockierte Omas) neben der Überschrift');
   // normale Suche: frisch geladene Mitgliedersuche ohne Hash (JOYclubs Menü „Mitglieder“) → unberührt
   await page.goto('https://www.joyclub.de/member/');
   assert.ok(await waitFor(page, () => !!window.__joy), 'neu geladen');

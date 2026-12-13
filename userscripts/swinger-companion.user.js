@@ -7660,6 +7660,15 @@ const __scGM = (() => {
         }
       }
       function updateOpaBadge() {
+        // 0.18 (Abnahme Runde 2, A5): auf der Quallen-Seite neben „Quallen-Liste“ nur Filter und Suche – kein Zähler
+        //  „blockierte Omas“ und keine übrigen Kopf-Angaben
+        if (isMemberSearchPage() && quSeite()) {
+          document.querySelector('.page-header-info-element.jaf_blocked_num_info')?.remove();
+          const info = document.querySelector('.member_search_header > .page_header_info');
+          if (info && info.style.display !== 'none') { info.dataset.scQuWeg = '1'; info.style.display = 'none'; }
+          return;
+        }
+        { const info = document.querySelector('.member_search_header > .page_header_info[data-sc-qu-weg]'); if (info) { delete info.dataset.scQuWeg; info.style.display = ''; } }
         const happy = document.querySelector('.page-header-info-element.happy_member_num_info');
         if (!happy) return;
         let b = document.querySelector('.page-header-info-element.jaf_blocked_num_info');
