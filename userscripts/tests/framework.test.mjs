@@ -459,3 +459,51 @@ test('Framework 24: SC.Ich – eintragen und lesen, ohne Ablage die Ersatzliste'
   assert.deepEqual(r.l, [{ id: 'poppen:5' }]);
   assert.deepEqual(r.ersatz, [{ id: 'x' }]);
 });
+
+// 0.18 (Framework 25): Kontobindung im Kern (SC.Kontobindung) – gleicher Ablauf für JOYclub und Poppen
+test('Framework 25: SC.Kontobindung – binden, fremdes Konto, Übergabe, Zuordnen, App, Schnellweg', async () => {
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC;
+    const mk = (o) => {
+      const st = { owner: o.owner || null, fragen: [], abgelehnt: [] };
+      const kb = SC.Kontobindung(Object.assign({
+        lesen: () => st.owner, schreiben: (x) => { st.owner = x; },
+        ich: async () => o.me, erlaubt: () => o.erlaubt !== false, hatDaten: () => !!o.daten,
+        abgelehnt: { lesen: (uid) => (o.abgelehnt || []).includes(uid), merken: (me) => st.abgelehnt.push(me.uid) },
+        frage: async (art) => { st.fragen.push(art); return o.antwort === undefined ? 'yes' : o.antwort; },
+        now: () => 1e12,
+      }, o.extra || {}));
+      return { kb, st };
+    };
+    const out = {};
+    let t = mk({ me: { uid: '1', nick: 'A' } }); out.leer = [await t.kb.pruefen(), t.st.owner.uid, t.st.fragen.length];
+    t = mk({ me: { uid: '1', nick: 'A2' }, owner: { uid: '1', nick: 'A', seit: 1 } }); out.gleich = [await t.kb.pruefen(), t.st.owner.nick];
+    t = mk({ me: { uid: '2', nick: 'B' }, owner: { uid: '1', nick: 'A', seit: 1 } }); out.fremd = [await t.kb.pruefen(), t.kb.why, t.kb.gegen.nick, t.st.fragen.length];
+    t = mk({ me: { uid: '2', nick: 'B' }, owner: { uid: '1', nick: 'A', seit: 1, handover: 1e12 - 1000 } }); out.uebergabe = [await t.kb.pruefen(), t.st.owner.uid, t.st.owner.prev.nick];
+    t = mk({ me: { uid: '2', nick: 'B' }, owner: { uid: '1', nick: 'A', handover: 1e12 - 8 * 864e5 } }); out.abgelaufen = [await t.kb.pruefen(), t.st.fragen.length];
+    t = mk({ me: { uid: '3', nick: 'C' }, daten: true, antwort: 'no' }); out.nein = [await t.kb.pruefen(), t.kb.why, t.st.abgelehnt];
+    t = mk({ me: { uid: '3', nick: 'C' }, daten: true, antwort: null }); out.weg = [await t.kb.pruefen(), t.kb.why, t.st.abgelehnt.length, t.st.owner];
+    t = mk({ me: { uid: '3', nick: 'C' }, daten: true, abgelehnt: ['3'] }); out.gemerkt = [await t.kb.pruefen(), t.kb.why, t.st.fragen.length];
+    t = mk({ me: { uid: '4', nick: 'D' }, extra: { gedaechtnisBesitzer: () => ({ uid: '9', nick: 'Z' }) } }); out.gedaechtnis = [await t.kb.pruefen(), t.kb.gegen.nick];
+    t = mk({ me: { uid: '2', nick: 'B' }, owner: { uid: '1', nick: 'A', handover: 5 }, erlaubt: false }); out.app = [await t.kb.pruefen(), t.st.owner.uid, t.st.owner.prev.uid];
+    t = mk({ me: null }); out.ohne = [await t.kb.pruefen(), t.kb.why];
+    let gemeldet = null;
+    t = mk({ me: { uid: '2', nick: 'B' }, owner: { uid: '1', nick: 'A' }, extra: { ichSchnell: () => ({ uid: '1' }), nachSchnell: (me) => { gemeldet = me.uid; } } });
+    out.schnell = [await t.kb.pruefen()]; await new Promise((res) => setTimeout(res, 20)); out.schnell.push(t.kb.state, gemeldet);
+    t.kb.uebergeben(true); out.ueb = !!t.st.owner.handover; t.kb.uebergeben(false); out.ueb2 = !!t.st.owner.handover;
+    return out;
+  });
+  assert.deepEqual(r.leer, [true, '1', 0]);
+  assert.deepEqual(r.gleich, [true, 'A2']);
+  assert.deepEqual(r.fremd, [false, 'other', 'A', 0]);
+  assert.deepEqual(r.uebergabe, [true, '2', 'A']);
+  assert.deepEqual(r.abgelaufen, [false, 0]);
+  assert.deepEqual(r.nein, [false, 'refused', ['3']]);
+  assert.deepEqual(r.weg, [false, 'offen', 0, null]);
+  assert.deepEqual(r.gemerkt, [false, 'refused', 0]);
+  assert.deepEqual(r.gedaechtnis, [false, 'Z']);
+  assert.deepEqual(r.app, [true, '2', '1']);
+  assert.deepEqual(r.ohne, [null, 'nologin']);
+  assert.deepEqual(r.schnell, [true, 'off', '2']);
+  assert.equal(r.ueb, true); assert.equal(r.ueb2, false);
+});

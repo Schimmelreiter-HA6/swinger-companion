@@ -4247,6 +4247,71 @@ const __scGM = (() => {
 
   // 0.18 (Framework 24): „Ich“ in der gemeinsamen Ablage im Kern – eigenes Profil eintragen und die Liste lesen
   //  (bis 0.17 je Modul eine Kopie). profil: { pf, uid, nick, url }
+  // 0.18 Framework 25: Kontobindung im Kern. Der Speicher des Skripts gehört EINEM Konto der Plattform.
+  //  Anderes Konto angemeldet → Skript aus (die Plattform zeigt ihren Hinweis); Wechsel nur über die bewusste Übergabe.
+  //  opt: lesen()/schreiben(o) des Besitzers, ich() → {uid,nick}|null (async), ichSchnell() → zuletzt bekannter Nutzer (optional),
+  //  erlaubt() (false = App mit eigenem Speicher je Konto: still nachführen), hatDaten(), gedaechtnisBesitzer() (optional),
+  //  frage(art, {alt, ich}) → 'yes' | 'no' | null (art 'uebernehmen' | 'zuordnen'), abgelehnt: { lesen(uid), merken(ich) } (lesen optional),
+  //  nachUebernahme(alt, ich) (optional), nachSchnell(ich) (optional, Rückmeldung der Hintergrundprüfung), now.
+  //  Ergebnis von pruefen(): true = frei, false = aus (why: 'other' | 'refused' | 'offen' | 'nologin'), null = nicht angemeldet.
+  //  Weggeklickt heißt auf beiden Plattformen „später fragen“ (vor 0.18 wertete Poppen das als „Nein“).
+  SC.Kontobindung = function (opt) {
+    const now = opt.now || Date.now;
+    const UEBERGABE_MS = opt.uebergabeMs || 7 * 864e5;
+    const gleich = (a, b) => a && b && String(a.uid) === String(b.uid);
+    const neu = (me, alt) => Object.assign({ uid: String(me.uid), nick: me.nick || '', seit: now() }, alt ? { prev: { uid: alt.uid, nick: alt.nick } } : {});
+    const api = {
+      state: 'unknown', why: '', gegen: null,
+      besitzer: () => opt.lesen(),
+      binden(me, alt) { opt.schreiben(neu(me, alt)); api.state = 'ok'; api.why = ''; },
+      aus(why, gegen) { api.state = 'off'; api.why = why; api.gegen = gegen || null; return false; },
+      async pruefen() {
+        if (opt.ichSchnell) {   // bekannter Besitzer = zuletzt angemeldet → sofort frei, Prüfung im Hintergrund
+          const o0 = opt.lesen(), me0 = opt.ichSchnell();
+          if (o0 && !o0.handover && me0 && me0.uid && gleich(o0, me0)) {
+            api.state = 'ok';
+            Promise.resolve(opt.ich()).then((me) => {
+              if (!me || !me.uid || gleich(me, o0)) return;
+              if (!opt.erlaubt()) { api.binden(me, o0); return; }
+              api.aus('other', o0); if (opt.nachSchnell) opt.nachSchnell(me);
+            }).catch(() => {});
+            return true;
+          }
+        }
+        const me = await opt.ich();
+        if (!me || !me.uid) { api.aus('nologin'); return null; }
+        const o = opt.lesen();
+        if (!opt.erlaubt()) {   // App mit eigenem Speicher je Konto: Besitzer still nachführen
+          if (!o || !gleich(o, me)) api.binden(me, o);
+          else if ((me.nick && o.nick !== me.nick) || o.handover) { const n = Object.assign({}, o, me.nick ? { nick: me.nick } : {}); delete n.handover; opt.schreiben(n); }
+          api.state = 'ok'; return true;
+        }
+        if (o && gleich(o, me)) { if (me.nick && o.nick !== me.nick) opt.schreiben(Object.assign({}, o, { nick: me.nick })); api.state = 'ok'; return true; }
+        if (o) {
+          if (o.handover && now() - o.handover < UEBERGABE_MS) {
+            const v = await opt.frage('uebernehmen', { alt: o, ich: me });
+            if (v === 'yes') { api.binden(me, o); if (opt.nachUebernahme) opt.nachUebernahme(o, me); return true; }
+          }
+          return api.aus('other', o);
+        }
+        const gb = opt.gedaechtnisBesitzer && opt.gedaechtnisBesitzer();   // Neuinstallation: das Gedächtnis kennt seinen Besitzer
+        if (gb && gb.uid) { if (gleich(gb, me)) { api.binden(me); return true; } return api.aus('other', gb); }
+        if (!opt.hatDaten()) { api.binden(me); return true; }
+        if (opt.abgelehnt && opt.abgelehnt.lesen && opt.abgelehnt.lesen(me.uid)) return api.aus('refused');
+        const v = await opt.frage('zuordnen', { ich: me });
+        if (v === 'yes') { api.binden(me); return true; }
+        if (v === 'no') { if (opt.abgelehnt) opt.abgelehnt.merken(me); return api.aus('refused'); }
+        return api.aus('offen');   // weggeklickt → diesmal aus, beim nächsten Aufruf wieder fragen
+      },
+      uebergeben(an) {   // bewusst freigeben (vom bisherigen Konto aus)
+        const o = opt.lesen(); if (!o) return;
+        const n = Object.assign({}, o); if (an) n.handover = now(); else delete n.handover;
+        opt.schreiben(n);
+      },
+    };
+    return api;
+  };
+
   SC.Ich = (() => {
     async function eintragen(profil) {
       if (!profil || !profil.pf || !profil.uid) return false;
@@ -18610,47 +18675,37 @@ const __scGM = (() => {
         if (document.body) show(); else document.addEventListener('DOMContentLoaded', show, { once: true });
       }
       const hasOwnData = () => memTotal() > 0 || GM_listValues().some((k) => /^jaf_(settings|fl$|log|ignored|accounts|events)/.test(k));
+      // 0.18 Framework 25: Ablauf im Kern (SC.Kontobindung), hier nur Speicher, Fragen und Hinweis
+      const KB = SC.Kontobindung({
+        lesen: () => GM_getValue(K_OWNER, null),
+        schreiben: (o) => GM_setValue(K_OWNER, o),
+        ich: () => (sessionId() ? { uid: String(sessionId()), nick: ownNick() || '' } : null),
+        erlaubt: () => SC.hostErlaubt('kontobindung'),
+        hatDaten: hasOwnData,
+        gedaechtnisBesitzer: () => MEM.owner,
+        abgelehnt: {
+          lesen: (uid) => !!(GM_getValue('jaf_owner_refused', {}) || {})[uid],
+          merken: (me) => { const r = GM_getValue('jaf_owner_refused', {}) || {}; r[me.uid] = Date.now(); GM_setValue('jaf_owner_refused', r); },
+        },
+        frage: async (art, { alt: o, ich }) => {
+          const nick = ich.nick;
+          if (art === 'uebernehmen') { const v = askPopup({ title: 'Swinger Companion: Daten übernehmen?', lines: [`Die Daten des Swinger Companion in diesem Browser-Profil gehören zu ${o.nick || 'einem anderen Konto'} und wurden zur Übergabe freigegeben.`, `Sollen sie ab jetzt zu ${nick || 'diesem Konto'} gehören?`],
+              buttons: [{ label: 'Übernehmen', value: 'yes', focus: true }, { label: 'Nicht übernehmen', value: 'no' }] }); return v; }
+          const v = askPopup({ title: 'Swinger Companion: Daten zuordnen', lines: [`Gehören die vorhandenen Daten des Swinger Companion zu ${nick || 'diesem Konto'}?`, 'Nur dieses Konto kann sie dann in diesem Browser-Profil nutzen. Ein Wechsel geht später unter Experten › Kontobindung.'],
+          buttons: [{ label: 'Ja', value: 'yes', focus: true }, { label: 'Nein', value: 'no' }] }); return v;
+        },
+        nachUebernahme: () => { GM_setValue('jaf_sh_tpl', {}); GM_setValue('jaf_sh_fick', {}); GM_setValue('jaf_sh_ids', {}); },
+        uebergabeMs: OWNER_HANDOVER_MS,
+      });
       async function ownerGate() {
         if (IN_FRAME) return !OWNER_BLOCK;
-        const uid = sessionId();
-        if (!uid) return true; // nicht angemeldet: nur Login-Hilfe/Hinweise wie bisher
-        const nick = ownNick() || '';
-        const o = GM_getValue(K_OWNER, null);
-        const bind = () => GM_setValue(K_OWNER, { uid: String(uid), nick, seit: Date.now() });
-        if (!SC.hostErlaubt('kontobindung')) {   // 0.13.11: App mit eigenem Speicher je Konto – Besitzer still nachführen
-          if (!o || String(o.uid) !== String(uid)) GM_setValue(K_OWNER, { uid: String(uid), nick, seit: Date.now(), ...(o ? { prev: { uid: o.uid, nick: o.nick } } : {}) });
-          else if (nick && o.nick !== nick) GM_setValue(K_OWNER, Object.assign({}, o, { nick }));
-          return true;
-        }
-        if (o && String(o.uid) === String(uid)) { if (nick && o.nick !== nick) GM_setValue(K_OWNER, Object.assign({}, o, { nick })); return true; }
-        if (o) {
-          if (o.handover && Date.now() - o.handover < OWNER_HANDOVER_MS) {
-            const v = await askPopup({ title: 'Swinger Companion: Daten übernehmen?', lines: [`Die Daten des Swinger Companion in diesem Browser-Profil gehören zu ${o.nick || 'einem anderen Konto'} und wurden zur Übergabe freigegeben.`, `Sollen sie ab jetzt zu ${nick || 'diesem Konto'} gehören?`],
-              buttons: [{ label: 'Übernehmen', value: 'yes', focus: true }, { label: 'Nicht übernehmen', value: 'no' }] });
-            if (v === 'yes') { GM_setValue(K_OWNER, { uid: String(uid), nick, seit: Date.now(), prev: { uid: o.uid, nick: o.nick } }); GM_setValue('jaf_sh_tpl', {}); GM_setValue('jaf_sh_fick', {}); GM_setValue('jaf_sh_ids', {}); return true; }
-          }
-          ownerBlockHint(o);
-          return false;
-        }
-        // Neuinstallation: das verschlüsselte Gedächtnis kennt seinen Besitzer
-        if (MEM.owner && MEM.owner.uid) {
-          if (String(MEM.owner.uid) === String(uid)) { bind(); return true; }
-          ownerBlockHint(MEM.owner); return false;
-        }
-        if (!hasOwnData()) { bind(); return true; }
-        const refused = GM_getValue('jaf_owner_refused', {}) || {};
-        if (refused[uid]) { ownerBlockHint({ nick: '' }); return false; }
-        const v = await askPopup({ title: 'Swinger Companion: Daten zuordnen', lines: [`Gehören die vorhandenen Daten des Swinger Companion zu ${nick || 'diesem Konto'}?`, 'Nur dieses Konto kann sie dann in diesem Browser-Profil nutzen. Ein Wechsel geht später unter Experten › Kontobindung.'],
-          buttons: [{ label: 'Ja', value: 'yes', focus: true }, { label: 'Nein', value: 'no' }] });
-        if (v === 'yes') { bind(); return true; }
-        if (v === 'no') { refused[uid] = Date.now(); GM_setValue('jaf_owner_refused', refused); ownerBlockHint({ nick: '' }); return false; }
-        return false; // Popup weggeklickt → diesmal aus, beim nächsten Aufruf wieder fragen
+        const r = await KB.pruefen();
+        if (r === null || r === true) return true;   // nicht angemeldet: nur Login-Hilfe/Hinweise wie bisher
+        if (KB.why === 'other') ownerBlockHint(KB.gegen);
+        else if (KB.why === 'refused') ownerBlockHint({ nick: '' });
+        return false;
       }
-      function ownerHandover(on) {
-        const o = GM_getValue(K_OWNER, null); if (!o) return;
-        const n = Object.assign({}, o); if (on) n.handover = Date.now(); else delete n.handover;
-        GM_setValue(K_OWNER, n);
-      }
+      function ownerHandover(on) { KB.uebergeben(on); }
       // =====================================================================
       // ---------- Gemeinsame Ablage (ab 1.96): Seite ↔ eigener Briefkasten-Rahmen, Abgleich von Fickliste, ----------
       // ---------- Textvorlagen, Termin-Datei, „Ich“ und Einstellungs-Kopie (Regeln: FORMAT.md im poppen-Repo) ----------
@@ -20316,52 +20371,32 @@ const __scGM = (() => {
       sharedOk: null,
       hasData() { try { return !!(GM_getValue('vaf2_settings', null) || (GM_listValues() || []).filter((k) => k.startsWith('vaf2_')).length > 8); } catch { return false; } },   // 0.9.0: vaf2_me nicht (schreibt loadMe kurz vorher selbst)
       bind(me) { G.set('owner', { uid: String(me.uid), nick: me.nick, seit: now() }); this.state = 'ok'; },
+      // 0.18 Framework 25: Ablauf im Kern (SC.Kontobindung), hier nur Speicher, Fragen und Hinweis
+      kb: null,
       async check() {
-        // 0.17 (test7): bekannter Besitzer = zuletzt angemeldetes Konto → sofort weiter, Prüfung im Hintergrund.
-        //  Die erste eigene Abfrage wartet sonst bis zu 8 s auf die Kopfzeilen der Seite, und so lange blieb alles ohne Aufbau.
-        {
-          const o0 = this.get(), me0 = Me.get();
-          if (o0 && !o0.handover && me0 && me0.uid && String(o0.uid) === String(me0.uid)) {
-            this.state = 'ok';
-            loadMe(true).then((me) => {
-              if (!me || !me.uid || String(me.uid) === String(o0.uid)) return;
-              if (!SC.hostErlaubt('kontobindung')) { this.bind(me); return; }
-              this.state = 'off'; this.why = me ? 'other' : 'nologin';
-              try { this.showOff(); } catch (e) { warn('Kontobindung', e); }
-              setTimeout(() => location.reload(), 1500);   // neu laden: dann greift die volle Prüfung und das Skript bleibt aus
-            }).catch((e) => warn('Kontobindung', e));
-            return true;
-          }
-        }
-        const me = await loadMe(true);
-        if (!me || !me.uid) { this.state = 'off'; this.why = 'nologin'; return false; }
-        let o = this.get();
-        if (!SC.hostErlaubt('kontobindung')) {   // 0.13.11: App mit eigenem Speicher je Konto – Besitzer still nachführen
-          if (!o || String(o.uid) !== String(me.uid)) this.bind(me);
-          else if (o.nick !== me.nick || o.handover) { const { handover, ...rest } = o; G.set('owner', { ...rest, nick: me.nick }); }
-          this.state = 'ok';
-          return true;
-        }
-        if (o && o.handover && String(o.uid) !== String(me.uid)) {
-          if (now() - (o.handover || 0) < 7 * DAY) {
-            const v = await ask('Opa-Schutz: Daten übernehmen?', `<p>Die Opa-Schutz-Daten von <b>${esc(o.nick)}</b> wurden zur Übergabe freigegeben.</p><p>Sollen sie ab jetzt zu <b>${esc(me.nick)}</b> gehören?</p>`,
-              [{ label: `Für ${me.nick} übernehmen`, value: 'yes', primary: true }, { label: 'Nein', value: null, cancel: true }]);
-            if (v === 'yes') { this.bind(me); log(`Daten von ${o.nick} an ${me.nick} übergeben`); return true; }
-          }
-          this.state = 'off'; this.why = 'other'; return false;
-        }
-        if (!o) {
-          if (this.hasData()) {
-            const v = await ask('Opa-Schutz', `<p>Gehören die vorhandenen Opa-Schutz-Daten in diesem Browser-Profil zu <b>${esc(me.nick)}</b>?</p><p class="vaf-mini">Die Daten werden an genau ein Konto gebunden. Bei einem anderen angemeldeten Konto bleibt der Opa-Schutz danach aus.</p>`,
+        if (!this.kb) {
+          const self = this;
+          this.kb = SC.Kontobindung({
+            lesen: () => self.get(),
+            schreiben: (o) => G.set('owner', o),
+            ich: () => loadMe(true),
+            ichSchnell: () => Me.get(),
+            erlaubt: () => SC.hostErlaubt('kontobindung'),
+            hatDaten: () => self.hasData(),
+            abgelehnt: { merken: (me) => G.set('owner_refused', { uid: String(me.uid), nick: me.nick, at: now() }) },
+            frage: async (art, { alt: o, ich: me }) => {
+              if (art === 'uebernehmen') { const v = await ask('Opa-Schutz: Daten übernehmen?', `<p>Die Opa-Schutz-Daten von <b>${esc(o.nick)}</b> wurden zur Übergabe freigegeben.</p><p>Sollen sie ab jetzt zu <b>${esc(me.nick)}</b> gehören?</p>`,
+              [{ label: `Für ${me.nick} übernehmen`, value: 'yes', primary: true }, { label: 'Nein', value: 'no', cancel: true }]); if (v === 'yes') log(`Daten von ${o.nick} an ${me.nick} übergeben`); return v; }
+              return ask('Opa-Schutz', `<p>Gehören die vorhandenen Opa-Schutz-Daten in diesem Browser-Profil zu <b>${esc(me.nick)}</b>?</p><p class="vaf-mini">Die Daten werden an genau ein Konto gebunden. Bei einem anderen angemeldeten Konto bleibt der Opa-Schutz danach aus.</p>`,
               [{ label: `Ja, zu ${me.nick}`, value: 'yes', primary: true }, { label: 'Nein', value: 'no', cancel: true }]);
-            if (v !== 'yes') { G.set('owner_refused', { uid: String(me.uid), nick: me.nick, at: now() }); this.state = 'off'; this.why = 'refused'; return false; }
-          }
-          this.bind(me); return true;
+            },
+            nachSchnell: () => { self.state = 'off'; self.why = 'other'; try { self.showOff(); } catch (e) { warn('Kontobindung', e); } setTimeout(() => location.reload(), 1500); },
+            now,
+          });
         }
-        if (String(o.uid) !== String(me.uid)) { this.state = 'off'; this.why = 'other'; return false; }
-        if (o.nick !== me.nick) G.set('owner', { ...o, nick: me.nick });
-        this.state = 'ok';
-        return true;
+        const r = await this.kb.pruefen();
+        this.state = this.kb.state; this.why = this.kb.why === 'offen' ? 'refused' : this.kb.why;   // weggeklickt: Hinweis wie „Nein“, gefragt wird beim nächsten Aufruf wieder
+        return r === true;
       },
       // bewusst freigeben (vom bisherigen Konto aus): das nächste angemeldete andere Konto darf übernehmen
       handover() { const o = this.get(); if (!o) return; G.set('owner', { ...o, handover: now() }); },

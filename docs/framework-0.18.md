@@ -141,4 +141,12 @@ nächsten; Ende = ab „Kern: Debug-Version“.
     Damit liegen beide Rettungsanker (JOYclub im Blockspeicher, Poppen hier) im Kern – Ausgangspunkt für die Speicherarbeit.
 24. „Ich“ in der gemeinsamen Ablage im Kern (SC.Ich.eintragen/liste); JOYclub und Poppen trugen sich bisher je mit eigener
     Kopie ein. Textvorlagen-Abgleich bleibt vorerst je Plattform: JOYclub ist dort Server-maßgeblich (Regelwerk 3.2/3.3),
-    Poppen führt drei Wege zusammen – gewollter Unterschied, Zusammenlegen erst mit Nutzers Entscheidung.
+    Poppen führt drei Wege zusammen. Nutzer 13.12.: beide sollen künftig gleich abgleichen – als finaler Schritt des Umbaus.
+
+## Schritt 25: Kontobindung (SC.Kontobindung)
+
+Der Ablauf (gleiches Konto, fremdes Konto, Übergabe binnen 7 Tagen, Neuinstallation über den Besitzer im Gedächtnis,
+Zuordnen-Frage, App still nachführen, Schnellweg mit Hintergrundprüfung) liegt im Kern. JOYclub (`ownerGate`) und
+Poppen (`Owner.check`) liefern nur Speicher (`jaf_owner` / `vaf2_owner`, unverändert), Fragen und Hinweis.
+Angeglichen (Code Drift): Weggeklickt heißt auf beiden Plattformen „später wieder fragen“ (Poppen wertete das als „Nein“);
+die App entfernt eine liegengebliebene Übergabe auch auf JOYclub. Test: framework.test „Framework 25“.
