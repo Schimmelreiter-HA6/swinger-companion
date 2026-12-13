@@ -136,3 +136,6 @@ nächsten; Ende = ab „Kern: Debug-Version“.
 22. JOYclubs Gedächtnis-Speicher im Kern (SC.Blockspeicher: Listen in 64 verschlüsselten Blöcken, Schreib-Journal,
     Sperre und Kanal über Tabs, Rettungsanker, Ablage für Bilder/Archiv). Format unverändert; was nur JOYclub hat
     (Kontobindung, Rückfragen, Meldungen) kommt über Optionen.
+23. Rettungsanker im Kern (SC.Anker: gepackte Blöcke im Tampermonkey-Speicher, nur gewählte Felder, Zusätze wie Warteliste
+    und Archiv, Wiederherstellen mit Rückfrage). Poppens Spiegel nutzt es mit denselben Schlüsseln (vaf2_mir_…).
+    Damit liegen beide Rettungsanker (JOYclub im Blockspeicher, Poppen hier) im Kern – Ausgangspunkt für die Speicherarbeit.

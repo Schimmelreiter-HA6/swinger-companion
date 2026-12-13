@@ -4170,6 +4170,81 @@ const __scGM = (() => {
     return { BIG, BIG_KEYS, BIN, MEM, bigGet, bigGet1, bigLoad, bigSet, bigSet1, binImportFile, idOfKey, memAnchor, memAnchorRestore, memFlush, memInit, memLater, memSetOwner, memStatus, memTotal };
   };
 
+  // 0.18 (Framework 23): Rettungsanker im Kern (bis 0.17 Poppens „Spiegel“): gepackte Kopie eines Gedächtnisses im
+  //  Tampermonkey-Speicher, überlebt „Website-Daten löschen“. Einträge in o.bloecke Blöcken (täglich nur geänderte,
+  //  wöchentlich alle), Zusätze (z. B. Warteliste, Archiv) täglich. Nur o.felder kommen in den Anker.
+  //  o: { G (get/set mit Vorsilbe), DB (Tresor), Lock (take/release), ablage, felder, v, bloecke, norm, now, sleep,
+  //       zusatz: [{ k, lesen(), zurueck(liste) }], frage(meta, n) → bool, meldung(t) → { text, weg }, hinweis(t), nachher() }
+  SC.Anker = function Anker(o) {
+    const B = o.bloecke || 32, DAY = 864e5, G = o.G, DB = o.DB;
+    async function gzB64(str) {
+      const buf = await new Response(new Blob([str]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+      return SC.b64(new Uint8Array(buf));
+    }
+    const unGzB64 = (x) => new Response(new Blob([SC.unb64(x)]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    const block = (uid) => { let h = 0; for (const c of String(uid)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % B; };
+    const dirty = new Set();
+    let dirtyT = null;
+    function markieren(uid) {
+      dirty.add(block(uid));
+      clearTimeout(dirtyT);
+      dirtyT = setTimeout(() => { const s2 = new Set([...(G.get('mir_dirty', []) || []), ...dirty]); dirty.clear(); G.set('mir_dirty', [...s2]); }, 5000);
+    }
+    async function schreiben(force = false) {
+      const meta = G.get('mir_meta', null) || {};
+      const old = (meta.v || 1) < o.v;   // älteres Format: einmal alle Blöcke neu schreiben
+      if (!force && !old && o.now() - (meta.at || 0) < 20 * 3600000) return meta;
+      if (!(await o.Lock.take('mirror', 'Rettungsanker'))) return meta;
+      try {
+        const full = force || old || o.now() - (meta.full || 0) > 7 * DAY;
+        const zuSchreiben = new Set(full ? [...Array(B).keys()] : (G.get('mir_dirty', []) || []));
+        let n = 0;
+        if (zuSchreiben.size) {
+          const bl = new Map([...zuSchreiben].map((b) => [b, []]));
+          await DB.each(o.ablage, (m) => { n++; const arr = bl.get(block(m.uid)); if (arr) { const x = {}; for (const f of o.felder) if (m[f] !== undefined) x[f] = m[f]; arr.push(x); } });
+          for (const [b, arr] of bl) { G.set('mir_m_' + b, await gzB64(JSON.stringify(arr))); await o.sleep(0); }
+        } else n = meta.n || 0;
+        G.set('mir_dirty', []);
+        for (const z of o.zusatz || []) G.set(z.k, await gzB64(JSON.stringify(await z.lesen())));
+        let size = 0; for (let b = 0; b < B; b++) size += String(G.get('mir_m_' + b, '') || '').length;
+        for (const z of o.zusatz || []) size += String(G.get(z.k, '') || '').length;
+        const out = { at: o.now(), full: full ? o.now() : (meta.full || 0), n, size, v: o.v };
+        G.set('mir_meta', out);
+        return out;
+      } finally { o.Lock.release('mirror'); }
+    }
+    async function wiederherstellen(still = false) {
+      const meta = G.get('mir_meta', null);
+      if (!meta || !meta.at) { if (!still) o.hinweis('Kein Rettungsanker vorhanden.'); return false; }
+      if (still) {
+        const n = await DB.count(o.ablage).catch(() => -1);
+        if (n < 0 || n >= Math.max(1, (meta.n || 0) * 0.5) || G.get('mir_restore_asked', 0) > meta.at) return false;
+        G.set('mir_restore_asked', o.now());
+        if (!(await o.frage(meta, n))) return false;
+      }
+      const tt = o.meldung('Stelle aus dem Rettungsanker wieder her …');
+      try {
+        let n = 0;
+        for (let b = 0; b < B; b++) {
+          const raw = G.get('mir_m_' + b, ''); if (!raw) continue;
+          const arr = JSON.parse(await unGzB64(raw));
+          const fresh = [];
+          for (const x of arr) {
+            if (x.nick && !x.nl) x.nl = o.norm(x.nick);   // Suchindex (nicht im Anker)
+            const cur = await DB.get(o.ablage, x.uid); if (!cur || (cur.last || 0) < (x.last || 0)) fresh.push({ ...(cur || {}), ...x });
+          }
+          await DB.putMany(o.ablage, fresh); n += fresh.length;
+          tt.text(`Rettungsanker: Block ${b + 1}/${B} …`);
+        }
+        for (const z of o.zusatz || []) { const r = G.get(z.k, ''); if (r) await z.zurueck(JSON.parse(await unGzB64(r))); }
+        if (o.nachher) o.nachher();
+        tt.text(`Wiederhergestellt: ${n.toLocaleString('de-DE')} Mitglieder.`); tt.weg(8000);
+        return true;
+      } catch (e) { tt.text('Wiederherstellen fehlgeschlagen: ' + (e && e.message)); tt.weg(10000); return false; }
+    }
+    return { markieren, schreiben, wiederherstellen, block };
+  };
+
   SC.Notiz = (() => {
     const pad = (n) => String(n).padStart(2, '0');
     function text(vorlage, werte = {}) {
@@ -29331,79 +29406,24 @@ const __scGM = (() => {
     // ---------- Rettungsanker: gepackte Kopie im Tampermonkey-Speicher ----------
     //  Mitglieder in 32 Blöcken (täglich nur geänderte, wöchentlich alle), Warteliste und Archiv täglich,
     //  Fickliste kurz nach jeder Änderung. Überlebt „Website-Daten löschen“.
-    const MIR_BUCKETS = 32;
-    // 0.8.27: ohne Profilbild-Adresse (holt das Skript beim nächsten Anzeigen neu) und ohne „nl“ (wird beim Wiederherstellen
-    // aus dem Nick berechnet) – halbiert den Anker; Tampermonkey gibt den ganzen Speicher jedem Fenster mit (höchstens 64 MB)
+    // 0.18 (Framework 23): Rettungsanker aus dem Kern (SC.Anker) – gleiche Schlüssel (vaf2_mir_…) und gleiches Format
     const MIR_V = 2;
     const MIR_FIELDS = ['uid', 'nick', 'nicks', 'g', 'ages', 'ageAt', 'birth', 'by', 'zod', 'pay', 'city', 'first', 'last', 'lastLogin', 'signup', 'dist', 'body', 'bodyUnk', 'figc', 'blk', 'unblk', 'auto', 'friend', 'pstate', 'msg', 'seen', 'del', 'tr', 'lf', 'fake'];
-    const mirBucket = (uid) => { let h = 0; for (const c of String(uid)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % MIR_BUCKETS; };
-    const mirDirty = new Set();
-    let mirDirtyT = null;
-    function mirMark(uid) {
-      mirDirty.add(mirBucket(uid));
-      clearTimeout(mirDirtyT);
-      mirDirtyT = setTimeout(() => { const s2 = new Set([...(G.get('mir_dirty', []) || []), ...mirDirty]); mirDirty.clear(); G.set('mir_dirty', [...s2]); }, 5000);
-    }
-    async function mirrorRun(force = false) {
-      const meta = G.get('mir_meta', null) || {};
-      const old = (meta.v || 1) < MIR_V; // älteres Format: einmal alle Blöcke neu schreiben
-      if (!force && !old && now() - (meta.at || 0) < 20 * 3600000) return meta;
-      if (!(await Lock.take('mirror', 'Rettungsanker'))) return meta;
-      try {
-        const full = force || old || now() - (meta.full || 0) > 7 * DAY;
-        const dirty = new Set(full ? [...Array(MIR_BUCKETS).keys()] : (G.get('mir_dirty', []) || []));
-        let n = 0;
-        if (dirty.size) {
-          const buckets = new Map([...dirty].map((b) => [b, []]));
-          await DB.each('members', (m) => { n++; const b = mirBucket(m.uid); const arr = buckets.get(b); if (arr) { const o = {}; for (const f of MIR_FIELDS) if (m[f] !== undefined) o[f] = m[f]; arr.push(o); } });
-          for (const [b, arr] of buckets) { G.set('mir_m_' + b, await gzB64(JSON.stringify(arr))); await sleep(0); }
-        } else n = meta.n || 0;
-        G.set('mir_dirty', []);
-        G.set('mir_q', await gzB64(JSON.stringify(await DB.all('queue'))));
+    var ANKER = null;   // var: Members meldet Änderungen schon, bevor diese Zeile erreicht ist
+    function mirMark(uid) { if (ANKER) ANKER.markieren(uid); }
+    ANKER = SC.Anker({ G, DB, Lock, ablage: 'members', felder: MIR_FIELDS, v: MIR_V, bloecke: 32, norm, now, sleep,
+      zusatz: [
+        { k: 'mir_q', lesen: () => DB.all('queue'), zurueck: async (l) => { for (const it of l) if (!(await DB.get('queue', it.uid))) await DB.put('queue', it); } },
         // Archiv: je Mitglied nur die letzten 5 Stände
-        const arch = await DB.all('archive');
-        const byU = new Map(); for (const a of arch) { const l = byU.get(a.uid) || []; l.push(a); byU.set(a.uid, l); }
-        const keep = []; for (const l of byU.values()) keep.push(...l.sort((x, y) => x.at - y.at).slice(-5));
-        G.set('mir_arch', await gzB64(JSON.stringify(keep)));
-        let size = 0; for (const k of GM_listValues()) if (k.startsWith('vaf2_mir_')) { const v = GM_getValue(k, ''); size += typeof v === 'string' ? v.length : 0; }
-        const out = { at: now(), full: full ? now() : (meta.full || 0), n, size, v: MIR_V };
-        G.set('mir_meta', out);
-        return out;
-      } finally { Lock.release('mirror'); }
-    }
-    async function mirrorRestore(silentCheck = false) {
-      const meta = G.get('mir_meta', null);
-      if (!meta || !meta.at) { if (!silentCheck) toast('Kein Rettungsanker vorhanden.'); return false; }
-      if (silentCheck) {
-        const n = await DB.count('members').catch(() => -1);
-        if (n < 0 || n >= Math.max(1, (meta.n || 0) * 0.5) || G.get('mir_restore_asked', 0) > meta.at) return false;
-        G.set('mir_restore_asked', now());
-        const ok = await ask('Daten gelöscht?', `<p>Dein Gedächtnis ist ${n ? 'deutlich kleiner als' : 'leer, aber'} der Rettungsanker vom ${esc(deDateTime(meta.at))} enthält ${fmtN(meta.n || 0)} Mitglieder.</p><p>Wahrscheinlich wurden Website-Daten gelöscht. Aus dem Rettungsanker wiederherstellen?</p>`,
-          [{ label: 'Wiederherstellen', value: true, primary: true, focus: true }, { label: 'Nein', value: false, cancel: true }]);
-        if (!ok) return false;
-      }
-      const tt = toast('Stelle aus dem Rettungsanker wieder her …', 0);
-      try {
-        let n = 0;
-        for (let b = 0; b < MIR_BUCKETS; b++) {
-          const raw = G.get('mir_m_' + b, ''); if (!raw) continue;
-          const arr = JSON.parse(await unGzB64(raw));
-          const fresh = [];
-          for (const x of arr) {
-            if (x.nick && !x.nl) x.nl = norm(x.nick); // Suchindex (ab 0.8.27 nicht mehr im Anker)
-            const cur = await DB.get('members', x.uid); if (!cur || (cur.last || 0) < (x.last || 0)) fresh.push({ ...(cur || {}), ...x });
-          }
-          await DB.putMany('members', fresh); n += fresh.length;
-          tt.textContent = `Rettungsanker: Block ${b + 1}/${MIR_BUCKETS} …`;
-        }
-        const q = G.get('mir_q', ''); if (q) { const l = JSON.parse(await unGzB64(q)); for (const it of l) if (!(await DB.get('queue', it.uid))) await DB.put('queue', it); }
-        const a = G.get('mir_arch', ''); if (a) await DB.putMany('archive', JSON.parse(await unGzB64(a)));
-        Members.cached().clear();
-        tt.textContent = `Wiederhergestellt: ${fmtN(n)} Mitglieder.`;
-        setTimeout(() => tt.remove(), 8000);
-        return true;
-      } catch (e) { tt.textContent = 'Wiederherstellen fehlgeschlagen: ' + (e && e.message); setTimeout(() => tt.remove(), 10000); return false; }
-    }
+        { k: 'mir_arch', lesen: async () => { const arch = await DB.all('archive'); const byU = new Map(); for (const x of arch) { const l = byU.get(x.uid) || []; l.push(x); byU.set(x.uid, l); }
+          const keep = []; for (const l of byU.values()) keep.push(...l.sort((x, y) => x.at - y.at).slice(-5)); return keep; }, zurueck: (l) => DB.putMany('archive', l) },
+      ],
+      frage: (meta, n) => ask('Daten gelöscht?', `<p>Dein Gedächtnis ist ${n ? 'deutlich kleiner als' : 'leer, aber'} der Rettungsanker vom ${esc(deDateTime(meta.at))} enthält ${fmtN(meta.n || 0)} Mitglieder.</p><p>Wiederherstellen?</p>`,
+        [{ label: 'Wiederherstellen', value: true, primary: true, focus: true }, { label: 'Nein', value: false, cancel: true }]),
+      meldung: (t, ms) => { const tt = toast(t, 0); return { text: (x) => { tt.textContent = x; }, weg: (w) => setTimeout(() => tt.remove(), w) }; },
+      hinweis: (t) => toast(t), nachher: () => Members.cached().clear() });
+    const mirrorRun = (force) => ANKER.schreiben(force);
+    const mirrorRestore = (still) => ANKER.wiederherstellen(still);
 
     function initShared() {
       SC.beiAenderung('tpl', (remote) => { if (remote) TplSync.pull().catch(() => {}); });

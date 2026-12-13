@@ -415,3 +415,30 @@ test('Framework 22: SC.Blockspeicher – JOYclub-Gedächtnis schreiben, verschl�
   assert.deepEqual(r2, { name: 'Testfrau', status: 'blocked', ts: 1 });
   await k.close(); await c.close(); await b.close();
 });
+
+// 0.18 (Framework 23): Rettungsanker im Kern (SC.Anker) – gepackte Kopie im Tampermonkey-Speicher, nur die gewählten
+// Felder, Zusätze; nach dem Löschen der Datenbank zurückholen
+test('Framework 23: SC.Anker – schreiben, Datenbank leeren, wiederherstellen', async () => {
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC;
+    const T = SC.Tresor({ name: 'sc-test-anker', schluessel: 'sc_test_anker_k', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' }, queue: { phys: 'c', keyPath: 'uid' } } });
+    await T.DB.putMany('members', [{ uid: '1', nick: 'Eins', nl: 'eins', last: 5, avatar: 'x' }, { uid: '2', nick: 'Zwei', nl: 'zwei', last: 6 }]);
+    await T.DB.put('queue', { uid: '9', ts: 1 });
+    const G = { get: (k, d) => SC.gm('sc_test_' + k, d), set: (k, v) => SC.gs('sc_test_' + k, v) };
+    const Lock = { take: async () => true, release: () => {} };
+    const A = SC.Anker({ G, DB: T.DB, Lock, ablage: 'members', felder: ['uid', 'nick', 'last'], v: 2, bloecke: 4, norm: (t) => String(t).toLowerCase(), now: () => Date.now(), sleep: (ms) => new Promise((x) => setTimeout(x, ms)),
+      zusatz: [{ k: 'mir_q', lesen: () => T.DB.all('queue'), zurueck: async (l) => { for (const it of l) await T.DB.put('queue', it); } }],
+      frage: async () => true, meldung: () => ({ text: () => {}, weg: () => {} }), hinweis: () => {} });
+    const meta = await A.schreiben(true);
+    await T.DB.clear('members'); await T.DB.clear('queue');
+    const ok = await A.wiederherstellen(true);
+    const m1 = await T.DB.get('members', '1');
+    return { n: meta.n, gepackt: /^H4sI/.test(SC.gm('sc_test_mir_m_' + A.block('1'), '')), ok, m1, q: (await T.DB.get('queue', '9')) || null, zahl: await T.DB.count('members') };
+  });
+  assert.equal(r.n, 2);
+  assert.ok(r.gepackt, 'gzip im Tampermonkey-Speicher');
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.m1, { uid: '1', nick: 'Eins', last: 5, nl: 'eins' }, 'nur gewählte Felder, Suchindex neu berechnet');
+  assert.deepEqual(r.q, { uid: '9', ts: 1 });
+  assert.equal(r.zahl, 2);
+});
