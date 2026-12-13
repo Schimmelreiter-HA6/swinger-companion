@@ -514,7 +514,7 @@ test('Framework 26: SC.Rekorder – Testkonto, Senden (25 Minuten, nur bei Ände
     const SC = window.__SC, alt = { u: SC.haUrl, f: SC.haFrage };
     const gesendet = [];
     SC.haUrl = () => 'https://ha.test/api/webhook/abc#' + 'A'.repeat(43);
-    SC.haFrage = async (u, p) => { gesendet.push(p); return { ok: true, file: 'x.json', size: 2048 }; };
+    SC.haFrage = async (u, p) => { if (p && p.platform === 'test') gesendet.push(p); return { ok: true, file: 'x.json', size: 2048 }; };   // nur eigene Aufrufe zählen (Seite meldet nebenher)
     const merk = {}, m = { get: (k) => merk[k], set: (k, v) => { merk[k] = v; } };
     let daten = { n: 1 }; const oks = [];
     const send = (manuell) => SC.Rekorder.senden({ pf: 'test', version: '9', konto: { uid: '1', nick: 'A' }, manuell, merk: m, daten: () => daten, signatur: (d) => String(d.n), ok: (a) => oks.push(a.file) });

@@ -164,3 +164,9 @@ Test: framework.test „Framework 26“.
 Steht ein Konto des Haushalts in der Sperrliste der Plattform, wird es entsperrt – vorher je eine Kopie in JOYclub,
 Poppen, xHamster und EroNity. Angeglichen: jede Freigabe steht jetzt auf allen Plattformen gleich im Fehlerprotokoll.
 Test: framework.test „Framework 27“.
+
+## Textvorlagen (letzter Schritt, Vorgabe Nutzer 13.12.)
+
+JOYclub hat beim Abgleich der Textvorlagen weiter Vorrang: Änderungen in JOYCE oder in einem Browser ohne Skript erfährt
+weder HA noch die App. Konflikt → die JOYclub-Fassung gewinnt, die andere geht in den Papierkorb. Poppens Zusammenführen
+reiner Ergänzungen darf nur greifen, wo keine JOYclub-Fassung verloren geht.
