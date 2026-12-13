@@ -100,3 +100,34 @@ test('Poppen Profilbesucher mit Reiterleiste: Neuzeichnen der Seite bei Reiter-�
   assert.equal(r.markiert, true);
   await ctx.close();
 });
+
+// 0.18 (test40): Karte ohne Foto (Poppens Platzhalter, keine ID) und ohne Gedächtnis-Eintrag – das Geschlecht steht nur im
+//  Text („Frau“). Nach dem Aufbau stand dort „Fotze“; der nächste Durchlauf fand kein Geschlecht mehr, baute zurück,
+//  der übernächste markierte wieder.
+test('Poppen: Karte ohne Foto und unbekannt bleibt markiert (Geschlecht aus dem Originaltext)', async () => {
+  const karte = `<div class="ant-card e7Ge9S" style="border-radius:8px;width:256px"><div class="ant-card-cover"><a class="ant-typography" href="/p/unbekannt48"><img src="/v2-static/client/image/avatar-woman.1fd077ef.svg" style="width:256px;height:256px;display:block"></a></div><div class="ant-card-body"><div class="ant-card-meta"><div class="ant-card-meta-section"><div class="ant-card-meta-title"><a class="ant-typography" href="/p/unbekannt48">unbekannt48</a></div><div class="ant-card-meta-description"><span class="ant-typography ant-typography-secondary">Frau · 48 Jahre · 19km</span><div><span>vor 5 Minuten</span></div></div></div></div></div></div>`;
+  const html = `<html><head><meta charset="utf-8"></head><body><header><a href="/inbox">Post</a></header><main><div class="ant-list"><div class="ant-row"><div class="ant-list-item" id="k1">${karte}</div></div></div></main></body></html>`;
+  const gm = Object.assign({}, POP_GM, { vaf2_settings: { 'groups.w.visual': { v: true, src: false }, 'groups.m.visual': { v: true, src: false },
+    'groups.w.labels': { v: ['Jungfotze', 'Jungfotzen', 'Fotze', 'Fotzen', 'Oma', 'Omas'], src: false } } });   // eigene Bezeichnungen wie bei Nutzer
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/connection/visitors', html, gm, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop && window.__pop.Owner.state === 'ok'));
+  // im Gedächtnis nur Nick und Alter, ohne Geschlecht (so kam es zum Blinken)
+  await page.evaluate(async () => { const st = window.__pop.S(); st.groups.w.labels = ['Jungfotze', 'Jungfotzen', 'Fotze', 'Fotzen', 'Oma', 'Omas']; st.groups.w.visual = true; st.groups.m.visual = true; await window.__pop.saveSettings(st); });   // eigene Bezeichnungen wie bei Nutzer
+  await page.evaluate(async () => { await window.__pop.Members.update('7748', (x) => { x.uid = '7748'; x.nick = 'unbekannt48'; x.ages = [48]; x.g = []; }); document.body.appendChild(document.createElement('i')); });
+  const da = await waitFor(page, () => !!document.querySelector('#k1 .sc-rahmen'));
+  if (!da) console.log(await page.evaluate(() => ({ teile: [...document.querySelectorAll('#k1 [class*=sc-], #k1 [data-sc-abstand]')].map((e) => e.className || 'abst').join(' '), text: document.querySelector('#k1 .ant-typography-secondary').textContent, settings: JSON.stringify(window.__pop.S ? window.__pop.S().groups.w.visual : '?'), karten: JSON.stringify(window.__pop.cardsOn(document).map((x) => ({ n: x.nick, uid: x.uid, ages: x.ages, g: x.g, info: (() => { const i = window.__pop.markInfo(x, 'besucher', null); return i && i.c ? { st: i.c.stage, gk: i.c.gk } : i; })() }))) })));
+  assert.ok(da, 'markiert');
+  await wait(2000);
+  const r = await page.evaluate(async () => {
+    let weg = 0; const mo = new MutationObserver((recs) => { for (const x of recs) for (const n of x.removedNodes) if (n.classList && /sc-/.test(n.className)) weg++; });
+    mo.observe(document.body, { childList: true, subtree: true });
+    // die Seite ändert laufend etwas anderes (z. B. „vor x Minuten“) – jeder Durchlauf muss zum selben Ergebnis kommen
+    const tick = setInterval(() => document.body.appendChild(document.createElement('i')), 400);
+    await new Promise((x) => setTimeout(x, 4000)); clearInterval(tick); mo.disconnect();
+    return { weg, markiert: !!document.querySelector('#k1 .sc-rahmen'), lab: JSON.stringify(window.__pop.S().groups.w.labels), text: document.querySelector('#k1 .ant-typography-secondary').textContent, karten: JSON.stringify(window.__pop.cardsOn(document).map((x) => ({ uid: x.uid, ages: x.ages, g: x.g }))) };
+  });
+  console.log(JSON.stringify(r));
+  assert.equal(r.weg, 0, 'keine entfernten Skript-Teile');
+  assert.equal(r.markiert, true);
+  await ctx.close();
+});

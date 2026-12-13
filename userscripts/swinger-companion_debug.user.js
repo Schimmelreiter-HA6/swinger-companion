@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test40
+// @version      0.18.0-test41
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -22241,7 +22241,11 @@ const __scGM = (() => {
         const src = img ? img.getAttribute('src') : '';
         // 0.17 (test9): Geschlecht aus der ganzen Infozeile – bei neuen Profilen ohne Foto stehen „Frau“ und „26 Jahre“ in
         //  getrennten Elementen, aus dem Alter-Element allein blieb das Profil uneingestuft
-        const zeileTxt = descEl && descEl.parentElement ? descEl.parentElement.textContent : desc;
+        //  0.18 (test40, Profilbesucher blinkten): mit unseren Originaltexten lesen – nach dem Aufbau steht dort „Fotze“ statt
+        //  „Frau“; ohne Profilbild (keine ID aus dem Bild, kein Gedächtnis) fehlte dann das Geschlecht, die Karte wurde
+        //  zurückgebaut, beim nächsten Durchlauf wieder markiert – im Takt von 0,3 s
+        const urText = (e) => { if (!e) return ''; const k = e.cloneNode(true); k.querySelectorAll('.sc-wort').forEach((w) => w.replaceWith(w.dataset.alt || w.textContent)); k.querySelectorAll('.sc-alter-txt').forEach((w) => w.replaceWith(w.dataset.lang || w.textContent)); k.querySelectorAll('.sc-pille, .sc-stapel').forEach((w) => w.remove()); return k.textContent; };
+        const zeileTxt = descEl && descEl.parentElement ? urText(descEl.parentElement) : desc;
         const gx = genderFromText(desc);
         out.set(card, { card, nick, uid: card.getAttribute('data-item-id') || uidFromAvatar(src), ages: agesFromText(desc), g: gx && gx.length ? gx : (() => { const z = genderFromText(zeileTxt || ''); return z && z.length ? z : (() => { const w = [...card.querySelectorAll('span, div')].find((e) => !e.children.length && TYPE_WORDS[norm(e.textContent || '')]); return w ? genderFromText(w.textContent) : []; })(); })(),   // 0.17 (test10): notfalls aus der ganzen Karte
           host: descEl ? descEl.parentElement : card });
@@ -22296,7 +22300,14 @@ const __scGM = (() => {
           const erfassen = x.uid && x.ages.length && !x.inbox && (!m || !m.ageAt || m.ageAt !== isoDay(new Date()));
           if (erfassen && !m) m = await seen(x, ps.src);
           else if (erfassen) spaeter.push(x);
-          const info = markInfo(x, ps.src, m);
+          let info = markInfo(x, ps.src, m);
+          // 0.18 (test40, Profilbesucher blinkten): liefert ein Durchlauf keine Einstufung (Karte ohne Foto und ohne ID,
+          //  Text schon von uns umgeschrieben), gilt die zuletzt für diese Karte gemerkte – nie zurückbauen, nur weil die
+          //  eigene Markierung den Text verändert hat
+          if (!(info && info.c) && !x.inbox) { const d = (x.uid && dekoMerk.get(String(x.uid))) || (x.nick && dekoMerk.get('n:' + norm(x.nick))); if (d && d.info && d.info.c) {
+            info = d.info; m = m || d.m;
+            if (!x.card.__scBehalten) { x.card.__scBehalten = 1; try { SC.Dbg.add('poppen', 'Hinweis', { msg: 'Karte ohne Einstufung, vorige behalten', uid: !!x.uid, alter: (x.ages || []).length, g: (x.g || []).join(''), gedaechtnis: !!m, quelle: ps.src }); } catch (e) { /* egal */ } }
+          } }
           if (x.inbox) { putMark(x.card, null); inboxDeko(x, info, m); }   // 0.17: Plan C
           else { putMark(x.host, null); poppenKarte(x, info, m); const dm = { info, m }; if (x.uid) dekoMerk.set(String(x.uid), dm); if (x.nick) dekoMerk.set('n:' + norm(x.nick), dm); }   // 0.16: gemeinsamer Aufbau
           const c = info && info.c;
@@ -30356,7 +30367,7 @@ const __scGM = (() => {
             zurueck: async (p, info) => { if (info && info.mod) { await apiPost('group/moderator/promote', { cms_id: PRUEF_GRUPPE(), nickname: p.nick }, { _version: 2 }); return 'wieder Moderator'; } return 'nichts zu tun'; } },
         ],
       });
-      if (typeof W.__scPopTest === 'function') W.__scPopTest({ suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members });   // nur für die Tests
+      if (typeof W.__scPopTest === 'function') W.__scPopTest({ suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo });   // nur für die Tests
       if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits: R.shift, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
       log(`Version ${VERSION} bereit.`);
     }
