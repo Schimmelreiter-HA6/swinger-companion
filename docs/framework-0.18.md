@@ -232,5 +232,5 @@ Eine Regel für alle Plattformen: ein echter BMI entscheidet nach den Grenzen; o
 (Körperbau, Suchfilter „eher etwas mehr“, Körpertyp „Large“) höchstens als niedrigste Stufe. Ob eine Plattform vermessen
 kann, meldet ihr Adapter (`kann.vermessen`: JOYclub, Poppen, EroNity ja; xHamster nein – dort nur der Körpertyp).
 `vermessenMerken` legt das Ergebnis einer Vermessung ab (Tatsache ins gemeinsame Gedächtnis, Stufe je eigenem Ich);
-JOYclub und Poppen nutzen es. Kleine Angleichung: Poppen merkt bei vorhandener Größe den BMI aus der Figur, wenn die
+JOYclub, Poppen und EroNity nutzen es (EroNity merkt ohne Angaben „kein Moppel“, Stufe 0, wie bisher). Kleine Angleichung: Poppen merkt bei vorhandener Größe den BMI aus der Figur, wenn die
 Gewichtsspanne keinen lieferte (vorher leer).

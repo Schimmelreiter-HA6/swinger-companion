@@ -5086,13 +5086,14 @@ const __scGM = (() => {
       return a.plus ? 1 : sonst;
     }
     // 0.18 (Schritt 33): Ergebnis einer Vermessung ablegen – Tatsache (Größe/Gewicht) ins gemeinsame Gedächtnis, Stufe je
-    //  eigenem Ich. o: { ich, eigen, plus, bmi, stufe (fest vorgegeben), immer (auch ohne Größe als Tatsache ablegen) }
+    //  eigenem Ich. o: { ich, eigen, plus, bmi, stufe (fest vorgegeben), immer (auch ohne Größe als Tatsache ablegen),
+    //  sonst (Stufe ohne BMI und ohne Moppel-Figur: -1 = nichts merken, 0 = „kein Moppel“ merken) }
     function vermessenMerken(pf, prof, fig, o = {}) {
       const s = o.s || SC.Regeln.load();
       const mitGroesse = !!(fig && Array.isArray(fig.p) && fig.p.some((x) => x && x.h > 0));
       if (fig && (mitGroesse || o.immer)) faktMerken(pf, prof, fig);
       const b = o.bmi > 0 ? o.bmi : fig ? bmiAus(fig, o.eigen || '') : null;
-      const st = o.stufe != null ? o.stufe : moppelVon(pf, { bmi: b, plus: o.plus }, s, -1);
+      const st = o.stufe != null ? o.stufe : moppelVon(pf, { bmi: b, plus: o.plus }, s, o.sonst == null ? -1 : o.sonst);
       if (st >= 0) einstufungMerken(o.ich || SC.FL.ichFuer(pf), pf, prof.uid, st, b || null);
       return { stufe: st, bmi: b || null };
     }
@@ -36664,8 +36665,9 @@ const __scGM = (() => {
     const ERN_TYP = { w: 'Frau', p: 'Paar', m: 'Mann' };
     function ernMoppelMerken(k, x, personen, kb) {
       try {
-        SC.Scans.faktMerken('eronity', { uid: k, nick: x.n, typ: ERN_TYP[x.t] || '' }, { at: x.vm || Date.now(), p: personen, kb });
-        ernMoppelGeteilt(k, x);
+        // 0.18 (Schritt 33): Ablage über den Kern; ohne BMI zählt Körperbau Mollig/Übergewichtig als niedrigste Stufe
+        SC.Scans.vermessenMerken('eronity', { uid: k, nick: x.n, typ: ERN_TYP[x.t] || '' }, { at: x.vm || Date.now(), p: personen, kb },
+          { immer: true, ich: SC.FL.ichFuer('eronity'), eigen: ichTyp(), bmi: x.bmi, plus: x.kb >= 10, sonst: 0 });
       } catch (e) { console.warn('[Swinger Companion] Moppel-Gedächtnis', e); }
     }
     // Tatsache aus Format 3 (auch von einem anderen Exemplar) in die Quallen-Liste übernehmen, Stufe für dieses Ich merken

@@ -753,12 +753,15 @@ test('Framework 33: SC.Scans.vermessenMerken – Tatsache und Stufe je Ich, ohne
         const a = SC.Scans.vermessenMerken('poppen', { uid: '90001', nick: 'N1', typ: 'Frau' }, { at: Date.now(), p: [{ h: 160, w: 120, g: 'w' }] }, { ich: 'i:ich1' });
     const b = SC.Scans.vermessenMerken('poppen', { uid: '90002', nick: 'N2', typ: 'Frau' }, null, { ich: 'i:ich1', plus: true });
     const c = SC.Scans.vermessenMerken('poppen', { uid: '90003', nick: 'N3', typ: 'Frau' }, null, { ich: 'i:ich1', stufe: 2, bmi: 41 });
+    const d = SC.Scans.vermessenMerken('poppen', { uid: '90004', nick: 'N4', typ: 'Frau' }, { at: Date.now(), p: [{}] }, { ich: 'i:ich1', immer: true, sonst: 0 });
     SC.Scans.pufferLeeren && SC.Scans.pufferLeeren(true);
-    return { a, b, c, f1: !!SC.Scans.fakt('poppen', '90001'), f2: !!SC.Scans.fakt('poppen', '90002') };
+    return { a, b, c, d, f4: !!SC.F3.view().konto[SC.FL.kontoId('poppen', '90004')], f1: !!SC.Scans.fakt('poppen', '90001'), f2: !!SC.Scans.fakt('poppen', '90002') };
   });
   assert.deepEqual(r.a, { stufe: 3, bmi: 46.9 });
   assert.deepEqual(r.b, { stufe: 1, bmi: null });
   assert.deepEqual(r.c, { stufe: 2, bmi: 41 });
   assert.equal(r.f1, true, 'Tatsache abgelegt');
   assert.equal(r.f2, false, 'ohne Größe keine Tatsache');
+  assert.deepEqual(r.d, { stufe: 0, bmi: null }, 'EroNity: ohne Angaben „kein Moppel“ merken');
+  assert.equal(r.f4, true, 'immer: Tatsache auch ohne Größe');
 });
