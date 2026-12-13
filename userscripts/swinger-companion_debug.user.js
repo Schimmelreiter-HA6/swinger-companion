@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test38
+// @version      0.18.0-test39
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -5521,8 +5521,11 @@ const __scGM = (() => {
       const weg = aktiv ? eintraege.filter((e) => e.weg) : [];
       for (const e of eintraege) {
         const w = aktiv && e.weg;
-        if (w) e.el.dataset.scWeg = '1'; else delete e.el.dataset.scWeg;
-        e.el.style.display = w && !offen[k] ? 'none' : '';
+        // 0.18 (Profilbesucher blinkten): nur schreiben, was sich ändert – jede Änderung weckt die Beobachter der Seite
+        //  (und unseren eigenen), die die Liste dann erneut aufbauen
+        if (w) { if (e.el.dataset.scWeg !== '1') e.el.dataset.scWeg = '1'; } else if (e.el.dataset.scWeg != null) delete e.el.dataset.scWeg;
+        const disp = w && !offen[k] ? 'none' : '';
+        if (e.el.style.display !== disp) e.el.style.display = disp;
         e.el.classList.toggle('sc-ab-zeig', !!(w && offen[k]));
         if (markieren) { try { markieren(e.el, !!(w && offen[k])); } catch (x) { /* egal */ } }
       }
@@ -5541,8 +5544,9 @@ const __scGM = (() => {
       const je = {};
       for (const e of weg) je[e.gk || '?'] = (je[e.gk || '?'] || 0) + 1;
       const teile = Object.entries(je).map(([gk, n]) => `${n} ${n === 1 ? einzahl(gk) : plural(gk)}`).join(', ');
-      l.querySelector('span').textContent = `${SC.Scans.name(pf)}: ${teile} ${offen[k] ? 'eingeblendet' : 'ausgeblendet'}`;
-      l.querySelector('button').textContent = offen[k] ? 'Ausblenden' : 'Einblenden';
+      const setzeText = (e, t) => { if (e.textContent !== t) e.textContent = t; };
+      setzeText(l.querySelector('span'), `${SC.Scans.name(pf)}: ${teile} ${offen[k] ? 'eingeblendet' : 'ausgeblendet'}`);
+      setzeText(l.querySelector('button'), offen[k] ? 'Ausblenden' : 'Einblenden');
       return weg.length;
     }
     const einzahl = (gk, s = SC.Regeln.load()) => ((s.groups[gk] && s.groups[gk].labels) || [])[4] || { m: 'Opa', w: 'Oma', p: 'Geronto-Paar' }[gk] || 'Opa';
@@ -22218,8 +22222,9 @@ const __scGM = (() => {
       // Posteingang: Einträge ohne Profil-Link
       for (const it of root.querySelectorAll('[data-item-id]')) {
         if (out.has(it) || it.closest('.vaf-ov')) continue;
-        const nameEl = it.querySelector('span[title]');
-        if (!nameEl) continue;
+        const nameEl = it.querySelector('span[title]:not(.sc-pille):not(.sc-alter-txt)');
+        if (!nameEl || nameEl.closest('.sc-stapel, .sc-inbox-pillen, .sc-zeile-pillen')) continue;
+        if ([...out.keys()].some((k) => it.contains(k))) continue;   // 0.18: umschließt eine schon erkannte Karte
         out.set(it, { card: it, nick: nameEl.getAttribute('title'), uid: it.getAttribute('data-item-id'), ages: [], g: [], host: nameEl.closest('div') || it, inbox: true });
       }
       return [...out.values()];
