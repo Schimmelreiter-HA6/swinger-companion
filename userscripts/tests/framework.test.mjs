@@ -869,3 +869,16 @@ test('Fickliste: Typwort fremder Plattformen nie roh (female → Frau)', async (
   assert.deepEqual(r, ['Frau', 'Mann', 'Paar', 'Paar', 'Frau']);
   await ctx.close();
 });
+
+// 0.18 Framework 39: vom Skript geöffnete Fenster bekommen eine eigene Tab-Kennung (sonst gelten fremde Sperren als eigene)
+test('Framework 39: SC.TAB_ID neu in einem „jaf-fresh“-Fenster, sonst beständig', async () => {
+  const init = "try { if (!sessionStorage.getItem('t_init')) { sessionStorage.setItem('t_init', '1'); sessionStorage.setItem('sc_tab_id', 'vomOeffner'); window.name = 'jaf-fresh-1'; } } catch (e) {} window.__scTest = (SC) => { window.__SC = SC; };";
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/', html: '<html><head><meta charset="utf-8"></head><body></body></html>', api: () => null, init });
+  await wait(1500);
+  const a = await page.evaluate(() => window.__SC.TAB_ID);
+  assert.notEqual(a, 'vomOeffner');
+  await page.reload(); await wait(1500);
+  const b = await page.evaluate(() => window.__SC.TAB_ID);
+  assert.equal(b, a, 'nach dem Neuladen im selben Fenster gleich');
+  await ctx.close();
+});

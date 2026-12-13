@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test53
+// @version      0.18.0-test54
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -87,6 +87,9 @@ const __scGM = (() => {
     const gmVergessen = (k) => __scGM.vergessen(k);
     const TAB_ID = (() => {
       let t = '';
+      // 0.18 (Framework 39): vom Skript geöffnete Fenster (window.open, Name „jaf-fresh-…“/„sc-fresh-…“) erben die sessionStorage des
+      //  Öffners – ohne neue Kennung hielten sie die Sperren des anderen Tabs für eigene (JOYclub kannte das schon, der Kern nicht)
+      try { if (/^(jaf|sc)-fresh/.test(window.name)) { sessionStorage.removeItem('sc_tab_id'); if (/^sc-fresh/.test(window.name)) window.name = ''; } } catch (e) { /* egal */ }   // „jaf-fresh“ räumt JOYclub selbst ab
       try { t = sessionStorage.getItem('sc_tab_id') || ''; if (!t) { t = now().toString(36) + Math.random().toString(36).slice(2, 8); sessionStorage.setItem('sc_tab_id', t); } } catch (e) { t = now().toString(36) + Math.random().toString(36).slice(2, 8); }
       return t;
     })();

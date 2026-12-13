@@ -278,3 +278,13 @@ an derselben Stelle ein (writeWhitelistNote, cleanOwnNote, noteWhitelisted, note
 gaRemovedNote, Entscheidung zurücknehmen). Neu: „Entfernt aus …“ wird nicht doppelt angehängt, wenn es schon da steht.
 
 - Kosmetik (für den Schluss): /groups/ „Opa-Scan“ in Zeile 2 ca. 8 px weiter eingerückt als „Kategorien“ (test51).
+
+Prüfung nach dem Rückfall in test52 (13.12. abends): Aufrufer der Kern-Schritte 25–38 auf Typ-Fehler durchgesehen
+(Sperrliste.plan erhält Maps, Termine.kommende/alle Formen wie vorher, Gruppen.lauf/leitung Rückgaben) – keine weiteren.
+
+### Schritt 39: Tab-Kennung im Kern für vom Skript geöffnete Fenster (test54)
+
+Fenster, die das Skript mit window.open öffnet (JOYclub „jaf-fresh-…“ beim Entsperren und Whitelisten), erben die
+sessionStorage des Öffners. JOYclub vergab dort schon eine neue eigene Kennung, der Kern (SC.TAB_ID, Grundlage von
+SC.Sperre für Scan-Sperre, Video-Wächter, Lebendprüfung) nicht: Das neue Fenster hielt fremde Sperren für eigene.
+Drift behoben; „sc-fresh-…“ ist der Name für künftige Fenster aller Plattformen.
