@@ -218,3 +218,10 @@ Im Anker nur noch, was nach einem Datenverlust zählt (ohne Sichtungen, letzten 
 Entfernung, auto und die Notiz in blk – die steht in Poppens Ignorierliste). Gemessen an der Sicherung von SizeQueenAC
 (200.608 Mitglieder): etwa 44 % der Rohdaten fallen weg. Zurückholen führt Objekte eine Ebene tief zusammen, damit
 vorhandene Notizen bleiben. Test: framework.test „Speicher: SC.Anker mit zuschnitt“.
+
+## Schritt 32: Abgleich der Sperrliste planen (SC.Sperrliste.plan)
+
+JOYclub (runSync) und Poppen (runIgnoreJob sync-poppen/sync-script) planen den Abgleich im Kern; ausgeführt wird je Plattform.
+Grundsatz Nutzer 13.12.: von Hand Gesperrte fasst der Abgleich nie an (nur vermerken). Drift behoben: JOYclub entsperrte bei
+„Script hat Vorrang“ alle Unbekannten und sperrte von Hand Ignorierte nach; Poppen vermerkte von Hand Blockierte nicht.
+„Fehlt auf der Plattform“ nur bestätigt (Poppen: Nummernliste). Tests: framework „Framework 32“, api „von Hand Blockierte“.

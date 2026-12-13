@@ -711,3 +711,22 @@ test('Speicher: SC.Anker mit zuschnitt – blk ohne Notiz, Zusammenführen eine 
   assert.equal(r.m1.last, 5);
   assert.deepEqual(r.m2.blk, { at: 4 });
 });
+
+// 0.18 (Framework 32): Abgleich der Sperrliste planen (SC.Sperrliste.plan) – von Hand Gesperrte bleiben unberührt
+test('Framework 32: SC.Sperrliste.plan – Plattform- und Script-Vorrang, von Hand, Whitelist, bestätigt fehlend', async () => {
+  const r = await page.evaluate(() => {
+    const P = window.__SC.Sperrliste.plan;
+    const liste = [{ id: 'a', eigen: { at: 1 } }, { id: 'b', eigen: null }, { id: 'c', eigen: { at: 2 } }, { id: 'd', eigen: { at: 3 } }, { id: 'e', eigen: null }];
+    const gd = new Map([['c', { gesperrt: true }], ['d', { entsperrt: true }], ['e', { gesperrt: true, white: true }], ['x', { gesperrt: true }], ['y', { gesperrt: true, white: true }], ['z', { gesperrt: true }]]);
+    const fehlt = (id) => id !== 'z';   // z fehlt beim Blättern, steht aber in der Nummernliste
+    return { pf: P({ modus: 'plattform', liste, gedaechtnis: gd, bestaetigtFehlt: fehlt }), sc: P({ modus: 'script', liste, gedaechtnis: gd, bestaetigtFehlt: fehlt, notizen: true, notizPasst: (id) => id !== 'c' }) };
+  });
+  assert.deepEqual(r.pf.uebernehmen, ['a', 'd']);
+  assert.deepEqual(r.pf.vermerken, ['b']);
+  assert.deepEqual(r.pf.entsperrtVermerken, ['x', 'y']);
+  assert.deepEqual(r.pf.entsperren, []);
+  assert.deepEqual(r.sc.entsperren, ['d', 'e'], 'nur Skript-Sperren; b (von Hand) bleibt');
+  assert.deepEqual(r.sc.notizen, ['c']);
+  assert.deepEqual(r.sc.nachsperren, ['x']);
+  assert.deepEqual(r.sc.entsperrtVermerken, ['y']);
+});

@@ -469,3 +469,24 @@ test('Poppen /groups/feed: ein Rahmen über dem Foto, Alter nur als Pille', asyn
   assert.ok(r.km, 'Zahl und Einheit nicht getrennt');
   await ctx.close();
 });
+
+// 0.18 (Grundsatz 13.12.): von Hand Blockierte werden beim Abgleich nur im Gedächtnis vermerkt
+test('Poppen: Synchronisieren vermerkt von Hand Blockierte, ohne sie als Skript-Sperre zu zählen', async () => {
+  const A = { user: { uid: 601, nickname: 'Alpha' }, note: 'Opa (Suche) geblockt am 01.12.2026 um 10:00' }, H = { user: { uid: 603, nickname: 'Hand' }, note: 'privat' };
+  const api = poppenApi({
+    'user/session/info': () => sessionInfo('free'),
+    'v2/ignore/list': () => ok({ list: [A, H], next_page: 0 }),
+    'ignore/uid/list': () => ok({ list: ['601', '603'] }),
+  });
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/', html: POP_HTML, gm: POP_GM, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop && window.__pop.Owner.state === 'ok'));
+  const r = await page.evaluate(async () => {
+    await window.__pop.runIgnoreJob('sync-poppen', {});
+    const h = await window.__pop.Members.get('603'), a = await window.__pop.Members.get('601');
+    return { text: window.__pop.G.get('il_last', null).text, h: h && h.blk, a: a && a.blk && a.blk.opa };
+  });
+  assert.match(r.text, /1 übernommen, 0 als entsperrt/);
+  assert.equal(r.a, true);
+  assert.equal(r.h.opa, false); assert.equal(r.h.note, 'privat');
+  await ctx.close();
+});

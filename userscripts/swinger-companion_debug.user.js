@@ -4432,6 +4432,41 @@ const __scGM = (() => {
     },
   };
 
+  // 0.18 Framework 32: Abgleich der Sperrliste planen (JOYclub-Ignorierliste, Poppen-Blockierliste) – vorher je ein eigener Ablauf.
+  //  Regeln (Grundsatz Nutzer 13.12.): von Hand Gesperrte (ohne Skript-Notiz und dem Skript nicht als Skript-Sperre bekannt)
+  //  fasst der Abgleich nie an, sie werden nur im Gedächtnis vermerkt. „Fehlt auf der Plattform“ gilt nur, wenn bestaetigtFehlt(id)
+  //  es bestätigt (Poppen: Nummernliste; JOYclub: Liste ist vollständig).
+  //  liste: [{ id, eigen }] – eigen: Skript-Notiz gelesen (Objekt) | null (keine oder nicht gelesen)
+  //  gedaechtnis: Map id → { gesperrt (Skript-Sperre, nicht entsperrt), entsperrt (im Skript ausdrücklich entsperrt), white }
+  //  notizPasst(id, eigen) → false, wenn die Notiz an die Vorlage angeglichen werden soll (nur wenn notizen)
+  //  Ergebnis: { vermerken: [id] (Plattform-Vorrang: neu ins Gedächtnis), uebernehmen: [id] (Skript-Sperre aus der Notiz),
+  //    entsperrtVermerken: [id], entsperren: [id], nachsperren: [id], notizen: [id] }
+  SC.Sperrliste = {
+    plan({ modus, liste = [], gedaechtnis = new Map(), notizen = false, notizPasst = null, bestaetigtFehlt = () => true }) {
+      const out = { vermerken: [], uebernehmen: [], entsperrtVermerken: [], entsperren: [], nachsperren: [], notizen: [] };
+      const auf = new Set(liste.map((e) => String(e.id)));
+      for (const e of liste) {
+        const id = String(e.id), m = gedaechtnis.get(id) || null;
+        const skript = !!e.eigen || !!(m && m.gesperrt);
+        if (modus === 'plattform') {
+          if (e.eigen && !(m && m.gesperrt)) out.uebernehmen.push(id);
+          else if (!m || m.entsperrt) out.vermerken.push(id);   // von Hand bzw. unbekannt: nur vermerken
+          if (notizen && e.eigen && notizPasst && !notizPasst(id, e.eigen)) out.notizen.push(id);
+          continue;
+        }
+        if (!skript) continue;                                   // Script-Vorrang: von Hand Gesperrte bleiben unberührt
+        if (m && (m.entsperrt || m.white)) { out.entsperren.push(id); continue; }
+        if (notizen && m && m.gesperrt && notizPasst && !notizPasst(id, e.eigen)) out.notizen.push(id);
+      }
+      for (const [id, m] of gedaechtnis) {
+        if (!m || !m.gesperrt || auf.has(String(id)) || !bestaetigtFehlt(String(id))) continue;
+        if (modus === 'plattform' || m.white) out.entsperrtVermerken.push(String(id));
+        else out.nachsperren.push(String(id));
+      }
+      return out;
+    },
+  };
+
   SC.Textvorlagen = (() => {
     const absaetze = (t) => String(t || '').split(/\n\s*\n/);
     const stdKey = (x) => String(x || '').replace(/\s+/g, '').toLowerCase();
@@ -14163,21 +14198,46 @@ const __scGM = (() => {
           if (bgScan.stop) throw Object.assign(new Error('Abgebrochen.'), { stopped: true });
           const l = getLog();
           const byId = {}; for (const k of Object.keys(l)) { const id = idOf(k); if (id) byId[id] = k; }
-          const jcIds = new Set(jcList.map(([p, e]) => String(e.id || idOf(p))));
           const white = whiteList();
           const changes = [];
+          // 0.18 Framework 32: Plan im Kern (SC.Sperrliste.plan). Grundsatz 13.12.: von Hand Ignorierte (ohne eigene Notiz, im Log
+          //  nur „JOYclub-Ignorierliste“ ohne Art) fasst „Script hat Vorrang“ nie an; vorher wurden Unbekannte entsperrt.
+          const hand = (x) => /JOYclub-Ignorierliste/.test(x.method || '') && !x.kind;
+          const gd = new Map();
+          for (const [k, x] of Object.entries(l)) {
+            const id = String(idOf(k) || ''); if (!id) continue;
+            gd.set(id, { k, gesperrt: !x.unblocked && (mode === 'joyclub' || !hand(x)), entsperrt: !!x.unblocked, white: isWhiteMember({ name: x.name, path: k }, white) });
+          }
+          if (mode !== 'joyclub') for (const [path, e] of jcList) { const id = String(e.id || idOf(path)); if (!gd.has(id) && isWhiteMember({ name: e.name, path }, white)) gd.set(id, { white: true }); }
+          const listeByPath = new Map(jcList.map(([path, e]) => [String(e.id || idOf(path)), [path, e]]));
+          const fixInfo = new Map();
+          const plan = SC.Sperrliste.plan({ modus: mode === 'joyclub' ? 'plattform' : 'script', notizen: !!notes,
+            liste: jcList.map(([path, e]) => ({ id: String(e.id || idOf(path)), eigen: (info[path] && info[path].own) || null })),
+            gedaechtnis: gd,
+            notizPasst: (id) => {   // Notiz abgleichen (Art + Quelle, Datum egal)
+              const [path] = listeByPath.get(id) || []; const g = gd.get(id); if (!path || !g || !g.k) return true;
+              const x = l[g.k], pi = info[path] || {};
+              const kind = kindOfEntry(x, pi.type, pi.ages);
+              const source = x.source || (pi.own && pi.own.source) || 'Sync';
+              const ts = x.ts || (pi.own && pi.own.ts) || Date.now();
+              if (!x.source) x.source = source;
+              if (!x.ts) x.ts = ts;
+              if (!x.type && pi.type) x.type = pi.type;
+              if ((!x.ages || !x.ages.length) && pi.ages && pi.ages.length) x.ages = pi.ages;
+              const passt = !!(pi.own && kind && pi.own.kind === kind && pi.own.label === kindLabel(kind) && pi.own.source === source);
+              if (!passt) fixInfo.set(id, { kind, source, ts });
+              return passt;
+            } });
           if (mode === 'joyclub') {
             // im Skript gesperrt, auf JOYclub nicht → im Skript entsperren
-            for (const [k, e] of Object.entries(l)) {
-              if (e.unblocked || jcIds.has(String(idOf(k)))) continue;
-              e.unblocked = { ts: Date.now(), reason: 'nicht auf der JOYclub-Ignorierliste (Sync)' }; st.markedUnblocked++;
-            }
+            for (const id of plan.entsperrtVermerken) { const x = l[gd.get(id).k]; x.unblocked = { ts: Date.now(), reason: 'nicht auf der JOYclub-Ignorierliste (Sync)' }; st.markedUnblocked++; }
+            const neu = new Set([...plan.uebernehmen, ...plan.vermerken]);
             for (const [path, e] of jcList) {
               const k = (l[path] && path) || byId[e.id || idOf(path)];
               const own = info[path] && info[path].own;
               const pi = info[path] || {};
               if (isWhiteMember({ name: e.name, path }, white)) st.whiteBlocked.push(e.name);
-              if (!k || l[k].unblocked) {
+              if (neu.has(String(e.id || idOf(path)))) {
                 const old = (k && l[k]) || {};
                 const x = Object.assign({}, old, { name: e.name || old.name, url: e.url || old.url, ages: (pi.ages && pi.ages.length ? pi.ages : old.ages) || [],
                   type: pi.type || old.type || '', source: (own && own.source) || old.source || '', method: 'JOYclub-Ignorierliste (Sync)',
@@ -14186,7 +14246,7 @@ const __scGM = (() => {
                 if (own) { x.kind = own.kind; if (KIND_REASON[own.kind] !== 'Alter') x.reason = KIND_REASON[own.kind]; }
                 l[k || path] = x;
                 st.added++;
-              } else {
+              } else if (k) {
                 const x = l[k];
                 if (own && own.source && own.source !== x.source) { x.source = own.source; st.srcSet++; }
                 if (own && !x.ts) x.ts = own.ts;
@@ -14197,31 +14257,18 @@ const __scGM = (() => {
             gmSet(K_LOG, l);
             show(1);
           } else {
-            // a) auf JOYclub gesperrt, aber dem Skript nicht als gesperrt bekannt oder auf der Whitelist → entsperren
-            for (const [path, e] of jcList) {
-              const k = (l[path] && path) || byId[e.id || idOf(path)];
-              const known = k && !l[k].unblocked;
-              const wl = isWhiteMember({ name: e.name, path }, white);
-              const pi = info[path] || {};
-              if (!known || wl) {
-                changes.push({ op: 'unblock', path, e, k, wl, clean: notes && (wl || (pi.own != null)) });
-              } else if (notes) {
-                // c) Notiz abgleichen (Art + Quelle, Datum egal)
-                const x = l[k];
-                const kind = kindOfEntry(x, pi.type, pi.ages);
-                const source = x.source || (pi.own && pi.own.source) || 'Sync';
-                const ts = x.ts || (pi.own && pi.own.ts) || Date.now();
-                if (!x.source) x.source = source;
-                if (!x.ts) x.ts = ts;
-                if (!x.type && pi.type) x.type = pi.type;
-                if ((!x.ages || !x.ages.length) && pi.ages && pi.ages.length) x.ages = pi.ages;
-                if (!pi.own || !kind || pi.own.kind !== kind || pi.own.label !== kindLabel(kind) || pi.own.source !== source) changes.push({ op: 'fix', path, e, k, kind, source, ts });
-              }
+            // a) Skript-Sperren, die das Skript entsperrt hat oder die auf der Whitelist stehen → entsperren
+            for (const id of plan.entsperren) {
+              const [path, e] = listeByPath.get(id); const g = gd.get(id) || {};
+              const wl = !!g.white, pi = info[path] || {};
+              changes.push({ op: 'unblock', path, e, k: g.k, wl, clean: notes && (wl || (pi.own != null)) });
             }
+            // c) Notiz abgleichen
+            for (const id of plan.notizen) { const [path, e] = listeByPath.get(id); const f = fixInfo.get(id); if (f) changes.push({ op: 'fix', path, e, k: gd.get(id).k, kind: f.kind, source: f.source, ts: f.ts }); }
             // b) im Skript gesperrt, auf JOYclub nicht → nachsperren (Whitelist geht vor: dann im Skript entsperren)
-            for (const [k, x] of Object.entries(l)) {
-              if (x.unblocked || jcIds.has(String(idOf(k)))) continue;
-              if (isWhiteMember({ name: x.name, path: k }, white)) { x.unblocked = { ts: Date.now(), reason: 'Whitelist (Sync)' }; continue; }
+            for (const id of plan.entsperrtVermerken) { const x = l[gd.get(id).k]; x.unblocked = { ts: Date.now(), reason: 'Whitelist (Sync)' }; }
+            for (const id of plan.nachsperren) {
+              const k = gd.get(id).k, x = l[k];
               if (!CONFIG.PROFILE_PATH_RE.test(k)) continue;
               changes.push({ op: 'reblock', path: k, e: { name: x.name, url: x.url || location.origin + k, id: idOf(k) }, k,
                 kind: kindOfEntry(x), source: x.source || 'Sync', ts: x.ts || Date.now() });
@@ -22827,61 +22874,72 @@ const __scGM = (() => {
           // Reparieren ersetzt das vollständige Einlesen
           G.set('blocked_count', list.length); G.set('blocked_count_at', now());
           { const prev = G.get(INGEST_KEY, null) || {}; G.set(INGEST_KEY, { ...prev, v: VERSION, fmt: INGEST_FMT, at: now(), full: now(), n: list.length }); }
-        } else if (kind === 'sync-poppen') {
-          let adopted = 0, dropped = 0, notes = 0, i = 0;
+        } else if (kind === 'sync-poppen' || kind === 'sync-script') {
+          // 0.18 Framework 32: Plan im Kern (SC.Sperrliste.plan); von Hand Blockierte bleiben unberührt (nur vermerkt)
+          const modus = kind === 'sync-poppen' ? 'plattform' : 'script';
+          let alleUids = null; try { alleUids = new Set(await BL.uids()); } catch { alleUids = null; }
+          const gd = new Map(mem.map((m) => [String(m.uid), { gesperrt: true, white: !!whiteReason(m, m.nick) }]));
+          const liste = []; let i = 0;
           for (const [uid, e] of onList) {
-            // 0.18 (test32): die Verarbeitung dauert bei 118.000 Einträgen über eine halbe Stunde – eigener Fortschritt und Abbruch
             if (ilJob.stop) throw new Error('abgebrochen');
-            if (++i % 200 === 0) ilStatus(`Verarbeite Blockierliste … ${fmtN(i)} / ${fmtN(onList.size)}${opts.notes ? ` · ${fmtN(notes)} Notizen angepasst` : ''}`);
-            const pn = parseNote(e.note);
-            if (!pn) continue;                                   // von Hand Blockierte: nichts tun
-            // 0.18 (test33): unverändert Bekannte nicht neu schreiben – bei 118.000 Einträgen dauerte das Verarbeiten über eine Stunde
-            const m0 = await Members.get(uid);
-            const gleich = m0 && m0.blk && m0.blk.opa && !m0.unblk && m0.blk.note === e.note && m0.blk.at === pn.at;
-            if (!gleich) {
-              await seen(e.user, 'Blockierliste', { images: false });
-              await Members.update(uid, (x) => { if (!x.blk || !x.blk.opa) adopted++; x.blk = { at: pn.at, src: pn.src || 'Sync', note: e.note, opa: true }; delete x.unblk; });
+            if (++i % 200 === 0) ilStatus(`Prüfe Blockierliste … ${fmtN(i)} / ${fmtN(onList.size)}`);
+            const eigen = parseNote(e.note);
+            liste.push({ id: uid, eigen });
+            if (!gd.has(uid)) { const m = await Members.get(uid); if (m) gd.set(uid, { gesperrt: !!(m.blk && m.blk.opa && !m.unblk), entsperrt: !!m.unblk, white: !!whiteReason(m, e.user.nickname) }); else if (modus === 'script') gd.set(uid, { white: !!whiteReason({}, e.user.nickname) }); }
+          }
+          const plan = SC.Sperrliste.plan({ modus, liste, gedaechtnis: gd, notizen: !!opts.notes, bestaetigtFehlt: (id) => !!alleUids && !alleUids.has(id),
+            notizPasst: () => false });   // Notiz-Vergleich macht alignNote selbst (gleiche Quelle, gleicher Zeitpunkt)
+          const setz = (l) => new Set(l);
+          const P = { ueb: setz(plan.uebernehmen), verm: setz(plan.vermerken), not: setz(plan.notizen) };
+          if (modus === 'plattform') {
+            let adopted = 0, dropped = 0, notes = 0, j = 0;
+            for (const [uid, e] of onList) {
+              if (ilJob.stop) throw new Error('abgebrochen');
+              if (++j % 200 === 0) ilStatus(`Verarbeite Blockierliste … ${fmtN(j)} / ${fmtN(onList.size)}${opts.notes ? ` · ${fmtN(notes)} Notizen angepasst` : ''}`);
+              const pn = parseNote(e.note);
+              if (P.ueb.has(uid)) {
+                await seen(e.user, 'Blockierliste', { images: false });
+                await Members.update(uid, (x) => { x.blk = { at: pn.at, src: pn.src || 'Sync', note: e.note, opa: true }; delete x.unblk; });
+                adopted++;
+              } else if (P.verm.has(uid)) {   // von Hand Blockierte: nur im Gedächtnis vermerken (wie beim Einlesen)
+                await seen(e.user, 'Blockierliste', { images: false });
+                await Members.update(uid, (x) => { if (!x.blk || x.unblk) { x.blk = { at: now(), note: e.note || '', opa: false }; delete x.unblk; } });
+              } else if (pn) {   // 0.18 (test33): bekannte Skript-Sperre – nur schreiben, wenn sich Notiz oder Zeitpunkt geändert haben
+                const m0 = await Members.get(uid);
+                if (!(m0 && m0.blk && m0.blk.opa && !m0.unblk && m0.blk.note === e.note && m0.blk.at === pn.at)) await Members.update(uid, (x) => { x.blk = { at: pn.at, src: pn.src || 'Sync', note: e.note, opa: true }; delete x.unblk; });
+              }
+              if (opts.notes && pn) notes += await alignNote(uid, e, pn);
             }
-            if (opts.notes) notes += await alignNote(uid, e, pn);
-          }
-          ilStatus(`Gleiche Gedächtnis ab … ${fmtN(mem.length)} Einträge`);
-          // 0.18 (test33): Poppens Seiten sind nicht stabil sortiert – ein Eintrag kann beim Blättern fehlen. Entsperrt gilt nur,
-          //  wer auch in der Nummernliste fehlt (sonst flattert er zwischen „übernommen“ und „entsperrt“).
-          let alleUids = null; try { alleUids = new Set(await BL.uids()); } catch { alleUids = null; }
-          for (const m of mem) if (!onList.has(m.uid) && alleUids && !alleUids.has(String(m.uid))) { await Members.update(m.uid, (x) => { x.unblk = now(); x.blk = null; }); await Queue.remove(m.uid); dropped++; }
-          text = `Sync (Poppen hat Vorrang): ${adopted} übernommen, ${dropped} als entsperrt vermerkt${opts.notes ? `, ${notes} Notizen angepasst` : ''}`;
-        } else if (kind === 'sync-script') {
-          let alleUids = null; try { alleUids = new Set(await BL.uids()); } catch { alleUids = null; }
-          const reblock = alleUids ? mem.filter((m) => !onList.has(m.uid) && !alleUids.has(String(m.uid))) : [];   // 0.18: Nummernliste bestätigt
-          const unblock = [];
-          for (const [uid, e] of onList) {
-            const pn = parseNote(e.note);
-            if (!pn) continue;
-            const m = await Members.get(uid);
-            const x = m || normUser(e.user);
-            const white = whiteReason(m || {}, e.user.nickname);
-            if ((m && m.unblk) || white) unblock.push({ uid, nick: e.user.nickname, why: white || 'im Skript entsperrt' });
-          }
-          const ok = await ask('Synchronisieren – Script hat Vorrang',
-            `<div class="vaf-stats"><span>Neu blockieren (im Skript blockiert, auf Poppen nicht)</span><b>${fmtN(reblock.length)}</b>` +
-            `<span>Entsperren (Opa-Notiz, im Skript entsperrt oder auf der Whitelist)</span><b>${fmtN(unblock.length)}</b>` +
-            `<span>Von Hand Blockierte (ohne Opa-Notiz)</span><b>bleiben unberührt</b></div>`,
-            [{ label: 'Jetzt ausführen', value: true, primary: true }, { label: 'Abbrechen', value: false, focus: true, cancel: true }]);
-          if (!ok) { text = 'Synchronisieren abgebrochen'; }
-          else {
-            let a = 0, b = 0, notes = 0;
-            for (const m of reblock) { if (ilJob.stop) break; await Queue.add(m, (m.blk && m.blk.src) || 'Sync'); a++; }
-            for (const u of unblock) {
-              if (ilJob.stop) break;
-              const r = await unblockOne({ uid: u.uid, nick: u.nick });
-              if (r === 'ok' || r === 'Test') b++;
-              ilStatus(`Entsperre … ${b} / ${unblock.length}`);
-              await sleep(rand(S().expert.pauseMin * 1000, S().expert.pauseMax * 1000));
+            ilStatus(`Gleiche Gedächtnis ab … ${fmtN(plan.entsperrtVermerken.length)} Einträge`);
+            for (const uid of plan.entsperrtVermerken) { await Members.update(uid, (x) => { x.unblk = now(); x.blk = null; }); await Queue.remove(uid); dropped++; }
+            text = `Sync (Poppen hat Vorrang): ${adopted} übernommen, ${dropped} als entsperrt vermerkt${opts.notes ? `, ${notes} Notizen angepasst` : ''}`;
+          } else {
+            const memBy = new Map(mem.map((m) => [String(m.uid), m]));
+            for (const uid of plan.entsperrtVermerken) { await Members.update(uid, (x) => { x.unblk = now(); x.blk = null; }); }   // Whitelist geht vor
+            const reblock = plan.nachsperren.map((id) => memBy.get(id)).filter(Boolean);
+            const unblock = plan.entsperren.map((uid) => { const e = onList.get(uid); return { uid, nick: e.user.nickname, why: whiteReason(gd.get(uid) && memBy.get(uid) || {}, e.user.nickname) || 'im Skript entsperrt' }; });
+            const ok = await ask('Synchronisieren – Script hat Vorrang',
+              `<div class="vaf-stats"><span>Neu blockieren (im Skript blockiert, auf Poppen nicht)</span><b>${fmtN(reblock.length)}</b>` +
+              `<span>Entsperren (Opa-Notiz, im Skript entsperrt oder auf der Whitelist)</span><b>${fmtN(unblock.length)}</b>` +
+              `<span>Von Hand Blockierte (ohne Opa-Notiz)</span><b>bleiben unberührt</b></div>`,
+              [{ label: 'Jetzt ausführen', value: true, primary: true }, { label: 'Abbrechen', value: false, focus: true, cancel: true }]);
+            if (!ok) { text = 'Synchronisieren abgebrochen'; }
+            else {
+              let a = 0, b = 0, notes = 0;
+              for (const m of reblock) { if (ilJob.stop) break; await Queue.add(m, (m.blk && m.blk.src) || 'Sync'); a++; }
+              for (const u of unblock) {
+                if (ilJob.stop) break;
+                const r = await unblockOne({ uid: u.uid, nick: u.nick });
+                if (r === 'ok' || r === 'Test') b++;
+                ilStatus(`Entsperre … ${b} / ${unblock.length}`);
+                await sleep(rand(S().expert.pauseMin * 1000, S().expert.pauseMax * 1000));
+              }
+              if (opts.notes) { let j = 0; for (const [uid, e] of onList) { if (ilJob.stop) break; if (++j % 200 === 0) ilStatus(`Gleiche Notizen ab … ${fmtN(j)} / ${fmtN(onList.size)}`); if (P.not.has(uid) || (gd.get(uid) || {}).gesperrt) { const pn = parseNote(e.note); if (pn) notes += await alignNote(uid, e, pn); } } }
+              text = `Sync (Script hat Vorrang): ${a} auf die Warteliste zum Neu-Blockieren, ${b} entsperrt${opts.notes ? `, ${notes} Notizen angepasst` : ''}`;
+              if (a) Etappe.run('Synchronisieren', null, { manual: true }).catch(() => {});
             }
-            if (opts.notes) { let i = 0; for (const [uid, e] of onList) { if (ilJob.stop) break; if (++i % 200 === 0) ilStatus(`Gleiche Notizen ab … ${fmtN(i)} / ${fmtN(onList.size)}`); const pn = parseNote(e.note); if (pn) notes += await alignNote(uid, e, pn); } }
-            text = `Sync (Script hat Vorrang): ${a} auf die Warteliste zum Neu-Blockieren, ${b} entsperrt${opts.notes ? `, ${notes} Notizen angepasst` : ''}`;
-            if (a) Etappe.run('Synchronisieren', null, { manual: true }).catch(() => {});
           }
+
         }
         G.set('il_last', { text, at: now() });
         ilStatus(text);
