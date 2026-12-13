@@ -199,7 +199,7 @@ test('xHamster 0.18: von ge.<Seite> zurück – Kontosprache vorher auf Englisch
     init: "document.cookie = 'x_csrf_token=testwert; path=/';",
     api: (path, { method }) => (method === 'POST' && path === '/api/front/settings/preferred-locale' ? { status: 200, json: {} } : null),
   });
-  assert.ok(await waitFor(page, () => location.hostname === 'xhamster.com', 8000), 'zurück auf xhamster.com');
+  await page.waitForURL((u) => u.hostname === 'xhamster.com', { timeout: 8000 });   // zurück auf xhamster.com
   const post = calls.find((c) => c.method === 'POST' && c.path === '/api/front/settings/preferred-locale');
   assert.ok(post, 'Kontosprache gesetzt');
   assert.deepEqual(post.body, { locale: 'en' });
