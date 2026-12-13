@@ -175,7 +175,7 @@ test('0.18: Quallen-Seite auf Basis der Mitgliedersuche – Figur fest „eher e
     return null;
   };
   const karte = (id, a) => `<a class="member_search_result_link" href="https://www.joyclub.de/profile/${id}.n${id}.html"><j-member-card universal-gender="2" user-name="N${id}" age="${a}"></j-member-card></a>`;
-  const html = '<html><head></head><body data-session-user-id="9000"><main><div><div class="member_search_list" style="display:grid">' + karte(401, 40) + karte(402, 41) + '</div></div></main></body></html>';
+  const html = '<html><head></head><body data-session-user-id="9000"><main><div class="member_search_header"><h1>Mitglieder</h1><div class="page_header_info"></div><div class="member_search_header_buttons"><div data-e2e="search-filter-button">F</div><j-control-button data-e2e="search-name-button">N</j-control-button></div></div><div><div class="member_search_list" style="display:grid">' + karte(401, 40) + karte(402, 41) + '</div></div></main></body></html>';
   // 402 ist vermessen und kein Moppel (s 0) → auf der Quallen-Seite ausgeblendet; 401 unbekannt → bleibt
   const gm = { sc_f3_v: 1, sc_f3_units: { 'f3/ich/i:a': { ts: 1, by: 't', v: true }, 'f3/ich/i:a/konten': { ts: 1, by: 't', v: ['joyclub:9000'] } }, jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 } };
   const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/member/#sc-quallen', html, api, gm, init: HOOK });
@@ -196,6 +196,12 @@ test('0.18: Quallen-Seite auf Basis der Mitgliedersuche – Figur fest „eher e
   await page.waitForTimeout(300);
   assert.equal(new URL(anfragen[0]).searchParams.get('bmi'), '3', 'nach #infiniteScroll weiter „eher etwas mehr“');
   assert.ok(await page.evaluate(() => !!document.getElementById('sc-qu-kopf') && document.querySelectorAll('#sc-qu-sort button').length === 3), 'test10 L3: Kopf mit Sortierpillen');
+  // Abnahme A3/A4 (13.12.): JOYclubs Überschrift wird zur Quallen-Liste, kein Scan-Knopf, keine zweite Überschrift, kein Erklärtext
+  await page.waitForTimeout(1700);
+  const kopf = await page.evaluate(() => ({ h1: document.querySelector('.member_search_header > h1').textContent, scan: !!document.querySelector('.jaf-ms-btn'), text: document.getElementById('sc-qu-kopf').textContent }));
+  assert.match(kopf.h1, /-Liste$/, 'Überschrift ersetzt: ' + kopf.h1);
+  assert.equal(kopf.scan, false, 'kein Scan-Knopf auf der Quallen-Seite');
+  assert.equal(kopf.text, 'SucheBMIA–Z', 'nur Sortierpillen, kein Erklärtext');
   // normale Suche: frisch geladene Mitgliedersuche ohne Hash (JOYclubs Menü „Mitglieder“) → unberührt
   await page.goto('https://www.joyclub.de/member/');
   assert.ok(await waitFor(page, () => !!window.__joy), 'neu geladen');
@@ -204,5 +210,12 @@ test('0.18: Quallen-Seite auf Basis der Mitgliedersuche – Figur fest „eher e
   await page.waitForTimeout(300);
   assert.equal(new URL(anfragen[0]).searchParams.get('bmi'), '0', 'normale Suche unverändert');
   assert.equal(await page.evaluate(() => !!document.getElementById('sc-qu-kopf')), false);
+  assert.equal(await page.evaluate(() => document.querySelector('.member_search_header > h1').textContent), 'Mitglieder', 'normale Suche: Überschrift bleibt');
   await ctx.close();
+  // normale Suche frisch: Scan-Knopf neben Filter und Suche (nach einem Seitenwechsel im selben Testkontext laufen die
+  //  Intervalle des Skripts nicht – Eigenheit des Prüfstands, im Browser kein Thema)
+  const n = await openPage(browser, { url: 'https://www.joyclub.de/member/', html, api, gm, init: HOOK });
+  assert.ok(await waitFor(n.page, () => !!document.querySelector('.jaf-ms-btn')), 'normale Suche: Scan-Knopf da');
+  await n.ctx.close();
+
 });

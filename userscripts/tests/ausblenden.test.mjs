@@ -373,9 +373,29 @@ test('Fickliste JOYclub am PC: in #page unter der Menüleiste, nicht über die g
     const sr = l && l.shadowRoot;
     return { eltern: l && l.parentElement.id, menue: getComputedStyle(document.getElementById('main_navigation')).display, inhalt: getComputedStyle(document.querySelector('#page .row')).display, growl: getComputedStyle(document.getElementById('j_growl_root_container')).display,
       // 0.18 (test6 J1/J3): Karten wie Poppen, Überschrift „Fickliste“, kein Schließen-Knopf
-      karten: l.classList.contains('karten'), titel: sr.querySelector('h2').textContent.trim(), zu: !!sr.querySelector('.zu') };
+      karten: l.classList.contains('karten'), titel: sr.querySelector('h2').textContent.trim(), zu: !!sr.querySelector('.zu'),
+      // 0.18 (Abnahme A2): Stift oben rechts, Pillen unten (nicht mehr „pillen-or“)
+      pillenOben: l.classList.contains('pillen-or') };
   });
-  assert.deepEqual(r, { eltern: 'page', menue: 'block', inhalt: 'none', growl: 'block', karten: true, titel: 'Fickliste', zu: false });
+  assert.deepEqual(r, { eltern: 'page', menue: 'block', inhalt: 'none', growl: 'block', karten: true, titel: 'Fickliste', zu: false, pillenOben: false });
+  await ctx.close();
+});
+
+test('0.18 (Abnahme A1): Pille „Fickliste“ in der Reiterleiste von „Mein JOYclub“, aktiv solange die Liste offen ist', async () => {
+  const html = '<html><head></head><body data-session-user-id="9000"><main class="my_joy"><div class="my_joy_header page-header"><j-page-header><j-pill-navigation id="my-joy-feed-navigation">' +
+    '<j-pill active="true">Pinnwand</j-pill><j-pill>In der Nähe</j-pill><j-pill>Gruppen</j-pill></j-pill-navigation></j-page-header></div><div class="feed">Pinnwand-Inhalt</div></main></body></html>';
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/my_joy/feed/friends/', html, gm: { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 } }, init: HOOK, api: () => null });
+  assert.ok(await waitFor(page, () => !!document.querySelector('j-pill.sc-fl-pill')), 'Pille erscheint');
+  await page.evaluate(() => document.querySelector('j-pill.sc-fl-pill').click());
+  await page.waitForTimeout(1200);
+  const offen = await page.evaluate(() => ({ liste: !!document.getElementById('sc-fl-liste'), kopf: getComputedStyle(document.querySelector('.my_joy_header')).display, feed: getComputedStyle(document.querySelector('.feed')).display,
+    nachKopf: document.querySelector('.my_joy_header').nextElementSibling && document.querySelector('.my_joy_header').nextElementSibling.id,
+    aktiv: [...document.querySelectorAll('j-pill')].map((p) => p.hasAttribute('active')) }));
+  assert.deepEqual(offen, { liste: true, kopf: 'block', feed: 'none', nachKopf: 'sc-fl-liste', aktiv: [false, false, false, true] });
+  await page.evaluate(() => document.querySelectorAll('j-pill')[0].click());
+  await page.waitForTimeout(1200);
+  const zu = await page.evaluate(() => ({ liste: !!document.getElementById('sc-fl-liste'), feed: getComputedStyle(document.querySelector('.feed')).display, aktiv: [...document.querySelectorAll('j-pill')].map((p) => p.hasAttribute('active')) }));
+  assert.deepEqual(zu, { liste: false, feed: 'block', aktiv: [true, false, false, false] });
   await ctx.close();
 });
 

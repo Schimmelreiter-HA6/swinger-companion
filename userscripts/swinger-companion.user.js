@@ -2651,8 +2651,10 @@ const __scGM = (() => {
       const sr = host.attachShadow({ mode: 'open' });
       sr.append(el('style', { text: LISTE_CSS }));
       const versteckt = [];
-      if (!fest) for (const c of [...ziel.children]) if (c !== host && c.id !== 'sc-fl-host' && c.tagName !== 'SCRIPT' && c.tagName !== 'STYLE' && !/growl/i.test(c.id || '') && c.style.display !== 'none') { versteckt.push([c, c.style.display]); c.style.display = 'none'; }
-      ziel.prepend(host);
+      // 0.18 (Abnahme A1): Kopfbereiche der Plattform (Reiterleiste) bleiben stehen, die Liste kommt darunter
+      const behalten = (!fest && PF[pf] && PF[pf].listeBehalten) || '';
+      if (!fest) for (const c of [...ziel.children]) if (c !== host && !(behalten && c.matches(behalten)) && c.id !== 'sc-fl-host' && c.tagName !== 'SCRIPT' && c.tagName !== 'STYLE' && !/growl/i.test(c.id || '') && c.style.display !== 'none') { versteckt.push([c, c.style.display]); c.style.display = 'none'; }
+      { const kopf = behalten ? [...ziel.children].filter((c) => c.matches(behalten)).pop() : null; if (kopf) kopf.after(host); else ziel.prepend(host); }
       // 0.15 (test2/test3): Fernbedienung/Touch (Fire TV): Fokus in die Liste und Pfeiltasten selbst übernehmen;
       //  0.17: nach „Zurück“ aus einem Profil wieder auf dem zuletzt fokussierten Eintrag
       try { pfeilNav(host, sr, { schluessel: 'fl_' + pf }); } catch (e) { /* egal */ }
@@ -12566,6 +12568,8 @@ const __scGM = (() => {
           `<circle cx="15.5" cy="15" r="4.6" fill="none" stroke="currentColor" stroke-width="1.8"/><line ${hs} stroke="currentColor" stroke-width="2.7" stroke-linecap="round"/></svg>`;
       }
       function insertMsButton() {
+        // 0.18 (Abnahme A3): auf der Quallen-Seite kein Scan-Knopf neben Filter und Suche
+        if (isMemberSearchPage() && quSeite()) { document.querySelector('.jaf-ms-btn')?.remove(); return; }
         if (!isMemberSearchPage() || document.querySelector('.jaf-ms-btn')) return;
         const box = document.querySelector('.member_search_header_buttons');
         if (!box) return;
@@ -12591,17 +12595,22 @@ const __scGM = (() => {
       }
       const quSort = () => { try { return sessionStorage.getItem('sc_qu_sort') || 'suche'; } catch (e) { return 'suche'; } };
       function quKopf() {
-        if (!quSeite()) { document.getElementById('sc-qu-kopf')?.remove(); return; }
+        // 0.18 (Abnahme A3/A4): „<Qualle>-Liste“ ersetzt JOYclubs Überschrift „Mitglieder“ an Ort und Stelle; keine eigene
+        //  zweite Überschrift, kein Erklärtext – nur die Sortierpillen über den Karten
+        const h1 = document.querySelector('.member_search_header > h1');
+        if (!quSeite()) {
+          document.getElementById('sc-qu-kopf')?.remove();
+          if (h1 && h1.dataset.scAlt != null) { h1.textContent = h1.dataset.scAlt; delete h1.dataset.scAlt; }
+          return;
+        }
         const lb = (((SC.Regeln.load().moppel || {}).labels || [])[5] || 'Quallen') + '-Liste';
         if (document.title !== lb + ' – JOYclub') document.title = lb + ' – JOYclub';
+        if (h1 && h1.textContent !== lb) { if (h1.dataset.scAlt == null) h1.dataset.scAlt = h1.textContent; h1.textContent = lb; }
         if (document.getElementById('sc-qu-kopf')) return;
         const liste = document.querySelector('.member_search_list') || document.querySelector('j-member-card')?.closest('div');
         if (!liste || !liste.parentElement) return;
         const k = document.createElement('div'); k.id = 'sc-qu-kopf';
-        k.style.cssText = 'margin:8px 0 12px;font:700 24px/1.2 JC-ProximaNovaSoft,system-ui,sans-serif';
-        k.textContent = lb;
-        const sub = document.createElement('div'); sub.style.cssText = 'font:400 13px/1.4 system-ui,sans-serif;opacity:.7;margin-top:2px';
-        sub.textContent = 'Mitgliedersuche mit Figur „eher etwas mehr“ · ohne Profile, die nach der Vermessung keine Moppel sind';
+        k.style.cssText = 'margin:8px 0 12px';
         // 0.18 (test10 L3): Sortierung als Pillen wie auf Poppens Quallen-Seite – umgestellt werden die geladenen Karten
         //  (Reihenfolge der Suche, BMI aus den Vermessungen, A–Z); aktive Pille in JOYclubs Rot
         const sz = document.createElement('div'); sz.id = 'sc-qu-sort'; sz.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:8px';
@@ -12612,7 +12621,8 @@ const __scGM = (() => {
           b.addEventListener('click', () => { try { sessionStorage.setItem('sc_qu_sort', v); } catch (e) { /* egal */ } malen(); for (const c of readCards()) c.a.__jafSig = ''; decorateMemberCards(); });
           return b; }));
         malen();
-        k.append(sub, sz);
+        sz.style.marginTop = '0';
+        k.append(sz);
         liste.parentElement.insertBefore(k, liste);
       }
       function decorateMemberCards() {
@@ -16463,7 +16473,10 @@ const __scGM = (() => {
         akzent: '#c71b1b',
         // 0.18 (Nutzer 12.12.: „so wie besprochen“): Karten wie Poppens freigegebene Fickliste, kein eigenes Fenster und kein
         //  Schließen-Knopf; Pillen wie auf JOYclubs Matches-Karten oben rechts im Bild, aktive Sortierung in JOYclubs Rot
-        listeKarten: true, kartenPillen: 'or', sortAkzent: true,
+        // 0.18 (Abnahme A2, Nutzer 13.12.): Stift oben rechts, Status- und Moppel-Pille in den unteren Ecken (wie Poppen)
+        listeKarten: true, sortAkzent: true,
+        // 0.18 (Abnahme A1): auf „Mein JOYclub“ bleibt die Reiterleiste mit der Pille „Fickliste“ stehen
+        listeBehalten: '.my_joy_header',
         // 0.14.12: am PC in die Seite (#page unter der Menüleiste) statt über alles – die meisten Seiten haben kein <main>,
         //  dann wurde der ganze body samt Menüleiste ersetzt. In der App und schmal bleibt es wie bisher.
         listeZiel: () => document.querySelector('main') || (!SC.host && innerWidth >= 768 && document.querySelector('#mfs_core #page')) || document.querySelector('#app'),
@@ -16485,6 +16498,28 @@ const __scGM = (() => {
           });
         },
       });
+
+      // ---- 0.18 (Abnahme A1, Nutzer 13.12.): Pille „Fickliste“ in der Reiterleiste von „Mein JOYclub“, aktiv solange die Liste offen ist ----
+      function flPille() {
+        const nav = document.querySelector('.my_joy_header j-pill-navigation');
+        if (!nav) return;
+        let p = nav.querySelector(':scope > .sc-fl-pill');
+        if (!p) {
+          p = document.createElement('j-pill'); p.className = 'sc-fl-pill'; p.textContent = 'Fickliste';
+          p.style.cursor = 'pointer';
+          p.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); if (!document.getElementById('sc-fl-liste')) SC.FL.liste('joyclub'); setTimeout(flPille, 0); }, true);
+          nav.appendChild(p);
+          // andere Pille angetippt → Liste zu (JOYclub schaltet seine Ansicht selbst)
+          nav.addEventListener('click', (ev) => { const t = ev.target && ev.target.closest && ev.target.closest('j-pill'); if (t && t !== p && document.getElementById('sc-fl-liste')) { SC.FL.schliessen(); setTimeout(flPille, 0); } }, true);
+        }
+        const offen = !!document.getElementById('sc-fl-liste');
+        for (const x of nav.querySelectorAll(':scope > j-pill')) {
+          if (x === p) { if (offen) x.setAttribute('active', 'true'); else x.removeAttribute('active'); continue; }
+          if (offen && x.hasAttribute('active')) { x.dataset.scAktiv = '1'; x.removeAttribute('active'); }
+          else if (!offen && x.dataset.scAktiv) { delete x.dataset.scAktiv; x.setAttribute('active', 'true'); }
+        }
+      }
+      setInterval(() => { try { flPille(); } catch (e) { /* weiter */ } }, 800);
 
       // ---- Knopf „Fickliste“ zwischen „Match!“/„Gefällt mir“ und „ClubMail“ (JOYclub-Komponenten, Menü des Kerns) ----
       const flStatusHier = () => { const l = SC.FL.lage('joyclub'); return (l && l.st) || ''; };
@@ -35399,7 +35434,7 @@ const __scGM = (() => {
       }
       return { liste, treffer: null, start: -1, schritt, luecken };
     }
-    try { if (typeof SC.W.__scEroTest === 'function') SC.W.__scEroTest({ ignoreEintraege, ignoreAlle, ernIchNick, pnNick, ernWeg, merken, nicksAus, typAusKlasse, ernAwo, einreihen, scanStand: () => scanStand(), bstNeu: (o, n) => bstNeu(o, n) }); } catch (e) { /* nur für die Tests */ }
+    try { if (typeof SC.W.__scEroTest === 'function') SC.W.__scEroTest({ ignoreEintraege, ignoreAlle, ernIchNick, pnNick, ernWeg, merken, nicksAus, typAusKlasse, ernAwo, einreihen, einstufen: (...a) => einstufen(...a), scanStand: () => scanStand(), bstNeu: (o, n) => bstNeu(o, n) }); } catch (e) { /* nur für die Tests */ }
     // 0.16 (test5): kurzer Abgleich alle 30 Minuten (bis zur ersten Seite ohne neuen Eintrag, ergänzt die Liste), voller Abgleich
     //  einmal am Tag (ersetzt die Liste, damit auch von Hand Entsperrte verschwinden)
     // 0.16 (test6): nur ein Abgleich zur Zeit – Seitenstart, Hintergrundscan, Blockier-Lauf und Zahlen riefen ihn parallel auf
@@ -37106,30 +37141,91 @@ const __scGM = (() => {
     }
     // ---- Seite: Quallen-Liste
     function seiteQuallen() {
-      const s = el('div', { class: 'ern-seite' });
+      // 0.18 (test11 Nachtrag E1–E5, Grundsatz „Gleiche Seiten, gleicher Aufbau“): Kopf wie Poppens Quallen-Seite – Überschrift,
+      //  Stand, Suchfilter aufklappbar, Sortierpillen, „N Treffer“; Treffer als Karten im gemeinsamen Aufbau (Rahmen ringsum
+      //  und Alter in Stufenfarbe, Stufe statt Geschlechtswort, Fickliste unten links, Moppel-Stufe unten rechts) – kein
+      //  Erklärtext, kein Scan-Knopf (der Scan liegt im Menü), kein Knopf auf der Karte
+      const s = el('div', { class: 'ern-seite ern-qu' });
       const name = quallenName();
       const regeln = R.load();
-      const lab = (st) => ((regeln.moppel && regeln.moppel.labels) || [])[(st - 1) * 2] || ('Stufe ' + st);
+      if (!document.getElementById('ern-qu-stil')) document.head.append(el('style', { id: 'ern-qu-stil', text: `
+        #thebody .ern-qu .ern-qu-stand{color:#9a9a9a;font-size:13px;margin:-4px 0 12px}
+        #thebody .ern-qu details.ern-qu-fd{margin:0 0 12px;border:1px solid #3d3d3d;border-radius:12px;background:#1b1b1b}
+        #thebody .ern-qu details.ern-qu-fd>summary{cursor:pointer;padding:10px 14px;font-weight:700;font-size:16px;color:#fff;list-style:none}
+        #thebody .ern-qu details.ern-qu-fd>summary::-webkit-details-marker{display:none}
+        #thebody .ern-qu details.ern-qu-fd>summary::after{content:'▾';float:right}.ern-qu details.ern-qu-fd[open]>summary::after{content:'▴'}
+        #thebody .ern-qu details.ern-qu-fd .ern-fl-filter{padding:0 14px 14px}
+        #thebody .ern-qu .ern-qu-sort{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px;align-items:center}
+        #thebody .ern-qu .ern-qu-sort .chip{border:1px solid #3d3d3d;background:#1b1b1b;color:#e8e8e8;border-radius:999px;padding:7px 16px;font-size:14px;font-weight:600;cursor:pointer}
+        #thebody .ern-qu .ern-qu-sort .chip.on{background:#c2185b;border-color:#c2185b;color:#fff}
+        #thebody .ern-qu .ern-qu-sort .cnt{color:#9a9a9a;font-size:14px;margin-left:auto}
+        #thebody .ern-qu .ern-qu-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px;width:100%}
+        #thebody .ern-qu a.ern-qu-karte{position:relative;isolation:isolate;display:flex;flex-direction:column;background:#1f1f1f;border-radius:12px;overflow:hidden;color:#e8e8e8;text-decoration:none}
+        #thebody .ern-qu .ern-qu-karte .pic{position:relative;aspect-ratio:1/1;background:#2a2a2a center/cover no-repeat}
+        #thebody .ern-qu .ern-qu-karte .tx{padding:8px 10px 10px;min-width:0}
+        #thebody .ern-qu .ern-qu-karte b{display:block;color:#fff;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        #thebody .ern-qu .ern-qu-karte .info{display:flex;align-items:center;gap:5px;min-width:0;color:#a6a6a6;font-size:13px;white-space:nowrap;overflow:hidden}
+        #thebody .ern-qu .ern-qu-karte .info>.wort,.ern-qu .ern-qu-karte .info>.sep,.ern-qu .ern-qu-karte .info>.sc-pille{flex:none}
+        #thebody .ern-qu .ern-qu-karte .info>.ort{min-width:0;overflow:hidden;text-overflow:ellipsis}
+        #thebody .ern-qu .ern-qu-mehr{margin:18px auto;display:block}` }));
       s.append(el('h1', {}, el('span', { html: QUALLE_SVG(32), style: 'color:#f2a7c3;display:inline-flex' }), name + '-Liste'));
-      s.append(el('p', { class: 'ern-s-intro', text: `Treffer der ${name}-Suche im ${SC.pfPlus('eronity')}-Scan: Frauen und Paare mit Körperbau Mollig oder Übergewichtig, eingestuft nach BMI (aus Grösse/Gewicht im Profil). Ohne Grösse und Gewicht lässt sich kein BMI ermitteln, dann gilt die niedrigste Stufe (${lab(1)}, laut Körperbau).` }));
-      s.append(el('div', { style: 'display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px' }, knopf(omaT('Opa-Scan starten'), { rot: true, tun: (e) => { e.preventDefault(); scanPopup(); } })));
-      const fName = txt('', 'Name …'), fOrt = txt('', 'Stadt oder Region');
-      const fStufe = el('select', {}, el('option', { value: '', text: 'alle' }), ...[1, 2, 3].map((i) => el('option', { value: String(i), text: `Stufe ${i}: ${lab(i)}` })), el('option', { value: 'nv', text: 'nicht vermessen' }));
-      const fG = el('select', {}, el('option', { value: '', text: 'alle' }), el('option', { value: 'w', text: 'Frauen' }), el('option', { value: 'p', text: 'Paare' }));
       const ign = ignoriert();
       const alle = Object.values(quallen()).map((x) => Object.assign({}, x, { st: quStufe(x, regeln), alter: String(x.a || '').split('/').map(Number).filter(Boolean) })).filter((x) => x.st > 0);
-      // Alter von/bis (bei Paaren reicht eine Person im Bereich) und Bundesland (EroNity „Region“)
+      const stand = alle.reduce((m, x) => Math.max(m, x.at || x.first || 0), 0);
+      s.append(el('div', { class: 'ern-qu-stand', text: stand ? `Stand: ${new Date(stand).toLocaleDateString('de-DE')}, ${new Date(stand).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : 'Stand: noch nicht gesucht' }));
+      // Suchfilter (aufklappbar): Mitglied, Stufe, Geschlecht, Alter, Bundesland, Ort
+      const lab = (st) => SC.Karte.moppelPille(st) ? SC.Karte.moppelPille(st).textContent : ('Stufe ' + st);
+      const fName = txt('', 'Name …'), fOrt = txt('', 'Stadt oder Region');
+      const fStufe = el('select', {}, el('option', { value: '', text: 'alle' }), ...[1, 2, 3].map((i) => el('option', { value: String(i), text: lab(i) })), el('option', { value: 'nv', text: 'nicht vermessen' }));
+      const fG = el('select', {}, el('option', { value: '', text: 'alle' }), el('option', { value: 'w', text: 'Frauen' }), el('option', { value: 'p', text: 'Paare' }));
       const fVon = el('input', { type: 'number', min: 18, max: 99, placeholder: '18' }), fBis = el('input', { type: 'number', min: 18, max: 99, placeholder: '99' });
       const laender = [...new Set(alle.map((x) => x.rg).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de'));
-      const ohneRg = alle.filter((x) => !x.rg).length;
-      const fRg = el('select', {}, el('option', { value: '', text: 'alle' }), ...laender.map((l) => el('option', { value: l, text: l.replace('Wuerttemberg', 'Württemberg').replace('Thueringen', 'Thüringen') })), ohneRg ? el('option', { value: '?', text: `unbekannt (${ohneRg})` }) : null);
-      s.append(el('div', { class: 'ern-fl-filter' }, el('label', {}, 'Mitglied', fName), el('label', {}, 'Stufe', fStufe), el('label', {}, 'Geschlecht', fG),
-        el('label', {}, 'Alter', el('span', { style: 'display:flex;gap:6px;align-items:center' }, fVon, '–', fBis)), el('label', {}, 'Bundesland', fRg), el('label', {}, 'Ort', fOrt)));
-      if (ohneRg) s.append(el('p', { class: 'ern-s-grau', text: `Bei ${ohneRg} Einträgen ist das Bundesland noch unbekannt (gefunden vor dieser Version) – die nächste ${name}-Suche im ${omaT('Opa-Scan')} trägt es nach; schon vermessene Profile werden dabei nicht erneut aufgerufen.` }));
-      const zahl = grau('');
-      const box = el('div');
-      s.append(zahl, box);
-      let zeigen = 200;
+      const fRg = el('select', {}, el('option', { value: '', text: 'alle' }), ...laender.map((l) => el('option', { value: l, text: l.replace('Wuerttemberg', 'Württemberg').replace('Thueringen', 'Thüringen') })), alle.some((x) => !x.rg) ? el('option', { value: '?', text: 'unbekannt' }) : null);
+      s.append(el('details', { class: 'ern-qu-fd' }, el('summary', { text: 'Suchfilter' }), el('div', { class: 'ern-fl-filter' }, el('label', {}, 'Mitglied', fName), el('label', {}, 'Stufe', fStufe), el('label', {}, 'Geschlecht', fG),
+        el('label', {}, 'Alter', el('span', { style: 'display:flex;gap:6px;align-items:center' }, fVon, '–', fBis)), el('label', {}, 'Bundesland', fRg), el('label', {}, 'Ort', fOrt))));
+      const SORTS = [['bmi', 'BMI'], ['neu', 'Zuletzt gefunden'], ['az', 'A–Z']];
+      let sortArt = SC.gm('ern_qu_sort', 'bmi') || 'bmi';
+      const sorts = el('div', { class: 'ern-qu-sort' });
+      const grid = el('div', { class: 'ern-qu-grid' });
+      s.append(sorts, grid);
+      let zeigen = 120;
+      const karte = (x) => {
+        const nick = x.n, istIgn = !!ign[nk(nick)];
+        const e = einstufen(x.t, x.alter, 'suche');
+        const schutz = schutzGrund(nick);
+        const farb = e && e.sichtbar ? SC.Karte.farben(e.stufe, { weiss: !!schutz, rot: !schutz && (istIgn || !!e.ign) }) : (istIgn ? SC.Karte.farben(0, { rot: true }) : null);
+        const pic = el('div', { class: 'pic' });
+        pic.style.backgroundImage = `url("${x.img || ersatz(x.t === 'p' ? 'paar' : 'frau')}")`;
+        if (!x.img) pic.style.backgroundSize = 'contain';
+        const info = el('span', { class: 'info' });
+        info.append(el('span', { class: 'wort', text: e && e.sichtbar && e.label ? e.label : QU_SEX[x.t] || '' }));
+        if (x.alter.length) {
+          const at = x.alter.join('/') + ' Jahre';
+          const ap = farb ? SC.Karte.pille(at, farb.alter, farb.alterText) : el('span', { text: at });
+          ap.dataset.lang = at;
+          info.append(el('span', { class: 'sep', text: '·' }), ap);
+        }
+        const ort = x.ort && !/^(Deutschland|Österreich|Oesterreich|Schweiz)$/i.test(x.ort) ? x.ort : (x.rg || '').replace('Wuerttemberg', 'Württemberg').replace('Thueringen', 'Thüringen');
+        if (ort) info.append(el('span', { class: 'sep', text: '·' }), el('span', { class: 'ort', text: ort }));
+        const k = el('a', { class: 'ern-qu-karte', href: 'profil.php?n=' + encodeURIComponent(nick), title: x.bmi ? `BMI ${String(x.bmi).replace('.', ',')}${x.paar ? ' (einer von beiden)' : ''}` : `laut Körperbau: ${QU_KB[x.kb] || '?'}` }, pic, el('div', { class: 'tx' }, el('b', { text: nick }), info));
+        const w = Object.assign({}, SC.Karte.wissen('eronity', nk(nick)));
+        if (!w.moppel) w.moppel = x.st;
+        SC.Karte.aufbau({ farb, w, rahmen: { host: k, radius: '12px', z: 3 },
+          stapel: [{ host: pic, ecke: 'ul', klasse: 'sc-st-fick', inhalt: ['fick'], z: 4 }, { host: pic, ecke: 'ur', klasse: 'sc-st-moppel', inhalt: ['moppel'], z: 4 }] });
+        if (istIgn) kreuz(k);
+        return k;
+      };
+      // Grundsatz 12.12.: „J.“, bevor etwas abgeschnitten wird; danach den Ort kürzen bzw. weglassen – das Stufenwort nie zuerst
+      const passen = () => {
+        for (const info of grid.querySelectorAll('.info')) {
+          const ap = info.querySelector('[data-lang]');
+          if (ap) ap.textContent = ap.dataset.lang;
+          const ort = info.querySelector('.ort'); if (ort) { ort.style.display = ''; if (ort.previousElementSibling) ort.previousElementSibling.style.display = ''; }
+          if (info.scrollWidth <= info.clientWidth + 1) continue;
+          if (ap) ap.textContent = ap.dataset.lang.replace(/ Jahre$/, ' J.');
+          if (ort && info.scrollWidth > info.clientWidth + 1 && ort.scrollWidth < 30) { ort.style.display = 'none'; if (ort.previousElementSibling) ort.previousElementSibling.style.display = 'none'; }
+        }
+      };
       const zeichnen = () => {
         const n = nk(fName.value), o = fOrt.value.trim().toLowerCase();
         const von = +fVon.value || 0, bis = +fBis.value || 999;
@@ -37137,20 +37233,21 @@ const __scGM = (() => {
           && (!fRg.value || (fRg.value === '?' ? !x.rg : x.rg === fRg.value))
           && ((!fVon.value && !fBis.value) || x.alter.some((a) => a >= von && a <= bis))
           && (!fStufe.value || (fStufe.value === 'nv' ? !x.bmi : String(x.st) === fStufe.value)))
-          .sort((a, b) => b.st - a.st || (b.bmi || 0) - (a.bmi || 0) || nk(a.n).localeCompare(nk(b.n)));
-        zahl.textContent = `${rows.length} von ${alle.length}`;
-        box.replaceChildren(...rows.slice(0, zeigen).map((x) => {
-          const info = [QU_SEX[x.t], x.a, x.bmi ? `BMI ${String(x.bmi).replace('.', ',')}${x.paar ? ' (einer von beiden)' : ''} \u2192 ${lab(x.st)}` : `${lab(x.st)} (laut Körperbau)`, `Profil: ${QU_KB[x.kb] || '?'}`, [x.ort && !/^(Deutschland|Österreich|Oesterreich|Schweiz)$/i.test(x.ort) ? x.ort : '', (x.rg || '').replace('Wuerttemberg', 'Württemberg').replace('Thueringen', 'Thüringen')].filter(Boolean).join(', ')].filter(Boolean).join(' \u00b7 ');
-          const fl = knopf('Auf die Fickliste', { rund: true, tun: async (e) => { e.preventDefault(); try { SC.FL.setzeStatus('eronity', { uid: nk(x.n), nick: x.n, url: flUrl(x.n) }, 'want'); toastErn(`Fickliste: ${x.n} \u2192 Will ich`); e.target.disabled = true; } catch (err) { toastErn(err.message); } } });
-          return el('div', { class: 'ern-fl-zeile' }, el('img', { src: x.img || ersatz(x.t === 'p' ? 'paar' : 'frau'), alt: '', style: x.img ? '' : 'object-fit:contain' }),
-            el('div', {}, el('a', { href: 'profil.php?n=' + encodeURIComponent(x.n), text: x.n, style: 'font-weight:700' }), ign[nk(x.n)] ? el('span', { class: 'ern-s-grau', text: ' (blockiert)' }) : null, el('br'), el('span', { class: 'ern-s-grau', text: info })),
-            fl, el('span', { class: 'ern-fl-datum' }, grau('gefunden'), el('br'), new Date(x.first || x.at).toLocaleDateString('de-DE')));
-        }));
-        if (rows.length > zeigen) box.append(knopf(`Weitere ${Math.min(200, rows.length - zeigen)} anzeigen`, { rund: true, tun: (e) => { e.preventDefault(); zeigen += 200; zeichnen(); } }));
-        if (!alle.length) box.append(grau(`Noch leer: im ${SC.pfPlus('eronity')}-Scan die ${name}-Suche anhaken.`));
+          .sort(sortArt === 'az' ? (a, b) => nk(a.n).localeCompare(nk(b.n))
+            : sortArt === 'neu' ? (a, b) => (b.first || b.at || 0) - (a.first || a.at || 0)
+              : (a, b) => b.st - a.st || (b.bmi || 0) - (a.bmi || 0) || nk(a.n).localeCompare(nk(b.n)));
+        sorts.replaceChildren(...SORTS.map(([k, t]) => el('span', { class: 'chip' + (sortArt === k ? ' on' : ''), text: t, onclick: () => { sortArt = k; SC.gs('ern_qu_sort', k); zeigen = 120; zeichnen(); } })),
+          el('span', { class: 'cnt', text: `${rows.length.toLocaleString('de-DE')} Treffer` }));
+        grid.replaceChildren(...rows.slice(0, zeigen).map(karte));
+        s.querySelector(':scope > .ern-qu-mehr')?.remove();
+        if (rows.length > zeigen) grid.after(knopf(`Weitere ${Math.min(120, rows.length - zeigen)} anzeigen`, { rund: true, tun: (e) => { e.preventDefault(); zeigen += 120; zeichnen(); } }));
+        s.querySelector(':scope > .ern-s-btn')?.classList.add('ern-qu-mehr');
+        if (!alle.length) grid.append(grau(`Noch leer: im ${SC.pfPlus('eronity')}-Scan die ${name}-Suche anhaken.`));
+        requestAnimationFrame(passen);
       };
-      for (const f of [fName, fOrt, fVon, fBis]) f.addEventListener('input', () => { zeigen = 200; zeichnen(); });
-      for (const f of [fStufe, fG, fRg]) f.addEventListener('change', () => { zeigen = 200; zeichnen(); });
+      for (const f of [fName, fOrt, fVon, fBis]) f.addEventListener('input', () => { zeigen = 120; zeichnen(); });
+      for (const f of [fStufe, fG, fRg]) f.addEventListener('change', () => { zeigen = 120; zeichnen(); });
+      try { new ResizeObserver(() => passen()).observe(grid); } catch (e) { /* egal */ }
       zeichnen();
       return s;
     }

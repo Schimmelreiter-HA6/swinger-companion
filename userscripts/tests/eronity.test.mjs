@@ -242,3 +242,42 @@ test('eroNity Phone: Leiste unten mit fünf Einträgen, Menü „Mitglieder“ m
   assert.equal(r.alterKnopf, false);
   await ctx.close();
 });
+
+// 0.18 (test11 Nachtrag E1–E5): Quallen-Liste als Karten im gemeinsamen Aufbau, Kopf wie Poppen (Namen erfunden)
+test('eroNity 0.18: Quallen-Liste mit Karten, Stufe statt Geschlechtswort, ohne Erklärtext und Scan-Knopf', async () => {
+  const html = '<html><head></head><body id="thebody"><nav class="mobmenu"><a href="profil.php?n=Ich">Mein Profil</a><a href="logout.php?job=logout">Logout</a></nav><div class="content_box"><div class="navi_intern"><div class="navi_intern_active">Amateur suchen</div><a class="navi_intern_link" href="halloffame.php">Hall of Fame</a></div><form>Suche</form></div></body></html>';
+  const jetzt = Date.now();
+  const gm = { vaf2_settings: { on: { v: true, src: false }, 'moppel.on': { v: true, src: false }, 'groups.w.visual': { v: true, src: false } }, ern_design_on: true,
+    ern_quallen: { testfrau: { n: 'TestFrau', t: 'w', a: '41', ort: 'Teststadt', kb: 11, bmi: 55.8, first: jetzt - 86400000, at: jetzt },
+      testpaar: { n: 'TestPaar', t: 'p', a: '38/40', ort: 'Musterdorf', kb: 10, first: jetzt, at: jetzt } } };
+  const { page, ctx } = await openPage(browser, { url: 'https://www.eronity.com/search.php#quallen', html, gm });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 10000 && !(await page.evaluate(() => !!document.querySelector('.ern-qu .ern-qu-karte')))) await wait(200);
+  await wait(500);
+  const r = await page.evaluate(() => {
+    const s = document.querySelector('.ern-qu');
+    const k = [...s.querySelectorAll('a.ern-qu-karte')];
+    return {
+      karten: k.length, zeilen: s.querySelectorAll('.ern-fl-zeile').length, intro: !!s.querySelector('.ern-s-intro'),
+      knoepfe: [...s.querySelectorAll('button')].map((b) => b.textContent), fd: !!s.querySelector('details.ern-qu-fd'), offen: s.querySelector('details.ern-qu-fd').open,
+      sorts: [...s.querySelectorAll('.ern-qu-sort .chip')].map((c) => c.textContent), cnt: s.querySelector('.ern-qu-sort .cnt').textContent,
+      erste: k[0] && k[0].querySelector('b').textContent, info: k[0] && k[0].querySelector('.info').textContent,
+      alterPille: !!(k[0] && k[0].querySelector('.info .sc-pille')), wort: k[0] && k[0].querySelector('.info .wort').textContent,
+      moppel: !!(k[0] && k[0].querySelector('.sc-st-moppel .sc-pille')), stand: /^Stand: /.test(s.querySelector('.ern-qu-stand').textContent),
+    };
+  });
+  assert.equal(r.karten, 2);
+  assert.equal(r.zeilen, 0, 'keine Zeilen mehr (E1)');
+  assert.equal(r.intro, false, 'kein Erklärtext (E5)');
+  assert.deepEqual(r.knoepfe, [], 'kein Scan-Knopf und kein Knopf auf den Karten (E3/E5)');
+  assert.ok(r.fd && !r.offen, 'Suchfilter aufklappbar, anfangs zu');
+  assert.deepEqual(r.sorts, ['BMI', 'Zuletzt gefunden', 'A–Z']);
+  assert.equal(r.cnt, '2 Treffer');
+  assert.ok(r.stand);
+  assert.equal(r.erste, 'TestFrau', 'BMI-Sortierung: höchste Stufe zuerst');
+  assert.ok(!/BMI|→|Profil:/.test(r.info), 'keine BMI-Rechnung auf der Karte (E4): ' + r.info);
+  assert.ok(r.alterPille, 'Alter als Pille in Stufenfarbe');
+  assert.equal(r.wort, 'Frau', 'Stufenwort aus der Einstufung (Standardbezeichnung der Stufe 2 bei Frauen)');
+  assert.ok(r.moppel, 'Moppel-Pille unten rechts');
+  await ctx.close();
+});
