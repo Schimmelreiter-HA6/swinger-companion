@@ -905,3 +905,21 @@ test('Framework 42: SC.datum, SC.uhrzeit, SC.isoTag', async () => {
   assert.deepEqual(r, ['05.01.2026', '07:03', '2026-01-05', 'g']);
   await ctx.close();
 });
+
+// 0.18 Framework 43: Opa/Oma und Ruhrgebiet im Kern
+test('Framework 43: SC.OpaText', async () => {
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/', html: '<html><head><meta charset="utf-8"></head><body><div id="jaf-x" title="Opa-Scan starten">Opa-Schutz: 3 blockierte Opas</div><div id="fremd">Opa-Schutz</div></body></html>', api: () => null, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  await wait(1500);
+  const r = await page.evaluate(() => {
+    const O = window.__SC.OpaText;
+    const a = [O.wort({}), O.wort({ mann: true }), O.wort({ ruhr: true }), O.wort({ mann: true, ruhr: true }),
+      O.text('Opa-Scan · 2 blockierte Opas', { mann: true }), O.text('Opa-Scan · Opas', { ruhr: true }), O.text('Opa-Liste', {})];
+    O.nachziehen('#jaf-x', (t) => O.text(t, { mann: true }), '__t');
+    return { a, x: document.getElementById('jaf-x').textContent, ti: document.getElementById('jaf-x').title, f: document.getElementById('fremd').textContent };
+  });
+  assert.deepEqual(r.a, ['Opa', 'Oma', 'Oppa', 'Omma', 'Oma-Scan · 2 blockierte Omas', 'Oppa-Scan · Oppas', 'Opa-Liste']);
+  assert.equal(r.x, 'Oma-Schutz: 3 blockierte Omas');
+  assert.equal(r.ti, 'Oma-Scan starten');
+  assert.equal(r.f, 'Opa-Schutz');
+  await ctx.close();
+});

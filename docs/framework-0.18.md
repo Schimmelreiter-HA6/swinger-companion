@@ -306,3 +306,9 @@ xHamsters norm (ohne Zusammenfassen von Leerzeichen) und die URL-Normierung der 
 SC.datum (TT.MM.JJJJ), SC.uhrzeit (hh:mm), SC.isoTag (JJJJ-MM-TT): JOYclub (fmtTs, fmtDay, Gruppen-Abzeichen, Party-
 Termine), Poppen (deDate/deTime/isoDay, Event-Termine, ddmmyyyy), Fickliste, Notiz-Vorlage, Geburtszeiträume und
 Termine nutzen eine Rechnung. Formate unverändert.
+
+### Schritt 43: Opa/Oma-Wörter im Kern (test58)
+
+SC.OpaText (wort, text, ruhr, nachziehen): Ein eigenes Männerprofil schützt sich vor „Omas“, im Ruhrgebiet „Oppa“/„Omma“.
+Vorher je Modul eigen: JOYclub (opaT, ruhrText, ruhrifyUi), Poppen (word), xHamster (OW), EroNity (omaT, omaTexte).
+EroNity hat keine Ruhrgebiets-Erkennung (kein Wohnort), daher dort weiter nur Opa/Oma.

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test57
+// @version      0.18.0-test58
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4564,6 +4564,34 @@ const __scGM = (() => {
     },
   };
 
+  // 0.18 Framework 43: „Opa“/„Oma“ (eigenes Männerprofil schützt sich vor Omas) und Ruhrgebiet „Oppa“/„Omma“ – vorher
+  //  je Modul eine Kopie (JOYclub opaT/ruhrText/ruhrifyUi, Poppen word, xHamster OW, EroNity omaT/omaTexte).
+  SC.OpaText = {
+    wort({ mann = false, ruhr = false } = {}) { return mann ? (ruhr ? 'Omma' : 'Oma') : (ruhr ? 'Oppa' : 'Opa'); },
+    ruhr(s) { return String(s).replace(/\bOpa(?![\wäöüß])/g, 'Oppa').replace(/\bOpas\b/g, 'Oppas').replace(/\bOma(?![\wäöüß])/g, 'Omma').replace(/\bOmas\b/g, 'Ommas'); },
+    text(s, { mann = false, ruhr = false } = {}) {
+      let t = String(s);
+      if (mann) t = t.replace(/Opa-(Scan|Schutz|Liste)/g, 'Oma-$1').replace(/blockierte Opas/g, 'blockierte Omas');
+      return ruhr ? SC.OpaText.ruhr(t) : t;
+    },
+    // Texte und Titel der Skript-Elemente nachziehen; marke: Eigenschaft, unter der der zuletzt bearbeitete Text steht
+    nachziehen(selektor, fn, marke = '__scOpa') {
+      for (const root of document.querySelectorAll(selektor)) {
+        if (root.closest('input,textarea,[contenteditable]') || root[marke] === root.textContent) continue;
+        const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        for (let n = w.nextNode(); n; n = w.nextNode()) {
+          if (!/Opa|Oma/.test(n.nodeValue) || (n.parentElement && n.parentElement.closest('input,textarea,[contenteditable]'))) continue;
+          const v = fn(n.nodeValue); if (v !== n.nodeValue) n.nodeValue = v;
+        }
+        for (const el of [root, ...root.querySelectorAll('[title]')]) {
+          const t = el.getAttribute && el.getAttribute('title');
+          if (t && /Opa|Oma/.test(t)) { const v = fn(t); if (v !== t) el.setAttribute('title', v); }
+        }
+        root[marke] = root.textContent;
+      }
+    },
+  };
+
   SC.Textvorlagen = (() => {
     const absaetze = (t) => String(t || '').split(/\n\s*\n/);
     const stdKey = (x) => String(x || '').replace(/\s+/g, '').toLowerCase();
@@ -6777,9 +6805,7 @@ const __scGM = (() => {
         if (wasRuhr !== (region === 'ruhr')) ruhrNames(CONFIG.GROUPS, wasRuhr);
       }
       // Ruhrgebiets-Wörter in Anzeigetexten
-      function ruhrText(s) {
-        return String(s).replace(/\bOpa(?![\wäöüß])/g, 'Oppa').replace(/\bOpas\b/g, 'Oppas').replace(/\bOma(?![\wäöüß])/g, 'Omma').replace(/\bOmas\b/g, 'Ommas');
-      }
+      function ruhrText(s) { return SC.OpaText.ruhr(s); }   // 0.18: Kern
       // 0.10.0: Testmodus ist der gemeinsame Schalter „expert.dryRun“ aller Seiten (vorher ein eigener JOYclub-Schalter)
       Object.defineProperty(CONFIG, 'DRY_RUN', { enumerable: true, configurable: true,
         get: () => { const e = (SC.gm(SC.Regeln.K, {}) || {})['expert.dryRun']; return !!(e && typeof e === 'object' && 'v' in e ? e.v : SC.Regeln.DEFAULTS.expert.dryRun); },
@@ -8643,28 +8669,12 @@ const __scGM = (() => {
       }
       const ownIsMan = () => gmGet(K_OWN_TYPE, '') === 'Mann';
       const nickG = () => (ownIsMan() ? OMA_G : OPA_G);
-      function opaT(s) {
-        let t = String(s);
-        if (ownIsMan()) t = t.replace(/Opa-(Scan|Schutz|Liste)/g, 'Oma-$1').replace(/blockierte Opas/g, 'blockierte Omas');
-        return isRuhr() ? ruhrText(t) : t;
-      }
+      function opaT(s) { return SC.OpaText.text(s, { mann: ownIsMan(), ruhr: isRuhr() }); }   // 0.18: Kern
       // Sicherheitsnetz: Texte und Titel aller Skript-Elemente (id/class „jaf…“) im Ruhrgebiet und bei eigenem
       // Männerprofil (Oma-Schutz statt Opa-Schutz) nachziehen
       function ruhrifyUi() {
         if (!isRuhr() && !ownIsMan()) return;
-        for (const root of document.querySelectorAll('[id^="jaf"], [class*="jaf-"], [class*="jaf_"]')) {
-          if (root.closest('input,textarea,[contenteditable]') || root.__jafRuhr === root.textContent) continue;
-          const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-          for (let n = w.nextNode(); n; n = w.nextNode()) {
-            if (!/Opa|Oma/.test(n.nodeValue) || (n.parentElement && n.parentElement.closest('input,textarea,[contenteditable]'))) continue;
-            const v = opaT(n.nodeValue); if (v !== n.nodeValue) n.nodeValue = v;
-          }
-          for (const el of [root, ...root.querySelectorAll('[title]')]) {
-            const t = el.getAttribute && el.getAttribute('title');
-            if (t && /Opa|Oma/.test(t)) { const v = opaT(t); if (v !== t) el.setAttribute('title', v); }
-          }
-          root.__jafRuhr = root.textContent;
-        }
+        SC.OpaText.nachziehen('[id^="jaf"], [class*="jaf-"], [class*="jaf_"]', opaT, '__jafRuhr');   // 0.18: Kern
       }
       function updateOpaBadge() {
         // 0.18 (Abnahme Runde 2, A5): auf der Quallen-Seite neben „Quallen-Liste“ nur Filter und Suche – kein Zähler
@@ -20233,11 +20243,7 @@ const __scGM = (() => {
       male() { const me = Me.get(); return !!me && typeCode(me.g) === 'm'; },
     };
     // „Opa“ / „Oma“ / „Oppa“ / „Omma“
-    function word() {
-      const ruhr = Me.region() === 'ruhr';
-      if (Me.male()) return ruhr ? 'Omma' : 'Oma';
-      return ruhr ? 'Oppa' : 'Opa';
-    }
+    function word() { return SC.OpaText.wort({ mann: Me.male(), ruhr: Me.region() === 'ruhr' }); }   // 0.18: Kern
     const REGIONAL = SC.Gfx.REGIONAL;
     function labelsOf(gk, s = S()) {
       return R.bezeichnungen(gk, s, Me.region() === 'ruhr');   // 0.17: aus dem Kern
@@ -31155,7 +31161,7 @@ const __scGM = (() => {
     const STAGE_COL = SC.Gfx.STUFE_FARBE;
     // Wort wie im poppen-Skript: Männer schützen sich vor „Omas“, alle anderen vor „Opas“; Ruhrgebiet „Omma“/„Oppa“
     // (Geschlecht aus dem eigenen xHamster-Profil)
-    function OW() { const male = gm('xh_me_gender', '') === 'male'; const ruhr = !!rules().ruhr; return male ? (ruhr ? 'Omma' : 'Oma') : (ruhr ? 'Oppa' : 'Opa'); }
+    function OW() { return SC.OpaText.wort({ mann: gm('xh_me_gender', '') === 'male', ruhr: !!rules().ruhr }); }   // 0.18: Kern
     const OWs = () => OW() + 's';
     // 0.3.2: Opa-/Oma-Figur wie im JOYclub- und poppen-Skript (eigener Mann → Oma, sonst Opa)
     const OPA_PATH = SC.Gfx.OPA_PATH;
@@ -35033,16 +35039,10 @@ const __scGM = (() => {
       if (warMann !== (ty === 'm') && nk(nick) === nk(ichNick())) setTimeout(() => location.reload(), 300);
     }
     const OPA_G = () => (ichMann() ? `<g transform="scale(20)">${OMA_PARTS}</g>` : `<g transform="translate(0,1280) scale(0.1,-0.1)"><path d="${OPA_PATH}"/></g>`);
-    const omaT = (s) => (ichMann() ? String(s).replace(/Opa-(Scan|Schutz|Liste)/g, 'Oma-$1').replace(/blockierte Opas/g, 'blockierte Omas') : String(s));
+    const omaT = (s) => SC.OpaText.text(s, { mann: ichMann() });   // 0.18: Kern
     function omaTexte() {
       if (!ichMann()) return;
-      for (const root of document.querySelectorAll('[id^="ern"], [class*="ern-"]')) {
-        if (root.closest('input,textarea') || root.__ernOma === root.textContent) continue;
-        const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-        for (let n = w.nextNode(); n; n = w.nextNode()) if (/Opa/.test(n.nodeValue)) { const v = omaT(n.nodeValue); if (v !== n.nodeValue) n.nodeValue = v; }
-        for (const e of [root, ...root.querySelectorAll('[title]')]) { const ti = e.getAttribute && e.getAttribute('title'); if (ti && /Opa/.test(ti)) e.setAttribute('title', omaT(ti)); }
-        root.__ernOma = root.textContent;
-      }
+      SC.OpaText.nachziehen('[id^="ern"], [class*="ern-"]', omaT, '__ernOma');   // 0.18: Kern
       if (/Opa/.test(document.title)) document.title = omaT(document.title);
     }
     // "Opa mit Lupe" (Mitgliedersuche)
