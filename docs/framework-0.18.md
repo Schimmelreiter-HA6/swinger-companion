@@ -139,3 +139,6 @@ nächsten; Ende = ab „Kern: Debug-Version“.
 23. Rettungsanker im Kern (SC.Anker: gepackte Blöcke im Tampermonkey-Speicher, nur gewählte Felder, Zusätze wie Warteliste
     und Archiv, Wiederherstellen mit Rückfrage). Poppens Spiegel nutzt es mit denselben Schlüsseln (vaf2_mir_…).
     Damit liegen beide Rettungsanker (JOYclub im Blockspeicher, Poppen hier) im Kern – Ausgangspunkt für die Speicherarbeit.
+24. „Ich“ in der gemeinsamen Ablage im Kern (SC.Ich.eintragen/liste); JOYclub und Poppen trugen sich bisher je mit eigener
+    Kopie ein. Textvorlagen-Abgleich bleibt vorerst je Plattform: JOYclub ist dort Server-maßgeblich (Regelwerk 3.2/3.3),
+    Poppen führt drei Wege zusammen – gewollter Unterschied, Zusammenlegen erst mit Nutzers Entscheidung.

@@ -442,3 +442,20 @@ test('Framework 23: SC.Anker – schreiben, Datenbank leeren, wiederherstellen',
   assert.deepEqual(r.q, { uid: '9', ts: 1 });
   assert.equal(r.zahl, 2);
 });
+
+// 0.18 (Framework 24): „Ich“ in der gemeinsamen Ablage im Kern (SC.Ich) – gleiche Einträge wie bisher je Modul
+test('Framework 24: SC.Ich – eintragen und lesen, ohne Ablage die Ersatzliste', async () => {
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC, alt = SC.SH.call, aufrufe = [];
+    SC.SH.call = async (op, a) => { aufrufe.push([op, a.s, a.v && a.v.id, a.v && a.v.url]); if (op === 'all') return [{ id: 'poppen:5' }]; return { ok: true }; };
+    await SC.Ich.eintragen({ pf: 'joyclub', uid: 9000, nick: 'Ich', url: 'https://www.joyclub.de/profile/9000.ich.html' });
+    const l = await SC.Ich.liste([]);
+    SC.SH.call = async () => { throw new Error('offline'); };
+    const ersatz = await SC.Ich.liste([{ id: 'x' }]);
+    SC.SH.call = alt;
+    return { aufrufe, l, ersatz };
+  });
+  assert.deepEqual(r.aufrufe[0], ['put', 'ich', 'joyclub:9000', 'https://www.joyclub.de/profile/9000.ich.html']);
+  assert.deepEqual(r.l, [{ id: 'poppen:5' }]);
+  assert.deepEqual(r.ersatz, [{ id: 'x' }]);
+});

@@ -4245,6 +4245,19 @@ const __scGM = (() => {
     return { markieren, schreiben, wiederherstellen, block };
   };
 
+  // 0.18 (Framework 24): „Ich“ in der gemeinsamen Ablage im Kern – eigenes Profil eintragen und die Liste lesen
+  //  (bis 0.17 je Modul eine Kopie). profil: { pf, uid, nick, url }
+  SC.Ich = (() => {
+    async function eintragen(profil) {
+      if (!profil || !profil.pf || !profil.uid) return false;
+      await SC.SH.call('put', { s: 'ich', v: { id: `${profil.pf}:${profil.uid}`, pf: profil.pf, uid: String(profil.uid), nick: profil.nick || '', url: profil.url || '', at: Date.now() } });
+      return true;
+    }
+    // ersatz: Liste, falls die Ablage nicht erreichbar ist (z. B. nur das eigene Profil)
+    async function liste(ersatz = []) { try { return (await SC.SH.call('all', { s: 'ich' })) || []; } catch (e) { return ersatz; } }
+    return Object.freeze({ eintragen, liste });
+  })();
+
   SC.Notiz = (() => {
     const pad = (n) => String(n).padStart(2, '0');
     function text(vorlage, werte = {}) {
@@ -18652,11 +18665,10 @@ const __scGM = (() => {
       async function shRegisterIch() {
         const uid = sessionId(); if (!uid) return;
         const path = GM_getValue('jaf_own_path', '') || `/profile/${uid}.html`;
-        await SH.call('put', { s: 'ich', v: { id: 'joyclub:' + uid, pf: 'joyclub', uid: String(uid), nick: ownNick() || '', url: 'https://www.joyclub.de' + path, at: Date.now() } });
+        await SC.Ich.eintragen({ pf: 'joyclub', uid, nick: ownNick() || '', url: 'https://www.joyclub.de' + path });   // 0.18: Kern
       }
       async function shIchIds() {
-        let l = [];
-        try { l = (await SH.call('all', { s: 'ich' })) || []; } catch (e) { l = []; }
+        const l = await SC.Ich.liste([]);   // 0.18: Kern
         const ids = new Set(l.map((i) => i.id || `${i.pf}:${i.uid}`));
         if (shMyIch()) ids.add(shMyIch());
         return { ids, list: l };
@@ -29396,10 +29408,11 @@ const __scGM = (() => {
     // ---------- „Ich“: eigene Profile aller Plattformen ----------
     async function registerIch() {
       const me = Me.get(); if (!me || !me.uid) return;
-      try { await SC.SH.call('put', { s: 'ich', v: { id: 'poppen:' + me.uid, pf: 'poppen', uid: String(me.uid), nick: me.nick, url: 'https://www.poppen.de' + pathOfName(me.nick), at: now() } }); } catch {}
+      try { await SC.Ich.eintragen({ pf: 'poppen', uid: me.uid, nick: me.nick, url: 'https://www.poppen.de' + pathOfName(me.nick) }); } catch {}   // 0.18: Kern
     }
     async function ichList() {
-      try { return (await SC.SH.call('all', { s: 'ich' })) || []; } catch { const me = Me.get(); return me ? [{ pf: 'poppen', uid: String(me.uid), nick: me.nick, url: 'https://www.poppen.de' + pathOfName(me.nick) }] : []; }
+      const me = Me.get();   // 0.18: Kern; ohne Ablage nur das eigene Profil
+      return SC.Ich.liste(me ? [{ pf: 'poppen', uid: String(me.uid), nick: me.nick, url: 'https://www.poppen.de' + pathOfName(me.nick) }] : []);
     }
 
 
