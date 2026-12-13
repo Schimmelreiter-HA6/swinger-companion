@@ -192,3 +192,9 @@ Tests: framework.test „Framework 28“ (zwei Plattformen gegen eine nachgebaut
   jetzt an HA senden, exportieren, leeren, HA-Adresse), gleiche Rückmeldung (Einblendung mit Dateiname und Größe statt alert).
 - Poppen „Sync“: Gesamtzahl bzw. Fortschritt in Prozent beim Lesen (test28-Nachtrag).
 - EroNity „Ignore-Liste jetzt abgleichen“: eigene Fertig-Meldung (test28-Nachtrag).
+
+## Schritt 29: Dateien (SC.Datei)
+
+Speichern (`speichern(name, inhalt, typ)`), Text-Datei wählen (`waehlenText`) und Zeitstempel im Kern; ersetzt sieben eigene
+Kopien (Altdaten, Fickliste-Export, JOYclub-Sicherung und Fickliste, Poppen download/pickFile, xHamster Rekorder und Sicherung).
+Dateinamen und Inhalte unverändert. Test: framework.test „Framework 29“.

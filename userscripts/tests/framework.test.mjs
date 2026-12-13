@@ -638,3 +638,20 @@ test('Framework 28: SC.Textvorlagen – Übernahme, Konflikt mit JOYclub-Vorrang
   assert.deepEqual(r.g, [false, false, true]);
   assert.deepEqual(r.h, ['A\n\nX\n\nB\n\nY', 'A\n\nX\n\nB\n\nY']);
 });
+
+// 0.18 (Framework 29): Dateien speichern im Kern (SC.Datei)
+test('Framework 29: SC.Datei – speichern (Text und Objekt), Zeitstempel', async () => {
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC, klicks = [], blobs = [];
+    const altK = HTMLAnchorElement.prototype.click, altU = URL.createObjectURL;
+    HTMLAnchorElement.prototype.click = function () { klicks.push(this.download); };
+    URL.createObjectURL = (b) => { blobs.push(b); return 'blob:x'; };
+    SC.Datei.speichern('a.json', { x: 1 }); SC.Datei.speichern('b.txt', 'hallo', 'text/plain');
+    HTMLAnchorElement.prototype.click = altK; URL.createObjectURL = altU;
+    return { klicks, texte: await Promise.all(blobs.map((b) => b.text())), typ: blobs[1].type, st: SC.Datei.stempel(new Date(2026, 11, 3, 9, 5)), tag: SC.Datei.stempel(new Date(2026, 0, 2), false) };
+  });
+  assert.deepEqual(r.klicks, ['a.json', 'b.txt']);
+  assert.deepEqual(r.texte, ['{"x":1}', 'hallo']);
+  assert.match(r.typ, /^text\/plain/);
+  assert.equal(r.st, '2026-12-03_0905'); assert.equal(r.tag, '2026-01-02');
+});

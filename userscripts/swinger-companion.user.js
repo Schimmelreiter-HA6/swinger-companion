@@ -729,11 +729,7 @@ const __scGM = (() => {
     function sichern(liste) {
       const daten = {};
       for (const d of liste) for (const k of d.keys) { const v = SC.gm(k, undefined); if (v !== undefined) daten[k] = v; }
-      try {
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([JSON.stringify({ at: new Date().toISOString(), daten }, null, 1)], { type: 'application/json' }));
-        a.download = 'swinger-companion-altdaten.json'; document.documentElement.appendChild(a); a.click(); a.remove();
-      } catch (e) { return false; }
+      try { SC.Datei.speichern('swinger-companion-altdaten.json', JSON.stringify({ at: new Date().toISOString(), daten }, null, 1)); } catch (e) { return false; }
       for (const d of liste) for (const k of d.keys) del(k);
       return true;
     }
@@ -2470,11 +2466,7 @@ const __scGM = (() => {
         const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await schluessel(pw, salt), new TextEncoder().encode(JSON.stringify(units)));
         datei = { format: 'swinger-companion-f3', v: 1, at: datei.at, script: SC.VER, enc: { salt: SC.b64(salt), iv: SC.b64(iv), data: SC.b64(new Uint8Array(ct)) } };
       }
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([JSON.stringify(datei)], { type: 'application/json' }));
-      a.download = `fickliste-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      SC.Datei.speichern(`fickliste-${new Date().toISOString().slice(0, 10)}.json`, datei);
       toast(`Exportiert: ${Object.keys(units).length} Einheiten${pw ? ' (verschlüsselt)' : ''}`);
     }
     function importieren() {
@@ -4334,6 +4326,32 @@ const __scGM = (() => {
   //       sid(L) → Ablage-id einer neuen Vorlage, anlegen(r) → lid, aendern(lid, name, text, r), loeschen(lid, r),
   //       papierkorb({ name, text, by, why }), max, owner, by, gehoertMir?(remote), namensVergleich? (erster Abgleich), call?,
   //       verweis?(r) → lid, auf die der Eintrag zeigt (Standard: pfIds[pf]), absatz?(t) → Schlüssel eines Absatzes zum Zusammenführen }
+  // 0.18 Framework 29: Dateien speichern und wählen im Kern (vorher sieben eigene Kopien in den Modulen)
+  SC.Datei = {
+    speichern(name, inhalt, typ = 'application/json') {
+      const text = typeof inhalt === 'string' ? inhalt : JSON.stringify(inhalt);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: typ + ';charset=utf-8' }));
+      a.download = name;
+      (document.body || document.documentElement).appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      return true;
+    },
+    // Datei auswählen lassen → Text (oder null, wenn nichts gewählt)
+    waehlenText(accept = '.json,application/json') {
+      return new Promise((resolve) => {
+        const inp = document.createElement('input');
+        inp.type = 'file'; inp.accept = accept;
+        inp.onchange = async () => { const f = inp.files && inp.files[0]; resolve(f ? await f.text() : null); };
+        inp.click();
+      });
+    },
+    stempel(d = new Date(), mitZeit = true) {
+      const p = (x) => String(x).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}` + (mitZeit ? `_${p(d.getHours())}${p(d.getMinutes())}` : '');
+    },
+  };
+
   SC.Textvorlagen = (() => {
     const absaetze = (t) => String(t || '').split(/\n\s*\n/);
     const stdKey = (x) => String(x || '').replace(/\s+/g, '').toLowerCase();
@@ -8119,15 +8137,7 @@ const __scGM = (() => {
         for (const n of BIG_KEYS) data[n] = bigGet(n, {});
         return { format: 'opa-scan-backup', version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '', ts: Date.now(), data };
       }
-      function downloadJson(prefix, obj) {
-        const blob = new Blob([JSON.stringify(obj)], { type: 'application/json' });
-        const a = document.createElement('a');
-        const now = new Date();
-        a.href = URL.createObjectURL(blob);
-        a.download = `${prefix}_${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}_${pad2(now.getHours())}${pad2(now.getMinutes())}.json`;
-        document.body.appendChild(a); a.click();
-        setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
-      }
+      const downloadJson = (prefix, obj) => SC.Datei.speichern(`${prefix}_${SC.Datei.stempel()}.json`, obj);   // 0.18: Kern
       async function downloadBackup() {
         const b = fullBackup();
         const hint = 'ohne Fickliste (die sichert der Export der Fickliste)';
@@ -17328,13 +17338,7 @@ const __scGM = (() => {
           fetch(url).then((r) => (r.ok ? r.blob() : null)).then(done).catch(() => resolve(''));
         });
       }
-      function flDownload(name, text) {
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-        a.download = name;
-        document.body.appendChild(a); a.click();
-        setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
-      }
+      const flDownload = (name, text) => SC.Datei.speichern(name, text);   // 0.18: Kern
       function flAskText(title, text, val) {
         return new Promise((resolve) => {
           const { ov, box } = flOverlay('jaf-fl-asktext');
@@ -19626,22 +19630,8 @@ const __scGM = (() => {
     }
 
     // Datei herunterladen
-    function download(name, text, type = 'application/json') {
-      const blob = new Blob([text], { type: type + ';charset=utf-8' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = name;
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    }
-    function pickFile(accept = '.json,application/json') {
-      return new Promise((resolve) => {
-        const inp = document.createElement('input');
-        inp.type = 'file'; inp.accept = accept;
-        inp.onchange = async () => { const f = inp.files && inp.files[0]; resolve(f ? await f.text() : null); };
-        inp.click();
-      });
-    }
+    const download = (name, text, type = 'application/json') => SC.Datei.speichern(name, text, type);   // 0.18: Kern
+    const pickFile = (accept = '.json,application/json') => SC.Datei.waehlenText(accept);   // 0.18: Kern
     const stamp = () => { const d = new Date(); return `${isoDay(d)}_${pad2(d.getHours())}${pad2(d.getMinutes())}`; };
 
     // Schlanker Ereignis-Bus innerhalb des Tabs
@@ -31005,11 +30995,7 @@ const __scGM = (() => {
       const r = gm(K.rec, null);
       if (!r) { alert('Der Rekorder hat noch nichts gesammelt.'); return; }
       const m = me() || {};
-      const blob = new Blob([JSON.stringify({ format: 'swinger-companion-rec', platform: 'xhamster', script: VER, account: m, data: r }, null, 1)], { type: 'application/json' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `xhamster-rekorder-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`;
-      document.body.appendChild(a); a.click(); a.remove();
+      SC.Datei.speichern(`xhamster-rekorder-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`, JSON.stringify({ format: 'swinger-companion-rec', platform: 'xhamster', script: VER, account: m, data: r }, null, 1));
     }
     const haParse = SC.haAdresse;
     const b64 = SC.b64;
@@ -32890,12 +32876,7 @@ const __scGM = (() => {
       const data = {};
       for (const k of keys) if (/^xh_/.test(k) && !BACKUP_SKIP.test(k)) data[k] = gm(k, null);
       const m = me();
-      const blob = new Blob([JSON.stringify({ format: 'swinger-companion-xhamster', v: 1, script: VER, at: now(), account: m ? { id: m.id, nick: m.nick } : null, data })], { type: 'application/json' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `swinger-companion-xhamster-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      SC.Datei.speichern(`swinger-companion-xhamster-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ format: 'swinger-companion-xhamster', v: 1, script: VER, at: now(), account: m ? { id: m.id, nick: m.nick } : null, data }));
       uiToast(`Sicherung gespeichert (${Object.keys(data).length} Einträge, ohne Home-Assistant-Adresse und Rekorder).`);
     }
     function backupImport() {
