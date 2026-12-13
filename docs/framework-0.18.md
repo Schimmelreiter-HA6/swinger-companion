@@ -260,3 +260,11 @@ nach Zeitstempel – gleiches Ergebnis, ohne zweiten Durchgang über das ganze G
 Menüeinträge, Überschriften und Einstellungen aller Plattformen nennen die Liste gleich: Mehrzahl der höchsten
 Moppel-Stufe aus den Einstellungen, sonst „Quallen“. Drift behoben: Poppen und xHamster fielen auf „XXL“ zurück,
 JOYclub und EroNity auf „Quallen“.
+
+### Schritt 37: alter JOYclub-Gruppen-Opa-Scan entfällt (test49)
+
+Der Knopf „Opa-Scan starten“ auf /groups/ ging bisher in einen eigenen, seitenweise navigierenden Gruppen-Scan
+(opaStart/opaStep/Entblocken auf /ignore/, Moderatoren-Notiz auf dem Profil). Das doppelte genau den JOY+-Scan
+mit der Quelle „Gruppen“ (SC.Gruppen.lauf, SC.Gruppen.leitung). Der Knopf öffnet jetzt den JOY+-Scan; ein noch
+gemerkter alter Lauf (jaf_opa.running) wird beim Laden nur beendet. Gruppen-Abzeichen (Datum „komplett geprüft“)
+bleiben. Rund 220 Zeilen weniger.

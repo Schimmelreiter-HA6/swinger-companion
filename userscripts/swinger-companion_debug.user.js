@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test48
+// @version      0.18.0-test49
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -7751,9 +7751,6 @@ const __scGM = (() => {
       }
 
       // Moderator: eigene „Alter Sack … geblockt/blockiert …“-Zeilen entfernen, Whitelist-Zeile ergänzen
-      async function writeModeratorNote(group) {
-        return writeWhitelistNote(SC.Notiz.text(CONFIG.MOD_NOTE_TEXT, { gruppe: group }));
-      }
       async function writeWhitelistNote(line, force = false) {
         const ed = await openNoteEditor();
         if (ed.error) return { ok: false, msg: ed.error };
@@ -8678,20 +8675,6 @@ const __scGM = (() => {
       const groupsUrl = () => location.origin + CONFIG.GROUPS_PATH + '/';
       const opaStale = (o) => !o.ts || Date.now() - o.ts > 10 * 60 * 1000;
 
-      function opaPanel(title) {
-        const p = panel();
-        p.innerHTML = opaT(`<b>Opa-Scan</b>${title ? ' – ' + title : ''}${CONFIG.DRY_RUN ? ' – <span style="color:#ffb300">Testmodus</span>' : ''}<br>`);
-        p.appendChild(btn(opaT('Opa-Scan stoppen'), opaStop));
-        return p;
-      }
-      function opaStop() {
-        const o = getOpa();
-        setOpa(Object.assign(o, { running: false }));
-        const st = getState();
-        if (st.running) setState({ running: false, queue: [], count: 0 });
-        log(opaT('Opa-Scan gestoppt.'));
-        if (!isGroupsPage()) setTimeout(() => { location.href = groupsUrl(); }, 1500);
-      }
       const opaLog = (msg) => { log(msg); const o = getOpa(); o.log = (o.log || []).concat(`${fmtTs(Date.now())} ${msg}`).slice(-200); gmSet(K_OPA, o); };
 
       // ---- Badge auf jeder Gruppenkarte: Opa-Symbol + Datum der letzten kompletten Bearbeitung ----
@@ -8742,23 +8725,9 @@ const __scGM = (() => {
         b.innerHTML = `<svg slot="icon-prepend" viewBox="0 0 640 1280" width="16" height="16" preserveAspectRatio="xMidYMid meet" ` +
           `style="width:16px;height:16px;fill:currentColor" aria-hidden="true">${nickG()}</svg>` +
           opaT('<span>Opa-Scan starten</span>');
-        b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); opaStart(); });
+        b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); comboOpen(); });   // 0.18: JOY+-Scan
         anchor.after(b);
         return true;
-      }
-
-      async function opaStart() {
-        const other = lockedByOther();
-        if (other) { alert(lockNotice(other).replace(' – hier wird nur markiert.', opaT('. Der Opa-Scan kann erst danach gestartet werden.'))); return; }
-        if (!(await acquireLock(opaT('Opa-Scan')))) { alert('Ein anderer Tab hat gerade begonnen zu arbeiten. Bitte später erneut versuchen.'); return; }
-        const o = getOpa();
-        if (o.running && !opaStale(o)) { if (!confirm(opaT('Ein Opa-Scan läuft bereits. Neu beginnen?'))) return; }
-        if (!confirm(opaT(`Opa-Scan starten?\n\nFür jede deiner Gruppen: Moderatoren auf die Whitelist (ggf. entblocken), `) +
-          `Mitgliederliste lesen und Treffer ignorieren.${CONFIG.DRY_RUN ? '\n\n[Testmodus: es wird nichts ignoriert/entblockt]' : ''}`)) return;
-        if (!(await visGuard())) return;
-        try { await syncIgnoreList(true); } catch (e) { /* egal */ }
-        setOpa({ running: true, phase: 'collect', groups: [], gi: 0, stats: { groups: 0, mods: 0, unblocked: 0, members: 0, hits: 0 }, log: [] });
-        opaStep();
       }
 
       // ---- Schritt 1: „Alle meine Gruppen“ aufklappen und Gruppen einsammeln ----
@@ -8867,157 +8836,6 @@ const __scGM = (() => {
         return { members, types: seen, partial: false };
       }
 
-      // ---- Hauptschleife ----
-      async function opaStep() {
-        let o = getOpa();
-        if (!o.running) return;
-
-        if (o.phase === 'collect') {
-          if (!isGroupsPage()) { location.href = groupsUrl(); return; }
-          opaPanel('Gruppen sammeln');
-          log('Lade „Alle meine Gruppen“ …');
-          await waitFor(() => readMyGroups().length, 10000);
-          await expandMyGroups();
-          // Reihenfolge: am längsten nicht komplett bearbeitet zuerst (ohne Datum = ganz vorne)
-          const doneMap = getGroupDone();
-          rememberGroups(readMyGroups());
-          const groups = readMyGroups().filter((g) => groupScanOn(g.key))
-            .map((g, i) => ({ g, i, ts: (doneMap[g.key] || {}).ts || 0 }))
-            .sort((a, b) => a.ts - b.ts || a.i - b.i)
-            .map((x) => x.g);
-          o = getOpa(); o.groups = groups; o.gi = 0; o.phase = 'group'; setOpa(o);
-          const neverDone = groups.filter((g) => !doneMap[g.key]).length;
-          opaLog(`${groups.length} Gruppen gefunden` + (neverDone < groups.length ? `, ${neverDone} noch nie komplett bearbeitet – Reihenfolge nach letzter Bearbeitung.` : '.'));
-        }
-
-        while (true) {
-          o = getOpa();
-          if (!o.running) return;
-
-          if (o.phase === 'group') {
-            if (o.gi >= o.groups.length) {
-              setOpa(Object.assign(o, { running: false, phase: 'done' }));
-              const st = o.stats || {};
-              opaPanel('fertig');
-              opaLog(opaT(`Opa-Scan fertig: ${st.groups || 0} Gruppen, ${st.mods || 0} Moderatoren, ${st.unblocked || 0} entblockt, `) +
-                `${st.members || 0} Mitglieder gelesen, ${st.hits || 0} zum Ignorieren übergeben.`);
-              return;
-            }
-            if (!isGroupsPage()) { location.href = groupsUrl(); return; }
-            const g = o.groups[o.gi];
-            opaPanel(`Gruppe ${o.gi + 1}/${o.groups.length}`);
-            log(`${g.name}: lese Startseite …`);
-            let info;
-            try { info = parseGroupStart(await fetchDoc(g.url), g); } catch (e) {
-              opaLog(`${g.name}: Startseite nicht lesbar (${e.message}) – übersprungen.`);
-              o = getOpa(); o.gi++; setOpa(o); continue;
-            }
-            const cur = Object.assign({}, g, info);
-            // Moderatoren dauerhaft schützen
-            await syncIgnoreList(true);
-            const log_ = getLog(), ign = getIgnored();
-            const ignNames = Object.values(ign).map((e) => norm(e.name));
-            const blockedMods = [];
-            for (const m of cur.mods) {
-              addModerator(m, { key: cur.key, name: cur.name });
-              if (isBlocked(m.path, log_, ign) || ignNames.includes(norm(m.name))) blockedMods.push(m);
-            }
-            // bekannte Moderatoren, die es in dieser Gruppe nicht mehr sind
-            const former = info.modsFound ? dropFormerModerators({ key: cur.key, name: cur.name }, cur.mods) : [];
-            removeWhitelistedFromWatch();
-            opaLog(`${cur.name}: ${cur.mods.length} Moderator(en) auf der Whitelist` + (blockedMods.length ? `, ${blockedMods.length} davon waren ignoriert` : '') +
-              (former.length ? `, ${former.length} ehemalige(r) ohne Gruppe: ${former.map((f) => f.name).join(', ')}` : '') + '.');
-            o = getOpa();
-            o.cur = cur; o.stats.groups++; o.stats.mods += cur.mods.length;
-            o.former = (o.former || []).concat(former.filter((f) => f.path));
-            if (blockedMods.length) {
-              o.unblock = blockedMods; o.notes = blockedMods.slice(); o.phase = 'unblock'; setOpa(o);
-              location.href = location.origin + CONFIG.IGNORE_PAGE_PATH + '/';
-              return;
-            }
-            o.phase = 'members'; setOpa(o);
-            continue;
-          }
-
-          if (o.phase === 'members') {
-            if (!isGroupsPage()) { location.href = groupsUrl(); return; }
-            const cur = o.cur;
-            opaPanel(`Gruppe ${o.gi + 1}/${o.groups.length}`);
-            log(`${cur.name}: lese Mitgliederliste …`);
-            let res;
-            try { res = await readGroupMembers(cur); } catch (e) { res = { error: e.message }; }
-            o = getOpa();
-            if (!o.running) return;
-            if (res.error) {
-              opaLog(`${cur.name}: ${res.error}.`);
-              o.curComplete = false; o.phase = 'next'; setOpa(o); continue;
-            }
-            const members = res.members;
-            recordAccounts(members);
-            noteSighting(members, 'Gruppen', null);
-            updateWatch(members, getLog(), getIgnored(), sourceOf('Gruppen-Mitgliederliste') || 'Gruppen');
-            const white = whiteList(), log_ = getLog(), ign = getIgnored();
-            const gctx = { white, blocked: blockedIdMap() };
-            let hits = members.map((m) => classifyCard(m, gctx, 'Gruppen')).filter((r) => r.kind !== 'skip').map((r) => r.item);
-            // Vorgemerkte, die inzwischen über der Grenze sind, an den Anfang
-            const due = dueFromWatch();
-            if (due.length) { const inDue = new Set(due.map((d) => d.path)); hits = due.concat(hits.filter((h) => !inDue.has(h.path))); }
-            // ehemalige Moderatoren ohne Gruppe anhängen (Kriterien werden auf dem Profil geprüft)
-            const former = (o.former || []).filter((f) => !isBlocked(f.path, log_, ign) && !white.includes(norm(f.name)) && !hits.some((h) => h.path === f.path));
-            if (former.length) {
-              const acc = getAccounts();
-              hits = hits.concat(former.map((f) => ({ path: f.path, url: f.url, name: f.name, ages: [], type: (acc[f.path] || {}).type || '',
-                source: sourceOf('Gruppen-Mitgliederliste') || 'Gruppen', verify: true, formerMod: true })));
-              o.former = [];
-            }
-            o.stats.members += members.length; o.stats.hits += hits.length;
-            opaLog(`${cur.name}: ${members.length} Mitglieder gelesen, ${hits.length} zu ignorieren` + (due.length ? ` (davon ${due.length} vorgemerkt)` : '') + '.');
-            if (!hits.length) { o.former = []; o.curComplete = !res.partial; o.phase = 'next'; setOpa(o); continue; }
-            const limit = CONFIG.DRY_RUN ? Math.min(CONFIG.TEST_MAX_PROFILES, CONFIG.MAX_PER_RUN) : CONFIG.MAX_PER_RUN;
-            const queue = hits.slice(0, limit);
-            // komplett nur, wenn alle Treffer in diesen Lauf passen (Ergebnis des Laufs wird danach geprüft)
-            o.curComplete = !res.partial && hits.length <= limit;
-            o.phase = 'ignore'; setOpa(o);
-            if (CONFIG.OPA_IGNORE_METHOD === 'ignoreliste') {
-              setState({ running: true, mode: 'ignoreliste', queue, count: 0, auto: true, opa: true, returnUrl: groupsUrl(), source: 'Gruppen' });
-              location.href = location.origin + CONFIG.IGNORE_PAGE_PATH + '/';
-            } else {
-              setState({ running: true, mode: 'profil', queue, count: 0, auto: true, opa: true, returnUrl: groupsUrl(), source: 'Gruppen' });
-              location.href = location.origin + queue[0].path;
-            }
-            return;
-          }
-
-          if (o.phase === 'ignore') {
-            // zurück vom Ignorier-Lauf
-            const st = getState();
-            if (st.running) return;
-            if (!st.done) o.curComplete = false; // Lauf abgebrochen/zurückgesetzt
-            o.phase = 'next'; setOpa(o); continue;
-          }
-
-          if (o.phase === 'next') {
-            const g = o.groups[o.gi];
-            if (g && o.curComplete && !CONFIG.DRY_RUN) { markGroupDone(g); updateGroupBadges(); opaLog(`${g.name}: komplett bearbeitet ✔`); }
-            else if (g) opaLog(opaT(`${g.name}: nicht komplett bearbeitet – kommt beim nächsten Opa-Scan wieder früh dran.`));
-            o = getOpa();
-            o.curComplete = false;
-            o.gi++; o.phase = 'group'; o.cur = null; o.unblock = []; o.notes = []; setOpa(o);
-            if (o.gi < o.groups.length) {
-              const w = rand(CONFIG.GROUP_DELAY_MIN_MS, CONFIG.GROUP_DELAY_MAX_MS);
-              log(`Nächste Gruppe in ${Math.round(w / 1000)} s …`);
-              await sleep(w);
-            }
-            continue;
-          }
-
-          // unblock / notes laufen auf anderen Seiten – hierher nur bei Neustart
-          if (o.phase === 'unblock') { location.href = location.origin + CONFIG.IGNORE_PAGE_PATH + '/'; return; }
-          if (o.phase === 'notes') { opaNextNote(); return; }
-          return;
-        }
-      }
-
       function removeWhitelistedFromWatch() {
         const w = getWatch();
         const white = whiteList();
@@ -9026,124 +8844,20 @@ const __scGM = (() => {
         if (ch) gmSet(K_WATCH, w);
       }
 
-      // ---- Moderatoren entblocken (auf /ignore/) ----
-      async function opaUnblockOnIgnorePage() {
-        let o = getOpa();
-        const cur = o.cur || {};
-        opaPanel(`${cur.name}: Moderatoren entblocken`);
-        await waitFor(ignoreInput, 8000);
-        saveIgnored(parseIgnoreList(document));
-        const reason = `Moderator der Gruppe ${cur.name}`;
-        // Ergebnis eines abgeschickten Entblockens prüfen
-        if (o.pendingUnblock) {
-          const m = o.pendingUnblock;
-          const still = m.id && document.getElementById('user_ignore_stop_' + m.id);
-          if (!still) { markUnblocked(m.path, m, reason); o.stats.unblocked++; opaLog(`${m.name}: entblockt ✔`); }
-          else opaLog(`${m.name}: Entblocken fehlgeschlagen – steht noch auf der Ignorierliste.`);
-          o.unblock = o.unblock.filter((x) => x.path !== m.path);
-          o.pendingUnblock = null; setOpa(o);
-        }
-        while (true) {
-          o = getOpa();
-          if (!o.running) return;
-          if (!o.unblock.length) {
-            o.phase = 'notes'; setOpa(o);
-            opaNextNote();
-            return;
-          }
-          const m = o.unblock[0];
-          const form = m.id && document.getElementById('user_ignore_stop_' + m.id);
-          if (!form) {
-            // nur in der Liste des Skripts vermerkt (oder schon entblockt)
-            if (!CONFIG.DRY_RUN) markUnblocked(m.path, m, reason);
-            opaLog(`${m.name}: nicht (mehr) auf der JOYclub-Ignorierliste – als entblockt vermerkt.`);
-            o.unblock.shift(); setOpa(o); continue;
-          }
-          if (CONFIG.DRY_RUN) {
-            opaLog(`Testmodus: ${m.name} würde entblockt.`);
-            if (CONFIG.DEBUG) { form.style.outline = '4px solid #ffeb3b'; await sleep(CONFIG.DEBUG_PAUSE_MS); form.style.outline = ''; }
-            o.unblock.shift(); setOpa(o); continue;
-          }
-          await sleep(rand(CONFIG.IGNORE_DELAY_MIN_MS, CONFIG.IGNORE_DELAY_MAX_MS));
-          if (!getOpa().running) return;
-          o.pendingUnblock = m; setOpa(o);
-          log(`${m.name}: entblocke …`);
-          form.submit(); // entspricht „<Name> nicht mehr ignorieren“ – lädt die Seite neu
-          return;
-        }
-      }
-
-      // ---- Profilnotiz der entblockten Moderatoren anpassen ----
-      function opaNextNote() {
-        const o = getOpa();
-        if (!o.notes || !o.notes.length) {
-          o.phase = 'members'; setOpa(o);
-          location.href = groupsUrl();
-          return;
-        }
-        location.href = location.origin + o.notes[0].path;
-      }
-      async function opaNoteOnProfile() {
-        let o = getOpa();
-        const m = o.notes[0];
-        const cur = o.cur || {};
-        opaPanel(`${cur.name}: Notiz ${m.name}`);
-        await waitFor(profileType, 6000);
-        await sleep(1500);
-        let r;
-        try { r = await writeModeratorNote(cur.name); } catch (e) { r = { ok: false, msg: 'Notiz-Fehler: ' + e.message }; }
-        opaLog(`${m.name}: ${r.msg}`);
-        o = getOpa();
-        if (!o.running) return;
-        o.notes.shift(); setOpa(o);
-        await sleep(rand(CONFIG.DELAY_MIN_MS / 2, CONFIG.DELAY_MAX_MS / 2));
-        opaNextNote();
-      }
-
       // ---- Einstieg je Seite ----
       // gibt true zurück, wenn der Opa-Scan diese Seite übernommen hat
+      // 0.18 (Framework 37): Der alte Gruppen-Opa-Scan (Seite für Seite) ist entfallen; der Knopf öffnet den
+      // JOY+-Scan (Quelle „Gruppen“, SC.Gruppen.lauf). Ein noch gemerkter alter Lauf wird nur beendet.
       async function opaInit() {
         const o = getOpa();
-        if (isGroupsPage()) {
-          await waitFor(insertOpaButton, 15000);
-          if (!window.__jafOpaBtnTimer) window.__jafOpaBtnTimer = setInterval(() => { if (isGroupsPage()) { insertOpaButton(); updateGroupBadges(); } }, 3000);
-          updateGroupBadges();
-          const other = lockedByOther();
-          if (other) {
-            if (o.running) { const p = panel(); p.innerHTML = opaT('<b>Opa-Scan</b><br>'); log(lockNotice(other)); return true; }
-            return false;
-          }
-          if (!o.running) {
-            if (o.phase === 'done' && o.log && o.log.length) { const p = panel(); p.innerHTML = opaT('<b>Opa-Scan</b><br>'); log(o.log[o.log.length - 1]); }
-            return false;
-          }
-          if (getState().running) return false; // Ignorier-Lauf hat Vorrang
-          if (opaStale(o) && o.phase !== 'ignore') { // nach einem (langen) Ignorier-Lauf immer automatisch weiter
-            const p = panel();
-            p.innerHTML = opaT(`<b>Opa-Scan</b> – unterbrochen bei Gruppe ${(o.gi || 0) + 1}/${(o.groups || []).length}<br>`);
-            p.appendChild(btn('Fortsetzen', async () => {
-              if (!(await acquireLock(opaT('Opa-Scan')))) { log(lockNotice(getLock())); return; }
-              setOpa(getOpa()); opaStep();
-            }));
-            p.appendChild(btn('Abbrechen', () => { setOpa(Object.assign(getOpa(), { running: false })); log(opaT('Opa-Scan abgebrochen.')); }));
-            log(opaT('Der Opa-Scan wurde unterbrochen.'));
-            return true;
-          }
-          if (!(await acquireLock(opaT('Opa-Scan')))) { log(lockNotice(getLock())); return true; }
-          opaStep();
-          return true;
-        }
-        if (!o.running || opaStale(o)) return false;
-        if (lockedByOther()) return false; // gehört einem anderen Tab
-        if (isIgnorePage() && o.phase === 'unblock' && !getState().running) { await acquireLock(opaT('Opa-Scan: entblocken')); opaUnblockOnIgnorePage(); return true; }
-        const idOf = (p) => (String(p).match(/\/profile\/(\d+)\./) || [])[1];
-        if (isProfilePage() && o.phase === 'notes' && o.notes && o.notes[0] && idOf(location.pathname) === idOf(o.notes[0].path)) {
-          await acquireLock(opaT('Opa-Scan: Notiz')); opaNoteOnProfile(); return true;
-        }
+        if (o.running) gmSet(K_OPA, Object.assign(o, { running: false }));
+        if (!isGroupsPage()) return false;
+        await waitFor(insertOpaButton, 15000);
+        if (!window.__jafOpaBtnTimer) window.__jafOpaBtnTimer = setInterval(() => { if (isGroupsPage()) { insertOpaButton(); updateGroupBadges(); } }, 3000);
+        updateGroupBadges();
         return false;
       }
 
-      // =====================================================================
       // ---------- Ignorierliste im Hintergrund bearbeiten ----------
       // /ignore/ enthält normale Formulare: #user_ignore (Name eintragen) und #user_ignore_stop_<ID> („nicht mehr ignorieren“).
       // Das Skript lädt die Seite unsichtbar, übernimmt die versteckten Felder und schickt das Formular ab; danach Kontrolle.
