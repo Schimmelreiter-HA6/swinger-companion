@@ -4242,16 +4242,6 @@ const __scGM = (() => {
     return { markieren, schreiben, wiederherstellen, block };
   };
 
-  // 0.18 (Framework 24): „Ich“ in der gemeinsamen Ablage im Kern – eigenes Profil eintragen und die Liste lesen
-  //  (bis 0.17 je Modul eine Kopie). profil: { pf, uid, nick, url }
-  // 0.18 Framework 25: Kontobindung im Kern. Der Speicher des Skripts gehört EINEM Konto der Plattform.
-  //  Anderes Konto angemeldet → Skript aus (die Plattform zeigt ihren Hinweis); Wechsel nur über die bewusste Übergabe.
-  //  opt: lesen()/schreiben(o) des Besitzers, ich() → {uid,nick}|null (async), ichSchnell() → zuletzt bekannter Nutzer (optional),
-  //  erlaubt() (false = App mit eigenem Speicher je Konto: still nachführen), hatDaten(), gedaechtnisBesitzer() (optional),
-  //  frage(art, {alt, ich}) → 'yes' | 'no' | null (art 'uebernehmen' | 'zuordnen'), abgelehnt: { lesen(uid), merken(ich) } (lesen optional),
-  //  nachUebernahme(alt, ich) (optional), nachSchnell(ich) (optional, Rückmeldung der Hintergrundprüfung), now.
-  //  Ergebnis von pruefen(): true = frei, false = aus (why: 'other' | 'refused' | 'offen' | 'nologin'), null = nicht angemeldet.
-  //  Weggeklickt heißt auf beiden Plattformen „später fragen“ (vor 0.18 wertete Poppen das als „Nein“).
   // 0.18 Framework 26: Rekorder der Testkonten im Kern (vorher je eine Kopie in JOYclub, Poppen und xHamster).
   //  testkonto: Nick als SHA-256-Kürzel gegen die Liste, Schalter merken, Menü einmal anlegen.
   //  senden: an Home Assistant (Nachrichtenart „rec“) höchstens alle 25 Minuten und nur bei Änderungen (außer von Hand).
@@ -4601,6 +4591,14 @@ const __scGM = (() => {
     return { abgleich, zusammenfuehren };
   })();
 
+  // 0.18 Framework 25: Kontobindung im Kern. Der Speicher des Skripts gehört EINEM Konto der Plattform.
+  //  Anderes Konto angemeldet → Skript aus (die Plattform zeigt ihren Hinweis); Wechsel nur über die bewusste Übergabe.
+  //  opt: lesen()/schreiben(o) des Besitzers, ich() → {uid,nick}|null (async), ichSchnell() → zuletzt bekannter Nutzer (optional),
+  //  erlaubt() (false = App mit eigenem Speicher je Konto: still nachführen), hatDaten(), gedaechtnisBesitzer() (optional),
+  //  frage(art, {alt, ich}) → 'yes' | 'no' | null (art 'uebernehmen' | 'zuordnen'), abgelehnt: { lesen(uid), merken(ich) } (lesen optional),
+  //  nachUebernahme(alt, ich) (optional), nachSchnell(ich) (optional, Rückmeldung der Hintergrundprüfung), now.
+  //  Ergebnis von pruefen(): true = frei, false = aus (why: 'other' | 'refused' | 'offen' | 'nologin'), null = nicht angemeldet.
+  //  Weggeklickt heißt auf beiden Plattformen „später fragen“ (vor 0.18 wertete Poppen das als „Nein“).
   SC.Kontobindung = function (opt) {
     const now = opt.now || Date.now;
     const UEBERGABE_MS = opt.uebergabeMs || 7 * 864e5;
@@ -4658,6 +4656,8 @@ const __scGM = (() => {
     return api;
   };
 
+  // 0.18 (Framework 24): „Ich“ in der gemeinsamen Ablage im Kern – eigenes Profil eintragen und die Liste lesen
+  //  (bis 0.17 je Modul eine Kopie). profil: { pf, uid, nick, url }
   SC.Ich = (() => {
     async function eintragen(profil) {
       if (!profil || !profil.pf || !profil.uid) return false;
