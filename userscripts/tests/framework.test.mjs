@@ -655,3 +655,20 @@ test('Framework 29: SC.Datei – speichern (Text und Objekt), Zeitstempel', asyn
   assert.match(r.typ, /^text\/plain/);
   assert.equal(r.st, '2026-12-03_0905'); assert.equal(r.tag, '2026-01-02');
 });
+
+// 0.18 (Framework 30): Termin-Zeilen im Kern (SC.Termine) – ein Leser für JOYclub, Poppen, xHamster
+test('Framework 30: SC.Termine – Zeitraum, laufend, zweistelliges Jahr, Link, Reihenfolge, max', async () => {
+  const r = await page.evaluate(() => {
+    const T = window.__SC.Termine, heute = new Date(2026, 11, 13);
+    const text = ['10.12.2026 - Alt - vorbei', '12.-15.12.2026 - Club A - läuft noch', '20.12.26 - Club B - Party - www.joyclub.de/event/1.x.html',
+      'Quatsch', '18.12.2026 - Club C', '01.01.2027 - Club D - Neujahr', '02.01.2027 - E', '03.01.2027 - F', '04.01.2027 - G'].join('\n');
+    const k = T.kommende(text, { heute });
+    const z = T.zeile('28.12.2026 - 02.01.2027 - Urlaub');
+    return { n: k.list.length, bad: k.bad, wo: k.list.map((t) => t.wo), link: k.list.find((t) => t.wo === 'Club B').link, z: [z.day, z.end.getFullYear(), z.wo] };
+  });
+  assert.equal(r.n, 5);
+  assert.equal(r.bad, 1);
+  assert.deepEqual(r.wo, ['Club A', 'Club C', 'Club B', 'Club D', 'E']);
+  assert.equal(r.link, 'https://www.joyclub.de/event/1.x.html');
+  assert.deepEqual(r.z, ['2026-12-28', 2027, 'Urlaub']);
+});

@@ -198,3 +198,9 @@ Tests: framework.test „Framework 28“ (zwei Plattformen gegen eine nachgebaut
 Speichern (`speichern(name, inhalt, typ)`), Text-Datei wählen (`waehlenText`) und Zeitstempel im Kern; ersetzt sieben eigene
 Kopien (Altdaten, Fickliste-Export, JOYclub-Sicherung und Fickliste, Poppen download/pickFile, xHamster Rekorder und Sicherung).
 Dateinamen und Inhalte unverändert. Test: framework.test „Framework 29“.
+
+## Schritt 30: Termin-Zeilen (SC.Termine)
+
+Ein Leser für die gemeinsame Termin-Datei („wann - wo - was - Link“) statt drei Fassungen (JOYclub, Poppen, xHamster).
+Drift behoben: JOYclub kannte keine Zeiträume und ließ laufende Termine weg; zweistellige Jahre jetzt überall;
+xHamster sortiert wie die anderen nach Beginn; JOYclub-Links überall vereinheitlicht. Test: framework.test „Framework 30“.

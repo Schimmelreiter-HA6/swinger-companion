@@ -4352,6 +4352,55 @@ const __scGM = (() => {
     },
   };
 
+  // 0.18 Framework 30: Termin-Zeilen („wann - wo - was - Link“) im Kern lesen – vorher drei Fassungen (JOYclub, Poppen,
+  //  xHamster). Superset: Datum oder Zeitraum (14.09.2026 · 14.09.-23.09.2026 · 14.-23.09.2026 · 28.12.2026 - 02.01.2027),
+  //  zwei- oder vierstellige Jahre, vergangen erst nach dem letzten Tag, höchstens max kommende, nach Beginn sortiert
+  //  (gleicher Beginn: Reihenfolge der Datei). Drift behoben: JOYclub ließ laufende Zeiträume weg und kannte keine Zeiträume.
+  SC.Termine = (() => {
+    const D = '(\\d{1,2})\\.(?:(\\d{1,2})\\.)?(\\d{4}|\\d{2}(?!\\d))?';
+    const RE = new RegExp(`^\\s*${D}(?:\\s*[-–]\\s*${D})?(?=\\s*(?:[-–]\\s|$))`);
+    const jahr = (y) => (y == null || y === '' ? null : String(y).length === 2 ? 2000 + +y : +y);
+    const p2 = (n) => String(n).padStart(2, '0');
+    const iso = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+    const linkNorm = (u) => String(u || '').replace(/^(?:https?:\/\/)?(?:www\.)?joyclub\.(?:de|com)\//i, 'https://www.joyclub.de/').replace(/^www\./i, 'https://www.');
+    function zeile(line, heute = new Date()) {
+      const m = RE.exec(line);
+      if (!m) return null;
+      const [, d1, m1, y1r, d2, m2, y2r] = m;
+      const y1 = jahr(y1r), y2 = jahr(y2r);
+      const year = y2 || y1 || heute.getFullYear();
+      const end = d2 ? { d: +d2, m: +(m2 || m1), y: y2 || y1 || year } : { d: +d1, m: +m1, y: y1 || year };
+      if (!end.m) return null;
+      const endDate = new Date(end.y, end.m - 1, end.d);
+      if (endDate.getMonth() !== end.m - 1) return null;                // ungültiges Datum
+      const st = { d: +d1, m: +(m1 || end.m), y: y1 || (d2 && +(m1 || end.m) > end.m ? end.y - 1 : end.y) };
+      const startDate = new Date(st.y, st.m - 1, st.d);
+      const wann = m[0].trim();
+      const parts = line.slice(m[0].length).replace(/^\s*[-–]\s*/, '').split(/\s+[-–]\s+/).map((x) => x.trim()).filter(Boolean);
+      let link = '';
+      if (parts.length > 1 && /^(https?:\/\/|www\.)\S+$/i.test(parts[parts.length - 1])) link = linkNorm(parts.pop());
+      const wo = parts.shift() || '', was = parts.join(' - ');
+      return { line: line.trim(), wann, wo, was, link, start: startDate, end: endDate, day: iso(startDate), label: [wann, wo, was].filter(Boolean).join(' - ') };
+    }
+    // kommende Termine (vergangene übersprungen, Schluss nach max); bad = nicht lesbare Zeilen
+    function kommende(text, { max = 5, heute = new Date() } = {}) {
+      const tag = new Date(heute); tag.setHours(0, 0, 0, 0);
+      const out = []; let bad = 0;
+      for (const raw of String(text || '').split(/\r?\n/)) {
+        if (!raw.trim()) continue;
+        const t = zeile(raw, heute);
+        if (!t) { bad++; continue; }
+        if (t.end < tag) continue;
+        out.push(t);
+        if (out.length >= max) break;
+      }
+      out.sort((a, b) => a.start - b.start);   // stabil: gleicher Beginn in der Reihenfolge der Datei
+      return { list: out, bad };
+    }
+    const alle = (text) => String(text || '').split(/\r?\n/).map((l) => (l.trim() ? zeile(l) : null)).filter(Boolean);
+    return { zeile, kommende, alle, linkNorm };
+  })();
+
   SC.Textvorlagen = (() => {
     const absaetze = (t) => String(t || '').split(/\n\s*\n/);
     const stdKey = (x) => String(x || '').replace(/\s+/g, '').toLowerCase();
@@ -18714,29 +18763,7 @@ const __scGM = (() => {
         });
       }
       // Zeilen „wann - wo - was - Link“ → die ersten 5 kommenden (heute zählt), nach Datum sortiert (stabil)
-      function tplParseTermine(text, now = new Date()) {
-        const today = isoDay(now);
-        const out = [];
-        let i = 0;
-        for (const raw of String(text || '').split(/\r?\n/)) {
-          const line = raw.trim();
-          if (!line) continue;
-          const parts = line.split(/\s+-\s+/);
-          if (parts.length < 2) continue;
-          const m = parts[0].match(/(\d{1,2})\.(\d{1,2})\.(\d{2,4})/);
-          if (!m) continue;
-          const y = m[3].length === 2 ? 2000 + +m[3] : +m[3];
-          const day = `${y}-${pad2(+m[2])}-${pad2(+m[1])}`;
-          if (day < today) continue;
-          let link = '';
-          if (parts.length >= 3 && /^(https?:\/\/|www\.)/i.test(parts[parts.length - 1])) link = parts.pop();
-          const wann = parts[0], wo = parts[1] || '', was = parts.slice(2).join(' - ');
-          if (link) link = link.replace(/^(?:https?:\/\/)?(?:www\.)?joyclub\.de\//i, 'https://www.joyclub.de/').replace(/^www\./i, 'https://www.');
-          out.push({ day, i: i++, wann, wo, was, link });
-          if (out.length >= 5) break;
-        }
-        return out.sort((a, b) => a.day.localeCompare(b.day) || a.i - b.i);
-      }
+      const tplParseTermine = (text, now = new Date()) => SC.Termine.kommende(text, { heute: now }).list;   // 0.18: Kern
       const tplTerminText = (t) => (t.link ? `${t.wann} - ${t.wo} - ${t.link}` : [t.wann, t.wo, t.was].filter(Boolean).join(' - '));
       const tplTerminLabel = (t) => [t.wann, t.wo, t.was].filter(Boolean).join(' - ');
       function tplTextarea(ov) {
@@ -25822,46 +25849,10 @@ const __scGM = (() => {
     const termSupported = () => typeof W.showOpenFilePicker === 'function';
 
     // „wann“ am Zeilenanfang: Datum oder Zeitraum (14.09.2026 · 14.09.-23.09.2026 · 14.-23.09.2026 · 28.12.2026 - 02.01.2027)
-    const TERM_D = '(\\d{1,2})\\.(?:(\\d{1,2})\\.)?(\\d{4})?';
-    const TERM_RE = new RegExp(`^\\s*${TERM_D}(?:\\s*[-–]\\s*${TERM_D})?(?=\\s*(?:[-–]\\s|$))`);
-    function parseTermLine(line) {
-      const m = TERM_RE.exec(line);
-      if (!m) return null;
-      const [, d1, m1, y1, d2, m2, y2] = m;
-      const year = +(y2 || y1 || new Date().getFullYear());
-      const end = d2 ? { d: +d2, m: +(m2 || m1), y: +(y2 || y1 || year) } : { d: +d1, m: +m1, y: +(y1 || year) };
-      if (!end.m) return null;
-      const endDate = new Date(end.y, end.m - 1, end.d);
-      if (endDate.getMonth() !== end.m - 1) return null;                // ungültiges Datum
-      const st = { d: +d1, m: +(m1 || end.m), y: +(y1 || (d2 && +(m1 || end.m) > end.m ? end.y - 1 : end.y)) };
-      const startDate = new Date(st.y, st.m - 1, st.d);
-      const wann = m[0].trim();
-      const rest = line.slice(m[0].length).replace(/^\s*[-–]\s*/, '');
-      const parts = rest.split(/\s+[-–]\s+/).map((x) => x.trim()).filter(Boolean);
-      let link = '';
-      if (parts.length > 1 && /^(https?:\/\/|www\.)\S+$/i.test(parts[parts.length - 1])) link = parts.pop();
-      const wo = parts.shift() || '';
-      const was = parts.join(' - ');
-      return { line: line.trim(), wann, wo, was, link, start: startDate, end: endDate, label: [wann, wo, was].filter(Boolean).join(' - ') };
-    }
-    function upcomingTerms(text) {
-      const today = new Date(); today.setHours(0, 0, 0, 0);
-      const out = [];
-      let bad = 0;
-      for (const raw of String(text).split(/\r?\n/)) {
-        if (!raw.trim()) continue;
-        const t = parseTermLine(raw);
-        if (!t) { bad++; continue; }
-        if (t.end < today) continue;                                       // vergangen: überspringen
-        out.push(t);
-        if (out.length >= TERM_MAX) break;
-      }
-      // chronologisch; gleiches Datum: Reihenfolge der Datei (stabile Sortierung)
-      out.sort((a, b) => a.start - b.start);
-      return { list: out, bad };
-    }
-    // alle gültigen Zeilen (auch vergangene) – zum Ausschreiben verkürzter Termin-Zeilen
-    function allTerms(text) { return String(text).split(/\r?\n/).map((l) => (l.trim() ? parseTermLine(l) : null)).filter(Boolean); }
+    // 0.18: Zeilen lesen im Kern (SC.Termine)
+    const parseTermLine = (line) => SC.Termine.zeile(line);
+    const upcomingTerms = (text) => SC.Termine.kommende(text, { max: TERM_MAX });
+    const allTerms = (text) => SC.Termine.alle(text);
     // JOYclub-Links vereinheitlichen: https://www.joyclub.de/…
     const normJoyLink = (u) => String(u || '').replace(/^(?:https?:\/\/)?(?:www\.)?joyclub\.(de|com)\//i, 'https://www.joyclub.de/');
     const linkCmp = (u) => normJoyLink(u).toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
@@ -32901,35 +32892,10 @@ const __scGM = (() => {
     }
 
     // ---------- Termine aus der gemeinsamen Termin-Datei (meta.termine_file, Zeilen „wann - wo - was - Link“) ----------
-    const TERM_D = '(\\d{1,2})\\.(?:(\\d{1,2})\\.)?(\\d{4})?';
-    const TERM_RE = new RegExp(`^\\s*${TERM_D}(?:\\s*[-–]\\s*${TERM_D})?(?=\\s*(?:[-–]\\s|$))`);
-    function parseTermLine(line) {
-      const m = TERM_RE.exec(line);
-      if (!m) return null;
-      const [, d1, m1, y1, d2, m2, y2] = m;
-      const year = +(y2 || y1 || new Date().getFullYear());
-      const end = d2 ? { d: +d2, m: +(m2 || m1), y: +(y2 || y1 || year) } : { d: +d1, m: +m1, y: +(y1 || year) };
-      if (!end.m) return null;
-      const endDate = new Date(end.y, end.m - 1, end.d);
-      if (endDate.getMonth() !== end.m - 1) return null;
-      const wann = m[0].trim();
-      const parts = line.slice(m[0].length).replace(/^\s*[-–]\s*/, '').split(/\s+[-–]\s+/).map((x) => x.trim()).filter(Boolean);
-      let link = '';
-      if (parts.length > 1 && /^(https?:\/\/|www\.)\S+$/i.test(parts[parts.length - 1])) link = parts.pop();
-      return { wann, wo: parts.shift() || '', was: parts.join(' - '), link, end: endDate };
-    }
+    // 0.18: Zeilen lesen im Kern (SC.Termine)
     async function termUpcoming(max = 5) {
       const r = await SH.call('get', { s: 'meta', k: 'termine_file' }, 15000);
-      const text = (r && r.text) || '';
-      const today = new Date(); today.setHours(0, 0, 0, 0);
-      const out = [];
-      for (const line of text.split(/\r?\n/)) {
-        const t = parseTermLine(line);
-        if (!t || t.end < today) continue;
-        out.push(t);
-        if (out.length >= max) break;
-      }
-      return out;
+      return SC.Termine.kommende((r && r.text) || '', { max }).list;
     }
 
     // ---------- Prüflauf (ab 0.5.0): alle Funktionen ansehen, nichts ändern ----------
