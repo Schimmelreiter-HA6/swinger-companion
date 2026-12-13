@@ -9,7 +9,7 @@ before(async () => { browser = await launch(); });
 after(async () => { await browser.close(); });
 const waitFor = async (page, expr, ms = 15000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await page.evaluate(expr)) return true; await wait(100); } return false; };
 
-const SEITE = `<html><head></head><body><main><ul class="menu"><li><button id="rm">Remove conversation</button></li><li><button id="cl">Clear all messages</button></li></ul></main>
+const SEITE = `<html><head></head><body><main><ul class="menu"><li class="container-1b05e"><span class="link-1b05e"><div id="rm">Remove conversation</div></span></li><li class="container-1b05e"><span class="link-1b05e"><div id="cl">Clear all messages</div></span></li></ul></main>
 <script>
   window.__erg = [];
   const dlg = (titel, werte) => {
@@ -29,15 +29,16 @@ test('xHamster: Remove conversation → eigene Rückfrage, dann nur ausblenden (
   const { page, ctx } = await openPage(browser, { url: 'https://xhamster.com/my/messages', html: SEITE, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
   assert.ok(await waitFor(page, () => !!window.__SC));
   await wait(1500);
-  const frage = async (sel) => { await page.click(sel); assert.ok(await waitFor(page, () => !!document.querySelector('.xhsc-loesch')), 'eigene Rückfrage'); return page.evaluate(() => [document.querySelector('.xhsc-loesch h3').textContent, document.querySelector('.xhsc-loesch p').textContent, !!document.querySelector('.dialog-291a7')]); };
-  assert.deepEqual(await frage('#rm'), ['Remove conversation', 'Removes the conversation from the list', false]);
+  const frage = async (sel) => { await page.click(sel); assert.ok(await waitFor(page, () => !!document.querySelector('.xhsc-loesch')), 'eigene Rückfrage'); return page.evaluate(() => [document.querySelector('.xhsc-loesch h3').textContent, document.querySelector('.xhsc-loesch p').textContent, (document.querySelector('.dialog-291a7') || {}).style?.opacity]); };
+  // 0.18 (13.12.): xHamsters Dialog öffnet sich selbst (Klick-Empfänger am inneren Element) und bleibt unsichtbar dahinter
+  assert.deepEqual(await frage('#rm'), ['Remove conversation', 'Removes the conversation from the list', '0']);
   await page.click('.xhsc-loesch button[data-a="0"]');
   await wait(400);
-  assert.deepEqual(await page.evaluate(() => [window.__erg, !!document.querySelector('.dialog-291a7')]), [[], false], 'Cancel: xHamster wird gar nicht gefragt');
+  assert.deepEqual(await page.evaluate(() => [window.__erg, !!document.querySelector('.dialog-291a7')]), [[], false], 'Cancel: xHamsters Dialog wird abgebrochen, nichts gelöscht');
   await frage('#rm');
   await page.click('.xhsc-loesch button[data-a="1"]');
   assert.ok(await waitFor(page, () => window.__erg.length === 1));
-  assert.deepEqual(await frage('#cl'), ['Clear conversation', 'Delete for everyone', false]);
+  assert.deepEqual(await frage('#cl'), ['Clear conversation', 'Delete for everyone', '0']);
   await page.click('.xhsc-loesch button[data-a="1"]');
   assert.ok(await waitFor(page, () => window.__erg.length === 2));
   assert.deepEqual(await page.evaluate(() => window.__erg), [['Remove conversation', 'hide'], ['Clear all messages', 'everyone']]);

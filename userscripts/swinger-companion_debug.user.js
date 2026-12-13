@@ -34047,7 +34047,10 @@ const __scGM = (() => {
       'clear all messages': { titel: 'Clear conversation', text: 'Delete for everyone', scope: 'everyone', dialog: /^clear all messages$/i },
       'clear conversation': { titel: 'Clear conversation', text: 'Delete for everyone', scope: 'everyone', dialog: /^clear (all messages|conversation)$/i },
     };
-    let xhLoeschDurch = false, xhLoeschOffen = null;   // { art, bis }
+    // 0.18 (Nutzer 13.12.): xHamster hängt den Klick-Empfänger inzwischen an ein inneres Element des Menüeintrags – der
+    //  nachgereichte Klick auf den Eintrag öffnete nichts mehr. Darum jetzt umgekehrt: xHamsters Dialog öffnet sich wie
+    //  gewohnt, bleibt unsichtbar, und die schlichte Rückfrage entscheidet: „Confirm“ wählt die Option und bestätigt,
+    //  „Cancel“ bricht xHamsters Dialog ab.
     function xhLoeschFrage(art) {
       return new Promise((res) => {
         const hg = document.createElement('div');
@@ -34066,40 +34069,31 @@ const __scGM = (() => {
         hg.querySelector('button[data-a="1"]').focus();
       });
     }
-    // xHamsters eigenen Dialog ausfüllen: Option wählen, „Confirm“ – solange er unsichtbar bleibt
-    function xhLoeschAusfuellen() {
-      const o = xhLoeschOffen;
-      if (!o) return;
-      if (Date.now() > o.bis) { xhLoeschOffen = null; return; }
-      for (const dlg of document.querySelectorAll('[class*="dialog-"], [role="dialog"]')) {
-        const h = dlg.querySelector('h3, h2, [class*="title-"]');
-        if (!h || !o.art.dialog.test((h.textContent || '').trim()) || !dlg.querySelector('input[name="delete-scope"]')) continue;
-        dlg.style.opacity = '0';
-        const r = dlg.querySelector(`input[name="delete-scope"][value="${o.art.scope}"]`);
-        if (!r) { dlg.style.opacity = ''; xhLoeschOffen = null; uiToast('xHamster bietet diese Option nicht mehr an – bitte selbst wählen.'); return; }
+    function xhLoeschDialog(dlg) {
+      if (dlg.__xhscLoesch) return;
+      const h = dlg.querySelector('h3, h2, [class*="title-"]');
+      const titel = ((h && h.textContent) || '').replace(/\s+/g, ' ').trim();
+      const art = Object.values(XH_LOESCH).find((x) => x.dialog.test(titel));
+      if (!art || !dlg.querySelector('input[name="delete-scope"]')) return;
+      dlg.__xhscLoesch = true;
+      const huelle = dlg;
+      huelle.style.opacity = '0';
+      const knopf = (re) => [...dlg.querySelectorAll('button')].find((b) => re.test((b.textContent || '').trim()));
+      xhLoeschFrage(art).then((ja) => {
+        if (!dlg.isConnected) return;
+        if (!ja) { const c = knopf(/^cancel$/i); if (c) c.click(); huelle.style.opacity = ''; return; }
+        const r = dlg.querySelector(`input[name="delete-scope"][value="${art.scope}"]`);
+        if (!r) { huelle.style.opacity = ''; uiToast('xHamster bietet diese Option nicht mehr an – bitte selbst wählen.'); return; }
         if (!r.checked) { (r.closest('label') || r).click(); if (!r.checked) { r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); } }
-        const ok = [...dlg.querySelectorAll('button')].find((b) => /^confirm$/i.test((b.textContent || '').trim()));
-        if (r.checked && ok) { xhLoeschOffen = null; setTimeout(() => ok.click(), 50); }
-        return;
-      }
+        const ok = knopf(/^confirm$/i);
+        if (r.checked && ok) setTimeout(() => ok.click(), 50); else huelle.style.opacity = '';
+      });
     }
     function xhLoeschInstall() {
       if (xhLoeschInstall.da) return; xhLoeschInstall.da = true;
-      document.addEventListener('click', (e) => {
-        if (xhLoeschDurch || e.target.closest('.xhsc-loesch')) return;
-        const el = e.target.closest('button, a, li, [role="menuitem"], [class*="item"]');
-        if (!el || el.closest('[class*="dialog-"]')) return;
-        const art = XH_LOESCH[(el.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase()];
-        if (!art) return;
-        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
-        xhLoeschFrage(art).then((ja) => {
-          if (!ja || !el.isConnected) return;
-          xhLoeschOffen = { art, bis: Date.now() + 10000 };
-          xhLoeschDurch = true;
-          try { el.click(); } finally { xhLoeschDurch = false; }
-        });
-      }, true);
-      new MutationObserver(() => { if (xhLoeschOffen) xhLoeschAusfuellen(); }).observe(document.documentElement, { childList: true, subtree: true });
+      const pruefen = () => { for (const dlg of document.querySelectorAll('[class*="dialog-"], [role="dialog"]')) if (dlg.querySelector('input[name="delete-scope"]')) xhLoeschDialog(dlg); };
+      new MutationObserver(pruefen).observe(document.documentElement, { childList: true, subtree: true });
+      pruefen();
     }
     // Nachrichten: Creator mit FapHouse-Fanclub lassen sich nur noch über FapHouse (kostenpflichtig) anschreiben
     // (initials.conversationCollection[].partner.isCreator + hasFapHouseFanClub). Markiert in der Liste und im offenen Chat.
