@@ -382,7 +382,7 @@ test('Fickliste JOYclub am PC: in #page unter der Menüleiste, nicht über die g
 });
 
 test('0.18 (Abnahme A1): Pille „Fickliste“ in der Reiterleiste von „Mein JOYclub“, aktiv solange die Liste offen ist', async () => {
-  const html = '<html><head></head><body data-session-user-id="9000"><main class="my_joy"><div class="my_joy_header page-header"><j-page-header><j-pill-navigation id="my-joy-feed-navigation">' +
+  const html = '<html><head></head><body data-session-user-id="9000"><main class="my_joy"><div class="my_joy_header page-header" style="padding-top:32px;margin-bottom:-24px"><j-page-header><j-pill-navigation id="my-joy-feed-navigation">' +
     '<j-pill active="true">Pinnwand</j-pill><j-pill>In der Nähe</j-pill><j-pill>Gruppen</j-pill></j-pill-navigation></j-page-header></div><div class="feed">Pinnwand-Inhalt</div></main></body></html>';
   const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/my_joy/feed/friends/', html, gm: { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 } }, init: HOOK, api: () => null });
   assert.ok(await waitFor(page, () => !!document.querySelector('j-pill.sc-fl-pill')), 'Pille erscheint');
@@ -390,8 +390,9 @@ test('0.18 (Abnahme A1): Pille „Fickliste“ in der Reiterleiste von „Mein J
   await page.waitForTimeout(1200);
   const offen = await page.evaluate(() => ({ liste: !!document.getElementById('sc-fl-liste'), kopf: getComputedStyle(document.querySelector('.my_joy_header')).display, feed: getComputedStyle(document.querySelector('.feed')).display,
     nachKopf: document.querySelector('.my_joy_header').nextElementSibling && document.querySelector('.my_joy_header').nextElementSibling.id,
-    aktiv: [...document.querySelectorAll('j-pill')].map((p) => p.hasAttribute('active')) }));
-  assert.deepEqual(offen, { liste: true, kopf: 'block', feed: 'none', nachKopf: 'sc-fl-liste', aktiv: [false, false, false, true] });
+    aktiv: [...document.querySelectorAll('j-pill')].map((p) => p.hasAttribute('active')),
+    frei: document.getElementById('sc-fl-liste').getBoundingClientRect().top >= document.querySelector('.my_joy_header').getBoundingClientRect().bottom }));
+  assert.deepEqual(offen, { liste: true, kopf: 'block', feed: 'none', nachKopf: 'sc-fl-liste', aktiv: [false, false, false, true], frei: true }, 'test12 B1: Kopf der Liste nicht unter JOYclubs Kopf');
   await page.evaluate(() => document.querySelectorAll('j-pill')[0].click());
   await page.waitForTimeout(1200);
   const zu = await page.evaluate(() => ({ liste: !!document.getElementById('sc-fl-liste'), feed: getComputedStyle(document.querySelector('.feed')).display, aktiv: [...document.querySelectorAll('j-pill')].map((p) => p.hasAttribute('active')) }));

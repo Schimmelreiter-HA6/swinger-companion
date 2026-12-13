@@ -2654,13 +2654,24 @@ const __scGM = (() => {
       // 0.18 (Abnahme A1): Kopfbereiche der Plattform (Reiterleiste) bleiben stehen, die Liste kommt darunter
       const behalten = (!fest && PF[pf] && PF[pf].listeBehalten) || '';
       if (!fest) for (const c of [...ziel.children]) if (c !== host && !(behalten && c.matches(behalten)) && c.id !== 'sc-fl-host' && c.tagName !== 'SCRIPT' && c.tagName !== 'STYLE' && !/growl/i.test(c.id || '') && c.style.display !== 'none') { versteckt.push([c, c.style.display]); c.style.display = 'none'; }
-      { const kopf = behalten ? [...ziel.children].filter((c) => c.matches(behalten)).pop() : null; if (kopf) kopf.after(host); else ziel.prepend(host); }
+      const kopfBehalten = behalten ? [...ziel.children].filter((c) => c.matches(behalten)).pop() : null;
+      if (kopfBehalten) kopfBehalten.after(host); else ziel.prepend(host);
+      // 0.18 (test12 B1): JOYclubs Kopf von „Mein JOYclub“ ragt mit negativem Rand über den Inhalt darunter – die Liste rückt
+      //  so weit nach unten, dass Überschrift und Suchfeld frei stehen
+      const kopfFrei = () => {
+        if (!kopfBehalten || !host.isConnected) return;
+        const ueber = kopfBehalten.getBoundingClientRect().bottom - host.getBoundingClientRect().top + (parseFloat(host.style.marginTop) || 0);
+        const soll = Math.max(0, Math.ceil(ueber)) + 12;
+        if (Math.abs((parseFloat(host.style.marginTop) || 0) - soll) > 1) host.style.marginTop = soll + 'px';
+      };
+      if (kopfBehalten) { kopfFrei(); setTimeout(kopfFrei, 300); setTimeout(kopfFrei, 1500); try { new ResizeObserver(kopfFrei).observe(kopfBehalten); } catch (e) { /* egal */ } }
       // 0.15 (test2/test3): Fernbedienung/Touch (Fire TV): Fokus in die Liste und Pfeiltasten selbst übernehmen;
       //  0.17: nach „Zurück“ aus einem Profil wieder auf dem zuletzt fokussierten Eintrag
       try { pfeilNav(host, sr, { schluessel: 'fl_' + pf }); } catch (e) { /* egal */ }
       // erst nach dem Aufbau messen (die leere Liste lässt ihre Ränder noch mit den Nachbarn zusammenfallen)
       if (!fest) setTimeout(() => {
         try {
+          if (kopfBehalten) { window.scrollTo(0, 0); return; }   // 0.18 (B1): Reiterleiste und Liste von oben zeigen
           const ziel = host.getBoundingClientRect().top + window.scrollY - kopfHoehe() - 8;
           // 0.13.15: liegt die Liste schon ganz oben unter festen Leisten (scrollY 0 reicht nicht), rückt sie nach unten
           if (ziel < 0) host.style.marginTop = `${12 - ziel}px`;
@@ -36888,6 +36899,8 @@ const __scGM = (() => {
     const quallenName = () => { try { return (R.load().moppel.labels || [])[5] || 'Quallen'; } catch (e) { return 'Quallen'; } };
     const moppelAn = () => { try { return !!(R.load().moppel || {}).on; } catch (e) { return false; } };
     const SEITEN_CSS = `
+      #thebody .content_box > .navi_intern { display: flex !important; flex-wrap: nowrap !important; overflow-x: auto !important; scrollbar-width: none !important; }
+      #thebody .content_box > .navi_intern > .navi_intern_link, #thebody .content_box > .navi_intern > .navi_intern_active { flex: none !important; white-space: nowrap !important; }
       #thebody .ern-seite { max-width: 980px !important; font: 15px/1.45 Roboto, Arial, sans-serif !important; color: #e4e4e7 !important; padding-bottom: 70px !important; }
       #thebody .ern-seite h1 { font: 700 28px Roboto, Arial, sans-serif !important; margin: 4px 0 2px !important; color: #f1f1f3 !important; display: flex !important; align-items: baseline !important; gap: 12px !important; flex-wrap: wrap !important; }
       #thebody .ern-seite h1 small { font: 14px Roboto, Arial, sans-serif !important; color: #9a9ca3 !important; }
@@ -37166,7 +37179,7 @@ const __scGM = (() => {
         #thebody .ern-qu .ern-qu-karte b{display:block;color:#fff;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
         #thebody .ern-qu .ern-qu-karte .info{display:flex;align-items:center;gap:5px;min-width:0;color:#a6a6a6;font-size:13px;white-space:nowrap;overflow:hidden}
         #thebody .ern-qu .ern-qu-karte .info>.wort,.ern-qu .ern-qu-karte .info>.sep,.ern-qu .ern-qu-karte .info>.sc-pille{flex:none}
-        #thebody .ern-qu .ern-qu-karte .info>.ort{min-width:0;overflow:hidden;text-overflow:ellipsis}
+        #thebody .ern-qu .ern-qu-karte .ort{color:#a6a6a6;font-size:13px;line-height:1.3;margin-top:2px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
         #thebody .ern-qu .ern-qu-mehr{margin:18px auto;display:block}` }));
       s.append(el('h1', {}, el('span', { html: QUALLE_SVG(32), style: 'color:#f2a7c3;display:inline-flex' }), name + '-Liste'));
       const ign = ignoriert();
@@ -37206,8 +37219,8 @@ const __scGM = (() => {
           info.append(el('span', { class: 'sep', text: '·' }), ap);
         }
         const ort = x.ort && !/^(Deutschland|Österreich|Oesterreich|Schweiz)$/i.test(x.ort) ? x.ort : (x.rg || '').replace('Wuerttemberg', 'Württemberg').replace('Thueringen', 'Thüringen');
-        if (ort) info.append(el('span', { class: 'sep', text: '·' }), el('span', { class: 'ort', text: ort }));
-        const k = el('a', { class: 'ern-qu-karte', href: 'profil.php?n=' + encodeURIComponent(nick), title: x.bmi ? `BMI ${String(x.bmi).replace('.', ',')}${x.paar ? ' (einer von beiden)' : ''}` : `laut Körperbau: ${QU_KB[x.kb] || '?'}` }, pic, el('div', { class: 'tx' }, el('b', { text: nick }), info));
+        // 0.18 (test12 R1): Ort in eigener Zeile wie auf JOYclub (höchstens zwei Zeilen), nie mitten im Wort gekürzt
+        const k = el('a', { class: 'ern-qu-karte', href: 'profil.php?n=' + encodeURIComponent(nick), title: x.bmi ? `BMI ${String(x.bmi).replace('.', ',')}${x.paar ? ' (einer von beiden)' : ''}` : `laut Körperbau: ${QU_KB[x.kb] || '?'}` }, pic, el('div', { class: 'tx' }, el('b', { text: nick }), info, ort ? el('div', { class: 'ort', text: ort }) : null));
         const w = Object.assign({}, SC.Karte.wissen('eronity', nk(nick)));
         if (!w.moppel) w.moppel = x.st;
         SC.Karte.aufbau({ farb, w, rahmen: { host: k, radius: '12px', z: 3 },
@@ -37215,15 +37228,12 @@ const __scGM = (() => {
         if (istIgn) kreuz(k);
         return k;
       };
-      // Grundsatz 12.12.: „J.“, bevor etwas abgeschnitten wird; danach den Ort kürzen bzw. weglassen – das Stufenwort nie zuerst
+      // Grundsatz 12.12.: „J.“, bevor etwas abgeschnitten wird – das Stufenwort nie zuerst
       const passen = () => {
         for (const info of grid.querySelectorAll('.info')) {
           const ap = info.querySelector('[data-lang]');
           if (ap) ap.textContent = ap.dataset.lang;
-          const ort = info.querySelector('.ort'); if (ort) { ort.style.display = ''; if (ort.previousElementSibling) ort.previousElementSibling.style.display = ''; }
-          if (info.scrollWidth <= info.clientWidth + 1) continue;
-          if (ap) ap.textContent = ap.dataset.lang.replace(/ Jahre$/, ' J.');
-          if (ort && info.scrollWidth > info.clientWidth + 1 && ort.scrollWidth < 30) { ort.style.display = 'none'; if (ort.previousElementSibling) ort.previousElementSibling.style.display = 'none'; }
+          if (ap && info.scrollWidth > info.clientWidth + 1) ap.textContent = ap.dataset.lang.replace(/ Jahre$/, ' J.');
         }
       };
       const zeichnen = () => {
