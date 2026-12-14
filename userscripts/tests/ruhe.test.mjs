@@ -169,6 +169,19 @@ test('Poppen: Fickliste öffnet auch nach Navigation ohne Neuladen (Hash #sc-fic
   await ctx.close();
 });
 
+// Fehlerkatalog (0.17 test15): Fickliste öffnete nach direktem Aufruf doppelt (Poppen) – genau eine, und sie bleibt offen
+test('Poppen: direkter Aufruf /favourite/1#sc-fickliste öffnet die Fickliste genau einmal', async () => {
+  const tab = (href, lab, aktiv) => `<div class="ant-tabs-tab${aktiv ? ' ant-tabs-tab-active' : ''}"><div class="ant-tabs-tab-btn" role="tab" aria-selected="${aktiv}"><a href="${href}"><span data-type="icon"></span><span data-type="label">${lab}</span></a></div></div>`;
+  const nav = `<div class="ant-tabs"><div class="ant-tabs-nav"><div class="ant-tabs-nav-wrap"><div class="ant-tabs-nav-list">${tab('/friends', 'Freunde', false)}${tab('/favourite/1', 'Favoriten', true)}<div class="ant-tabs-ink-bar"></div></div></div></div></div>`;
+  const html = `<html><head><meta charset="utf-8"></head><body><header><a href="/inbox">Post</a></header><main class="ant-layout-content">${nav}<div class="ant-list"><div class="ant-row"></div></div></main></body></html>`;
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/favourite/1#sc-fickliste', html, gm: POP_GM, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!document.getElementById('sc-fl-liste'), 8000), 'Liste geht auf');
+  await wait(4000);
+  const n = await page.evaluate(() => document.querySelectorAll('[id="sc-fl-liste"]').length);
+  assert.equal(n, 1);
+  await ctx.close();
+});
+
 // 0.18 (test43): JOYclub baute sein Hauptmenü alle 1,5 s neu – unser Takt schrieb jedes Mal etwas in die Kopfleiste.
 //  Nach dem Aufbau darf das Skript in Kopfleiste und Menü nichts mehr ändern.
 test('JOYclub: Kopfleiste und Hauptmenü bleiben nach dem Aufbau ruhig', async () => {

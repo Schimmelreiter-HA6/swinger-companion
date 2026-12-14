@@ -94,6 +94,18 @@ test('xHamster 0.15: mobiles Seitenmenü umsortiert', async () => {
   await ctx.close();
 });
 
+// Fehlerkatalog (0.15): xHamster-Seitenmenü – alte Einzeleinträge (Fickliste, Einstellungen) standen doppelt neben dem Kasten
+test('xHamster: mobiles Seitenmenü ohne doppelte Einträge (auch nach vielen Durchläufen)', async () => {
+  const { page, ctx } = await openPage(browser, { url: 'https://xhamster.com/', html: MOBIL, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  assert.ok(await waitFor(page, () => !!window.__SC));
+  assert.ok(await waitFor(page, () => { document.body.appendChild(document.createElement('i')); return !!document.querySelector('nav .xhsc-mm'); }));
+  await wait(4500);   // mehrere Takte (alle 2 s)
+  const r = await page.evaluate(() => ({ kaesten: document.querySelectorAll('nav .xhsc-mm').length, einzeln: document.querySelectorAll('nav .xhsc-side').length,
+    fl: [...document.querySelectorAll('nav a')].filter((a) => a.textContent.trim() === 'Fickliste').length }));
+  assert.deepEqual(r, { kaesten: 1, einzeln: 0, fl: 1 });
+  await ctx.close();
+});
+
 // 0.18 (Nutzer 13.12.): „Favorite“ – nach dem Hinzufügen öffnet sich sofort die Playlist-Auswahl (statt ungefragt die letzte)
 const FAV = `<html><head></head><body><button id="fav" class="root-42775 secondary-f2fd2"><span class="root-c3aa6 primary-c3aa6 icon-42775"><svg viewBox="0 0 20 20"><use href="/icons.svg#heart"></use></svg></span><span class="text-42775">Favorite</span></button>
 <script>
