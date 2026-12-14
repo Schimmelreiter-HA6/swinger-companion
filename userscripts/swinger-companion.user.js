@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test100
+// @version      0.18.0-test101
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3559,19 +3559,32 @@ const __scGM = (() => {
     //        gedaechtnis: { stand?, exportieren, importieren, mehr?: [{ text, fn }] } } – fehlende Teile fallen weg
     //  → [{ titel, text, stand, knoepfe: [{ text, fn }] }]
     function sicherung(z = {}) {
-      const out = [];
-      if (z.alle) out.push({ titel: 'Alle Daten', text: 'Einstellungen, Gedächtnis, Warteliste, Fickliste (verschlüsselt) …', stand: '',
-        knoepfe: [z.alle.sichern && { text: 'Alle Daten sichern', fn: z.alle.sichern }, z.alle.wiederherstellen && { text: 'Alle Daten wiederherstellen', fn: z.alle.wiederherstellen }].filter(Boolean) });
-      if (z.anker) out.push({ titel: 'Rettungsanker', text: 'gepackte Kopie im Tampermonkey-Speicher – übersteht das Löschen von Website-Daten', stand: z.anker.stand || '',
-        knoepfe: [{ text: 'Jetzt aktualisieren', fn: z.anker.aktualisieren }, { text: 'Aus Rettungsanker wiederherstellen', fn: z.anker.wiederherstellen }].filter((k) => k.fn) });
-      if (z.gedaechtnis) out.push({ titel: 'Gedächtnis', text: 'Wissen über andere Mitglieder, Fickliste & Textvorlagen', stand: z.gedaechtnis.stand || '',
-        knoepfe: [z.gedaechtnis.exportieren && { text: 'Gedächtnis exportieren', fn: z.gedaechtnis.exportieren }, z.gedaechtnis.importieren && { text: 'Importieren (mischen)', fn: z.gedaechtnis.importieren }, ...(z.gedaechtnis.mehr || [])].filter(Boolean) });
-      return out;
+      // 0.18 (Nutzer 14.12. 19:29): überall dieselben drei Zeilen; was eine Plattform (noch) nicht kann, steht als gesperrter Knopf da
+      const k = (text, fn) => ({ text, fn: typeof fn === 'function' || typeof fn === 'string' ? fn : null, aus: !(typeof fn === 'function' || typeof fn === 'string') });
+      const a = z.alle || {}, r = z.anker || {}, g = z.gedaechtnis || {};
+      return [
+        { titel: 'Alle Daten', text: 'Einstellungen, Gedächtnis, Warteliste, Fickliste (verschlüsselt) …', stand: '',
+          knoepfe: [k('Alle Daten sichern', a.sichern), k('Alle Daten wiederherstellen', a.wiederherstellen)] },
+        { titel: 'Rettungsanker', text: 'gepackte Kopie im Tampermonkey-Speicher – übersteht das Löschen von Website-Daten', stand: r.stand || '',
+          knoepfe: [k('Jetzt aktualisieren', r.aktualisieren), k('Aus Rettungsanker wiederherstellen', r.wiederherstellen)] },
+        { titel: 'Gedächtnis', text: 'Wissen über andere Mitglieder, Fickliste & Textvorlagen', stand: g.stand || '',
+          knoepfe: [k('Gedächtnis exportieren', g.exportieren), k('Importieren (mischen)', g.importieren), ...(g.mehr || []).map((x) => k(x.text, x.fn))] },
+      ];
     }
     // 0.18 (Nutzer 14.12.): Altersregler überall in den Markierungsfarben wie auf JOYclub
     //  vis = Stufe 1 / Stufe 2 / darüber, ign = bis zur Grenze / ab der Grenze
     const REGLER_FARBEN = Object.freeze({ vis: Object.freeze(['#43a047', '#ffb74d', '#e53935']), ign: Object.freeze(['rgba(127,127,127,.6)', '#e53935']) });
-    return Object.freeze({ REIHENFOLGE, EXPERTEN, ZUSAMMEN, haupt, titel, bauen, ordnen, sicherung, REGLER_FARBEN, istExperte: (k) => EXPERTEN.has(haupt(k)) });
+    // 0.18 (Nutzer 14.12.): „Home Assistant“ überall in zwei Zeilen – „Adresse“ (Plattform zeichnet Eingabe/Knopf) und
+    //  „Stand der Meldungen“: Abgleich der Fickliste plus die Meldungen der Plattform (PAL-Merkmal haMeldungen)
+    const HA = Object.freeze({ adresse: ['Adresse', 'Adresse aus der Integration „Swinger Companion“'], stand: ['Stand der Meldungen', 'zuletzt von Home Assistant angenommen'] });
+    function haStand(pf) {
+      const out = [];
+      try { out.push({ titel: 'Fickliste', art: SC.haAdresse(SC.haUrl()) ? 'ok' : 'warn', text: SC.haAdresse(SC.haUrl()) ? SC.F3.standText() : 'nicht eingerichtet' }); } catch (e) { /* egal */ }
+      const m = SC.Plattform.merkmal(pf, 'haMeldungen') || {};
+      try { for (const x of SC.haStatus(pf, Object.keys(m))) out.push({ titel: m[x.kind] || x.kind, art: x.art, text: x.text }); } catch (e) { /* egal */ }
+      return out;
+    }
+    return Object.freeze({ REIHENFOLGE, EXPERTEN, ZUSAMMEN, haupt, titel, bauen, ordnen, sicherung, REGLER_FARBEN, HA, haStand, istExperte: (k) => EXPERTEN.has(haupt(k)) });
   })();
 
   // 0.18 (Nutzer 14.12., „DoMemberScan“): ein Mitglieder-Scan für alle Plattformen. Der Kern blättert die Suchschritte,
@@ -7647,6 +7660,7 @@ const __scGM = (() => {
         // 0.18 (Nutzer 14.12.): nur bei begrenzter Sperrliste gibt es „Rangfolge der Quellen“ und „Limit“ in den Einstellungen
         sperrlisteBegrenzt: true,
         ersterScanMax: 1000,   // 0.18 (Nutzer 14.12.): fest von der Plattform vorgegeben (keine Einstellung mehr)
+        haMeldungen: { msg: 'ClubMail-Zähler', cal: 'Eigene Partys' },
         whitelistAuto: (x) => {
           const w = getDynWhite(), k = norm(x.nick);
           const e = w[k] || (x.uid ? Object.values(w).find((d) => String(d.id || idOf(d.url)) === String(x.uid)) : null);
@@ -17054,7 +17068,7 @@ const __scGM = (() => {
           }
           if (k === 'scans') { verschieben(() => 'scanwl'); block.forEach((n) => n.remove()); continue; }   // 0.18: „Scan & Whitelist“
           if (k === 'allgemein') {
-            verschieben((l) => (/Whitelist/.test(l) ? 'scanwl' : /^Home Assistant/.test(l) ? 'ha' : 'anzeige'));
+            verschieben((l) => (/Whitelist/.test(l) ? 'scanwl' : /^Home Assistant|^Adresse|^Stand der Meldungen/.test(l) ? 'ha' : 'anzeige'));
             block.forEach((n) => n.remove());
             continue;   // „Allgemein“ gibt es nicht mehr
           }
@@ -17363,7 +17377,13 @@ const __scGM = (() => {
           const st2 = txt('', 'jaf-st');
           const st2f = () => { st2.textContent = SC.haStatus('joyclub', ['msg', 'cal']).map((x) => ({ msg: 'ClubMail-Zähler', cal: 'Eigene Partys' }[x.kind] + ': ' + x.text)).join(' · '); };
           st2f(); setInterval(st2f, 30000);
-          row2(tb2, 'Home Assistant', 'Adresse aus der Integration „Swinger Companion“; Fickliste, ClubMail-Zähler und eigene Partys', inp, jb('Speichern und senden', save), st, st2);
+          // 0.18 (Nutzer 14.12.): zwei Zeilen wie auf allen Plattformen – Adresse, Stand der Meldungen (Kern)
+          void st2;
+          const standEl = document.createElement('div'); standEl.style.cssText = 'display:flex;flex-direction:column;gap:2px';
+          const standF = () => { standEl.replaceChildren(...SC.Einstellungen.haStand('joyclub').map((x) => { const d = document.createElement('span'); d.textContent = `${x.titel}: ${x.text}`; if (x.art === 'err') d.style.color = '#ff6b6b'; return d; })); };
+          standF(); const standT = setInterval(() => { if (!standEl.isConnected) { clearInterval(standT); return; } standF(); }, 30000);
+          row2(tb2, SC.Einstellungen.HA.adresse[0], SC.Einstellungen.HA.adresse[1], inp, jb('Speichern und senden', async () => { await save(); standF(); }), st);
+          row2(tb2, SC.Einstellungen.HA.stand[0], SC.Einstellungen.HA.stand[1], standEl);
         }
         // ---- AWO-Faktor ----
         renderAwoSettings(d, section, row, grpRefs);
@@ -17398,7 +17418,7 @@ const __scGM = (() => {
               mehr: [{ text: 'Fickliste-Bilder einlesen', fn: bilder }] },
           });
           for (const z of zeilen) {
-            const knoepfe = z.knoepfe.map((k) => jb(k.text, k.fn));
+            const knoepfe = z.knoepfe.map((k) => { const b = jb(k.text, k.fn || (() => {})); if (k.aus) { b.setAttribute('disabled', ''); b.title = 'auf JOYclub noch nicht verfügbar'; } return b; });
             const box = document.createElement('div'); box.style.cssText = 'display:flex;flex-direction:column;align-items:flex-start;gap:8px';
             if (z.stand) box.appendChild(txt(z.stand));
             const kn = document.createElement('div'); kn.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px'; kn.append(...knoepfe); box.appendChild(kn);
@@ -17466,13 +17486,13 @@ const __scGM = (() => {
             const o = GM_getValue(K_OWNER, null);
             const info = document.createElement('span');
             info.textContent = o ? `${o.nick || o.uid}, seit ${fmtTs(o.seit || 0)}` : 'noch nicht gebunden';
-            rowE(tb2, 'Daten gehören zu', 'Nur dieses Konto nutzt die Daten in diesem Browser-Profil', info, 'Ist ein anderes Konto angemeldet, bleibt das Skript komplett aus und zeigt nur einen Hinweis.');
+            rowE(tb2, 'Daten gehören zu', '', info, '');   // 0.18 (Nutzer 14.12.): ohne Erklärtexte
             if (o && o.handover && Date.now() - o.handover < OWNER_HANDOVER_MS) {
               const w = document.createElement('span'); w.style.cssText = 'display:inline-flex;gap:10px;align-items:center;flex-wrap:wrap';
               w.append(`Übergabe läuft bis ${fmtTs(o.handover + OWNER_HANDOVER_MS)}`, jb('Zurücknehmen', () => { ownerHandover(false); renderSettingsSicher(); }));
-              rowE(tb2, 'Übergabe', 'Das nächste andere Konto wird gefragt, ob es übernimmt', w, '');
+              rowE(tb2, 'Übergabe', '', w, '');
             } else if (o) {
-              rowE(tb2, 'Daten an anderes Konto übergeben', 'Innerhalb von 7 Tagen fragt das nächste andere angemeldete Konto, ob es übernimmt', jb('Übergeben …', () => {
+              rowE(tb2, 'Daten an anderes Konto übergeben', '', jb('Übergeben …', () => {
                 if (!confirm('Daten zur Übergabe an ein anderes Konto freigeben? Das nächste andere angemeldete Konto wird innerhalb von 7 Tagen gefragt. Bis dahin lässt sich das zurücknehmen.')) return;
                 ownerHandover(true); renderSettingsSicher();
               }), '');
@@ -20982,7 +21002,7 @@ const __scGM = (() => {
       return '';
     }
     // 0.18 (Framework): Reihenfolge und Haushalt/Whitelist/Fickliste im Kern; der Adapter liefert die automatischen Gründe
-    SC.Plattform.setzen('poppen', { whitelistAuto: (x) => autoWhite(x.m || x), ersterScanMax: 1000 });   // 0.18: erster Scan fest
+    SC.Plattform.setzen('poppen', { whitelistAuto: (x) => autoWhite(x.m || x), ersterScanMax: 1000, haMeldungen: { msg: 'Nachrichten-Zähler', cal: 'Events' } });   // 0.18: erster Scan fest
     const whiteReason = (m, nick) => R.whitelistGrund({ nick: nick || (m && m.nick), uid: m && m.uid, m }, 'poppen', S());
     // 0.17: Favoriten & Freunde (mit Fickliste): alle auf der Whitelist
     // 0.18 (Nutzer 14.12.): Freundschaftsanfragen (/friends/requests/…) sind keine Freunde – dort keine weißen Ecken
@@ -24515,7 +24535,7 @@ const __scGM = (() => {
             const pr = finde('Prüflauf'), lz = finde('Lauf zurücksetzen');
             if (pr) neu('pruef').appendChild(pr);
             if (lz) neu('betrieb').appendChild(lz);
-            const ha = finde('Home Assistant'); if (ha) neu('ha').appendChild(ha);
+            for (const t of ['Adresse', 'Stand der Meldungen']) { const ha = finde(t); if (ha) neu('ha').appendChild(ha); }
           }
           const k = KEY[titel];
           if (k) { h.firstChild && h.firstChild.nodeType === 3 ? (h.firstChild.textContent = T(k)) : null; teile.push({ k, knoten: [h, c] }); } else rest.push(h, c);
@@ -24545,7 +24565,7 @@ const __scGM = (() => {
             const l = lab1(r);
             if (/^Gemeinsame Grenzen/.test(l)) { const g = neu('grenzen'); g.prepend(r); }
             else if (/^API-Rekorder/.test(l)) neu('rekorder').appendChild(r);
-            else if (/^Kontobindung/.test(l)) neu('kontobindung').appendChild(r);
+            else if (/^Kontobindung|^Daten gehören zu|^Daten an anderes Konto/.test(l)) neu('kontobindung').appendChild(r);
             else if (BETRIEB.some((b) => l.startsWith(b))) neu('betrieb').appendChild(r);
           }
           if (neuC.betrieb) { const rang = (r) => { const i = BETRIEB.findIndex((b) => lab1(r).startsWith(b)); return i < 0 ? 99 : i; }; [...neuC.betrieb.children].sort((a, b) => rang(a) - rang(b)).forEach((r) => neuC.betrieb.appendChild(r)); }
@@ -24819,7 +24839,12 @@ const __scGM = (() => {
           const info = () => { hst.textContent = SC.haStatus('poppen', ['msg', 'cal']).map((x) => ({ msg: 'Zähler', cal: 'Events' }[x.kind] + ': ' + x.text)).join(' · '); };
           info();
           inp.addEventListener('change', () => { const v = inp.value.trim(); if (!v) return; if (!scHaParse(v)) { toast('Das ist keine vollständige Adresse aus Home Assistant (…/api/webhook/…#Schlüssel).'); return; } SC.haUrlSet(v); inp.value = ''; toast('Home-Assistant-Adresse gespeichert (gilt für alle Plattformen).'); SC.haFickliste('poppen', scKonto(), { force: true }).then(info); });
-          row(cs, 'Home Assistant', 'Adresse aus der Integration „Swinger Companion“', inp, hst);
+          // 0.18 (Nutzer 14.12.): zwei Zeilen – Adresse, Stand der Meldungen (Kern)
+          const pStand = () => SC.Einstellungen.haStand('poppen').map((x) => `<span class="vaf-mini" style="display:block${x.art === 'err' ? ';color:#ff6b6b' : ''}">${esc(x.titel)}: ${esc(x.text)}</span>`).join('');
+          void hst;
+          row(cs, SC.Einstellungen.HA.adresse[0], SC.Einstellungen.HA.adresse[1], inp);
+          const zs = row(cs, SC.Einstellungen.HA.stand[0], SC.Einstellungen.HA.stand[1], `<span class="sc-ha-stand" style="display:flex;flex-direction:column;gap:2px">${pStand()}</span>`);
+          inp.addEventListener('change', () => setTimeout(() => { const e2 = zs.querySelector('.sc-ha-stand'); if (e2) e2.innerHTML = pStand(); }, 1500));
         }
         {   // 0.18 (Nutzer 14.12.): Aufbau aus dem Kern (SC.Einstellungen.sicherung) – gleich auf allen Plattformen
           const mst = document.createElement('span'); mst.className = 'vaf-mini';
@@ -24834,7 +24859,7 @@ const __scGM = (() => {
           });
           for (const z of zeilen) {
             const st = z.stand ? Object.assign(document.createElement('span'), { className: 'vaf-mini', textContent: z.stand }) : null;
-            row(cs, z.titel, z.text, st, ...z.knoepfe.map((k) => btnS(k.text, k.fn)));
+            row(cs, z.titel, z.text, st, ...z.knoepfe.map((k) => { const b = btnS(k.text, k.fn || (() => {})); if (k.aus) { b.disabled = true; b.title = 'auf Poppen noch nicht verfügbar'; } return b; }));
           }
         }
         row(cs, 'Lauf zurücksetzen', 'Bricht laufende Vorgänge ab und gibt die Tab-Sperre frei; Listen bleiben', btnS('Zurücksetzen', async () => { const v = await ask('Lauf zurücksetzen', '<p>Alle laufenden Vorgänge und die Tab-Sperre zurücksetzen? Listen bleiben erhalten.</p>', [{ label: 'Zurücksetzen', value: 'yes', primary: true }, { label: 'Abbrechen', value: null, cancel: true }]); if (v === 'yes') resetRuns(); }));
@@ -24870,17 +24895,18 @@ const __scGM = (() => {
         const btn = (t, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'vaf-btn'; b.textContent = t; b.addEventListener('click', fn); return b; };
         // Kontobindung: Daten bewusst an ein anderes Konto übergeben
         const owSt = document.createElement('span'); owSt.className = 'vaf-mini';
-        const owInfo = () => { const o = Owner.get(); owSt.textContent = o ? `gehören zu ${o.nick}${o.handover ? ` · zur Übergabe freigegeben seit ${deDateTime(o.handover)} (7 Tage)` : ''}` : 'noch nicht gebunden'; };
+        const owInfo = () => { const o = Owner.get(); owSt.textContent = o ? `${o.nick}${o.seit ? `, seit ${deDateTime(o.seit)}` : ''}${o.handover ? ` · zur Übergabe freigegeben seit ${deDateTime(o.handover)} (7 Tage)` : ''}` : 'noch nicht gebunden'; };
         owInfo();
-        const owBtn = btn('Daten an anderes Konto übergeben …', async () => {
+        const owBtn = btn('Übergeben …', async () => {
           const o = Owner.get(); if (!o) return;
-          if (o.handover) { Owner.cancelHandover(); owInfo(); owBtn.textContent = 'Daten an anderes Konto übergeben …'; return; }
+          if (o.handover) { Owner.cancelHandover(); owInfo(); owBtn.textContent = 'Übergeben …'; return; }
           const v = await ask('Daten übergeben', `<p>Die Opa-Schutz-Daten gehören zu <b>${esc(o.nick)}</b>.</p><p>Nach dem Freigeben fragt das Skript beim nächsten Anmelden mit einem <b>anderen</b> Konto (innerhalb von 7 Tagen), ob es die Daten übernehmen soll. Bis dahin bleibt alles wie es ist.</p>`,
             [{ label: 'Zur Übergabe freigeben', value: 'yes', primary: true }, { label: 'Abbrechen', value: null, cancel: true }]);
           if (v === 'yes') { Owner.handover(); owInfo(); owBtn.textContent = 'Übergabe zurücknehmen'; }
         });
         if ((Owner.get() || {}).handover) owBtn.textContent = 'Übergabe zurücknehmen';
-        if (SC.hostErlaubt('kontobindung')) row(ce, 'Kontobindung', 'Die Daten in diesem Browser-Profil gehören genau einem poppen-Konto; bei einem anderen bleibt der Opa-Schutz aus', owSt, owBtn);
+        // 0.18 (Nutzer 14.12.): wie auf JOYclub zwei Zeilen, ohne Erklärtexte
+        if (SC.hostErlaubt('kontobindung')) { row(ce, 'Daten gehören zu', '', owSt); if (Owner.get()) row(ce, 'Daten an anderes Konto übergeben', '', owBtn); }
 
         const work = btn('Jetzt abarbeiten', () => workQueue(work));
         if (Etappe.running && Etappe.manual) work.textContent = 'Anhalten';
@@ -33004,14 +33030,16 @@ const __scGM = (() => {
         </div>`,
         ha: () => `<div class="xs-grid">
         ${setRow('Adresse', `${ha ? '<span>eingetragen</span> ' : '<span class="xs-warn">nicht eingetragen</span> '}<input class="xs-in" data-k="ha" type="password" autocomplete="off" placeholder="neue Adresse einfügen" style="max-width:360px;margin-top:6px">`, 'aus Home Assistant: Swinger Companion › Konfigurieren (gleiche Adresse wie beim JOYclub-Skript)')}
-        ${setRow('Stand der Meldungen', SC.haStatus('xhamster', ['msg']).map((x) => `${'Zähler'}: <span class="${x.art === 'err' ? 'xs-warn' : ''}">${esc(x.text)}</span>`).join('<br>'), 'zuletzt von Home Assistant angenommen (0.8.10)')}
+        ${setRow(SC.Einstellungen.HA.stand[0], SC.Einstellungen.haStand('xhamster').map((x) => `${esc(x.titel)}: <span class="${x.art === 'err' ? 'xs-warn' : ''}">${esc(x.text)}</span>`).join('<br>'), SC.Einstellungen.HA.stand[1])}
         </div>`,
-        kontobindung: () => `<div class="xs-grid">
-        ${setRow('Konto', (() => { const ow = gm(OWNER_K, null); return ow ? `gebunden an ${esc(ow.nick)} seit ${esc(new Date(ow.seit).toLocaleDateString('de-DE'))}${(ow.also || []).length ? ` · auch: ${esc(ow.also.map((y) => y.nick).join(', '))}` : ''}` : 'noch nicht gebunden'; })(), 'bei einem anderen angemeldeten Konto bleibt das Skript aus')}
-        </div>`,
+        // 0.18 (Nutzer 14.12.): wie auf JOYclub – „Daten gehören zu“ und „Daten an anderes Konto übergeben“, ohne Erklärtexte
+        kontobindung: () => { const ow = gm(OWNER_K, null); const hv = ow && ow.handover && now() - ow.handover < 7 * 864e5; return `<div class="xs-grid">
+        ${setRow('Daten gehören zu', ow ? `${esc(ow.nick)}, seit ${esc(new Date(ow.seit).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }))}${(ow.also || []).length ? ` · auch: ${esc(ow.also.map((y) => y.nick).join(', '))}` : ''}` : 'noch nicht gebunden', '')}
+        ${ow ? setRow(hv ? 'Übergabe' : 'Daten an anderes Konto übergeben', hv ? `läuft bis ${esc(new Date(ow.handover + 7 * 864e5).toLocaleString('de-DE'))} <button type="button" class="xh-button black" data-a="owzu">Zurücknehmen</button>` : '<button type="button" class="xh-button black" data-a="owueb">Übergeben …</button>', '') : ''}
+        </div>`; },
         // 0.18 (Nutzer 14.12.): Aufbau aus dem Kern (SC.Einstellungen.sicherung), gleich wie auf Poppen und JOYclub
         sicherung: () => `<div class="xs-grid">${SC.Einstellungen.sicherung({ alle: { sichern: 'bexp', wiederherstellen: 'bimp' } }).map((z) =>
-          setRow(z.titel, (z.stand ? `<span style="opacity:.7">${esc(z.stand)}</span> ` : '') + `<span class="xs-btns" style="display:inline-flex;gap:8px;flex-wrap:wrap;margin:0">${z.knoepfe.map((k) => `<button type="button" class="xh-button black" data-a="${k.fn}">${esc(k.text)}</button>`).join('')}</span>`, z.text)).join('')}</div>`,
+          setRow(z.titel, (z.stand ? `<span style="opacity:.7">${esc(z.stand)}</span> ` : '') + `<span class="xs-btns" style="display:inline-flex;gap:8px;flex-wrap:wrap;margin:0">${z.knoepfe.map((k) => `<button type="button" class="xh-button black"${k.aus ? ' disabled title="auf xHamster noch nicht verfügbar" style="opacity:.45;cursor:default"' : ` data-a="${k.fn}"`}>${esc(k.text)}</button>`).join('')}</span>`, z.text)).join('')}</div>`,
       };
       const html = [], ex = [];
       const secs = SC.Einstellungen.bauen('xhamster', { sektion: (t, k) => ({ t, k, h: [] }), teile: Object.fromEntries(Object.entries(teile).map(([k, f]) => [k, (x) => { x.h.push(f()); }])) });
@@ -33087,6 +33115,8 @@ const __scGM = (() => {
       bt('iblock', () => iscanStart('block'));
       bt('bexp', () => backupExport(true)); // 0.8.10: immer mit Bildern
       bt('bimp', backupImport);
+      bt('owueb', () => { if (!confirm('Daten zur Übergabe an ein anderes Konto freigeben? Das nächste andere angemeldete Konto wird innerhalb von 7 Tagen gefragt. Bis dahin lässt sich das zurücknehmen.')) return; const o = gm(OWNER_K, null); if (o) { gs(OWNER_K, Object.assign({}, o, { handover: now() })); setFill(box); } });
+      bt('owzu', () => { const o = gm(OWNER_K, null); if (o) { const n = Object.assign({}, o); delete n.handover; gs(OWNER_K, n); setFill(box); } });
       const ms2 = q('#xhsc-set-mopsort'); if (ms2) ms2.onchange = (e) => gs('xh_mop_sort', !!e.target.checked);
       // 0.8.15: alle Regeln auch hier einstellbar (Paar-Regel, Sugar, Profiltypen, Warnalter) – nicht nur zum Nachsehen
       const sp = q('input[data-sep]'); if (sp) sp.onchange = () => {
@@ -34238,7 +34268,7 @@ const __scGM = (() => {
     //  bleibt und nach und nach alle Kandidaten gefunden werden.
     // 0.18 (Framework, Nutzer 12.12.): Eigenschaften der Suche für den Scan – die Suche liefert auch schon blockierte
     //  Mitglieder, und eine Suche endet bei rund 1200 Treffern; der Scan muss dann in kleineren Schritten suchen
-    SC.Plattform.setzen('xhamster', { kann: { vermessen: false }, suche: { zeigtIgnorierte: true, trefferMax: 1200, schritte: ['alter', 'land'] } });
+    SC.Plattform.setzen('xhamster', { kann: { vermessen: false }, suche: { zeigtIgnorierte: true, trefferMax: 1200, schritte: ['alter', 'land'] }, haMeldungen: { msg: 'Nachrichten-Zähler' } });
     // 0.18 (Framework): Schritte aus der Suchplanung des Kerns (zeigt Ignorierte → Jahr für Jahr, Länder einzeln)
     function oscanSchritte(st) {
       if (!st.sch) {
@@ -35420,6 +35450,12 @@ const __scGM = (() => {
       // 0.5.0: Kontobindung – bei einem anderen Konto bleibt das Skript aus
       if (!ownerOk()) {
         const o = gm(OWNER_K, null) || {};
+        // 0.18 (Nutzer 14.12.): Übergabe wie auf JOYclub – vom bisherigen Konto freigegeben, fragt das nächste andere Konto
+        const m0 = me();
+        if (o.handover && now() - o.handover < 7 * 864e5 && m0 && m0.id && window.top === window
+          && confirm(`Die Swinger-Companion-Daten von ${o.nick || '?'} wurden zur Übergabe freigegeben. Für ${m0.nick} übernehmen?`)) {
+          gs(OWNER_K, { id: m0.id, nick: m0.nick, seit: now(), also: [] }); location.reload(); return;
+        }
         try { GM_registerMenuCommand(`Swinger Companion auch für dieses Konto verwenden (gebunden an ${o.nick || '?'})`, ownerRebind); } catch (e) { /* egal */ }
         try { if (!sessionStorage.getItem('xhsc_owner_note')) { sessionStorage.setItem('xhsc_owner_note', '1'); setTimeout(() => uiToast(`Swinger Companion ist aus: angemeldet ist ein anderes Konto als ${esc(o.nick || '?')}. Einschalten über das Tampermonkey-Menü „auch für dieses Konto verwenden“.`), 1500); } } catch (e) { /* egal */ }
         return;
@@ -35507,6 +35543,23 @@ const __scGM = (() => {
       return '';
     }
     if (window.top !== window) return;
+    // 0.18 (Nutzer 14.12. 19:29): Kontobindung wie auf JOYclub – die Daten gehören einem EroNity-Konto; bei einem anderen
+    //  angemeldeten Konto bleibt das Skript aus. Übergabe: vom bisherigen Konto freigegeben, fragt das nächste andere (7 Tage).
+    const K_ERN_OWNER = 'ern_owner', ERN_UEBERGABE_MS = 7 * 864e5;
+    {
+      const ich = SC.hostErlaubt('kontobindung') ? ernIchNick() : '';
+      const nkO = (x) => String(x || '').toLowerCase().trim();
+      const o = SC.gm(K_ERN_OWNER, null);
+      if (ich && !o) SC.gs(K_ERN_OWNER, { nick: ich, seit: SC.now() });
+      else if (ich && nkO(o.nick) !== nkO(ich)) {
+        if (o.handover && SC.now() - o.handover < ERN_UEBERGABE_MS && confirm(`Die Swinger-Companion-Daten von ${o.nick || '?'} wurden zur Übergabe freigegeben. Für ${ich} übernehmen?`)) {
+          SC.gs(K_ERN_OWNER, { nick: ich, seit: SC.now() });
+        } else {
+          try { if (!sessionStorage.getItem('ern_owner_note')) { sessionStorage.setItem('ern_owner_note', '1'); setTimeout(() => alert(`Swinger Companion ist aus: angemeldet ist ein anderes Konto als ${o.nick || '?'}.`), 1500); } } catch (e) { /* egal */ }
+          return;
+        }
+      }
+    }
     const K_HIDE = 'ern_hide';      // [{ sel, page ('' = alle Seiten), label, at }]
     const K_ON = 'ern_design_on';   // Design an/aus
     const gm = SC.gm;   // 0.15.1: je Task zwischengespeichert
@@ -38138,6 +38191,17 @@ const __scGM = (() => {
         whitelist: (w) => {
           const wl = ((d.whitelist && d.whitelist.names) || []).filter((x) => R.wlPf(typeof x === 'string' ? { n: x } : x) === 'eronity');
           w.zeile('Whitelist', 'nur EroNity (jede Plattform hat ihre eigene)', [el('span', { text: `${wl.length} Mitglieder` }), knopf('Whitelist bearbeiten', { tun: (e) => { e.preventDefault(); whitelistPopupEcht(); } })]);
+          // 0.18 (Nutzer 14.12.): „Automatische Whitelist“ wie auf JOYclub/Poppen – Kontakte (Freunde, Favoriten), Fickliste, P6
+          const auto = () => {
+            const m = new Map();
+            const add = (o, grund) => { for (const n of Object.keys(o || {})) if (!m.has(n)) m.set(n, grund); };
+            add(SC.gm('ern_fl_nicks', {}), 'Fickliste'); add(SC.gm('ern_kontakte', {}), 'Kontakt'); add(p6Nicks(), 'P6');
+            return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'de'));
+          };
+          w.zeile('Automatische Whitelist', '', [el('span', { text: `${auto().length} Mitglieder` }), knopf('Anzeigen', { tun: (e) => { e.preventDefault();
+            const l = auto();
+            popup('Automatische Whitelist', el('div', { style: 'max-height:60vh;overflow:auto' }, ...(l.length ? l.map(([n, g]) => el('div', { text: `${n} – ${g}` })) : [el('div', { text: 'Noch niemand – Kontakte und Fickliste werden beim nächsten Abgleich eingelesen.' })])));
+          } })]);
         },
         // 0.14: Scans (Hintergrundscan, SC.Scans)
         scans: (gS) => {
@@ -38147,6 +38211,25 @@ const __scGM = (() => {
           gS.zeile('Hintergrundscan', SC.Scans.standText('eronity', SC.FL.ichFuer('eronity')), sel);
           gS.zeile('Tiefenscans auch sichtbar', 'EroNity hat keinen Unsichtbar-Modus: Profile werden immer sichtbar aufgerufen', schalter(!!sc.sichtbar, 'ja', (v) => { sc.sichtbar = v; }));
         },
+        // 0.18 (Nutzer 14.12. 19:29): Sicherung wie überall – EroNity kann das noch nicht, daher gesperrte Knöpfe
+        sicherung: (sc) => {
+          for (const z of SC.Einstellungen.sicherung({})) sc.zeile(z.titel, z.text, z.knoepfe.map((k) => knopf(k.text, { aus: k.aus, title: k.aus ? 'auf EroNity noch nicht verfügbar' : '', tun: (e) => { e.preventDefault(); if (k.fn) k.fn(); } })));
+        },
+        kontobindung: SC.hostErlaubt('kontobindung') ? (kb) => {
+          const o = SC.gm(K_ERN_OWNER, null);
+          kb.zeile('Daten gehören zu', '', [el('span', { text: o ? `${o.nick}, seit ${new Date(o.seit).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}` : 'noch nicht gebunden' })]);
+          if (!o) return;
+          const hv = o.handover && SC.now() - o.handover < ERN_UEBERGABE_MS;
+          kb.zeile(hv ? 'Übergabe' : 'Daten an anderes Konto übergeben', '', [
+            hv ? el('span', { text: `läuft bis ${new Date(o.handover + ERN_UEBERGABE_MS).toLocaleString('de-DE')}` }) : null,
+            knopf(hv ? 'Zurücknehmen' : 'Übergeben …', { tun: (e) => { e.preventDefault();
+              const n = Object.assign({}, SC.gm(K_ERN_OWNER, null) || {});
+              if (hv) delete n.handover;
+              else { if (!confirm('Daten zur Übergabe an ein anderes Konto freigeben? Das nächste andere angemeldete Konto wird innerhalb von 7 Tagen gefragt. Bis dahin lässt sich das zurücknehmen.')) return; n.handover = SC.now(); }
+              SC.gs(K_ERN_OWNER, n); toastErn(hv ? 'Übergabe zurückgenommen' : 'Zur Übergabe freigegeben');
+            } }),
+          ].filter(Boolean));
+        } : null,
         sperrliste: (i) => {
           i.zeile('Ignore-Liste', 'EroNity „Mitglied blocken“', [el('span', { text: `${Object.keys(ign).length} blockiert` }), knopf('Jetzt abgleichen', { tun: async (e) => { e.preventDefault(); await ignoreAbgleichen({ voll: true }); eigeneSeiteNeu(); } }), el('a', { href: 'ignore.php', text: 'Liste öffnen' })]);
         },
@@ -38154,13 +38237,15 @@ const __scGM = (() => {
           const ha = el('input', { type: 'text', placeholder: 'https://…/api/webhook/…#Schlüssel', style: 'flex:1 1 100%' });
           ha.value = SC.haUrl() ? '(eingetragen)' : '';
           ha.addEventListener('focus', () => { if (ha.value === '(eingetragen)') ha.value = ''; });
-          a.zeile('Home Assistant', 'Adresse aus der Integration „Swinger Companion“; Fickliste', [ha, knopf('Speichern', { tun: (e) => {
+          const HA = SC.Einstellungen.HA;   // 0.18 (Nutzer 14.12.): zwei Zeilen wie überall
+          a.zeile(HA.adresse[0], HA.adresse[1], [ha, knopf('Speichern', { tun: (e) => {
             e.preventDefault();
             const v = ha.value.trim();
             if (!v) return;
             if (!SC.haAdresse(v)) { toastErn('Das ist keine vollständige Adresse aus Home Assistant'); return; }
             SC.haUrlSet(v); ha.value = '(eingetragen)'; toastErn('Home-Assistant-Adresse gespeichert');
-          } }), grau(SC.F3.standText())]);
+          } })]);
+          a.zeile(HA.stand[0], HA.stand[1], [el('div', { style: 'display:flex;flex-direction:column;gap:2px' }, ...SC.Einstellungen.haStand('eronity').map((x) => grau(`${x.titel}: ${x.text}`)))]);
         },
       };
       // 0.18 (Nutzer 14.12.): in „Scan & Whitelist“ keine Erklärtexte (nur der Stand des Hintergrundscans bleibt)

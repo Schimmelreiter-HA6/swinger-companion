@@ -1181,12 +1181,13 @@ test('SC.Einstellungen.sicherung und REGLER_FARBEN', async () => {
     const voll = E.sicherung({ alle: { sichern: f, wiederherstellen: f }, anker: { stand: 'S', aktualisieren: f, wiederherstellen: f }, gedaechtnis: { exportieren: f, importieren: f, mehr: [{ text: 'X', fn: f }] } });
     const nurAlle = E.sicherung({ alle: { sichern: f } });
     return { titel: voll.map((z) => z.titel), knoepfe: voll.map((z) => z.knoepfe.map((k) => k.text)), stand: voll[1].stand,
-      nurAlle: nurAlle.map((z) => [z.titel, z.knoepfe.length]), farben: E.REGLER_FARBEN };
+      nurAlle: nurAlle.map((z) => [z.titel, z.knoepfe.length]), gesperrt: nurAlle.flatMap((z) => z.knoepfe.filter((k) => k.aus).map((k) => k.text)), farben: E.REGLER_FARBEN };
   });
   assert.deepEqual(r.titel, ['Alle Daten', 'Rettungsanker', 'Gedächtnis']);
   assert.deepEqual(r.knoepfe, [['Alle Daten sichern', 'Alle Daten wiederherstellen'], ['Jetzt aktualisieren', 'Aus Rettungsanker wiederherstellen'], ['Gedächtnis exportieren', 'Importieren (mischen)', 'X']]);
   assert.equal(r.stand, 'S');
-  assert.deepEqual(r.nurAlle, [['Alle Daten', 1]]);
+  assert.deepEqual(r.nurAlle, [['Alle Daten', 2], ['Rettungsanker', 2], ['Gedächtnis', 2]], 'immer drei Zeilen, fehlendes gesperrt (Nutzer 14.12. 19:29)');
+  assert.deepEqual(r.gesperrt, ['Alle Daten wiederherstellen', 'Jetzt aktualisieren', 'Aus Rettungsanker wiederherstellen', 'Gedächtnis exportieren', 'Importieren (mischen)']);
   assert.deepEqual(r.farben.vis, ['#43a047', '#ffb74d', '#e53935']);
 });
 

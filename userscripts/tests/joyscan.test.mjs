@@ -253,7 +253,7 @@ test('JOYclub: Experten-Einstellungen klappen auf und zu', async () => {
   const auf = await sichtbar();
   const pfeil = await page.evaluate(() => document.querySelector('.jaf-exp-toggle').textContent.trim()[0]);
   assert.deepEqual(zu, []);
-  assert.ok(auf.length >= 3, 'aufgeklappt: ' + JSON.stringify(auf));
+  assert.deepEqual(auf, ['Home Assistant', 'Kontobindung', 'Betrieb'], 'aufgeklappt');
   assert.equal(pfeil, '▾');
   await ctx.close();
 });
