@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test70
+// @version      0.18.0-test71
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -21670,6 +21670,8 @@ const __scGM = (() => {
           ctx.phase && ctx.phase(`${TYPE_NAMES[p.t]} · ${txt}`);
           await searchAll({ ...base, genders: [p.t], age_min: von, age_max: bis }, ctx, async (users) => {
             for (const u of users) await seen(u, 'Suche', { images: false });
+            // 0.18 (Auftrag Paaralter): zählen, ob die Suche bei Paaren zwei Alter liefert (nur Zahlen ins Debug-Protokoll)
+            if (p.gk === 'p') { const z = { zwei: 0, eins: 0 }; for (const u of users) { const a = Array.isArray(u.age) ? u.age.map(Number).filter((x) => x >= 18 && x <= 99) : []; if (a.length >= 2) z.zwei++; else if (a.length === 1) z.eins++; } try { SC.Dbg.add('poppen', 'Suche Paare Alter', z); } catch (e) { /* egal */ } }
             addRes(res, await judge(users, 'Suche'));
           }, `${TYPE_NAMES[p.t]}, ${txt}`);
         }
