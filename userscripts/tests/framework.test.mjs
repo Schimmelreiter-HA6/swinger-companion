@@ -923,3 +923,18 @@ test('Framework 43: SC.OpaText', async () => {
   assert.equal(r.f, 'Opa-Schutz');
   await ctx.close();
 });
+
+// 0.18 Framework 44: Grenzen je Quelle im Kern (eine Ausweich-Reihenfolge)
+test('Framework 44: SC.Regeln.grenzen/grenzenAus', async () => {
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/', html: '<html><head><meta charset="utf-8"></head><body></body></html>', api: () => null, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  await wait(1500);
+  const r = await page.evaluate(() => {
+    const R = window.__SC.Regeln;
+    const set = { interaktionen: [40, 50, 60], suche: [41, 51, 61], global: [42, 52, 62] };
+    return [R.grenzenAus(set, 'suche', { expert: {} }), R.grenzenAus(set, 'suche', { expert: { sharedLimits: true } }), R.grenzenAus({ interaktionen: [1, 2, 3] }, 'party', { expert: {} }),
+      R.grenzenAus({ global: [7, 8, 9] }, 'suche', { expert: {} }), R.grenzenAus(null, 'suche', { expert: {} })];
+  });
+  assert.deepEqual(r.slice(0, 4), [[41, 51, 61], [42, 52, 62], [1, 2, 3], [7, 8, 9]]);
+  assert.equal(r[4].length, 3);
+  await ctx.close();
+});

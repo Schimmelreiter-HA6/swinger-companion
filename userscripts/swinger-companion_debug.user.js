@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test61
+// @version      0.18.0-test62
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -518,6 +518,19 @@ const __scGM = (() => {
       return SC.Plattform.rufe(pf, 'whitelistAuto', x, s) || '';
     }
     // 0.17: Bezeichnungen einer Gruppe [eins, viele] × Stufe 1–3; im Ruhrgebiet „Oppa“/„Omma“ (Stufe 3)
+    // 0.18 Framework 44: welche Grenzen [Stufe 1 bis, Stufe 2 bis, Ignorieren ab] für eine Quelle gelten – überall dieselbe
+    //  Reihenfolge (gemeinsame Grenzen → „global“, sonst die Quelle bzw. „suche“; fehlt sie: interaktionen, global, aus).
+    //  Vorher je Modul eigen, mit unterschiedlichen Ausweichen (Moppel-Ziele nahmen erst „global“, xHamster nichts).
+    function grenzenAus(set, src = 'suche', s = load()) {
+      const key = s.expert && s.expert.sharedLimits ? 'global' : SRC_KEYS.includes(src) ? src : 'suche';
+      return (set && (set[key] || set.interaktionen || set.global)) || [AGE_MAX, AGE_MAX, AGE_AUS];
+    }
+    // person: bei getrennten Paar-Grenzen 0 = Frau, 1 = Mann
+    function grenzen(gk, src = 'suche', s = load(), person = -1) {
+      const grp = s.groups[gk];
+      const set = gk === 'p' && grp.separate && person >= 0 ? (person === 0 ? grp.srcW : grp.srcM) : grp.src;
+      return grenzenAus(set, src, s);
+    }
     function bezeichnungen(gk, s = load(), ruhr = false) {
       const l = [...((s.groups[gk] && s.groups[gk].labels) || DEFAULTS.groups[gk].labels)];
       if (ruhr) for (const i of [4, 5]) if (SC.Gfx.REGIONAL[l[i]]) l[i] = SC.Gfx.REGIONAL[l[i]];
@@ -543,8 +556,7 @@ const __scGM = (() => {
         r.geschaetzt = true;
       }
       const grp = s.groups[r.gk];
-      const key = s.expert && s.expert.sharedLimits ? 'global' : SRC_KEYS.includes(src) ? src : 'suche';
-      const aus = (set) => (set && (set[key] || set.interaktionen || set.global)) || [AGE_MAX, AGE_MAX, AGE_AUS];
+      const aus = (set) => grenzenAus(set, src, s);
       const vonWem = (w) => aus(grp.separate ? (w === 'w' ? grp.srcW : grp.srcM) : grp.src);
       const any = r.gk !== 'p' || grp.coupleMode !== 'all';
       const stufe = (a, lim) => ({ a, lim, stage: a <= openTop(lim[0]) ? 1 : a <= openTop(lim[1]) ? 2 : 3, over: a >= ignTop(lim[2]), near: a < ignTop(lim[2]) && a + (s.warnYears || 0) >= ignTop(lim[2]) });
@@ -672,7 +684,7 @@ const __scGM = (() => {
       SC.gs('sc_umst_visuell', SC.now());
       return n;
     }
-    return { K, merge, altern, shift, schiebe, umstellungVisuell, SRC_KEYS, LIM_KEYS, GROUP_KEYS, aufraeumen, einstufen, bezeichnungen, fuer, anbieterSetzen, aufWhitelist, whitelistGrund, vormerkbar, alterHeute, haushalt, imHaushalt, WL_PF, wlPf, AGE_MIN, AGE_MAX, AGE_AUS, DEFAULTS, clone, same, flatten, getPath, setPath, load, save, patch, normalize, openTop, ignTop, isOn, setOn, ohneAn, K_AN, onChange };
+    return { K, grenzen, grenzenAus, merge, altern, shift, schiebe, umstellungVisuell, SRC_KEYS, LIM_KEYS, GROUP_KEYS, aufraeumen, einstufen, bezeichnungen, fuer, anbieterSetzen, aufWhitelist, whitelistGrund, vormerkbar, alterHeute, haushalt, imHaushalt, WL_PF, wlPf, AGE_MIN, AGE_MAX, AGE_AUS, DEFAULTS, clone, same, flatten, getPath, setPath, load, save, patch, normalize, openTop, ignTop, isOn, setOn, ohneAn, K_AN, onChange };
   })();
 
   // =====================================================================
@@ -5203,8 +5215,7 @@ const __scGM = (() => {
     const MOPPEL_KM = 150;
     function moppelZiele(eigen, s = SC.Regeln.load()) {
       const ziel = eigen === 'w' ? ['m', 'p'] : ['w', 'p'];
-      const key = s.expert && s.expert.sharedLimits ? 'global' : 'suche';
-      const grenze = (set) => ((set && (set[key] || set.global || set.interaktionen)) || [99, 99, 100])[2];
+      const grenze = (set) => SC.Regeln.grenzenAus(set, 'suche', s)[2];   // 0.18: eine Rechnung
       return ziel.map((gk) => {
         const g = s.groups[gk];
         let ab = 100;
@@ -20265,10 +20276,7 @@ const __scGM = (() => {
     // je Quelle [Stufe 1 bis, Stufe 2 bis, Ignorieren ab]
     const openTop = (x) => (x >= AGE_MAX ? Infinity : x);   // Obergrenze 99 = offenes Ende (auch 100-Jährige)
     function limitsOf(gk, src, person = -1, s = S()) {
-      const grp = s.groups[gk];
-      const key = s.expert && s.expert.sharedLimits ? 'global' : SRC_KEYS.includes(src) ? src : 'suche';
-      const set = gk === 'p' && grp.separate && person >= 0 ? (person === 0 ? grp.srcW : grp.srcM) : grp.src;
-      return set[key] || set.interaktionen;
+      return R.grenzen(gk, src, s, person);   // 0.18: Kern
     }
     const srcKeyOf = (src) => (SRC_KEYS.includes(src) ? src : (NOTE_SOURCES[src] || 'suche'));
 
@@ -31926,7 +31934,7 @@ const __scGM = (() => {
       const s = rules();
       const g = mopSeek(s);
       const grp = s.groups[g];
-      const lim = (s.expert.sharedLimits ? grp.src.global : grp.src.suche) || grp.src.interaktionen;
+      const lim = R.grenzenAus(grp.src, 'suche', s);   // 0.18: Kern
       const q = { gender: g === 'm' ? 'male' : 'female', body: 'large' };
       if (lim && lim[2] < AGE_MAX) q.maxAge = String(Math.max(18, lim[2] - 1));
       q.sort = 'activity';
@@ -32037,7 +32045,7 @@ const __scGM = (() => {
   .xhsc-set .xs-grp.xs-nov.xs-noi .xs-sl2, .xhsc-set .xs-grp.xs-nov.xs-noi .xs-sw span:nth-child(n+3){display:none}
   .xhsc-set .xs-grp.xs-nov.xs-noi .xs-sw{border-bottom:0;padding-bottom:0}`;
     const GROUP_NAME = { m: 'Männer', w: 'Frauen', p: 'Paare' };
-    const effLim = (g, s, key = 'src') => { const o = g[key] || g.src; return [...((s.expert.sharedLimits ? o.global : o.suche) || o.interaktionen)]; };
+    const effLim = (g, s, key = 'src') => [...R.grenzenAus(g[key] || g.src, 'suche', s)];   // 0.18: Kern
     // ein Reglerpaar (visuell | ignorieren); Paare mit „getrenntem Alter“ bekommen je eins für Frau und Mann
     const sl2Html = (gk, key, who, x) => `<div class="xs-sl2" data-g="${gk}" data-k="${key}">
           <div class="xs-col" data-c="v"><div class="xs-h">${who ? who + ' · ' : ''}Visuell: Stufe 1 bis · Stufe 2 bis</div><div class="xs-slider"><span class="xs-num" data-n="0"></span><span class="xs-num" data-n="1"></span><div class="xs-track"><div class="xs-seg" data-s="1" style="background:${STAGE_COL[1]}"></div><div class="xs-seg" data-s="2" style="background:${STAGE_COL[2]}"></div><div class="xs-seg" data-s="3" style="background:#e53935"></div></div>
@@ -33174,7 +33182,7 @@ const __scGM = (() => {
       for (const gk of ['m', 'w', 'p']) {
         const g = s.groups[gk];
         if (!g.ignore) continue;
-        const lim = (s.expert.sharedLimits ? g.src.global : g.src.suche) || g.src.interaktionen;
+        const lim = R.grenzenAus(g.src, 'suche', s);   // 0.18: Kern
         out.push({ gk, gender: GENDER_OF[gk], minAge: lim[2] });
       }
       return out;
@@ -33506,7 +33514,7 @@ const __scGM = (() => {
       const lines = [];
       for (const gk of ['m', 'w', 'p']) {
         const g = s.groups[gk];
-        const lim = (s.expert.sharedLimits ? g.src.global : g.src.suche) || [];
+        const lim = R.grenzenAus(g.src, 'suche', s);   // 0.18: Kern
         const l = labelsOf(gk, s);
         lines.push(`${{ m: 'Männer', w: 'Frauen', p: 'Paare' }[gk]}: ${l[0]} bis ${lim[0]}, ${l[2]} bis ${lim[1]}, ${l[4]} ab ${lim[2]} · markieren ${g.visual ? 'ja' : 'nein'} · ignorieren ${g.ignore ? 'ja' : 'nein'}`);
       }
@@ -36256,7 +36264,7 @@ const __scGM = (() => {
       const typen = still ? SC.Scans.moppelZiele(ichTyp() || 'm', s).map((z) => z.gk) : ['w', 'p'];
       for (const t of typen) {
         const G = s.groups[t];
-        const lim = (s.expert && s.expert.sharedLimits ? G.src.global : G.src.suche) || G.src.interaktionen || [99, 99, 100];
+        const lim = R.grenzenAus(G.src, 'suche', s);   // 0.18: Kern
         const bis = G.ignore && lim[2] < 100 ? Math.max(18, lim[2] - 1) : 99;
         for (const kb of [10, 11]) out.push({ t, kb, von: 18, bis });
       }

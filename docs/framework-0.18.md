@@ -314,3 +314,10 @@ Vorher je Modul eigen: JOYclub (opaT, ruhrText, ruhrifyUi), Poppen (word), xHams
 EroNity hat keine Ruhrgebiets-Erkennung (kein Wohnort), daher dort weiter nur Opa/Oma.
 
 - Offen (test60): Poppen-Profilbesucher – Zahl in der Ausblenden-Leiste zählt nur den gezeichneten Ausschnitt der virtuellen Liste (oben 2, unten 3).
+
+### Schritt 44: Grenzen je Quelle im Kern (test62)
+
+SC.Regeln.grenzen/grenzenAus: Welche Grenzen für eine Quelle gelten (gemeinsame Grenzen → global, sonst Quelle bzw. suche;
+Ausweichen interaktionen → global → aus). Vorher je Modul eigen mit unterschiedlichen Ausweichen (Moppel-Ziele erst global,
+xHamster-Anzeige ohne Ausweichen → leer). Kern-Einstufung, Poppen limitsOf, xHamster (Scan, Einstellungen, Anzeige),
+EroNity-Quallen-Suche und Moppel-Ziele nutzen eine Rechnung.
