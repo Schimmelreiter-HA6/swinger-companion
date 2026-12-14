@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test64
+// @version      0.18.0-test65
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4632,6 +4632,32 @@ const __scGM = (() => {
         }
         root[marke] = root.textContent;
       }
+    },
+  };
+
+  // 0.18 Framework 47: AWO-Faktor (Anteil erwarteter Stufe-3-Gäste einer Party) – vorher dreimal gerechnet (JOYclub
+  //  computeAwo, Poppen awoCalc, EroNity ernAwo). Die Einstufung je Gast macht die Plattform; der Kern zählt und gewichtet.
+  //  eintraege: [{ gk: 'm'|'w'|'p', st: 1–3 }]; quota: { m: [q1,q2,q3], w, p } in %; gewicht: [m, w, p];
+  //  unsichtbar: Zahl unsichtbarer Gäste (zählen als Stufe 3, verteilt nach dem Anteil der sichtbaren Gruppen; Poppen).
+  //  Ergebnis: { wert: Prozent auf eine Stelle | null, anteil: 0–1 | null, gruppen: { gk: { n, cnt, exp, exp3, share, w } }, wsum }
+  SC.Awo = {
+    rechnen(eintraege, { quota = {}, gewicht = [0, 0, 0], unsichtbar = 0 } = {}) {
+      const GK = ['m', 'w', 'p'], gr = {};
+      GK.forEach((g, i) => { gr[g] = { n: 0, cnt: [0, 0, 0], exp: 0, exp3: 0, share: null, w: Number(gewicht[i]) || 0 }; });
+      const q = (g, st) => (((quota[g] || [])[st - 1]) || 0) / 100;
+      for (const e of eintraege || []) {
+        const G = gr[e && e.gk]; if (!G) continue;
+        const st = Math.min(3, Math.max(1, e.st || 1)), qq = q(e.gk, st);
+        G.n++; G.cnt[st - 1]++; G.exp += qq; if (st === 3) G.exp3 += qq;
+      }
+      if (unsichtbar > 0) {
+        const vis = GK.reduce((a, g) => a + gr[g].n, 0);
+        for (const g of GK) { const qq = q(g, 3) * unsichtbar * (vis ? gr[g].n / vis : 1 / 3); gr[g].exp += qq; gr[g].exp3 += qq; }
+      }
+      let wsum = 0, sum = 0;
+      for (const g of GK) { const G = gr[g]; if (G.exp > 0) { G.share = G.exp3 / G.exp; if (G.w > 0) { wsum += G.w; sum += G.w * G.share; } } }
+      const anteil = wsum > 0 ? sum / wsum : null;
+      return { wert: anteil == null ? null : Math.round(anteil * 1000) / 10, anteil, gruppen: gr, wsum };
     },
   };
 
@@ -10014,24 +10040,17 @@ const __scGM = (() => {
       // Je Gruppe: erwartete Erscheinende = Σ Anwesenheitsquote der Stufe; Anteil = erwartete Stufe-3 ÷ alle erwarteten.
       // AWO = gewichtete Summe der Anteile; Gruppen ohne Anmeldungen geben ihr Gewicht anteilig an die anderen ab.
       function computeAwo(guests, cfg = CONFIG) {
-        const out = { value: null, groups: {} };
-        for (const grp of GROUP_KEYS) out.groups[grp] = { n: 0, cnt: [0, 0, 0], exp: 0, exp3: 0, share: null, w: cfg.AWO.weight[grp] || 0 };
+        // 0.18 (Framework 47): Zählen und Gewichten im Kern; JOYclub stuft die Gäste ein (Gruppe „f“ = Kern „w“)
+        const zuKern = { m: 'm', f: 'w', p: 'p' }, eintraege = [];
         for (const g of guests || []) {
           if (g.nonProfile) continue; // Shops/Clubs nie; externe und anonyme zählen mit (ohne Alter als Stufe 3)
           const grp = guestGroup(g);
           if (!grp) continue;
-          const st = guestStage(g, grp, cfg);
-          const G = out.groups[grp];
-          const q = (cfg.AWO.quota[grp][st - 1] || 0) / 100;
-          G.n++; G.cnt[st - 1]++; G.exp += q; if (st === 3) G.exp3 += q;
+          eintraege.push({ gk: zuKern[grp], st: guestStage(g, grp, cfg) });
         }
-        let wsum = 0, sum = 0;
-        for (const grp of GROUP_KEYS) {
-          const G = out.groups[grp];
-          if (G.n && G.exp > 0) { G.share = G.exp3 / G.exp; wsum += G.w; sum += G.w * G.share; }
-        }
-        if (wsum > 0) out.value = sum / wsum;
-        out.wsum = wsum;
+        const r = SC.Awo.rechnen(eintraege, { quota: { m: cfg.AWO.quota.m, w: cfg.AWO.quota.f, p: cfg.AWO.quota.p }, gewicht: [cfg.AWO.weight.m, cfg.AWO.weight.f, cfg.AWO.weight.p] });
+        const out = { value: r.anteil, groups: {}, wsum: r.wsum };
+        for (const grp of GROUP_KEYS) out.groups[grp] = r.gruppen[zuKern[grp]];
         return out;
       }
       function awoTitle(a) {
@@ -29758,26 +29777,8 @@ const __scGM = (() => {
       return { gk, st: c.sugar ? 3 : Math.max(1, c.stage || 3) };
     }
     function awoCalc(guests, invisible, s = S()) {
-      const q = s.awo.quota, W0 = s.awo.weight, gks = ['m', 'w', 'p'];
-      const exp = { m: 0, w: 0, p: 0 }, exp3 = { m: 0, w: 0, p: 0 }, cnt = { m: 0, w: 0, p: 0 };
-      for (const u of guests) {
-        const r = awoStage(u, s); if (!r) continue;
-        const qq = (q[r.gk] || [])[r.st - 1] / 100 || 0;
-        exp[r.gk] += qq; cnt[r.gk]++;
-        if (r.st === 3) exp3[r.gk] += qq;
-      }
-      const vis = cnt.m + cnt.w + cnt.p;
-      if (invisible > 0) {
-        for (const g of gks) {
-          const share = vis ? cnt[g] / vis : 1 / 3;
-          const qq = (q[g] || [])[2] / 100 || 0;
-          exp[g] += invisible * share * qq; exp3[g] += invisible * share * qq;
-        }
-      }
-      let num = 0, den = 0;
-      gks.forEach((g, i) => { if (exp[g] > 0 && (W0[i] || 0) > 0) { num += W0[i] * (exp3[g] / exp[g]); den += W0[i]; } });
-      if (!den) return null;
-      return Math.round((num / den) * 1000) / 10;
+      const eintraege = guests.map((u) => awoStage(u, s)).filter(Boolean);   // 0.18 (Framework 47): Rechnung im Kern
+      return SC.Awo.rechnen(eintraege, { quota: s.awo.quota, gewicht: s.awo.weight, unsichtbar: invisible || 0 }).wert;
     }
     const awoAll = () => G.get('evt_awo', {}) || {};
     function awoStore(cms, guests, invisible) {
@@ -36345,18 +36346,13 @@ const __scGM = (() => {
     }
     // AWO wie bei JOYclub: je Gruppe erwartete Erscheinende nach Stufe, Anteil der Stufe 3, gewichtet (globale Regeln)
     function ernAwo(gaeste, s = R.load()) {
-      const W = { m: 0, w: 1, p: 2 }, G = {};
+      const eintraege = [];   // 0.18 (Framework 47): Rechnung im Kern; EroNity zählt nur Gäste mit bekanntem Alter
       for (const x of gaeste) {
         const g = ['m', 'w', 'p'].find((k) => (s.groups[k].types || [k]).includes(x.typ));
         if (!g || !x.alter || !x.alter.length) continue;
-        const st = R.einstufen({ gk: g, ages: x.alter }, 'party', s).stage || 1;
-        const q = ((s.awo && s.awo.quota && s.awo.quota[g]) || [0, 0, 0])[st - 1] / 100;
-        const o = G[g] || (G[g] = { exp: 0, exp3: 0 });
-        o.exp += q; if (st === 3) o.exp3 += q;
+        eintraege.push({ gk: g, st: R.einstufen({ gk: g, ages: x.alter }, 'party', s).stage || 1 });
       }
-      let wsum = 0, sum = 0;
-      for (const [g, o] of Object.entries(G)) { const w = ((s.awo && s.awo.weight) || [0, 0, 0])[W[g]] || 0; if (o.exp > 0) { wsum += w; sum += w * (o.exp3 / o.exp); } }
-      return wsum > 0 ? Math.round(sum / wsum * 1000) / 10 : null;
+      return SC.Awo.rechnen(eintraege, { quota: (s.awo && s.awo.quota) || {}, gewicht: (s.awo && s.awo.weight) || [0, 0, 0] }).wert;
     }
     // AWO-Pille auf der Event-Seite (aus den Interessierten mit bekanntem Alter, ohne Abruf) und im Kalender (gespeichert)
     function awoFarbe(p) {

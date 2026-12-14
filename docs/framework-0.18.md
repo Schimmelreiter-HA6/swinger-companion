@@ -335,3 +335,11 @@ Schreibmarke einfügen. Vorher sechs Kopien (JOYclub setValue; Poppen Nick-Feld 
 Einfügen-Varianten im Chat, Termin anhängen).
 - Kosmetik (für den Schluss): Hinweis „Daten gehören zu einem anderen Konto“ sieht auf JOYclub (oben, schmal) und Poppen
   (unten, groß, mit ×) verschieden aus – Inhalt gleich; vereinheitlichen nur nach Nutzer.
+
+### Schritt 47: AWO-Rechnung im Kern (test65)
+
+SC.Awo.rechnen zählt und gewichtet (Anteil erwarteter Stufe-3-Gäste je Gruppe, gewichtet; Poppens unsichtbare Gäste als
+Stufe 3, verteilt nach den sichtbaren Gruppen). Die Einstufung je Gast bleibt bei der Plattform: JOYclub zählt Gäste ohne
+Alter als Stufe 3, EroNity lässt sie weg (offen für Nutzer: vereinheitlichen?).
+- Kosmetik (für den Schluss): AWO-Zahl auf JOYclub „12,5 %“/„12 %“ (ohne Nachkommastelle bei ganzen Zahlen), auf Poppen immer
+  „12,0 %“; Farben gleich, Plaketten gleich aufgebaut.

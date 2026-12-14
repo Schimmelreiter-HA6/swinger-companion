@@ -972,3 +972,23 @@ test('Framework 46: SC.eingabeSetzen/eingabeEinfuegen', async () => {
   assert.deepEqual(r, { i: 'hallo', t: 'A\nX\nB', ev: ['in', 'ch'], pos: 3 });
   await ctx.close();
 });
+
+// 0.18 Framework 47: AWO-Rechnung im Kern (vorher JOYclub, Poppen, EroNity je eigen)
+test('Framework 47: SC.Awo.rechnen', async () => {
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/', html: '<html><head><meta charset="utf-8"></head><body></body></html>', api: () => null, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  await wait(1500);
+  const r = await page.evaluate(() => {
+    const A = window.__SC.Awo, quota = { m: [33, 66, 95], w: [95, 95, 95], p: [90, 90, 90] }, gewicht = [67, 0, 33];
+    const e = [{ gk: 'm', st: 1 }, { gk: 'm', st: 3 }, { gk: 'w', st: 3 }, { gk: 'p', st: 2 }, { gk: 'p', st: 3 }];
+    const a = A.rechnen(e, { quota, gewicht });
+    const b = A.rechnen(e, { quota, gewicht, unsichtbar: 5 });
+    return { a: a.wert, aAnteil: Math.round(a.anteil * 1e6), mShare: Math.round(a.gruppen.m.share * 1e6), mCnt: a.gruppen.m.cnt, b: b.wert, leer: A.rechnen([], { quota, gewicht }).wert };
+  });
+  // m: exp .33+.95=1.28, exp3 .95 → .7421875; p: exp .9+.9=1.8, exp3 .9 → .5; AWO = (67·.7421875+33·.5)/100 = .66226…
+  assert.equal(r.mShare, 742188);
+  assert.equal(r.a, 66.2);
+  assert.deepEqual(r.mCnt, [1, 0, 1]);
+  assert.ok(r.b > r.a, 'Unsichtbare erhöhen den Anteil');
+  assert.equal(r.leer, null);
+  await ctx.close();
+});
