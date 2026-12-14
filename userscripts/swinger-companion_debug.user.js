@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test87
+// @version      0.18.0-test88
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -17200,7 +17200,7 @@ const __scGM = (() => {
           const st = txt('keine Datei gewählt · Format: Wann - Wo - Was - Link', 'jaf-st');
           const pickT = async () => {
             try {
-              const pickWin = typeof window.showOpenFilePicker === 'function' ? window : (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.showOpenFilePicker === 'function' ? unsafeWindow : null);
+              const pickWin = typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.showOpenFilePicker === 'function' ? unsafeWindow : (typeof window.showOpenFilePicker === 'function' ? window : null);   // 0.18: Seitenfenster zuerst – das Tampermonkey-window gibt „Illegal invocation“
               const pickFn = pickWin && ((o) => pickWin.showOpenFilePicker(o));
               if (!pickFn) { flToast('Dein Browser kann keine Datei dauerhaft öffnen (Chrome nötig).'); return; }
               const [h] = await pickFn({ types: [{ description: 'Textdatei', accept: { 'text/plain': ['.txt', '.csv', '.md'] } }], multiple: false });
@@ -19369,7 +19369,7 @@ const __scGM = (() => {
         box.appendChild(wrap);
         const pick = async () => {
           try {
-            const pickWin = typeof window.showOpenFilePicker === 'function' ? window : (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.showOpenFilePicker === 'function' ? unsafeWindow : null);
+            const pickWin = typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.showOpenFilePicker === 'function' ? unsafeWindow : (typeof window.showOpenFilePicker === 'function' ? window : null);   // 0.18: Seitenfenster zuerst – das Tampermonkey-window gibt „Illegal invocation“
               const pickFn = pickWin && ((o) => pickWin.showOpenFilePicker(o));
             if (!pickFn) { flToast('Dein Browser kann keine Datei dauerhaft öffnen (Chrome nötig).'); return; }
             const [h] = await pickFn({ types: [{ description: 'Textdatei', accept: { 'text/plain': ['.txt', '.csv', '.md'] } }], multiple: false });
