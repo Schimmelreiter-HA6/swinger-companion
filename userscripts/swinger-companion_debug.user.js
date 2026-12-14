@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test81
+// @version      0.18.0-test82
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3484,31 +3484,44 @@ const __scGM = (() => {
   SC.Einstellungen = (() => {
     const REIHENFOLGE = [
       ['moppel', 'Moppel-Liebhaber'], ['ausblenden', 'Ausblenden'], ['grenzen', 'Grenzen und Blockieren'], ['awo', 'AWO-Faktor'],
-      ['automatik', 'Automatik'], ['whitelist', 'Whitelist'], ['scans', 'Scans'], ['gruppen', 'Gruppen'], ['interaktionen', 'Interaktionen'],
+      ['automatik', 'Automatik'], ['scanwl', 'Scan & Whitelist'], ['gruppen', 'Gruppen'], ['interaktionen', 'Interaktionen'],
       ['sperrliste', 'Ignorierliste / Blockierliste'], ['werIgnoriert', 'Wer ignoriert mich?'], ['anzeige', 'Anzeige'], ['ha', 'Home Assistant'],
       ['abgleich', 'Abgleich mit den anderen Seiten'], ['kontobindung', 'Kontobindung'], ['sicherung', 'Sicherung'], ['pruef', 'Prüflauf'],
       ['betrieb', 'Betrieb'], ['rekorder', 'API-Rekorder'],
     ];
-    const titel = (k, pf) => { const t = (REIHENFOLGE.find(([x]) => x === k) || [])[1] || k; return k === 'sperrliste' ? ({ joyclub: 'Ignorierliste', poppen: 'Blockierliste', xhamster: 'Blockierliste', eronity: 'Ignore-Liste' }[pf] || t) : t; };
+    // 0.18 (Nutzer 14.12. 14:18): Scans und Whitelist sind ein Abschnitt; Teile mit den alten Schlüsseln landen darin (Scans zuerst)
+    const ZUSAMMEN = { scans: 'scanwl', whitelist: 'scanwl' };
+    const haupt = (k) => ZUSAMMEN[k] || k;
+    const titel = (k, pf) => { k = haupt(k); const t = (REIHENFOLGE.find(([x]) => x === k) || [])[1] || k; return k === 'sperrliste' ? ({ joyclub: 'Ignorierliste', poppen: 'Blockierliste', xhamster: 'Blockierliste', eronity: 'Ignore-Liste' }[pf] || t) : t; };
     // → Abschnitte in fester Reihenfolge (die Plattform hängt sie in ihre Seite)
     function bauen(pf, { sektion, teile }) {
       const out = [];
       for (const [k] of REIHENFOLGE) {
-        const f = teile && teile[k];
-        if (typeof f !== 'function') continue;
+        const fs = [k, ...Object.keys(ZUSAMMEN).filter((a) => ZUSAMMEN[a] === k)].map((x) => [x, teile && teile[x]]).filter(([, f]) => typeof f === 'function');
+        if (!fs.length) continue;
         const sec = sektion(titel(k, pf), k);
-        try { if (f(sec) !== false) out.push(sec); } catch (e) { console.warn('[Swinger Companion] Einstellungen ' + k, e); }
+        let da = false;
+        for (const [x, f] of fs) { try { if (f(sec) !== false) da = true; } catch (e) { console.warn('[Swinger Companion] Einstellungen ' + x, e); } }
+        if (da) out.push(sec);
       }
       return out;
     }
-    // fertige Abschnitte einer Seite nachträglich ordnen: teile = [{ k, knoten: [Elemente] }]; Unbekanntes bleibt hinten
-    function ordnen(wurzel, teile, rest = []) {
-      const rang = (k) => { const i = REIHENFOLGE.findIndex(([x]) => x === k); return i < 0 ? 999 : i; };
+    // 0.18 (Nutzer 14.12.): diese Abschnitte stehen auf allen Plattformen unter „Experten-Einstellungen“ (zugeklappt)
+    const EXPERTEN = new Set(['abgleich', 'kontobindung', 'pruef', 'betrieb', 'rekorder']);
+    // fertige Abschnitte einer Seite nachträglich ordnen: teile = [{ k, knoten: [Elemente] }]; Unbekanntes bleibt hinten.
+    //  experten = { schalter: Element, offen } → Experten-Abschnitte hinter den Schalter, zugeklappt unsichtbar
+    function ordnen(wurzel, teile, rest = [], experten = null) {
+      const rang = (k) => { const i = REIHENFOLGE.findIndex(([x]) => x === haupt(k)); return i < 0 ? 999 : i; };
       const sortiert = teile.map((t, i) => ({ ...t, i })).sort((a, b) => rang(a.k) - rang(b.k) || a.i - b.i);
-      for (const t of sortiert) for (const n of t.knoten) if (n) wurzel.appendChild(n);
-      for (const n of rest) if (n) wurzel.appendChild(n);
+      const ex = experten ? sortiert.filter((t) => EXPERTEN.has(t.k)) : [];
+      for (const t of sortiert) if (!ex.includes(t)) for (const n of t.knoten) if (n) wurzel.appendChild(n);
+      const dazu = (experten && experten.dazu) || [];
+      for (const n of rest) if (n && n !== (experten && experten.schalter) && !dazu.includes(n)) wurzel.appendChild(n);
+      if (experten && experten.schalter) wurzel.appendChild(experten.schalter);
+      for (const n of dazu) if (n) wurzel.appendChild(n);   // eigener Experten-Inhalt der Plattform direkt unter dem Schalter
+      for (const t of ex) for (const n of t.knoten) if (n) { if (!experten.offen) n.style.display = 'none'; n.dataset.scExperte = '1'; wurzel.appendChild(n); }
     }
-    return Object.freeze({ REIHENFOLGE, titel, bauen, ordnen });
+    return Object.freeze({ REIHENFOLGE, EXPERTEN, ZUSAMMEN, haupt, titel, bauen, ordnen });
   })();
 
   // 0.18 (Nutzer 14.12., „DoMemberScan“): ein Mitglieder-Scan für alle Plattformen. Der Kern blättert die Suchschritte,
@@ -16678,7 +16691,7 @@ const __scGM = (() => {
       // 0.18 (Nutzer 14.12.): Abschnitte in der gemeinsamen Reihenfolge des Kerns (SC.Einstellungen); Zeilen aus
       //  „Grenzen und Blockieren“, „Allgemein“ und „Sicherung“ wandern in ihre eigenen Abschnitte. Der Schalter
       //  „Experten-Einstellungen“ steht am Ende; geöffnet reihen sich seine Abschnitte an ihrer Stelle ein.
-      function ordnenJoy(c) {
+      function ordnenJoy(c, exp = null, expOpen = false) {
         const T = (k) => SC.Einstellungen.titel(k, 'joyclub');
         const KEY = { 'Grenzen und Blockieren': 'grenzen', Scans: 'scans', Ausblenden: 'ausblenden', 'AWO-Faktor': 'awo', Allgemein: 'allgemein', Sicherung: 'sicherung',
           'Wer ignoriert mich?': 'werIgnoriert', Ignorierliste: 'sperrliste', 'API-Rekorder': 'rekorder', 'Abgleich mit den anderen Seiten': 'abgleich', Betrieb: 'betrieb', Kontobindung: 'kontobindung' };
@@ -16686,7 +16699,7 @@ const __scGM = (() => {
           const t = document.createElement('table'); t.className = 'table_row_xs'; t.innerHTML = '<tbody></tbody>'; return { h, t, tb: t.querySelector('tbody') }; };
         const teile = [], rest = [], neu = {};
         const ziel = (k) => { if (!neu[k]) { neu[k] = kopf(k); teile.push({ k, knoten: [neu[k].h, neu[k].t] }); } return neu[k].tb; };
-        const label = (tr) => ((tr.querySelector('td') || {}).textContent || '').trim();
+        const label = (tr) => ((tr.querySelector('th') || tr.querySelector('td') || {}).textContent || '').trim();
         const kids = [...c.children];
         let i = 0;
         while (i < kids.length && !kids[i].classList.contains('h2')) i++;   // Überschrift und Hinweise bleiben oben
@@ -16706,8 +16719,9 @@ const __scGM = (() => {
             verschieben((l) => (/^Automatik|^Warteliste/.test(l) ? 'automatik' : /^Beim Gruppen-Scan/.test(l) ? 'gruppen' : /^Moppel-Liebhaber/.test(l) ? 'moppel' : ''));
             grenzenTeil = { k, knoten: block }; teile.push(grenzenTeil); continue;
           }
+          if (k === 'scans') { verschieben(() => 'scanwl'); block.forEach((n) => n.remove()); continue; }   // 0.18: „Scan & Whitelist“
           if (k === 'allgemein') {
-            verschieben((l) => (/Whitelist/.test(l) ? 'whitelist' : /^Home Assistant/.test(l) ? 'ha' : 'anzeige'));
+            verschieben((l) => (/Whitelist/.test(l) ? 'scanwl' : /^Home Assistant/.test(l) ? 'ha' : 'anzeige'));
             block.forEach((n) => n.remove());
             continue;   // „Allgemein“ gibt es nicht mehr
           }
@@ -16716,7 +16730,9 @@ const __scGM = (() => {
         }
         // die Gruppen (Männer, Frauen, Paare) stehen unter „Grenzen und Blockieren“
         if (grenzenTeil) { const gr = teile.filter((t) => t.k === 'grenzen' && t !== grenzenTeil); for (const t of gr) teile.splice(teile.indexOf(t), 1); grenzenTeil.knoten.push(...gr.flatMap((t) => t.knoten)); }
-        SC.Einstellungen.ordnen(c, teile, rest);
+        // 0.18 (Nutzer 14.12.): in „Scan & Whitelist“ keine Erklärtexte (nur der Stand des Hintergrundscans bleibt)
+        if (neu.scanwl) for (const tr of neu.scanwl.tb.children) if (!/^Hintergrundscan/.test(label(tr))) tr.querySelectorAll('.jaf-desc').forEach((x) => x.remove());
+        SC.Einstellungen.ordnen(c, teile, rest, exp ? { schalter: exp, offen: expOpen } : null);
       }
       function renderSettingsPage() {
         if (!isSettingsPage()) return false;
@@ -16962,11 +16978,12 @@ const __scGM = (() => {
           const st = txt('keine Datei gewählt · Format: Wann - Wo - Was - Link', 'jaf-st');
           const pickT = async () => {
             try {
-              const pickFn = window.showOpenFilePicker || (typeof unsafeWindow !== 'undefined' && unsafeWindow.showOpenFilePicker);
+              const pickWin = typeof window.showOpenFilePicker === 'function' ? window : (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.showOpenFilePicker === 'function' ? unsafeWindow : null);
+              const pickFn = pickWin && ((o) => pickWin.showOpenFilePicker(o));
               if (!pickFn) { flToast('Dein Browser kann keine Datei dauerhaft öffnen (Chrome nötig).'); return; }
-              const [h] = await pickFn.call(window, { types: [{ description: 'Textdatei', accept: { 'text/plain': ['.txt', '.csv', '.md'] } }], multiple: false });
+              const [h] = await pickFn({ types: [{ description: 'Textdatei', accept: { 'text/plain': ['.txt', '.csv', '.md'] } }], multiple: false });
               if (h) { await tplHandle(h); try { await shTermineText(h, true); } catch (err) { /* egal */ } showT(); }
-            } catch (e) { /* abgebrochen */ }
+            } catch (e) { if (!e || e.name !== 'AbortError') flToast('Datei ließ sich nicht öffnen: ' + ((e && e.message) || e)); }
           };
           const showT = async () => { let h = null; try { h = await tplHandle(); } catch (e) { h = null; } st.textContent = `${h && h.name ? h.name : 'keine Datei gewählt'} · Format: Wann - Wo - Was - Link`; };
           showT();
@@ -17039,7 +17056,7 @@ const __scGM = (() => {
         exp.textContent = `${expOpen ? '▾' : '▸'} Experten-Einstellungen`;
         exp.addEventListener('click', () => { c.__jafExp = !c.__jafExp; renderSettingsPage(); });
         c.appendChild(exp);
-        if (expOpen) {
+        {   // 0.18 (Nutzer 14.12.): alle Abschnitte bauen; nur Prüflauf, Betrieb und API-Rekorder klappen unter den Schalter
           // Experten: Name + kurze graue Beschreibung, langer Text als Tooltip
           const rowE = (tbody, label, desc, ctrl, tip, opt) => {
             const td = row(tbody, label, ctrl, '', opt);
@@ -17106,7 +17123,7 @@ const __scGM = (() => {
             }
           }
         }
-        ordnenJoy(c);
+        ordnenJoy(c, exp, expOpen);
         // ---- Buttons ----
         const bw = document.createElement('div');
         bw.className = 'td_button td_button_xs sp_ts';
@@ -19130,11 +19147,12 @@ const __scGM = (() => {
         box.appendChild(wrap);
         const pick = async () => {
           try {
-            const pickFn = window.showOpenFilePicker || (typeof unsafeWindow !== 'undefined' && unsafeWindow.showOpenFilePicker);
+            const pickWin = typeof window.showOpenFilePicker === 'function' ? window : (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.showOpenFilePicker === 'function' ? unsafeWindow : null);
+              const pickFn = pickWin && ((o) => pickWin.showOpenFilePicker(o));
             if (!pickFn) { flToast('Dein Browser kann keine Datei dauerhaft öffnen (Chrome nötig).'); return; }
-            const [h] = await pickFn.call(window, { types: [{ description: 'Textdatei', accept: { 'text/plain': ['.txt', '.csv', '.md'] } }], multiple: false });
+            const [h] = await pickFn({ types: [{ description: 'Textdatei', accept: { 'text/plain': ['.txt', '.csv', '.md'] } }], multiple: false });
             if (h) { await tplHandle(h); ov.__jafTermPicked = true; tplTermineRender(ov, box); }
-          } catch (e) { /* abgebrochen */ }
+          } catch (e) { if (!e || e.name !== 'AbortError') flToast('Datei ließ sich nicht öffnen: ' + ((e && e.message) || e)); }
         };
         let h = null;
         try { h = await tplHandle(); } catch (e) { h = null; }
@@ -24079,7 +24097,8 @@ const __scGM = (() => {
         const T = (k) => SC.Einstellungen.titel(k, 'poppen');
         const KEY = { Gruppen: 'gruppen', Automatik: 'automatik', 'Moppel-Liebhaber': 'moppel', Scans: 'scans', Ausblenden: 'ausblenden', 'AWO-Faktor': 'awo', Sicherung: 'sicherung' };
         const teile = [], rest = [];
-        const neu = (k) => { const h = document.createElement('h2'); h.textContent = T(k); const c = document.createElement('div'); c.className = 'vaf-card'; teile.push({ k, knoten: [h, c] }); return c; };
+        const neuC = {};
+        const neu = (k) => { if (neuC[k]) return neuC[k]; const h = document.createElement('h2'); h.textContent = T(k); const c = document.createElement('div'); c.className = 'vaf-card'; teile.push({ k, knoten: [h, c] }); return (neuC[k] = c); };
         const kids = [...body.children];
         let grenzen = null;
         for (let i = 0; i < kids.length; i++) {
@@ -24096,12 +24115,15 @@ const __scGM = (() => {
           const zeilen = [...c.children];
           const finde = (t) => zeilen.find((r) => (r.textContent || '').trim().startsWith(t));
           if (titel === 'Allgemein') {
-            const g = grenzen || (grenzen = neu('grenzen')); const w = neu('whitelist'), a = neu('anzeige');
+            const g = grenzen || (grenzen = neu('grenzen')); const w = neu('scanwl'), a = neu('anzeige');
             const warn = finde('Warnalter'); if (warn) g.appendChild(warn);
             for (const t of ['Whitelist', 'Automatische Whitelist']) { const r = finde(t); if (r) w.appendChild(r); }
             for (const r of [...c.children]) a.appendChild(r);          // Party-Termine
             h.remove(); c.remove();
             continue;
+          }
+          if (titel === 'Scans') {   // 0.18 (Nutzer 14.12.): „Scan & Whitelist“, Scans zuerst
+            const w = neu('scanwl'); zeilen.reverse().forEach((r) => w.prepend(r)); h.remove(); c.remove(); continue;
           }
           if (titel === 'Sicherung') {
             const pr = finde('Prüflauf'), lz = finde('Lauf zurücksetzen');
@@ -24111,7 +24133,14 @@ const __scGM = (() => {
           const k = KEY[titel];
           if (k) { h.firstChild && h.firstChild.nodeType === 3 ? (h.firstChild.textContent = T(k)) : null; teile.push({ k, knoten: [h, c] }); } else rest.push(h, c);
         }
-        SC.Einstellungen.ordnen(body, teile, rest);
+        // Experten-Einstellungen: Poppens eigener Kasten direkt unter dem Schalter, Prüflauf und Betrieb dahinter, alles zusammen auf- und zugeklappt
+        const exp = [...body.children].find((x) => x.classList.contains('vaf-exp'));
+        const ce = exp && exp.nextElementSibling;
+        const offen = !!(ce && ce.style.display !== 'none');
+        // 0.18 (Nutzer 14.12.): in „Scan & Whitelist“ keine Erklärtexte (nur der Stand des Hintergrundscans bleibt)
+        if (neuC.scanwl) for (const r of neuC.scanwl.children) { const l = r.querySelector('.vaf-l'); if (!l || !/^Hintergrundscan/.test(l.textContent.trim())) r.querySelectorAll('.vaf-d').forEach((x) => x.remove()); }
+        SC.Einstellungen.ordnen(body, teile, rest, exp ? { schalter: exp, offen, dazu: ce ? [ce] : [] } : null);
+        if (exp && !exp.__scEx) { exp.__scEx = true; exp.addEventListener('click', () => { const auf = ce && ce.style.display !== 'none'; for (const n of body.querySelectorAll('[data-sc-experte]')) n.style.display = auf ? '' : 'none'; }); }
       }
       // 0.8.0: „Quelltext-Wert“ an jeder Einstellung, die vom Werkswert abweicht (wie auf JOYclub)
       function markDev() {
@@ -32538,10 +32567,17 @@ const __scGM = (() => {
         </div>
         <div class="xs-btns"><button type="button" class="xh-button black" data-a="test">Prüflauf starten</button></div>`,
       };
-      const html = [];
-      SC.Einstellungen.bauen('xhamster', { sektion: (t) => ({ t }), teile: Object.fromEntries(Object.entries(teile).map(([k, f]) => [k, (x) => { html.push(`<section><h3>${esc(x.t)}</h3>${f()}</section>`); }])) });
+      const html = [], ex = [];
+      const secs = SC.Einstellungen.bauen('xhamster', { sektion: (t, k) => ({ t, k, h: [] }), teile: Object.fromEntries(Object.entries(teile).map(([k, f]) => [k, (x) => { x.h.push(f()); }])) });
+      for (const x of secs) {
+        let inhalt = x.h.join('\n');
+        // 0.18 (Nutzer 14.12.): in „Scan & Whitelist“ keine Erklärtexte (nur der Stand des Hintergrundscans bleibt)
+        if (x.k === 'scanwl') inhalt = inhalt.replace(/(<div class="xs-k">)([^<]*)<small>[\s\S]*?<\/small>/g, (m, a, l) => (l === 'Hintergrundscan' ? m : a + l));
+        (SC.Einstellungen.EXPERTEN.has(x.k) ? ex : html).push(`<section><h3>${esc(x.t)}</h3>${inhalt}</section>`);
+      }
+      // 0.18 (Nutzer 14.12.): Abgleich, Kontobindung, Prüflauf, Betrieb, API-Rekorder unter „Experten-Einstellungen“ (zugeklappt)
       return `<style>${SET_CSS}${SLIDER_CSS}</style>
-        ${html.join('\n')}`;
+        ${html.join('\n')}${ex.length ? `<details class="xs-exp"><summary style="margin:22px 0 4px;padding:10px 12px;border-radius:8px;background:rgba(127,127,127,.15);font-weight:bold;cursor:pointer">Experten-Einstellungen</summary>${ex.join('\n')}</details>` : ''}`;
     }
     function setBind(box) {
       const q = (sel) => box.querySelector(sel);
@@ -37620,7 +37656,8 @@ const __scGM = (() => {
           } }), grau(SC.F3.standText())]);
         },
       };
-      s.append(...SC.Einstellungen.bauen('eronity', { sektion: (t) => sektion(t), teile }));
+      // 0.18 (Nutzer 14.12.): in „Scan & Whitelist“ keine Erklärtexte (nur der Stand des Hintergrundscans bleibt)
+      s.append(...SC.Einstellungen.bauen('eronity', { sektion: (t, k) => { const x = sektion(t); if (k === 'scanwl') { const z = x.zeile; x.zeile = (l, d, ...r) => z(l, l === 'Hintergrundscan' ? d : '', ...r); } return x; }, teile }));
       s.append(el('div', { class: 'ern-s-fuss' }, stand, speichernKn));
       window.onbeforeunload = () => (geaendert ? 'Nicht gespeichert' : undefined);
       return s;

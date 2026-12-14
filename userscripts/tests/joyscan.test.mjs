@@ -189,9 +189,20 @@ test('JOYclub: Einstellungen in der gemeinsamen Reihenfolge', async () => {
   const r = await page.evaluate(() => ({ titel: [...document.querySelectorAll('#c > .h2')].map((h) => (h.querySelector('h2') || h).textContent.trim()), R: window.__SC.Einstellungen.REIHENFOLGE.map(([, t]) => t) }));
   const haupt = r.titel.filter((t) => !['Männer', 'Frauen', 'Paare'].includes(t));
   const rang = (t) => r.R.indexOf(t === 'Ignorierliste' ? 'Ignorierliste / Blockierliste' : t);
-  const raenge = haupt.map(rang);
+  const EX = ['Abgleich mit den anderen Seiten', 'Kontobindung', 'Prüflauf', 'Betrieb', 'API-Rekorder'];
+  const raenge = haupt.filter((t) => !EX.includes(t)).map(rang);
+  const exR = haupt.filter((t) => EX.includes(t)).map(rang);
+  assert.deepEqual(exR, [...exR].sort((a, b) => a - b), 'Experten unter sich geordnet');
+  if (exR.length) assert.ok(haupt.indexOf(haupt.find((t) => EX.includes(t))) > haupt.indexOf(haupt.filter((t) => !EX.includes(t)).pop()), 'Experten am Ende');
   assert.ok(raenge.length > 5 && raenge.every((x) => x >= 0), haupt.join(' | '));
   assert.deepEqual(raenge, [...raenge].sort((a, b) => a - b), haupt.join(' | '));
   assert.ok(!haupt.includes('Allgemein'), haupt.join(' | '));
+  // Nutzer 14.12.: Scans und Whitelist in einem Abschnitt, ohne Erklärtexte (außer Stand des Hintergrundscans)
+  assert.ok(haupt.includes('Scan & Whitelist') && !haupt.includes('Scans') && !haupt.includes('Whitelist'), haupt.join(' | '));
+  const sw = await page.evaluate(() => { const h = [...document.querySelectorAll('#c > .h2')].find((x) => x.textContent.trim() === 'Scan & Whitelist'); const tb = h.nextElementSibling;
+    return [...tb.querySelectorAll('tr')].map((tr) => ({ l: tr.querySelector('th').firstChild.textContent.trim(), d: !!tr.querySelector('.jaf-desc') })); });
+  assert.deepEqual(sw.map((x) => x.l).slice(0, 2), ['Hintergrundscan', 'Tiefenscans auch sichtbar'], JSON.stringify(sw));
+  assert.ok(sw.some((x) => x.l === 'Automatische Whitelist') && sw.some((x) => x.l === 'Whitelist'), JSON.stringify(sw));
+  assert.ok(sw.every((x) => x.l === 'Hintergrundscan' || !x.d), JSON.stringify(sw));
   await ctx.close();
 });
