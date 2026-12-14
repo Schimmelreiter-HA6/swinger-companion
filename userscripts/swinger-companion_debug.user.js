@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test89
+// @version      0.18.0-test90
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3542,7 +3542,25 @@ const __scGM = (() => {
       for (const n of dazu) if (n) wurzel.appendChild(n);   // eigener Experten-Inhalt der Plattform direkt unter dem Schalter
       for (const t of ex) for (const n of t.knoten) if (n) { if (!experten.offen) n.style.display = 'none'; n.dataset.scExperte = '1'; wurzel.appendChild(n); }
     }
-    return Object.freeze({ REIHENFOLGE, EXPERTEN, ZUSAMMEN, haupt, titel, bauen, ordnen });
+    // 0.18 (Nutzer 14.12.: „auf Poppen viel aufgeräumter – genau das sollten gemeinsame Kernroutinen vermeiden“):
+    //  Abschnitt „Sicherung“ – Zeilen, Texte und Knöpfe im Kern (Vorbild Poppen), die Plattform zeichnet sie.
+    //  z = { alle: { sichern, wiederherstellen }, anker: { stand, aktualisieren, wiederherstellen },
+    //        gedaechtnis: { stand?, exportieren, importieren, mehr?: [{ text, fn }] } } – fehlende Teile fallen weg
+    //  → [{ titel, text, stand, knoepfe: [{ text, fn }] }]
+    function sicherung(z = {}) {
+      const out = [];
+      if (z.alle) out.push({ titel: 'Alle Daten', text: 'Einstellungen, Gedächtnis, Warteliste, Fickliste (verschlüsselt) …', stand: '',
+        knoepfe: [z.alle.sichern && { text: 'Alle Daten sichern', fn: z.alle.sichern }, z.alle.wiederherstellen && { text: 'Alle Daten wiederherstellen', fn: z.alle.wiederherstellen }].filter(Boolean) });
+      if (z.anker) out.push({ titel: 'Rettungsanker', text: 'gepackte Kopie im Tampermonkey-Speicher – übersteht das Löschen von Website-Daten', stand: z.anker.stand || '',
+        knoepfe: [{ text: 'Jetzt aktualisieren', fn: z.anker.aktualisieren }, { text: 'Aus Rettungsanker wiederherstellen', fn: z.anker.wiederherstellen }].filter((k) => k.fn) });
+      if (z.gedaechtnis) out.push({ titel: 'Gedächtnis', text: 'Wissen über andere Mitglieder, Fickliste & Textvorlagen', stand: z.gedaechtnis.stand || '',
+        knoepfe: [z.gedaechtnis.exportieren && { text: 'Gedächtnis exportieren', fn: z.gedaechtnis.exportieren }, z.gedaechtnis.importieren && { text: 'Importieren (mischen)', fn: z.gedaechtnis.importieren }, ...(z.gedaechtnis.mehr || [])].filter(Boolean) });
+      return out;
+    }
+    // 0.18 (Nutzer 14.12.): Altersregler überall in den Markierungsfarben wie auf JOYclub
+    //  vis = Stufe 1 / Stufe 2 / darüber, ign = bis zur Grenze / ab der Grenze
+    const REGLER_FARBEN = Object.freeze({ vis: Object.freeze(['#43a047', '#ffb74d', '#e53935']), ign: Object.freeze(['rgba(127,127,127,.6)', '#e53935']) });
+    return Object.freeze({ REIHENFOLGE, EXPERTEN, ZUSAMMEN, haupt, titel, bauen, ordnen, sicherung, REGLER_FARBEN });
   })();
 
   // 0.18 (Nutzer 14.12., „DoMemberScan“): ein Mitglieder-Scan für alle Plattformen. Der Kern blättert die Suchschritte,
@@ -16597,7 +16615,7 @@ const __scGM = (() => {
         const el = document.createElement('div');
         el.className = 'jaf-sl' + (kind === 'w' ? ' w' : '');
         el.innerHTML = '<div class="tr"></div>';
-        const segs = (kind === 'vis' ? ['#43a047', '#ffb74d', '#e53935'] : kind === 'ign' ? ['rgba(127,127,127,.6)', '#e53935'] : ['#5c8dd6', '#b06ad6', '#e0a33c'])
+        const segs = (kind === 'vis' ? SC.Einstellungen.REGLER_FARBEN.vis : kind === 'ign' ? SC.Einstellungen.REGLER_FARBEN.ign : ['#5c8dd6', '#b06ad6', '#e0a33c'])
           .map((c) => { const s = document.createElement('div'); s.className = 'seg'; s.style.background = c; el.appendChild(s); return s; });
         let v = vals.slice();
         const knobs = v.map((x, i) => {
@@ -17283,39 +17301,43 @@ const __scGM = (() => {
         renderAwoSettings(d, section, row, grpRefs);
         // ---- Sicherung (immer offen, direkt vor den Experten-Einstellungen) ----
         tb2 = section('Sicherung');
-        row2(tb2, 'Alle Daten sichern', 'Einstellungen, Listen, Notizen, Textvorlagen', txt('Sicherung herunterladen', 'jaf-val'), jb('Sichern', () => downloadBackup()));
-        row2(tb2, 'Gedächtnis sichern', 'Mitglieder-Wissen, Fickliste, Textvorlagen', txt('Zum Mischen auf einem anderen Konto oder Rechner', 'jaf-val'), jb('Gedächtnis exportieren', () => downloadMemory(true)));
-        // 0.8.25: ausgelagerte Bilder/Archiv-Stände (Datei aus einem bereinigten Tampermonkey-Export) übernehmen
-        row2(tb2, 'Fickliste-Bilder einlesen', 'Datei mit ausgelagerten Bildern und Archiv-Ständen', txt('Vorhandene bleiben unverändert', 'jaf-val'), jb('Datei wählen …', () => {
-          const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
-          inp.addEventListener('change', async () => {
-            const f = inp.files && inp.files[0]; if (!f) return;
-            try { const n = await binImportFile(f); flToast(`${n} Bilder/Archiv-Stände übernommen.`, 6000); } catch (e) { flToast('Einlesen fehlgeschlagen: ' + (e.message || e), 8000); }
-          });
-          inp.click();
-        }));
-        row2(tb2, 'Wiederherstellen', 'Ersetzt alle Daten durch die Sicherung', txt('Eigene Sicherung', 'jaf-val'), jb('Datei wählen …', () => restoreBackup()));
-        row2(tb2, 'Fremde Datensicherung importieren', 'Ergänzt das Wissen über andere Mitglieder', txt('Sicherung eines anderen Kontos', 'jaf-val'), jb('Datei wählen …', () => importForeignBackup()));
-        row2(tb2, 'Prüflauf', 'Geht alle Funktionen durch und ändert nichts', txt((() => { const x = GM_getValue('jaf_selftest_last', null); return x ? `zuletzt ${fmtTs(x.at)}: ${x.err} Fehler, ${x.warn} Hinweise` : 'noch nie'; })(), 'jaf-val'), jb('Prüfen', () => { selfTest().then(() => renderSettingsSicher()).catch((e) => flToast('Prüflauf: ' + (e && e.message || e), 6000)); }));
-        if (MEM.mode === 'idb') {
-          const ms = memStatus();
+        {   // 0.18 (Nutzer 14.12.): Aufbau aus dem Kern (SC.Einstellungen.sicherung), gleich wie auf Poppen
           const nf = (n) => Number(n || 0).toLocaleString('de-DE');
-          const memTxt = ms.err && !ms.ready ? `nicht verfügbar: ${ms.err}` : `${nf(ms.total)} Einträge` +
-            (ms.mig ? ` · umgezogen am ${fmtTs(ms.mig).slice(0, 10)}` : '') +
-            (ms.mig && !ms.del ? ` · Altbestand wird ab ${fmtTs(ms.mig + 14 * 864e5).slice(0, 10)} gelöscht` : ms.del ? ' · Altbestand gelöscht' : '');
-          row2(tb2, 'Gedächtnis im Browser', 'Verschlüsselt, Schlüssel im Tampermonkey-Speicher', txt(memTxt, 'jaf-val'));
-          const a = ms.anc;
-          const ancTxt = txt(a ? `Stand ${fmtTs(a.ts)} · ${nf(a.total)} Einträge · ${a.size >= 1048576 ? (a.size / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(a.size / 1024)) + ' KB'}` : 'noch keiner angelegt', 'jaf-val');
-          row2(tb2, 'Rettungsanker', 'Gepackte Kopie im Tampermonkey-Speicher', ancTxt,
-            jb('Aktualisieren', async () => { ancTxt.textContent = 'wird angelegt …'; try { await memAnchor(true); } catch (e) { /* egal */ } renderSettingsSicher(); }),
-            jb('Wiederherstellen', async () => {
-              if (!a) { alert('Es gibt noch keinen Rettungsanker.'); return; }
-              if (!confirm(`Aus dem Rettungsanker vom ${fmtTs(a.ts)} wiederherstellen?\n\nFehlende Einträge werden ergänzt, vorhandene bleiben.`)) return;
-              ancTxt.textContent = 'wird wiederhergestellt …';
-              try { const n = await memAnchorRestore(); alert(`${nf(n)} Einträge wiederhergestellt.`); } catch (e) { alert(`Wiederherstellen fehlgeschlagen: ${e.message || e}`); }
-              renderSettingsSicher();
-            }));
+          const ms = MEM.mode === 'idb' ? memStatus() : null;
+          const a = ms && ms.anc;
+          const memTxt = !ms ? '' : ms.err && !ms.ready ? `nicht verfügbar: ${ms.err}` : `${nf(ms.total)} Einträge im Browser (verschlüsselt)` +
+            (ms.mig && !ms.del ? ` · Altbestand wird ab ${fmtTs(ms.mig + 14 * 864e5).slice(0, 10)} gelöscht` : '');
+          const bilder = () => {
+            const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+            inp.addEventListener('change', async () => {
+              const f = inp.files && inp.files[0]; if (!f) return;
+              try { const n = await binImportFile(f); flToast(`${n} Bilder/Archiv-Stände übernommen.`, 6000); } catch (e) { flToast('Einlesen fehlgeschlagen: ' + (e.message || e), 8000); }
+            });
+            inp.click();
+          };
+          const ankerTxt = a ? `Stand ${fmtTs(a.ts)} · ${nf(a.total)} Einträge · ${a.size >= 1048576 ? (a.size / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(a.size / 1024)) + ' KB'}` : 'noch keiner angelegt';
+          const zeilen = SC.Einstellungen.sicherung({
+            alle: { sichern: () => downloadBackup(), wiederherstellen: () => restoreBackup() },
+            anker: ms ? { stand: ankerTxt,
+              aktualisieren: async () => { try { await memAnchor(true); } catch (e) { /* egal */ } renderSettingsSicher(); },
+              wiederherstellen: async () => {
+                if (!a) { alert('Es gibt noch keinen Rettungsanker.'); return; }
+                if (!confirm(`Aus dem Rettungsanker vom ${fmtTs(a.ts)} wiederherstellen?\n\nFehlende Einträge werden ergänzt, vorhandene bleiben.`)) return;
+                try { const n = await memAnchorRestore(); alert(`${nf(n)} Einträge wiederhergestellt.`); } catch (e) { alert(`Wiederherstellen fehlgeschlagen: ${e.message || e}`); }
+                renderSettingsSicher();
+              } } : null,
+            gedaechtnis: { stand: memTxt, exportieren: () => downloadMemory(true), importieren: () => importForeignBackup(),
+              mehr: [{ text: 'Fickliste-Bilder einlesen', fn: bilder }] },
+          });
+          for (const z of zeilen) {
+            const knoepfe = z.knoepfe.map((k) => jb(k.text, k.fn));
+            const box = document.createElement('div'); box.style.cssText = 'display:flex;flex-direction:column;align-items:flex-start;gap:8px';
+            if (z.stand) box.appendChild(txt(z.stand, 'jaf-val'));
+            const kn = document.createElement('div'); kn.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px'; kn.append(...knoepfe); box.appendChild(kn);
+            row2(tb2, z.titel, z.text, box);
+          }
         }
+        row2(tb2, 'Prüflauf', 'Geht alle Funktionen durch und ändert nichts', txt((() => { const x = GM_getValue('jaf_selftest_last', null); return x ? `zuletzt ${fmtTs(x.at)}: ${x.err} Fehler, ${x.warn} Hinweise` : 'noch nie'; })(), 'jaf-val'), jb('Prüfen', () => { selfTest().then(() => renderSettingsSicher()).catch((e) => flToast('Prüflauf: ' + (e && e.message || e), 6000)); }));
         tb2 = section('Wer ignoriert mich?');
         row2(tb2, 'Ignorieren mich', 'Erkannt beim Besuch eines Profils', ignByControl(() => renderSettingsSicher()));
         // ---- Experten-Einstellungen ----
@@ -24329,6 +24351,7 @@ const __scGM = (() => {
         h.addEventListener('pointermove', mv); h.addEventListener('pointerup', up);
       }));
       draw();
+      el.set = (v) => { v.forEach((x, i) => { cur[i] = x; }); draw(); };
       return el;
     }
     // Schieberegler mit 1–2 Griffen
@@ -24429,6 +24452,7 @@ const __scGM = (() => {
             const pr = finde('Prüflauf'), lz = finde('Lauf zurücksetzen');
             if (pr) neu('pruef').appendChild(pr);
             if (lz) neu('betrieb').appendChild(lz);
+            const ha = finde('Home Assistant'); if (ha) neu('ha').appendChild(ha);
           }
           const k = KEY[titel];
           if (k) { h.firstChild && h.firstChild.nodeType === 3 ? (h.firstChild.textContent = T(k)) : null; teile.push({ k, knoten: [h, c] }); } else rest.push(h, c);
@@ -24529,8 +24553,8 @@ const __scGM = (() => {
             for (const sk of keys) {
               if (!g[key][sk]) g[key][sk] = [...g[key].interaktionen];
               const v = g[key][sk];
-              const s1 = slider(18, AGE_MAX, [v[0], v[1]], (x) => { v[0] = x[0]; v[1] = x[1]; touch(); });
-              const s2 = slider(18, R.AGE_AUS, [v[2]], (x) => { v[2] = x[0]; touch(); });
+              const s1 = multiSlider(18, AGE_MAX, [v[0], v[1]], SC.Einstellungen.REGLER_FARBEN.vis, (x) => { v[0] = x[0]; v[1] = x[1]; touch(); });
+              const s2 = multiSlider(18, R.AGE_AUS, [v[2]], SC.Einstellungen.REGLER_FARBEN.ign, (x) => { v[2] = x[0]; touch(); });
               dep(s1, 'v', true); dep(s2, 'i', true);
               if (shared) { s1.title = 'Gilt für alle Quellen · 99 = offenes Ende'; s2.title = 'Gilt für alle Quellen · ganz rechts = aus (nie ignorieren)'; grid.append(s1, s2); continue; }
               const name = document.createElement('div');
@@ -24708,7 +24732,6 @@ const __scGM = (() => {
         // ---- Sicherung (immer offen) ----
         const btnS = (t, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'vaf-btn'; b.textContent = t; b.addEventListener('click', fn); return b; };
         const cs = card(body, 'Sicherung');
-        row(cs, 'Alle Daten', 'Einstellungen, Gedächtnis, Warteliste, Fickliste (verschlüsselt) …', btnS('Alle Daten sichern', () => backupAll()), btnS('Alle Daten wiederherstellen', () => restoreAll()));
         {
           // 0.8.0: Home-Assistant-Adresse unter den Sicherungs-Knöpfen (eine Adresse für alle Plattformen)
           const inp = document.createElement('input'); inp.type = 'password'; inp.autocomplete = 'off'; inp.className = 'vaf-txt'; inp.placeholder = scHaParse(SC.haUrl()) ? 'eingetragen – neue Adresse einfügen zum Ändern' : 'https://…/api/webhook/…#…';
@@ -24719,15 +24742,22 @@ const __scGM = (() => {
           inp.addEventListener('change', () => { const v = inp.value.trim(); if (!v) return; if (!scHaParse(v)) { toast('Das ist keine vollständige Adresse aus Home Assistant (…/api/webhook/…#Schlüssel).'); return; } SC.haUrlSet(v); inp.value = ''; toast('Home-Assistant-Adresse gespeichert (gilt für alle Plattformen).'); SC.haFickliste('poppen', scKonto(), { force: true }).then(info); });
           row(cs, 'Home Assistant', 'Adresse aus der Integration „Swinger Companion“', inp, hst);
         }
-        {
+        {   // 0.18 (Nutzer 14.12.): Aufbau aus dem Kern (SC.Einstellungen.sicherung) – gleich auf allen Plattformen
           const mst = document.createElement('span'); mst.className = 'vaf-mini';
-          const mi = () => { const mm = G.get('mir_meta', null); mst.textContent = mm && mm.at ? `Stand ${deDateTime(mm.at)} · ${fmtN(mm.n || 0)} Mitglieder · Fickliste ${fmtN(mm.fick || 0)} · ${(Math.round((mm.size || 0) / 1024 / 102.4) / 10).toLocaleString('de-DE')} MB` : 'noch nicht angelegt'; };
-          mi();
-          row(cs, 'Rettungsanker', 'gepackte Kopie im Tampermonkey-Speicher – übersteht das Löschen von Website-Daten',
-            mst, btnS('Jetzt aktualisieren', async () => { mst.textContent = 'aktualisiere …'; await mirrorRun(true).catch((e) => toast(esc(e.message))); mi(); }),
-            btnS('Aus Rettungsanker wiederherstellen', async () => { if (W.confirm('Daten aus dem Rettungsanker wiederherstellen? Neuere vorhandene Einträge bleiben erhalten.')) await mirrorRestore(false); }));
+          const mm = G.get('mir_meta', null);
+          const ankerTxt = mm && mm.at ? `Stand ${deDateTime(mm.at)} · ${fmtN(mm.n || 0)} Mitglieder · Fickliste ${fmtN(mm.fick || 0)} · ${(Math.round((mm.size || 0) / 1024 / 102.4) / 10).toLocaleString('de-DE')} MB` : 'noch keiner angelegt';
+          const zeilen = SC.Einstellungen.sicherung({
+            alle: { sichern: () => backupAll(), wiederherstellen: () => restoreAll() },
+            anker: { stand: ankerTxt,
+              aktualisieren: async () => { mst.textContent = 'aktualisiere …'; await mirrorRun(true).catch((e) => toast(esc(e.message))); rerender(); },
+              wiederherstellen: async () => { if (W.confirm('Daten aus dem Rettungsanker wiederherstellen? Neuere vorhandene Einträge bleiben erhalten.')) await mirrorRestore(false); } },
+            gedaechtnis: { exportieren: () => exportMemory(true), importieren: () => importMemory() },
+          });
+          for (const z of zeilen) {
+            const st = z.stand ? Object.assign(document.createElement('span'), { className: 'vaf-mini', textContent: z.stand }) : null;
+            row(cs, z.titel, z.text, st, ...z.knoepfe.map((k) => btnS(k.text, k.fn)));
+          }
         }
-        row(cs, 'Gedächtnis', 'Wissen über andere Mitglieder, Fickliste & Textvorlagen', btnS('Gedächtnis exportieren', () => exportMemory(true)), btnS('Importieren (mischen)', () => importMemory()));
         { const t0 = G.get('selftest_last', null); row(cs, 'Prüflauf', 'Geht alle Funktionen durch und ändert nichts', `<span class="vaf-mini">${t0 ? `zuletzt ${deDateTime(t0.at)}: ${t0.err} Fehler, ${t0.warn} Hinweise` : 'noch nie'}</span>`, btnS('Prüflauf starten', () => selfTest().then(() => rerender()))); }
         row(cs, 'Lauf zurücksetzen', 'Bricht laufende Vorgänge ab und gibt die Tab-Sperre frei; Listen bleiben', btnS('Zurücksetzen', async () => { const v = await ask('Lauf zurücksetzen', '<p>Alle laufenden Vorgänge und die Tab-Sperre zurücksetzen? Listen bleiben erhalten.</p>', [{ label: 'Zurücksetzen', value: 'yes', primary: true }, { label: 'Abbrechen', value: null, cancel: true }]); if (v === 'yes') resetRuns(); }));
 
@@ -32776,9 +32806,9 @@ const __scGM = (() => {
     const effLim = (g, s, key = 'src') => [...R.grenzenAus(g[key] || g.src, 'suche', s)];   // 0.18: Kern
     // ein Reglerpaar (visuell | ignorieren); Paare mit „getrenntem Alter“ bekommen je eins für Frau und Mann
     const sl2Html = (gk, key, who, x) => `<div class="xs-sl2" data-g="${gk}" data-k="${key}">
-          <div class="xs-col" data-c="v"><div class="xs-h">${who ? who + ' · ' : ''}Visuell: Stufe 1 bis · Stufe 2 bis</div><div class="xs-slider"><span class="xs-num" data-n="0"></span><span class="xs-num" data-n="1"></span><div class="xs-track"><div class="xs-seg" data-s="1" style="background:${STAGE_COL[1]}"></div><div class="xs-seg" data-s="2" style="background:${STAGE_COL[2]}"></div><div class="xs-seg" data-s="3" style="background:#e53935"></div></div>
+          <div class="xs-col" data-c="v"><div class="xs-h">${who ? who + ' · ' : ''}Visuell: Stufe 1 bis · Stufe 2 bis</div><div class="xs-slider"><span class="xs-num" data-n="0"></span><span class="xs-num" data-n="1"></span><div class="xs-track"><div class="xs-seg" data-s="1" style="background:${SC.Einstellungen.REGLER_FARBEN.vis[0]}"></div><div class="xs-seg" data-s="2" style="background:${SC.Einstellungen.REGLER_FARBEN.vis[1]}"></div><div class="xs-seg" data-s="3" style="background:${SC.Einstellungen.REGLER_FARBEN.vis[2]}"></div></div>
             <input type="range" min="18" max="${AGE_MAX}" step="1" value="${Math.min(AGE_MAX, x[0])}" data-i="0" aria-label="Stufe 1 bis"><input type="range" min="18" max="${AGE_MAX}" step="1" value="${Math.min(AGE_MAX, x[1])}" data-i="1" aria-label="Stufe 2 bis"></div></div>
-          <div class="xs-col" data-c="i"><div class="xs-h">${who ? who + ' · ' : ''}Ignorieren ab</div><div class="xs-slider"><span class="xs-num" data-n="2"></span><div class="xs-track"><div class="xs-seg" data-s="0" style="background:#6b6b6b"></div><div class="xs-seg" data-s="4" style="background:#e53935"></div></div>
+          <div class="xs-col" data-c="i"><div class="xs-h">${who ? who + ' · ' : ''}Ignorieren ab</div><div class="xs-slider"><span class="xs-num" data-n="2"></span><div class="xs-track"><div class="xs-seg" data-s="0" style="background:${SC.Einstellungen.REGLER_FARBEN.ign[0]}"></div><div class="xs-seg" data-s="4" style="background:${SC.Einstellungen.REGLER_FARBEN.ign[1]}"></div></div>
             <input type="range" min="18" max="${R.AGE_AUS}" step="1" value="${x[2]}" data-i="2" aria-label="Ignorieren ab (ganz rechts = aus)"></div></div>
         </div>`;
     function grpHtml(gk, s) {
@@ -32885,7 +32915,9 @@ const __scGM = (() => {
         kontobindung: () => `<div class="xs-grid">
         ${setRow('Konto', (() => { const ow = gm(OWNER_K, null); return ow ? `gebunden an ${esc(ow.nick)} seit ${esc(new Date(ow.seit).toLocaleDateString('de-DE'))}${(ow.also || []).length ? ` · auch: ${esc(ow.also.map((y) => y.nick).join(', '))}` : ''}` : 'noch nicht gebunden'; })(), 'bei einem anderen angemeldeten Konto bleibt das Skript aus')}
         </div>`,
-        sicherung: () => `<div class="xs-btns"><button type="button" class="xh-button black" data-a="bexp">Gedächtnis exportieren</button><button type="button" class="xh-button black" data-a="bimp">Sicherung einspielen</button></div>`,
+        // 0.18 (Nutzer 14.12.): Aufbau aus dem Kern (SC.Einstellungen.sicherung), gleich wie auf Poppen und JOYclub
+        sicherung: () => `<div class="xs-grid">${SC.Einstellungen.sicherung({ alle: { sichern: 'bexp', wiederherstellen: 'bimp' } }).map((z) =>
+          setRow(z.titel, (z.stand ? `<span style="opacity:.7">${esc(z.stand)}</span> ` : '') + `<span class="xs-btns" style="display:inline-flex;gap:8px;flex-wrap:wrap;margin:0">${z.knoepfe.map((k) => `<button type="button" class="xh-button black" data-a="${k.fn}">${esc(k.text)}</button>`).join('')}</span>`, z.text)).join('')}</div>`,
         pruef: () => `<div class="xs-grid">
         ${(() => { const t = gm('xh_selftest_last', null); return setRow('Letzter Prüflauf', t ? `${esc(new Date(t.at).toLocaleString('de-DE'))} (${esc(t.ver)}): ${t.bad} Fehler · ${t.warn} Hinweise` : '<span style="opacity:.6">noch keiner</span>', 'geht alle Funktionen durch und ändert nichts'); })()}
         </div>
@@ -37876,8 +37908,9 @@ const __scGM = (() => {
       const knoepfe = [];
       for (let k = 0; k < anz; k++) { const z = el('span', { class: 'ern-sl-z' }); const kn = el('span', { class: 'ern-sl-k' }); s.append(z, kn); knoepfe.push([z, kn]); }
       const zeichnen = () => {
-        if (anz === 2) bahn.style.background = `linear-gradient(90deg,#43a047 0 ${pos(werte[i0])},#ffb74d ${pos(werte[i0])} ${pos(werte[i0 + 1])},#e53935 ${pos(werte[i0 + 1])} 100%)`;
-        else bahn.style.background = werte[i0] >= 100 ? '#6b6e76' : `linear-gradient(90deg,#6b6e76 0 ${pos(werte[i0])},#e53935 ${pos(werte[i0])} 100%)`;
+        const [f1, f2, f3] = SC.Einstellungen.REGLER_FARBEN.vis, [g1, g2] = SC.Einstellungen.REGLER_FARBEN.ign;
+        if (anz === 2) bahn.style.background = `linear-gradient(90deg,${f1} 0 ${pos(werte[i0])},${f2} ${pos(werte[i0])} ${pos(werte[i0 + 1])},${f3} ${pos(werte[i0 + 1])} 100%)`;
+        else bahn.style.background = werte[i0] >= 100 ? g1 : `linear-gradient(90deg,${g1} 0 ${pos(werte[i0])},${g2} ${pos(werte[i0])} 100%)`;
         knoepfe.forEach(([z, kn], k) => { const v = werte[i0 + k]; z.style.left = kn.style.left = pos(v); z.textContent = anz === 1 && v >= 100 ? 'aus' : String(v); });
       };
       const wert = (x) => Math.round(18 + Math.min(1, Math.max(0, (x - s.getBoundingClientRect().left) / s.getBoundingClientRect().width)) * 82);

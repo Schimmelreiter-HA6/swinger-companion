@@ -1173,3 +1173,19 @@ test('SC.Mitgliederscan: Schritte, Seiten, Bewertung, schon blockiert, Blockiere
   assert.match(r.wc, /^abgebrochen: Blockieren klappt nicht \(nein\)/); assert.equal(r.c, 1);
   assert.equal(r.wd, 'fertig'); assert.deepEqual(r.d, { hits: 3, done: 0, bl: 0 });
 });
+
+// 0.18 (Nutzer 14.12.): „Sicherung“ und Altersregler-Farben kommen aus dem Kern – gleich auf allen Plattformen
+test('SC.Einstellungen.sicherung und REGLER_FARBEN', async () => {
+  const r = await page.evaluate(() => {
+    const E = window.__SC.Einstellungen, f = () => {};
+    const voll = E.sicherung({ alle: { sichern: f, wiederherstellen: f }, anker: { stand: 'S', aktualisieren: f, wiederherstellen: f }, gedaechtnis: { exportieren: f, importieren: f, mehr: [{ text: 'X', fn: f }] } });
+    const nurAlle = E.sicherung({ alle: { sichern: f } });
+    return { titel: voll.map((z) => z.titel), knoepfe: voll.map((z) => z.knoepfe.map((k) => k.text)), stand: voll[1].stand,
+      nurAlle: nurAlle.map((z) => [z.titel, z.knoepfe.length]), farben: E.REGLER_FARBEN };
+  });
+  assert.deepEqual(r.titel, ['Alle Daten', 'Rettungsanker', 'Gedächtnis']);
+  assert.deepEqual(r.knoepfe, [['Alle Daten sichern', 'Alle Daten wiederherstellen'], ['Jetzt aktualisieren', 'Aus Rettungsanker wiederherstellen'], ['Gedächtnis exportieren', 'Importieren (mischen)', 'X']]);
+  assert.equal(r.stand, 'S');
+  assert.deepEqual(r.nurAlle, [['Alle Daten', 1]]);
+  assert.deepEqual(r.farben.vis, ['#43a047', '#ffb74d', '#e53935']);
+});
