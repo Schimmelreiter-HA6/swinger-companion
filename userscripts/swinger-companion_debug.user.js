@@ -34505,8 +34505,11 @@ const __scGM = (() => {
       const cc = ((initials() || {}).conversationCollection) || [];
       if (!cc.length) return;
       const by = new Map(cc.filter((c) => c && c.partner && c.partner.name).map((c) => [String(c.partner.name).toLowerCase(), c]));
-      const fh = (c) => !!(c && c.partner && c.partner.isCreator && c.partner.hasFapHouseFanClub);
+      // 0.18 (Nutzer 14.12.): ein FapHouse-Fanclub allein sperrt nicht – nur wenn xHamster das Antworten selbst verbietet
+      //  (partner.canAnswer === false oder messagesBlocked); vorher galten alle Creator mit Fanclub als nicht anschreibbar
+      const fh = (c) => !!(c && c.partner && c.partner.isCreator && c.partner.hasFapHouseFanClub && (c.partner.canAnswer === false || c.messagesBlocked === true));
       const mo = gm('xh_msgok', {}) || {}; let ch = false;
+      for (const c of cc) if (c && c.partner && c.partner.id != null && !fh(c) && mo[c.partner.id] && mo[c.partner.id].fh) { delete mo[c.partner.id]; ch = true; }
       for (const c of cc) if (fh(c) && c.partner.id != null && !(mo[c.partner.id] && mo[c.partner.id].fh)) { mo[c.partner.id] = { ok: false, fh: true, why: 'nur über FapHouse (Fanclub, kostenpflichtig)', at: now() }; ch = true; }
       if (ch) gs('xh_msgok', mo);
       for (const it of document.querySelectorAll('.conversation-list-item')) {

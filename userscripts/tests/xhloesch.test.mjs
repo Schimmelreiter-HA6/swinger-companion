@@ -217,3 +217,23 @@ test('xHamster 0.18: von ge.<Seite> zurück – Kontosprache vorher auf Englisch
   assert.equal(store.xh_de, true);
   await ctx.close();
 });
+
+// 0.18 (Nutzer 14.12.): Creator mit FapHouse-Fanclub sind anschreibbar, solange xHamster das Antworten erlaubt
+test('xHamster: FapHouse-Fanclub allein heißt nicht „nicht anschreibbar“ – nur canAnswer false bzw. messagesBlocked', async () => {
+  const cc = [
+    { id: 'k1', messagesBlocked: false, partner: { id: 11, name: 'Offen', isCreator: true, hasFapHouseFanClub: true, canAnswer: true } },
+    { id: 'k2', messagesBlocked: false, partner: { id: 12, name: 'Zu', isCreator: true, hasFapHouseFanClub: true, canAnswer: false } },
+  ];
+  const html = '<html><head></head><body><main><div class="conversation-list-item"><div class="row"><span class="username">Offen</span></div></div>' +
+    '<div class="conversation-list-item"><div class="row"><span class="username">Zu</span></div></div><div class="message-input-container"><textarea></textarea></div></main></body></html>';
+  const init = `window.initials = ${JSON.stringify({ conversationCollection: cc })}; window.__scTest = (SC) => { window.__SC = SC; };`;
+  const { page, ctx } = await openPage(browser, { url: 'https://xhamster.com/my/messages/k1/Offen', html, gm: { xh_msgok: { 11: { ok: false, fh: true, why: 'alt', at: 1 } } }, init });
+  assert.ok(await waitFor(page, () => !!window.__SC));
+  assert.ok(await waitFor(page, () => document.querySelectorAll('.xhsc-fh').length === 1, 8000), 'Abzeichen nur bei „Zu“');
+  const r = await page.evaluate(() => ({ chat: !!document.getElementById('xhsc-chat-fh'), abz: [...document.querySelectorAll('.xhsc-fh')].map((b) => b.previousElementSibling.textContent), mo: window.__SC.gm('xh_msgok', {}) }));
+  assert.equal(r.chat, false, 'offener Chat mit „Offen“: kein Hinweis');
+  assert.deepEqual(r.abz, ['Zu']);
+  assert.equal(r.mo[11], undefined, 'alter Vermerk gelöscht');
+  assert.equal(r.mo[12].ok, false);
+  await ctx.close();
+});

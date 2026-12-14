@@ -675,7 +675,8 @@ test('JOYclub: Opa-Scan-Partys-Fenster wird frei, sobald die fremde Sperre ablä
 });
 
 // 0.18 (Nutzer 14.12.): lief im anderen Tab der Party-Scan im Hintergrund, läuft er hier selbst weiter, sobald der Tab weg ist
-test('JOYclub: unterbrochener Party-Scan (Hintergrund) läuft im wartenden Tab selbst weiter', async () => {
+// (lädt die Anmeldungsliste wie die Seite: drei leere Nachlade-Runden à 5 s – daher länger)
+test('JOYclub: unterbrochener Party-Scan (Hintergrund) läuft im wartenden Tab selbst weiter', { timeout: 120000 }, async () => {
   const gm = { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 }, jaf_lock: { tab: 'andererTab', ts: Date.now(), info: 'Opa-Scan Partys (Hintergrund)' } };
   const karte = '<section data-date="20.12.2026"><div class="card-list-ui-list-item event-card-ui" data-element-id="555"><a class="card-ui-link" href="/event/555.testparty.html">x</a><div class="card-ui-information-headline">Testparty</div></div></section>';
   const html = `<html><head><meta charset="utf-8"></head><body data-session-user-id="9000"><button class="button_past_events">x</button>${karte}</body></html>`;
@@ -683,6 +684,6 @@ test('JOYclub: unterbrochener Party-Scan (Hintergrund) läuft im wartenden Tab s
   assert.ok(await waitFor(page, () => !!(window.__joy && window.__SC)), 'JOYclub-Modul gestartet');
   await page.evaluate(() => window.__joy.bgEvStart());
   await page.evaluate(() => window.__SC.gs('jaf_lock', { tab: 'andererTab', ts: Date.now() - 60000, info: 'alt' }));
-  assert.ok(await waitFor(page, () => { const l = window.__SC.gm('jaf_lock', null); return !!(l && l.tab === window.__SC.TAB_ID && /Partys \(Hintergrund\)/.test(l.info || '')); }, 25000), 'Scan läuft hier weiter');
+  assert.ok(await waitFor(page, () => { const l = window.__SC.gm('jaf_lock', null); return !!(l && l.tab === window.__SC.TAB_ID && /Partys \(Hintergrund\)/.test(l.info || '')); }, 60000), 'Scan läuft hier weiter');
   await ctx.close();
 });
