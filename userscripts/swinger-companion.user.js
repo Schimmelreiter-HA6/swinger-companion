@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test105
+// @version      0.18.0-test106
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -17812,12 +17812,17 @@ const __scGM = (() => {
         }
         const offen = !!document.getElementById('sc-fl-liste');
         for (const x of nav.querySelectorAll(':scope > j-pill')) {
-          if (x === p) { if (offen) x.setAttribute('active', 'true'); else x.removeAttribute('active'); continue; }
+          // test105 (Nutzer): nur bei echter Änderung schreiben – jedes setAttribute ließ die Leiste neu zeichnen und das Wischen ruckeln
+          if (x === p) { if (offen && x.getAttribute('active') !== 'true') x.setAttribute('active', 'true'); else if (!offen && x.hasAttribute('active')) x.removeAttribute('active'); continue; }
           if (offen && x.hasAttribute('active')) { x.dataset.scAktiv = '1'; x.removeAttribute('active'); }
           else if (!offen && x.dataset.scAktiv) { delete x.dataset.scAktiv; x.setAttribute('active', 'true'); }
         }
       }
-      setInterval(() => { try { flPille(); } catch (e) { /* weiter */ } }, 800);
+      // nicht während des Wischens
+      let flPilleRuhe = 0;
+      document.addEventListener('scroll', () => { flPilleRuhe = Date.now(); }, { capture: true, passive: true });
+      document.addEventListener('touchmove', () => { flPilleRuhe = Date.now(); }, { capture: true, passive: true });
+      setInterval(() => { if (Date.now() - flPilleRuhe < 600) return; try { flPille(); } catch (e) { /* weiter */ } }, 800);
 
       // ---- Knopf „Fickliste“ zwischen „Match!“/„Gefällt mir“ und „ClubMail“ (JOYclub-Komponenten, Menü des Kerns) ----
       const flStatusHier = () => { const l = SC.FL.lage('joyclub'); return (l && l.st) || ''; };
@@ -24365,15 +24370,19 @@ const __scGM = (() => {
         const zA = antZelle(a);
         if (offen && zA) {
           if (ink) { setzStil(ink, 'left', zA.offsetLeft + 'px'); setzStil(ink, 'width', zA.offsetWidth + 'px'); if (ink.dataset.vafInk !== '1') ink.dataset.vafInk = '1'; }
-          if (/translate/.test(nav.style.transform || '') && nav.style.transform !== 'translate(0px, 0px)') nav.style.transform = 'translate(0px, 0px)';
-          if (nav.dataset.vafTx !== '1') nav.dataset.vafTx = '1';
+          // test105: nur beim Öffnen an den Anfang holen, danach darf man die Leiste wischen
+          if (nav.dataset.vafTx !== '1') { if (/translate/.test(nav.style.transform || '') && nav.style.transform !== 'translate(0px, 0px)') nav.style.transform = 'translate(0px, 0px)'; nav.dataset.vafTx = '1'; }
         } else if (!offen) {
           // 0.17 (test14/15): ohne offene Fickliste den aktiven Reiter immer sichtbar halten (auch nach direkt geladener Fickliste,
           //  dort rechnet Poppen die Verschiebung mit dem eingeschobenen Reiter falsch)
           if (nav.dataset.vafTx != null) delete nav.dataset.vafTx;
           const akt = nav.querySelector('.ant-tabs-tab-active');
           const wrap = nav.parentElement;
-          const ausserhalb = akt && wrap && (() => { const a = akt.getBoundingClientRect(), w = wrap.getBoundingClientRect(); return a.left < w.left - 1 || a.right > w.right + 1; })();
+          // test105 (Nutzer 21:08): nur einmal je Seite nachführen – sonst holte der Sekundentakt die Leiste zurück, während man wischt
+          //  (in den ersten 4 s nach dem Seitenwechsel, danach gehört die Leiste dem Wischenden)
+          if (nav.dataset.vafSnapP !== location.pathname) { nav.dataset.vafSnapP = location.pathname; nav.dataset.vafSnapT = String(Date.now()); }
+          const schonGeholt = Date.now() - Number(nav.dataset.vafSnapT || 0) > 4000;
+          const ausserhalb = !schonGeholt && akt && wrap && (() => { const a = akt.getBoundingClientRect(), w = wrap.getBoundingClientRect(); return a.left < w.left - 1 || a.right > w.right + 1; })();
           if (ausserhalb) {
             const sicht = wrap.clientWidth, links = akt.offsetLeft, breite = akt.offsetWidth;
             const max = Math.max(0, nav.scrollWidth - sicht);

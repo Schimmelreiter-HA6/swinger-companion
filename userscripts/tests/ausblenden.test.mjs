@@ -411,6 +411,9 @@ test('0.18 (Abnahme A1): Pille „Fickliste“ in der Reiterleiste von „Mein J
     aktiv: [...document.querySelectorAll('j-pill')].map((p) => p.hasAttribute('active')),
     frei: document.getElementById('sc-fl-liste').getBoundingClientRect().top >= document.querySelector('.my_joy_header').getBoundingClientRect().bottom }));
   assert.deepEqual(offen, { liste: true, kopf: 'block', feed: 'none', nachKopf: 'sc-fl-liste', aktiv: [false, false, false, true], frei: true }, 'test12 B1: Kopf der Liste nicht unter JOYclubs Kopf');
+  // test105 (Nutzer 21:07): die Leiste ruckelte beim Wischen – bei offener Liste wird in Ruhe nichts mehr geschrieben
+  const n = await page.evaluate(async () => { let k = 0; const o = new MutationObserver((m) => { k += m.length; }); o.observe(document.querySelector('j-pill-navigation'), { attributes: true, subtree: true, childList: true }); await new Promise((r) => setTimeout(r, 2500)); o.disconnect(); return k; });
+  assert.equal(n, 0, 'keine Änderungen an der Leiste in Ruhe');
   await page.evaluate(() => document.querySelectorAll('j-pill')[0].click());
   await page.waitForTimeout(1200);
   const zu = await page.evaluate(() => ({ liste: !!document.getElementById('sc-fl-liste'), feed: getComputedStyle(document.querySelector('.feed')).display, aktiv: [...document.querySelectorAll('j-pill')].map((p) => p.hasAttribute('active')) }));
