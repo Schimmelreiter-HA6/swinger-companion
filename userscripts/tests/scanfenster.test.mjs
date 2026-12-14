@@ -122,8 +122,10 @@ test('poppen: Einstellungen in der gemeinsamen Reihenfolge', async () => {
   // test93 (Handy): in „Sicherung“ ragt bei 360 px nichts über den Rand
   await page.setViewportSize({ width: 360, height: 800 });
   const raus = await page.evaluate(() => { const h = [...document.querySelectorAll('#vaf-set-body > h2')].find((x) => x.textContent.trim() === 'Sicherung'); const c = h.nextElementSibling, cr = c.getBoundingClientRect();
-    return [...c.querySelectorAll('button, .vaf-mini')].filter((b) => b.getBoundingClientRect().right > cr.right + 1).map((b) => b.textContent.trim()); });
-  assert.deepEqual(raus, []);
+    const zeile = c.querySelector('.vaf-r'), lab = zeile.querySelector('.vaf-lab').getBoundingClientRect().width / zeile.getBoundingClientRect().width;
+    return { raus: [...c.querySelectorAll('button, .vaf-mini')].filter((b) => b.getBoundingClientRect().right > cr.right + 1).map((b) => b.textContent.trim()), lab: Math.round(lab * 100) }; });
+  assert.deepEqual(raus.raus, []);
+  assert.ok(raus.lab >= 25 && raus.lab <= 36, 'Beschriftung etwa 1/3: ' + raus.lab + ' %');
   await ctx.close();
 });
 

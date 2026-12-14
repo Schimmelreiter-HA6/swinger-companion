@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test96
+// @version      0.18.0-test97
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -6346,7 +6346,7 @@ const __scGM = (() => {
             }
             sel.addEventListener('change', () => setz(k, sel.value));
           }
-          zeile(t, sel, k === 'nachrichten' && LOESCHEN_HINWEIS[pf] ? LOESCHEN_HINWEIS[pf] : '');   // 0.18 (Nutzer 14.12.): Erklärtexte weg
+          zeile(t, sel, '');   // 0.18 (Nutzer 14.12.): Erklärtexte weg (auch Poppens Lösch-Hinweis)
         } else if (schalter) {
           zeile(t, schalter(!!e[k], (v) => setz(k, !!v)));
         } else {
@@ -24083,7 +24083,7 @@ const __scGM = (() => {
     #vaf-set .vaf-lab .vaf-d{color:#8c8c8c;font-size:12px}
     #vaf-set .vaf-ctl{flex:1;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
     #vaf-set .vaf-ctl{min-width:0}#vaf-set .vaf-ctl .vaf-btn{max-width:100%;white-space:normal}
-    @media (max-width:600px){#vaf-set .vaf-r{flex-wrap:wrap}#vaf-set .vaf-lab{flex:1 1 100%}#vaf-set .vaf-ctl{flex:1 1 100%}}
+    #vaf-set .vaf-lab{flex:0 0 calc(33% - 10px);min-width:0}#vaf-set .vaf-ctl{flex:1 1 0}   /* 0.18 (Nutzer 14.12.): Beschriftung 1/3, Werte 2/3 */
     #vaf-set .vaf-num{width:70px;background:#141414;border:1px solid #444;border-radius:6px;color:#fff;padding:4px 8px}
     #vaf-set .vaf-txt{flex:1;min-width:240px;background:#141414;border:1px solid #444;border-radius:6px;color:#fff;padding:5px 8px}
     #vaf-set select{background:#141414;border:1px solid #444;border-radius:6px;padding:4px 10px;color:#fff}
