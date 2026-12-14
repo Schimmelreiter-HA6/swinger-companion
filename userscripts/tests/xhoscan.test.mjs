@@ -73,3 +73,25 @@ test('xHamster: Opa-Scan ohne zusätzliches Kästchen', async () => {
   assert.equal(mitScan, false, 'während des Opa-Scans kein Kästchen');
   assert.equal(ohne, true, 'andere Läufe zeigen es weiter');
 });
+
+// Nutzer 14.12.: der Scan merkt sich die Stelle – nach Abbruch oder Höchstzahl geht er dort weiter, nach „fertig“ wieder bei 99
+test('xHamster: Opa-Scan setzt an der Abbruchstelle fort', async () => {
+  const r = await page.evaluate(() => {
+    const X = window.__xh;
+    const neu = () => ({ mode: 'block', plan: [{ gender: 'male', minAge: 50 }], countries: ['de', 'at'], pi: 0, ci: 0, page: 1, url: '', seen: 0, hits: 0, done: 0, fail: 0, skip: {}, list: [], max: 200 });
+    window.GM_setValue('xh_oscan_resume', null);
+    const a = neu(); X.oscanUrl(a); for (let i = 0; i < 7; i++) X.oscanWeiter(a, ''); a.page = 3; a.url = 'https://xhamster.com/dating/de?page=3';
+    const stelle = { si: a.si, age: a.age, ci: a.ci };
+    X.oscanDone(a, 'Höchstzahl 200 erreicht');
+    const b = X.oscanFortsetzen(neu());
+    const nachHoechst = { si: b.si, age: b.age, ci: b.ci, page: b.page, url: b.url, fort: !!b.fortgesetzt };
+    const anders = neu(); anders.countries = ['de']; X.oscanFortsetzen(anders);
+    X.oscanDone(b, 'fertig');
+    const c = X.oscanFortsetzen(neu()); X.oscanUrl(c);
+    return { stelle, nachHoechst, andersFort: !!anders.fortgesetzt, nachFertig: { age: c.age, fort: !!c.fortgesetzt } };
+  });
+  assert.deepEqual({ si: r.nachHoechst.si, age: r.nachHoechst.age, ci: r.nachHoechst.ci }, r.stelle);
+  assert.equal(r.nachHoechst.page, 3); assert.equal(r.nachHoechst.fort, true);
+  assert.equal(r.andersFort, false, 'andere Länder → neu');
+  assert.deepEqual(r.nachFertig, { age: 99, fort: false });
+});

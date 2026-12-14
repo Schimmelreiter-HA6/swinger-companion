@@ -21961,12 +21961,18 @@ const __scGM = (() => {
       plaene.forEach(({ p, sch }, pi) => sch.forEach(([von, bis], k) => flach.push({ p, pi, von, bis, letzter: k === sch.length - 1 })));
       const steps = flach.length;
       const st = { mode: 'block', si: 0, seite: 1, seen: 0, hits: 0, schon: 0 };
+      // 0.18 (test80, Nutzer 14.12.): Stelle merken – ein abgebrochener Lauf geht beim nächsten Start dort weiter (gleiche
+      //  Schritte); erst nach einem vollständigen Durchgang wieder von vorn
+      const sig = JSON.stringify(flach.map((x) => [x.p.t, x.von, x.bis]));
+      const rs = G.get('suche_resume', null);
+      if (rs && rs.sig === sig && rs.si < steps) { st.si = rs.si; st.seite = rs.seite || 1; }
+      const merken = () => G.set('suche_resume', { sig, si: st.si, seite: st.seite, at: Date.now() });
       let total = 0, n = 0;
       await SearchGuard.ensureState();
       try {
         await SC.Mitgliederscan.lauf({
           lesen: () => (ctx.stop() ? null : st),
-          schreiben: () => {},
+          schreiben: () => merken(),
           schritt: () => {
             const x = flach[st.si];
             if (!x) return false;
@@ -22009,7 +22015,10 @@ const __scGM = (() => {
             st.si++; st.seite = 1;
           },
           seitenPause: () => Promise.resolve(),   // Poppens SearchGuard wartet selbst vor jeder Anfrage
-        }).then((why) => { if (/^abgebrochen: /.test(why)) throw new Error(why.replace(/^abgebrochen: /, '')); });
+        }).then((why) => {
+          if (why === 'fertig') G.set('suche_resume', null); else merken();
+          if (/^abgebrochen: /.test(why)) throw new Error(why.replace(/^abgebrochen: /, ''));
+        });
       } finally { await SearchGuard.restore(); }
       ctx.outer && ctx.outer(steps, steps);
       return res;
@@ -33618,6 +33627,15 @@ const __scGM = (() => {
     }
     // quiet: Länder und Höchstzahl nicht nachfragen (Einstellungsseite)
     // still (0.14): Hintergrundscan ohne Rückfragen und ohne Anzeige
+    var K_OSCAN_RESUME = 'xh_oscan_resume';
+    var oscanSig = (st) => JSON.stringify([st.plan.map((p) => [p.gender, p.minAge]), st.countries]);
+    function oscanFortsetzen(st) {
+      const rs = gm(K_OSCAN_RESUME, null);
+      if (!rs || rs.sig !== oscanSig(st)) return st;
+      oscanSchritte(st);
+      if (rs.si < st.sch.length) { st.si = rs.si; st.page = rs.page || 1; st.url = rs.url || ''; oscanSchritte(st); st.fortgesetzt = true; }
+      return st;
+    }
     function oscanStart(mode, quiet = false, still = false) {
       const plan = oscanPlan();
       if (!plan.length) { if (!still) alert('Nach den poppen-Regeln wird keine Gruppe ignoriert – nichts zu tun.'); return; }
@@ -33639,6 +33657,9 @@ const __scGM = (() => {
       st.vq = vmDue().map((p) => ({ id: p.id, nick: p.nick, age: p.age, bday: p.bday, g: p.gender }));
       if (still) st.still = true;
       else { const m = SC.Scans.manuell('xhamster'); st.man = { beginn: m.beginn, snap: m.snap }; }
+      // 0.18 (Nutzer 14.12.): ein abgebrochener oder an der Höchstzahl beendeter Lauf geht beim nächsten Start an derselben
+      //  Stelle weiter (gleiche Gruppen, Grenzen und Länder); erst nach einem vollständigen Durchgang wieder von vorn (99)
+      oscanFortsetzen(st);
       gs(K.oscan, st);
       if (!still) xhLauf();
       recEvent('Opa-Scan gestartet', { info: `${mode} · ${plan.map((x) => x.gender + '≥' + x.minAge).join(', ')} · ${st.countries.join(',') || 'alle'}` });
@@ -33808,7 +33829,7 @@ const __scGM = (() => {
       oscanSchritte(st);
       return st;
     }
-    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ oscanUrl, oscanWeiter, xhSeitenListe, setPanelHtml: () => setPanelHtml(), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
+    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
     function oscanUrl(st) {
       if (st.url) return st.url;
       const x = oscanSchritte(st);
@@ -33924,6 +33945,9 @@ const __scGM = (() => {
       } finally { oscanBusy = false; }
     }
     function oscanDone(st, why) {
+      // 0.18: Stelle merken (siehe oscanStart); vollständig durch → wieder von vorn
+      if (why === 'fertig') gs(K_OSCAN_RESUME, null);
+      else if (st.sch && st.si < st.sch.length) gs(K_OSCAN_RESUME, { sig: oscanSig(st), si: st.si, page: st.page, url: st.url, at: now() });
       if (st.man) {
         const stat = SC.Scans.manuell('xhamster', st.man).ende({ abgebrochen: why !== 'fertig' });
         const l = SC.ScanDialog.laufVon('xhamster') || xhLauf(true);
@@ -34084,7 +34108,11 @@ const __scGM = (() => {
     function xhLauf(versteckt = false) {
       return SC.ScanDialog.lauf({ pf: 'xhamster', titel: SC.pfPlus('xhamster') + '-Scan', versteckt,
         icon: SC.scanSymbol('xhamster', 28),
-        abbrechen: () => { const st = gm(K.oscan, null); if (st) oscanDone(st, 'abgebrochen'); } });
+        abbrechen: () => {
+          const st = gm(K.oscan, null);
+          if (st) oscanDone(st, 'abgebrochen');
+          else { const l = SC.ScanDialog.laufVon('xhamster'); if (l) l.fertig('', 'Abgebrochen.'); }   // 0.18 (test80): Fenster nie stehen lassen
+        } });
     }
     const xhLaufText = (t, f, z) => { const l = SC.ScanDialog.laufVon('xhamster'); if (l) { l.text(t); if (f != null) l.anteil(f); if (z) l.zahlen(z); } };
     // 0.18: Whitelist-Gründe stehen in st.skip unter ihrem Text; die übrigen Schlüssel sind feste Gründe

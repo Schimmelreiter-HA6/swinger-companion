@@ -75,6 +75,15 @@ test('poppen: Mitgliedersuche über den Kern – Schritte alt → jung, Seiten, 
   assert.equal(r.total, 4);
   assert.equal(r.hits, 4);
   assert.equal(r.queued, 4);
+  // 0.18 (test80): abgebrochen im vierten Schritt (60–69) → der nächste Lauf beginnt dort, nicht wieder oben; nach „fertig“ wieder bei 99
+  const vor = calls.length;
+  await page.evaluate(async () => { let halt = false; await window.__pop.scanSearch({ stop: () => halt, outer: (i) => { if (i >= 3) halt = true; }, phase: () => {}, step: () => {}, hinweis: () => {} }); });
+  const zweit = calls.slice(vor).filter((c) => c.path === '/v2-api/user/search' && c.body && c.body.limit === 20).map((c) => c.body.age_min);
+  assert.deepEqual(zweit.slice(0, 3), [90, 80, 70], 'nach „fertig“ beginnt der Lauf wieder oben (jetzt in Zehnerspannen)');
+  const vor2 = calls.length;
+  await page.evaluate(async () => { await window.__pop.scanSearch({ stop: () => false, outer: () => {}, phase: () => {}, step: () => {}, hinweis: () => {} }); });
+  const dritt = calls.slice(vor2).filter((c) => c.path === '/v2-api/user/search' && c.body && c.body.limit === 20).map((c) => c.body.age_min);
+  assert.equal(dritt[0], 60, 'setzt an der Abbruchstelle fort: ' + dritt.slice(0, 3).join(','));
   await ctx.close();
 });
 
