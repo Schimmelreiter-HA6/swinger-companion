@@ -331,6 +331,26 @@ test('Tab-Sperre im Kern: nehmen, fremde Sperre blockiert, abgelaufen frei, frei
   assert.deepEqual(r, { erst: true, meine: true, blockiert: false, fremd: true, frei: true, leer: null });
 });
 
+// 0.18 (Nutzer 14.12.): JOYclub-Sperre über den Kern – überdauert Seitenwechsel, altes JOYclub-Format gilt als fremd
+test('Tab-Sperre ueberSeiten: bleibt beim Verlassen, erneuern nur eigene, setzen, altes Format fremd', async () => {
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC, S = SC.Sperre;
+    const a = S('sc_test_sperre2', { ttl: 30000, ueberSeiten: true });
+    const erst = await a.nehmen('Lauf', { url: 'u1' });
+    window.dispatchEvent(new Event('pagehide'));
+    const nachVerlassen = a.meine();
+    const vor = SC.gm('sc_test_sperre2').ts; await new Promise((x) => setTimeout(x, 20)); a.erneuern({ url: 'u2' });
+    const l = SC.gm('sc_test_sperre2');
+    SC.gs('sc_test_sperre2', { owner: 'altertab', ts: Date.now(), what: 'Opa-Scan', url: '/x' });   // altes JOYclub-Format
+    const altFremd = !!a.fremd(), altBlock = await a.nehmen('B');
+    a.erneuern(); const altUnberuehrt = SC.gm('sc_test_sperre2').owner === 'altertab';
+    a.setzen('Warteliste'); const gesetzt = a.meine();
+    a.freigeben();
+    return { erst, nachVerlassen, erneuert: l.ts > vor && l.url === 'u2' && l.info === 'Lauf', altFremd, altBlock, altUnberuehrt, gesetzt, leer: SC.gm('sc_test_sperre2', null) };
+  });
+  assert.deepEqual(r, { erst: true, nachVerlassen: true, erneuert: true, altFremd: true, altBlock: false, altUnberuehrt: true, gesetzt: true, leer: null });
+});
+
 // 0.18 (Framework 20): verschlüsselte Datenbank im Kern (SC.Tresor) – bis 0.17 Poppens eigene. Einträge einzeln,
 // Schlüssel und Suchindex nur als HMAC, Inhalt nur als Chiffrat; Schlüssel im Tampermonkey-Speicher
 test('Framework 20: SC.Tresor – speichern, lesen, Suchindex, nichts im Klartext', async () => {

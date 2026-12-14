@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test74
+// @version      0.18.0-test75
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3522,21 +3522,30 @@ const __scGM = (() => {
       }
     }, 5000);
     try { window.addEventListener('pagehide', () => { for (const k of gehalten.keys()) { const l = SC.gm(k, null); if (l && l.tab === SC.TAB_ID) SC.gs(k, null); } }); } catch (e) { /* egal */ }
-    return function (schluessel, { ttl = 30000 } = {}) {
+    // ueberSeiten (0.18, JOYclub): die Sperre überdauert Seitenwechsel im selben Tab (Läufe, die von Seite zu Seite
+    //  springen). Dann kein Freigeben beim Verlassen und kein selbsttätiges Erneuern – der Aufrufer erneuert, solange er
+    //  wirklich arbeitet (erneuern), und gibt frei, wenn nicht.
+    return function (schluessel, { ttl = 30000, ueberSeiten = false } = {}) {
       const lesen = () => SC.gm(schluessel, null);
+      const schreiben = (info, extra) => SC.gs(schluessel, Object.assign({ tab: SC.TAB_ID, ts: SC.now(), info, page: location.pathname }, extra || {}));
       const zeit = (l) => (l && (l.ts || l.at || l.puls)) || 0;   // ältere Einträge trugen „at“ bzw. „puls“
       const fremd = () => { const l = lesen(); return l && l.tab !== SC.TAB_ID && SC.now() - zeit(l) < ttl ? l : null; };
       return {
         fremd,
         meine: () => { const l = lesen(); return !!(l && l.tab === SC.TAB_ID); },
-        async nehmen(info = '') {
+        lesen,
+        async nehmen(info = '', extra) {
           if (fremd()) return false;
-          SC.gs(schluessel, { tab: SC.TAB_ID, ts: SC.now(), info, page: location.pathname });
+          schreiben(info, extra);
           await new Promise((r) => setTimeout(r, 150 + Math.random() * 200));
           const l = lesen();
-          if (l && l.tab === SC.TAB_ID) { gehalten.set(schluessel, true); return true; }
+          if (l && l.tab === SC.TAB_ID) { if (!ueberSeiten) gehalten.set(schluessel, true); return true; }
           return false;
         },
+        // ohne Prüfung belegen (der Aufrufer hält sie schon, z. B. jeder Schritt einer Warteliste)
+        setzen(info = '', extra) { schreiben(info, extra); },
+        // Lebenszeichen, nur wenn dieser Tab sie hält
+        erneuern(extra) { const l = lesen(); if (l && l.tab === SC.TAB_ID) SC.gs(schluessel, Object.assign({}, l, extra || {}, { ts: SC.now() })); },
         freigeben() { const l = lesen(); if (l && l.tab === SC.TAB_ID) SC.gs(schluessel, null); gehalten.delete(schluessel); },
       };
     };
@@ -7006,26 +7015,16 @@ const __scGM = (() => {
       // (Tab geschlossen/abgestürzt) gilt sie als frei.
       const K_LOCK = 'jaf_lock';
       const LOCK_TTL = 30000;
-      const TAB_ID = (() => {
-        try {
-          // Vom Skript per window.open geöffnete Tabs erben die sessionStorage des Öffners → neu vergeben
-          if (/^jaf-fresh/.test(window.name)) { sessionStorage.removeItem('jaf_tab_id'); window.name = ''; }
-          let id = sessionStorage.getItem('jaf_tab_id'); // bleibt beim Seitenwechsel im selben Tab erhalten
-          if (!id) { id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); sessionStorage.setItem('jaf_tab_id', id); }
-          return id;
-        } catch (e) { return 'x' + Math.random().toString(36).slice(2); }
-      })();
-      const getLock = () => gmGet(K_LOCK, null);
-      const lockedByOther = () => { const l = getLock(); return l && l.owner !== TAB_ID && Date.now() - l.ts < LOCK_TTL ? l : null; };
-      const ownsLock = () => { const l = getLock(); return !!(l && l.owner === TAB_ID); };
-      async function acquireLock(what) {
-        if (lockedByOther()) return false;
-        gmSet(K_LOCK, { owner: TAB_ID, ts: Date.now(), what, url: location.href });
-        await new Promise((r) => setTimeout(r, 150 + Math.random() * 150)); // Gleichzeitiger Zugriff: wer zuletzt schrieb, gewinnt
-        const l = getLock();
-        return !!(l && l.owner === TAB_ID);
-      }
-      function releaseLock() { if (ownsLock()) gmSet(K_LOCK, null); }
+      // 0.18 (Framework, Nutzer 14.12.): Tab-Kennung und Sperre aus dem Kern (SC.TAB_ID, SC.Sperre mit ueberSeiten)
+      try { if (/^jaf-fresh/.test(window.name)) window.name = ''; } catch (e) { /* egal */ }
+      const TAB_ID = SC.TAB_ID;
+      const tabSperre = SC.Sperre(K_LOCK, { ttl: LOCK_TTL, ueberSeiten: true });
+      // Sicht für die bisherigen Aufrufer: { owner, ts, what, url }
+      const getLock = () => { const l = tabSperre.lesen(); return l ? { owner: l.tab || l.owner, ts: l.ts || 0, what: l.info || l.what || '', url: l.url || l.page || '' } : null; };
+      const lockedByOther = () => (tabSperre.fremd() ? getLock() : null);
+      const ownsLock = () => tabSperre.meine();
+      const acquireLock = (what) => tabSperre.nehmen(what, { url: location.href });
+      function releaseLock() { tabSperre.freigeben(); }
       function lockNotice(l) {
         const age = Math.round((Date.now() - l.ts) / 1000);
         return `🔒 Ein anderer Tab arbeitet gerade (${l.what || 'beschäftigt'}, vor ${age} s aktiv) – hier wird nur markiert.`;
@@ -17743,7 +17742,7 @@ const __scGM = (() => {
             an: () => SC.Regeln.load().on !== false,
             stop: () => qStop,
             einer: async (cur) => {
-              gmSet(K_LOCK, { owner: TAB_ID, ts: Date.now(), what: 'Warteliste', url: location.href });
+              tabSperre.setzen('Warteliste', { url: location.href });
               const j = judge({ name: cur.name, path: cur.path, type: cur.type, ages: cur.ages }, cur.source);
               if (!j.active || isWhiteMember(cur) || isBlocked(cur.path, getLog(), getIgnored())) { Queue.remove(cur.path); return { r: 'skip' }; }
               let r = null;
@@ -18282,14 +18281,13 @@ const __scGM = (() => {
 
       // Sperre erneuern, solange dieser Tab arbeitet; sonst freigeben
       setInterval(() => {
-        const l = getLock();
-        if (!l || l.owner !== TAB_ID) return;
+        if (!ownsLock()) return;
         const st = getState();
         // nur frische Läufe zählen – ein liegengebliebener „running“-Zustand darf die Sperre nicht ewig festhalten
         const fresh = (x, ms) => x && x.running && x.ts && Date.now() - x.ts < ms;
         const busy = loading || window.__jafBgBusy || fresh(st, 3 * 60 * 1000) || fresh(getOpa(), 10 * 60 * 1000) || fresh(getEv(), 10 * 60 * 1000);
         if (busy) {
-          gmSet(K_LOCK, Object.assign(l, { ts: Date.now(), url: location.href }));
+          tabSperre.erneuern({ url: location.href });
           const vr = visRun(); if (vr) gmSet(K_VIS_RUN, Object.assign(vr, { ts: Date.now() })); // Lebenszeichen für die Sichtbarkeits-Wache
         }
         else releaseLock();
@@ -19635,7 +19633,7 @@ const __scGM = (() => {
             } },
         ],
       });
-      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ autoWhiteApply, getDynWhite, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
+      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ autoWhiteApply, getDynWhite, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __jafMain, { once: true });
       else __jafMain();

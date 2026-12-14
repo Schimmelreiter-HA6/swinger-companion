@@ -628,3 +628,20 @@ test('poppen: Sperre auffrischen – Skript-Sperre neu gesetzt, von Hand Gesperr
   assert.match(note.body.comment, /^Oppa/);
   await ctx.close();
 });
+
+// 0.18 (Nutzer 14.12.): JOYclub-Sperre über den Kern – fremder Tab blockiert (auch im alten Format), eigene bleibt über Seiten
+test('JOYclub: Tab-Sperre über den Kern – fremde Sperre (altes Format) blockiert, abgelaufen frei', async () => {
+  const gm = { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 }, jaf_lock: { owner: 'andererTab', ts: Date.now(), what: 'Opa-Scan (alle)', url: '/x' } };
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/', html: '<html><head><meta charset="utf-8"></head><body data-session-user-id="9000"></body></html>', gm, api: () => null, init: HOOK_JOY + ' window.__scTest = (SC) => { window.__SC = SC; };' });
+  assert.ok(await waitFor(page, () => !!(window.__joy && window.__SC)), 'JOYclub-Modul gestartet');
+  const r = await page.evaluate(async () => {
+    const J = window.__joy;
+    const fremd = J.lockedByOther(), blockiert = await J.acquireLock('Test');
+    window.__SC.gs('jaf_lock', { owner: 'andererTab', ts: Date.now() - 60000, what: 'alt' });
+    const frei = await J.acquireLock('Test'), meine = J.ownsLock(), sicht = J.getLock();
+    J.releaseLock();
+    return { fremdWhat: fremd && fremd.what, blockiert, frei, meine, sichtWhat: sicht.what, leer: window.__SC.gm('jaf_lock', null) };
+  });
+  assert.deepEqual(r, { fremdWhat: 'Opa-Scan (alle)', blockiert: false, frei: true, meine: true, sichtWhat: 'Test', leer: null });
+  await ctx.close();
+});

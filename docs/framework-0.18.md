@@ -355,3 +355,6 @@ Alter als Stufe 3, EroNity lässt sie weg (offen für Nutzer: vereinheitlichen?)
 - Test mit Nutzers Freigabe über Poppens eigene Oberfläche: `POST /v2-api/ignore/delete {nickname}` → 200, dann Menü „Diesen Popster ignorieren“ → `POST /v2-api/ignore/add {uid, nickname}` → 200 (dieselbe Anfrage wie BL.add des Skripts), Notiz danach per `ignore/comment/add` wiederhergestellt.
 - Danach waren beide aus der Suche verschwunden. Frisch gesperrte (z. B. NEU-Profil) verschwinden sofort.
 - Placeholder-Alter „2011 Jahre“ auf einer Suchkarte gesehen – noch nicht abgefangen (126/1900 werden es).
+
+## Framework 48 (14.12.): JOYclub-Tab-Sperre über den Kern
+SC.Sperre kennt `ueberSeiten` (kein Freigeben beim Verlassen, kein Selbst-Erneuern) und `lesen/setzen/erneuern`. JOYclub nutzt SC.TAB_ID und SC.Sperre(jaf_lock); altes Format {owner,…} gilt als fremd bzw. läuft nach 30 s ab. Zwei-Tab-Test durch Nutzer am PC.
