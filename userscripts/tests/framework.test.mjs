@@ -351,6 +351,20 @@ test('Tab-Sperre ueberSeiten: bleibt beim Verlassen, erneuern nur eigene, setzen
   assert.deepEqual(r, { erst: true, nachVerlassen: true, erneuert: true, altFremd: true, altBlock: false, altUnberuehrt: true, gesetzt: true, leer: null });
 });
 
+// 0.18 (test80): eine verwaiste Sperre eines längst geschlossenen Tabs wird weggeräumt, eine frische bleibt
+test('Tab-Sperre: verwaiste Einträge verschwinden', async () => {
+  const r = await page.evaluate(() => {
+    const SC = window.__SC, a = SC.Sperre('sc_test_sperre3', { ttl: 90000 });
+    SC.gs('sc_test_sperre3', { tab: 'alt', ts: Date.now() - 27 * 3600000, info: 'Scan' });
+    const alt = a.fremd(), weg = SC.gm('sc_test_sperre3', null);
+    SC.gs('sc_test_sperre3', { tab: 'neu', ts: Date.now() - 60000, info: 'Scan' });
+    const frisch = !!a.fremd(), bleibt = !!SC.gm('sc_test_sperre3', null);
+    SC.gs('sc_test_sperre3', null);
+    return { alt, weg, frisch, bleibt };
+  });
+  assert.deepEqual(r, { alt: null, weg: null, frisch: true, bleibt: true });
+});
+
 // 0.18 (Framework 20): verschlüsselte Datenbank im Kern (SC.Tresor) – bis 0.17 Poppens eigene. Einträge einzeln,
 // Schlüssel und Suchindex nur als HMAC, Inhalt nur als Chiffrat; Schlüssel im Tampermonkey-Speicher
 test('Framework 20: SC.Tresor – speichern, lesen, Suchindex, nichts im Klartext', async () => {

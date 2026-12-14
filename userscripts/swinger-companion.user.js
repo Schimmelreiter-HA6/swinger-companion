@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test82
+// @version      0.18.0-test83
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3665,7 +3665,12 @@ const __scGM = (() => {
       const lesen = () => SC.gm(schluessel, null);
       const schreiben = (info, extra) => SC.gs(schluessel, Object.assign({ tab: SC.TAB_ID, ts: SC.now(), info, page: location.pathname }, extra || {}));
       const zeit = (l) => (l && (l.ts || l.at || l.puls)) || 0;   // ältere Einträge trugen „at“ bzw. „puls“
-      const fremd = () => { const l = lesen(); return l && l.tab !== SC.TAB_ID && SC.now() - zeit(l) < ttl ? l : null; };
+      const fremd = () => {
+        const l = lesen();
+        // 0.18 (test80): längst verwaiste Sperren (Tab geschlossen, über eine Stunde und 10 × ttl alt) wegräumen
+        if (l && l.tab !== SC.TAB_ID && SC.now() - zeit(l) > Math.max(10 * ttl, 3600000)) { SC.gs(schluessel, null); return null; }
+        return l && l.tab !== SC.TAB_ID && SC.now() - zeit(l) < ttl ? l : null;
+      };
       return {
         fremd,
         meine: () => { const l = lesen(); return !!(l && l.tab === SC.TAB_ID); },
@@ -11805,12 +11810,13 @@ const __scGM = (() => {
         throw new Error('JOYclub bleibt nicht erreichbar');
       }
       // Hintergrund-Frame mit Wartungs-/Login-Behandlung (für Scans)
-      async function bgFrameG(url, name, onProgress, timeoutMs) {
+      async function bgFrameG(url, name, onProgress, timeoutMs, halt = null) {
         let odd = 0;
         for (let i = 0; i < 50; i++) {
           await gateWaitStored();
           if (MEM.pend.size) await memFlush().catch(() => {}); // der Frame liest das Gedächtnis aus der Datenbank
-          try { return await bgFrame(url, name, onProgress, timeoutMs); } catch (e) {
+          if (halt && halt()) throw Object.assign(new Error('abgebrochen'), { halt: true });
+          try { return await bgFrame(url, name, onProgress, timeoutMs, halt); } catch (e) {
             if (!e.gate) throw e;
             if (e.gate.type === 'odd' && ++odd >= 3) throw new Error(`Seite nicht lesbar („${e.gate.title || e.gate.text || '?'}“)`);
             await handleGate(e.gate, e.gateUrl || url);
@@ -11888,7 +11894,8 @@ const __scGM = (() => {
         } catch (e) { /* egal */ }
       }
       // allgemeiner Hintergrund-Frame: lädt url mit Frame-Namen name, wartet auf die Antwort (postMessage jaf:'bg')
-      function bgFrame(url, name, onProgress, timeoutMs) {
+      // halt() → true bricht das Laden sofort ab (0.18, test80: Abbrechen wirkte sonst erst nach dem ganzen Laden)
+      function bgFrame(url, name, onProgress, timeoutMs, halt = null) {
         return new Promise((resolve, reject) => {
           const f = document.createElement('iframe');
           f.name = name;
@@ -11923,7 +11930,8 @@ const __scGM = (() => {
           window.addEventListener('message', onAny);
           window.addEventListener('message', onMsg);
           f.addEventListener('load', () => { alive = Date.now(); });
-          f.__jafCleanup = () => { window.removeEventListener('message', onAny); if (idle) clearInterval(idle); };
+          const haltT = halt ? setInterval(() => { if (halt()) done(reject, Object.assign(new Error('abgebrochen'), { halt: true })); }, 500) : 0;
+          f.__jafCleanup = () => { window.removeEventListener('message', onAny); if (idle) clearInterval(idle); if (haltT) clearInterval(haltT); };
           document.body.appendChild(f);
         });
       }
@@ -14076,7 +14084,10 @@ const __scGM = (() => {
         let testLeft = CONFIG.DRY_RUN ? CONFIG.TEST_MAX_PROFILES : Infinity;
         const singleSeen = new Set();
         // eine Ergebnisliste laden (Frame)
-        const load = async (url, onN) => bgFrameG(url, 'jaf-bg-ms' + Date.now().toString(36), onN, 15 * 60000);
+        const load = async (url, onN) => bgFrameG(url, 'jaf-bg-ms' + Date.now().toString(36), (n) => { if (!(bgScan && bgScan.stop) && onN) onN(n); }, 15 * 60000, () => !!(bgScan && bgScan.stop));
+        // 0.18 (test80): jedes Profil zählt einmal – auch „übersprungen“ (es erscheint in mehreren Umkreisen/Durchläufen)
+        const skipIds = new Set();
+        const skipOnce = (id) => { if (id && skipIds.has(id)) return; if (id) skipIds.add(id); st.skipped++; };
         // neue Karten verarbeiten: einordnen, Treffer im Hintergrund ignorieren (bzw. nur zählen)
         const process = async (cards, search, fracOf) => {
           msRecord(cards, search);
@@ -14086,7 +14097,7 @@ const __scGM = (() => {
             st.seen.add(idOf(c.path) || c.path);
             if (isCoupleRuleType(c.type) && c.ages.length < 2 && !singleSeen.has(c.path)) { singleSeen.add(c.path); st.single++; }
             const r = msClassify(c, ctx);
-            if (r.kind === 'skip') st.skipped++; else hits.push(Object.assign(r.item, { _why: r.why }));
+            if (r.kind === 'skip') skipOnce(idOf(c.path) || c.path); else hits.push(Object.assign(r.item, { _why: r.why }));
           }
           return ignoreHits(hits, search, fracOf);
         };
@@ -14094,7 +14105,7 @@ const __scGM = (() => {
           let done = 0;
           await primeVerify(hits);
           for (let qi = 0; qi < hits.length && !bgScan.stop; qi++) {
-            if (testLeft <= 0) { st.skipped++; continue; }
+            if (testLeft <= 0) { skipOnce(idOf(hits[qi].path || '') || hits[qi].url); continue; }
             const it = hits[qi];
             delete it._why;
             bgUi(null, `${search.step} · ignoriere … ${qi + 1}/${hits.length} · ${it.name}`, fracOf(0.5 + 0.5 * qi / hits.length), stats());
@@ -14102,7 +14113,7 @@ const __scGM = (() => {
             try { r = await blockItem(it, 'Suche', st); }
             catch (err) { r = { result: 'failed', msg: err.message }; if (err.fatal || bgScan.stop) { bgScan.stop = true; bgScan.stopMsg = bgScan.stopMsg || (err.fatal ? err.message : ''); } }
             if (CONFIG.DRY_RUN) testLeft--;
-            if (r.result === 'ignored') { st.ignored++; done++; } else if (r.result === 'skipped' || r.result === 'note') st.skipped++;
+            if (r.result === 'ignored') { st.ignored++; done++; } else if (r.result === 'skipped' || r.result === 'note') skipOnce(idOf(it.path || '') || it.url);
             else if (r.result === 'limit') { /* gezählt in st.limitHit */ }
             else { st.failed++; msAddFailure({ search: search.label, name: it.name, url: it.url, msg: r.msg || r.result }); }
             bgUi(null, null, null, stats());
@@ -14153,7 +14164,7 @@ const __scGM = (() => {
               return { x, a, land, ai, ageLbl, maxRuns: x.bis > x.von ? 200 : 20, base: wDone / wSum, span: w(x) / wSum };
             };
             const fracOf = (f) => { const k = akt(); bgBar2(f, `Altersklasse ${k.ageLbl} in ${k.a[0]} · Durchlauf ${ms.runs}`); return k.base + k.span * (ms.runs === 1 ? f : 1); };
-            const naechster = () => { const k = akt(); st.searches++; wDone += w(k.x); bgUi(null, null, k.base + k.span, stats()); ms.si++; ms.runs = 0; gesehen = new Set(); };
+            const naechster = () => { const k = akt(); wDone += w(k.x); bgUi(null, null, k.base + k.span, stats()); ms.si++; ms.runs = 0; gesehen = new Set(); };
             await SC.Mitgliederscan.lauf({
               lesen: () => (bgScan.stop ? null : ms),
               schreiben: () => {},
@@ -14167,6 +14178,7 @@ const __scGM = (() => {
               },
               holen: async () => {
                 const k = akt(), url = msUrl(k.a, opt.types, k.x.von);
+                st.searches++;   // 0.18 (test80): „Einzelsuchen“ = geladene Ergebnislisten (jeder Durchlauf)
                 let data;
                 try { data = await load(url, (n) => bgUi(null, `Durchlauf ${ms.runs}/${k.maxRuns} · lade Ergebnisse … ${n}`, fracOf(0.25), null)); }
                 catch (err) {
@@ -34124,7 +34136,7 @@ const __scGM = (() => {
       // 0.8.15: „Quallen-Liste“ (Moppel-Suche) direkt hinter der Fickliste, nur für Moppel-Liebhaber
       { g: 'fl', icon: 'xxl', label: () => `${SC.Karte.quallenName(rules())}-Liste`, fn: () => { location.href = mopUrl(mopCountries()[0] || ''); }, dd: () => !!rules().moppel.on, tm: false },
       // 0.8.15: Profil-Menü wie auf Poppen – ein Scan-Eintrag (Probelauf oder Blockieren wählt das Popup), Schutz mit Stift, Schalter
-      { g: 'fl', icon: 'xhscan', label: () => SC.pfPlus('xhamster') + '-Scan', fn: scanWahl, dd: () => !running() && SC.hostErlaubt('massenScans') },
+      { g: 'fl', icon: 'xhscan', label: () => SC.pfPlus('xhamster') + '-Scan', fn: scanWahl, dd: () => SC.hostErlaubt('massenScans') },   // 0.18: auch während eines Laufs – holt dann sein Fenster nach vorn
       { g: 'fl', icon: 'figurStift', label: () => SC.einstellungenLink('xhamster', SC.pfPlus('xhamster') + '-Einstellungen').label, ddLabel: () => SC.einstellungenLink('xhamster', SC.pfPlus('xhamster') + '-Einstellungen').label, fn: () => (SC.einstellungenLink('xhamster', '').oeffnen || setOpen)() },
       { g: 'fl', icon: 'schutz', label: () => `${OW()}-Schutz ${mainOn() ? 'aktiv' : 'aus'}`, fn: () => { R.setOn(!mainOn()); rulesCache = null; uiToast(`${OW()}-Schutz ${mainOn() ? 'aktiv' : 'aus – nichts wird automatisch blockiert'}`); }, tm: false },
       { g: 'fl', icon: 'stop', label: () => `■ Anhalten (${OW()}-Scan, Scan-Lauf, Aktionstest)`, ddLabel: () => 'Anhalten', fn: stopAll, dd: running },
@@ -35004,7 +35016,9 @@ const __scGM = (() => {
       (async () => {
         try { if (await rulesRefresh()) { for (const b of document.querySelectorAll('.xhsc-badge')) b.remove(); const pb = document.getElementById('xhsc-prof'); if (pb) pb.remove(); const mn = document.querySelector('.xhsc-mop-nav'); if (mn) mn.remove(); setTimeout(relaxCheck, 2000); } } catch (e) { /* egal */ }
       })();
-      if (gm(K.oscan, null)) setTimeout(oscanRun, 3000);
+      // 0.18 (Nutzer 14.12.): ein von Hand gestarteter Lauf geht nach dem Neuladen weiter; sein Fenster liegt im Hintergrund
+      //  und kommt über den Menüeintrag „xHamster+-Scan“ wieder nach vorn
+      if (gm(K.oscan, null)) { const st0 = gm(K.oscan, null); if (st0 && !st0.still && !SC.ScanDialog.laufVon('xhamster')) xhLauf(true); setTimeout(oscanRun, 3000); }
       if (gm(ISCAN_K, null)) setTimeout(iscanRun, 3500);
       // Rekorder: neue Gifts (Zähler in den Seitendaten)
       // 0.7.14: die Zähler stehen auch in den Seitendaten jeder normalen Seite (notificationsModel) – gleich beim Laden melden
