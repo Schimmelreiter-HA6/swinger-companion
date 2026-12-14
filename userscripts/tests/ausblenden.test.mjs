@@ -418,6 +418,28 @@ test('0.18 (Abnahme A1): Pille „Fickliste“ in der Reiterleiste von „Mein J
   await ctx.close();
 });
 
+test('Nutzer 14.12.: JOYclub-Fickliste im Raster von „Mein JOYclub“ (/my_joy/feed/…) und in der ClubMail über ganze Breite', async () => {
+  const grid = '<html><head></head><body data-session-user-id="9000"><main class="my_joy" style="display:grid;grid-template-columns:400px 280px;grid-template-areas:\'my-joy-header my-joy-sidebar\' \'my-joy-view my-joy-sidebar\';grid-template-rows:120px auto;width:680px">' +
+    '<div class="my_joy_header page-header"><j-page-header><j-pill-navigation><j-pill active="true">Pinnwand</j-pill></j-pill-navigation></j-page-header></div>' +
+    '<section class="feed my_joy_view" style="grid-area:my-joy-view;height:900px">Pinnwand</section><aside class="my_joy_sidebar" style="grid-area:my-joy-sidebar">Seite</aside></main></body></html>';
+  let { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/my_joy/feed/friends/', html: grid, gm: { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 } }, init: HOOK, api: () => null });
+  assert.ok(await waitFor(page, () => !!document.querySelector('j-pill.sc-fl-pill')), 'Pille erscheint');
+  await page.evaluate(() => document.querySelector('j-pill.sc-fl-pill').click());
+  await page.waitForTimeout(1200);
+  const g = await page.evaluate(() => { const h = document.getElementById('sc-fl-liste').getBoundingClientRect(), k = document.querySelector('.my_joy_header').getBoundingClientRect(); return { breit: Math.round(h.width), hoch: h.height > 20, unterKopf: h.top >= k.bottom - 1, links: Math.round(h.left - k.left) }; });
+  assert.deepEqual(g, { breit: 680, hoch: true, unterKopf: true, links: 0 });
+  await ctx.close();
+  const cm = '<html><head></head><body data-session-user-id="9000"><div id="mfs_core"><div id="page"><div class="cm-portal" style="display:flex;width:900px"><div class="cm-portal__sidebar" style="width:400px">Liste</div>' +
+    '<div class="cm-portal__main" style="flex:1"><main class="cm-portal__content">Unterhaltung</main></div></div></div></div></body></html>';
+  ({ page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/clubmail/', html: cm, gm: { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 } }, init: HOOK, api: () => null }));
+  assert.ok(await waitFor(page, () => !!(window.__SC && window.__SC.FL)));
+  await page.evaluate(() => window.__SC.FL.liste('joyclub'));
+  await page.waitForTimeout(800);
+  const c = await page.evaluate(() => ({ eltern: document.getElementById('sc-fl-liste').parentElement.className, liste: getComputedStyle(document.querySelector('.cm-portal__sidebar')).display }));
+  assert.deepEqual(c, { eltern: 'cm-portal', liste: 'none' });
+  await ctx.close();
+});
+
 test('Poppen mobil (Ant-Tabs): Freunde und Quallen als eigene Reiterzellen, XXL-Filter zuklappbar über der Liste', async () => {
   const ok = (data) => ({ json: { code: 0, data, msg: '' } });
   const api = (path) => {

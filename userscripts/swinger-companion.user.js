@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test95
+// @version      0.18.0-test96
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -2828,6 +2828,14 @@ const __scGM = (() => {
       const behalten = (!fest && PF[pf] && PF[pf].listeBehalten) || '';
       if (!fest) for (const c of [...ziel.children]) if (c !== host && !(behalten && c.matches(behalten)) && c.id !== 'sc-fl-host' && c.tagName !== 'SCRIPT' && c.tagName !== 'STYLE' && !/growl/i.test(c.id || '') && c.style.display !== 'none') { versteckt.push([c, c.style.display]); c.style.display = 'none'; }
       const kopfBehalten = behalten ? [...ziel.children].filter((c) => c.matches(behalten)).pop() : null;
+      // 0.18 (Nutzer 14.12., JOYclub /my_joy/feed/…): ist das Ziel ein Raster mit benannten Bereichen, nimmt die Liste den Bereich
+      //  des ausgeblendeten Hauptinhalts ein (sonst landet sie in einer leeren Zusatzzeile)
+      try {
+        if (!fest && getComputedStyle(ziel).display.includes('grid')) {
+          const b = versteckt.map(([c]) => getComputedStyle(c).gridArea).find((a) => a && !/^auto/.test(a) && !/sidebar/i.test(a));
+          if (b) { host.style.gridArea = b; host.style.gridColumn = '1 / -1'; }   // ganze Breite (die Seitenleiste ist mit ausgeblendet)
+        }
+      } catch (e) { /* egal */ }
       if (kopfBehalten) kopfBehalten.after(host); else ziel.prepend(host);
       // 0.18 (test12 B1): JOYclubs Kopf von „Mein JOYclub“ ragt mit negativem Rand über den Inhalt darunter – die Liste rückt
       //  so weit nach unten, dass Überschrift und Suchfeld frei stehen
@@ -17145,7 +17153,7 @@ const __scGM = (() => {
             mkToggle((d.WARN || {}).watch !== false, 'vormerken', (on) => { d.WARN = Object.assign({}, d.WARN, { watch: on }); changed(); }));
           // global, sofort wirksam (ohne „Speichern“)
           const gl = SC.Regeln.load();
-          r(opaT('Opa-Schutz aktiv'), '', mkToggle(gl.on !== false, gl.on !== false ? 'an' : 'aus', (on) => { SC.Regeln.setOn(on); CONFIG.ON = on; renderSettingsSicher(); }));
+          // 0.18 (Nutzer 14.12.): „Opa-Schutz aktiv“ nicht in den Einstellungen – Menüeintrag und Symbol in der Kopfzeile genügen
           // 0.18 (Nutzer 14.12.): Automatik läuft immer – kein Schalter mehr
           const btn = (t, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-default btn-xs'; b.style.cssText = 'border-radius:14px;padding:3px 12px;margin-right:6px'; b.textContent = t; b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fn(); }); return b; };
           {
@@ -17657,7 +17665,8 @@ const __scGM = (() => {
         listeBehalten: '.my_joy_header',
         // 0.14.12: am PC in die Seite (#page unter der Menüleiste) statt über alles – die meisten Seiten haben kein <main>,
         //  dann wurde der ganze body samt Menüleiste ersetzt. In der App und schmal bleibt es wie bisher.
-        listeZiel: () => document.querySelector('main') || (!SC.host && innerWidth >= 768 && document.querySelector('#mfs_core #page')) || document.querySelector('#app'),
+        // 0.18 (Nutzer 14.12.): ClubMail – Liste und Unterhaltung stehen nebeneinander, die Fickliste ersetzt beide
+        listeZiel: () => document.querySelector('.cm-portal') || document.querySelector('main') || (!SC.host && innerWidth >= 768 && document.querySelector('#mfs_core #page')) || document.querySelector('#app'),
         ich: () => { const id = sessionId() || ownProfileId(); return id ? { uid: String(id), nick: ownNick() } : null; },
         profil: () => {
           const pid = flPagePid();
@@ -32923,7 +32932,6 @@ const __scGM = (() => {
         ${s.moppel.on ? setRow(`${esc(SC.Karte.quallenName(s))} zuerst`, sw('xhsc-set-mopsort', !!gm('xh_mop_sort', false)), 'Dating-Suche nach Körpertyp sortieren (bekannt aus Profilen und der Suche „Large“)') : ''}
         </div>`,
         grenzen: () => `<div class="xs-grid">
-        ${setRow(`${OW()}-Schutz aktiv`, sw('xhsc-set-on', s.on !== false), 'aus = nichts wird automatisch blockiert')}
         ${setRow('Warnalter', `<span style="display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap"><input class="xs-in" data-k="warn" type="number" min="0" max="10" value="${esc(s.warnYears ?? 1)}" style="max-width:80px"> Jahr(e) vor „Ignorieren ab“ ${sw('xhsc-set-watch', s.watch !== false)} vormerken</span>`, 'kurz vor der Grenze vormerken und später automatisch blockieren')}
         </div>
         ${['m', 'w', 'p'].map((gk) => grpHtml(gk, s)).join('')}`,
@@ -32985,7 +32993,7 @@ const __scGM = (() => {
     function setBind(box) {
       const q = (sel) => box.querySelector(sel);
       q('#xhsc-set-hide').onchange = (e) => { const o = opa(); o.hide = !!e.target.checked; gs(K.opa, o); };
-      q('#xhsc-set-on').onchange = (e) => { R.setOn(!!e.target.checked); rulesCache = null; };
+      { const on = q('#xhsc-set-on'); if (on) on.onchange = (e) => { R.setOn(!!e.target.checked); rulesCache = null; }; }
       q('[data-a=qshow]').onclick = xhQueueShow;
       q('[data-a=qrun]').onclick = () => { if (xqBusy) xqStop = true; else xhQueueRun(true).then(() => setFill(box)); };
       q('[data-a=qclear]').onclick = () => { Q.clear(); setFill(box); };
@@ -38024,7 +38032,6 @@ const __scGM = (() => {
           SC.Ausblenden.abschnitt('eronity', { titel: '', einleitung: false, draft: d, touch: neu, schalter: (an, fn) => schalter(an, '', fn), auswahl: ernAuswahl, zeile: (l, ctl, h) => gA.zeile(l, h, ctl) });
         },
         grenzen: (g) => {
-          g.zeile('Opa-Schutz aktiv', '', schalter(d.on !== false, 'an', (v) => { d.on = v; }));
           g.zeile('Gemeinsame Grenzen für alle Quellen', '', schalter(!!(d.expert && d.expert.sharedLimits), 'eine Zeile „Alle Quellen“', (v) => { d.expert.sharedLimits = v; zeichneGruppen(); }));
           g.zeile('Warnalter', 'kurz vor der Grenze vormerken und später automatisch sperren', [zahlE(d.warnYears, (v) => { d.warnYears = v; }), el('span', { text: 'Jahr(e) vor „Ignorieren ab“' }), schalter(d.watch !== false, 'vormerken', (v) => { d.watch = v; })]);
           const gruppenBox = el('div');
