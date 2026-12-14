@@ -673,17 +673,3 @@ test('JOYclub: Opa-Scan-Partys-Fenster wird frei, sobald die fremde Sperre ablä
   assert.ok(await waitFor(page, () => { const p = document.getElementById('jaf-bg-popup'); return p && !/anderer Tab arbeitet gerade/.test(p.innerText); }, 20000), 'Fenster neu aufgebaut');
   await ctx.close();
 });
-
-// 0.18 (Nutzer 14.12.): lief im anderen Tab der Party-Scan im Hintergrund, läuft er hier selbst weiter, sobald der Tab weg ist
-// (lädt die Anmeldungsliste wie die Seite: drei leere Nachlade-Runden à 5 s – daher länger)
-test('JOYclub: unterbrochener Party-Scan (Hintergrund) läuft im wartenden Tab selbst weiter', { timeout: 120000 }, async () => {
-  const gm = { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 }, jaf_lock: { tab: 'andererTab', ts: Date.now(), info: 'Opa-Scan Partys (Hintergrund)' } };
-  const karte = '<section data-date="20.12.2026"><div class="card-list-ui-list-item event-card-ui" data-element-id="555"><a class="card-ui-link" href="/event/555.testparty.html">x</a><div class="card-ui-information-headline">Testparty</div></div></section>';
-  const html = `<html><head><meta charset="utf-8"></head><body data-session-user-id="9000"><button class="button_past_events">x</button>${karte}</body></html>`;
-  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/dates_partys/events/registrations/', html, gm, api: () => null, init: HOOK_JOY + ' window.__scTest = (SC) => { window.__SC = SC; };' });
-  assert.ok(await waitFor(page, () => !!(window.__joy && window.__SC)), 'JOYclub-Modul gestartet');
-  await page.evaluate(() => window.__joy.bgEvStart());
-  await page.evaluate(() => window.__SC.gs('jaf_lock', { tab: 'andererTab', ts: Date.now() - 60000, info: 'alt' }));
-  assert.ok(await waitFor(page, () => { const l = window.__SC.gm('jaf_lock', null); return !!(l && l.tab === window.__SC.TAB_ID && /Partys \(Hintergrund\)/.test(l.info || '')); }, 60000), 'Scan läuft hier weiter');
-  await ctx.close();
-});

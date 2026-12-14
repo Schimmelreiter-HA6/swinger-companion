@@ -259,6 +259,24 @@ test('Leiste: dasselbe Element zweimal übergeben zählt einmal', async () => {
 });
 
 
+// 0.18 (Nutzer 14.12.): Nachrichten nur bei „nur ausblenden“ ausblenden – bei Lesen/Löschen/Papierkorb räumt der Scan auf
+test('Nachrichten: nur „nur ausblenden“ blendet aus, Lesen+Papierkorb nicht', async () => {
+  const { page, ctx } = await openPage(browser, { url: 'https://xhamster.com/', init: HOOK, gm: { sc_umst_visuell: 1, vaf2_settings: { 'groups.p.visual': { v: true, src: false } } } });
+  assert.ok(await waitFor(page, () => !!window.__SC));
+  const t = await page.evaluate(() => {
+    const A = window.__SC.Ausblenden;
+    const lauf = (wert) => {
+      window.__SC.Regeln.patch({ 'ausblenden.joyclub.nachrichten': wert });
+      document.body.innerHTML = '<main><ul id="l"><li>a</li><li>b</li></ul></main>';
+      const ein = [...document.querySelectorAll('#l li')].map((el, i) => ({ el, gk: 'p', weg: i === 0 }));
+      return A.liste('joyclub', 'nachrichten', ein, { ort: document.getElementById('l') });
+    };
+    return { aus: lauf('ausblenden'), papierkorb: lauf('lesen_papierkorb'), loeschen: lauf('lesen_loeschen') };
+  });
+  assert.deepEqual(t, { aus: 1, papierkorb: 0, loeschen: 0 });
+  await ctx.close();
+});
+
 test('Poppen: Kommentar löschen mit der Art des Kommentars (Bild = 1), mit Antworten einklappen', async () => {
   const geloescht = [];
   const ok = (data) => ({ json: { code: 0, data, msg: '' } });

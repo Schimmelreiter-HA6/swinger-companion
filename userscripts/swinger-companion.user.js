@@ -5785,7 +5785,9 @@ const __scGM = (() => {
       // 0.14.4: jedes Element nur einmal zählen (JOYclub: Gästekarte als j-member-card und als li.date_card zugleich –
       //  die Zahl sprang zwischen einfach und doppelt); ein „weg“ gewinnt
       { const je = new Map(); for (const e of eintraege) { const x = je.get(e.el); if (!x || (!x.weg && e.weg)) je.set(e.el, e); } eintraege = [...je.values()]; }
-      const aktiv = an(pf, kat);
+      // 0.18 (Nutzer 14.12.): Nachrichten blendet nur „nur ausblenden“ aus. Bei Lesen/Löschen/Papierkorb räumt der
+      //  Hintergrundscan auf; was danach noch in der Liste steht, hat er bewusst stehen lassen (eigene Nachricht, Kontakt)
+      const aktiv = kat === 'nachrichten' ? einstellung(pf).nachrichten === 'ausblenden' : an(pf, kat);
       const weg = aktiv ? eintraege.filter((e) => e.weg) : [];
       for (const e of eintraege) {
         const w = aktiv && e.weg;
