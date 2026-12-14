@@ -205,7 +205,13 @@ test('JOYclub: Einstellungen in der gemeinsamen Reihenfolge', async () => {
   { const L = sw.map((x) => x.l), wi = L.findIndex((l) => /Whitelist/.test(l)), wa = L.findIndex((l) => /^Warteliste/.test(l)), hs = L.findIndex((l) => /^Hintergrundscan/.test(l));
     assert.ok(wi === 0 && wa > wi && hs > wa, JSON.stringify(L)); }
   assert.ok(sw.some((x) => x.l === 'Automatische Whitelist') && sw.some((x) => x.l === 'Whitelist'), JSON.stringify(sw));
-  assert.ok(sw.every((x) => x.l === 'Hintergrundscan' || !x.d), JSON.stringify(sw));
+  assert.ok(sw.every((x) => ['Hintergrundscan', 'Rangfolge der Quellen', 'Limit'].includes(x.l) || !x.d), JSON.stringify(sw));
+  // Nutzer 14.12. 17:35: Rangfolge der Quellen und Limit (nur JOYclub) am Ende von „Scans & Whitelist“, keine eigene Ignorierliste-Überschrift
+  { const L = sw.map((x) => x.l); assert.deepEqual(L.slice(-2), ['Rangfolge der Quellen', 'Limit'], JSON.stringify(L)); }
+  assert.ok(!haupt.includes('Ignorierliste'), haupt.join(' | '));
+  // Erklärtexte weg
+  const txt = await page.evaluate(() => document.getElementById('c').innerText);
+  for (const t of ['1000er-Grenze', 'nichts wird automatisch gesperrt', 'einzeln eingeklappt', 'erledigt der Hintergrundscan', 'Blendet die höchste Altersstufe aus']) assert.ok(!txt.includes(t), t);
   await ctx.close();
 });
 

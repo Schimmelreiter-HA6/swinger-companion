@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test92
+// @version      0.18.0-test93
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -6299,7 +6299,8 @@ const __scGM = (() => {
     // auswahl(opts [[wert, text]], wert, onChange) → Element: Klappliste im Stil der Seite (Poppen: pkSelect); sonst <select>
     // 0.14.2: mit den Bedienelementen der Seite: schalter(an, fn) → Element, auswahl(opts, wert, fn) → Element,
     //   zeile(label, ctl, hinweis) setzt die Zeile selbst (dann bleibt das zurückgegebene Element leer bis auf die Einleitung)
-    const EINLEITUNG = 'Blendet die höchste Altersstufe aus – nur bei Profiltypen mit visueller Einstufung. Whitelist und Fickliste bleiben sichtbar.';
+    // 0.18 (Nutzer 14.12.): ohne Erklärtext
+    const EINLEITUNG = '';
     function abschnitt(pf, { titel = 'Ausblenden', draft = null, touch = null, auswahl = null, schalter = null, zeile: eigeneZeile = null, einleitung = true } = {}) {
       stil();
       const e = einstellung(pf, draft || SC.Regeln.load());
@@ -6335,7 +6336,7 @@ const __scGM = (() => {
             }
             sel.addEventListener('change', () => setz(k, sel.value));
           }
-          zeile(t, sel, k === 'nachrichten' ? 'Löschen/Papierkorb erledigt der Hintergrundscan; erst wird ignoriert bzw. blockiert' + (LOESCHEN_HINWEIS[pf] ? '. ' + LOESCHEN_HINWEIS[pf] : '') : 'In Kommentarbäumen wird einzeln eingeklappt');
+          zeile(t, sel, k === 'nachrichten' && LOESCHEN_HINWEIS[pf] ? LOESCHEN_HINWEIS[pf] : '');   // 0.18 (Nutzer 14.12.): Erklärtexte weg
         } else if (schalter) {
           zeile(t, schalter(!!e[k], (v) => setz(k, !!v)));
         } else {
@@ -16943,7 +16944,7 @@ const __scGM = (() => {
           }
         }
         const tdq = row(tb, 'Anwesenheitsquote', g3, '');
-        { const sp = document.createElement('span'); sp.className = 'jaf-desc'; sp.textContent = 'Anteil der Angemeldeten, die erfahrungsgemäß kommen'; tdq.previousElementSibling.appendChild(sp); }
+        { const sp = document.createElement('span'); sp.className = 'jaf-desc'; sp.textContent = 'Anteil der Angemeldeten, die erfahrungsgemäß erscheinen'; tdq.previousElementSibling.appendChild(sp); }
         // Gewichtung: zwei volle Griffe; bei Frauen 0 % liegen sie bündig nebeneinander
         const W = d.AWO.weight;
         const box = document.createElement('div');
@@ -17024,6 +17025,8 @@ const __scGM = (() => {
             continue;   // „Allgemein“ gibt es nicht mehr
           }
           if (k === 'sicherung') verschieben((l) => (/^Prüflauf/.test(l) ? 'pruef' : ''));
+          if (k === 'sperrliste') verschieben((l) => (/^Rangfolge der Quellen|^Limit/.test(l) ? 'scanwl' : ''));   // 0.18 (Nutzer 14.12.): ans Ende von „Scans & Whitelist“
+          if (k === 'sperrliste' && tb && !tb.children.length) { block.forEach((n) => n.remove()); continue; }
           teile.push({ k, knoten: block });
         }
         // die Gruppen (Männer, Frauen, Paare) stehen unter „Grenzen und Blockieren“
@@ -17031,10 +17034,10 @@ const __scGM = (() => {
         // 0.18 (Nutzer 14.12.): in „Scans & Whitelist“ keine Erklärtexte (nur der Stand des Hintergrundscans bleibt);
         //  Reihenfolge: Whitelist(en), Warteliste, Scan-Einstellungen
         if (neu.scanwl) {
-          const rang = (tr) => { const l = label(tr); return /Whitelist/.test(l) ? 0 : /^Warteliste/.test(l) ? 1 : 2; };
+          const rang = (tr) => { const l = label(tr); return /^Rangfolge der Quellen|^Limit/.test(l) ? 3 : /Whitelist/.test(l) ? 0 : /^Warteliste/.test(l) ? 1 : 2; };
           const zeilen = [...neu.scanwl.tb.children].map((tr, i) => ({ tr, i })).sort((a, b) => rang(a.tr) - rang(b.tr) || a.i - b.i);
           for (const { tr } of zeilen) neu.scanwl.tb.appendChild(tr);
-          for (const tr of neu.scanwl.tb.children) if (!/^Hintergrundscan/.test(label(tr))) tr.querySelectorAll('.jaf-desc').forEach((x) => x.remove());
+          for (const tr of neu.scanwl.tb.children) if (!/^Hintergrundscan|^Rangfolge der Quellen|^Limit/.test(label(tr))) tr.querySelectorAll('.jaf-desc').forEach((x) => x.remove());
         }
         SC.Einstellungen.ordnen(c, teile, rest, exp ? { schalter: exp, offen: expOpen } : null);
       }
@@ -17114,7 +17117,7 @@ const __scGM = (() => {
             const td = document.createElement('td'); td.className = 'td_fc'; const w = document.createElement('div'); w.className = 'jaf-row2'; els.forEach((e) => w.append(e)); td.appendChild(w);
             tr.append(th, td); tb.appendChild(tr);
           };
-          r('Eigene Grenzen und Blockiereinstellungen', d.OWN ? 'Gilt nur für JOYclub (wegen der 1000er-Grenze von JOYclub oft strenger)' : '',
+          r('Eigene Grenzen und Blockiereinstellungen', '',
             mkToggle(!!d.OWN, d.OWN ? 'eigene Werte für JOYclub' : 'aus', (on) => {
               d.OWN = on;
               if (!on) {
@@ -17127,7 +17130,7 @@ const __scGM = (() => {
               }
               changed();
             }));
-          r('Gemeinsame Grenzen für alle Quellen', d.OWN ? 'nur JOYclub' : '', mkToggle(!!d.SHARED, 'eine Zeile „Alle Quellen“', (on) => {
+          r('Gemeinsame Grenzen für alle Quellen', '', mkToggle(!!d.SHARED, 'eine Zeile „Alle Quellen“', (on) => {
             d.SHARED = on;
             if (on) for (const g of GROUP_KEYS) for (const q of SCAN_SOURCES.slice(1)) d.GROUPS[g].src[q] = cloneJ(d.GROUPS[g].src[SCAN_SOURCES[0]]);
             changed();
@@ -17140,7 +17143,7 @@ const __scGM = (() => {
             mkToggle((d.WARN || {}).watch !== false, 'vormerken', (on) => { d.WARN = Object.assign({}, d.WARN, { watch: on }); changed(); }));
           // global, sofort wirksam (ohne „Speichern“)
           const gl = SC.Regeln.load();
-          r(opaT('Opa-Schutz aktiv'), 'aus = nichts wird automatisch gesperrt', mkToggle(gl.on !== false, gl.on !== false ? 'an' : 'aus', (on) => { SC.Regeln.setOn(on); CONFIG.ON = on; renderSettingsSicher(); }));
+          r(opaT('Opa-Schutz aktiv'), '', mkToggle(gl.on !== false, gl.on !== false ? 'an' : 'aus', (on) => { SC.Regeln.setOn(on); CONFIG.ON = on; renderSettingsSicher(); }));
           // 0.18 (Nutzer 14.12.): Automatik läuft immer – kein Schalter mehr
           const btn = (t, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-default btn-xs'; b.style.cssText = 'border-radius:14px;padding:3px 12px;margin-right:6px'; b.textContent = t; b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fn(); }); return b; };
           {
@@ -17363,7 +17366,7 @@ const __scGM = (() => {
           for (const z of zeilen) {
             const knoepfe = z.knoepfe.map((k) => jb(k.text, k.fn));
             const box = document.createElement('div'); box.style.cssText = 'display:flex;flex-direction:column;align-items:flex-start;gap:8px';
-            if (z.stand) box.appendChild(txt(z.stand, 'jaf-val'));
+            if (z.stand) box.appendChild(txt(z.stand));
             const kn = document.createElement('div'); kn.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px'; kn.append(...knoepfe); box.appendChild(kn);
             row2(tb2, z.titel, z.text, box);
           }
@@ -38008,7 +38011,7 @@ const __scGM = (() => {
           SC.Ausblenden.abschnitt('eronity', { titel: '', einleitung: false, draft: d, touch: neu, schalter: (an, fn) => schalter(an, '', fn), auswahl: ernAuswahl, zeile: (l, ctl, h) => gA.zeile(l, h, ctl) });
         },
         grenzen: (g) => {
-          g.zeile('Opa-Schutz aktiv', 'aus = nichts wird automatisch gesperrt', schalter(d.on !== false, 'an', (v) => { d.on = v; }));
+          g.zeile('Opa-Schutz aktiv', '', schalter(d.on !== false, 'an', (v) => { d.on = v; }));
           g.zeile('Gemeinsame Grenzen für alle Quellen', '', schalter(!!(d.expert && d.expert.sharedLimits), 'eine Zeile „Alle Quellen“', (v) => { d.expert.sharedLimits = v; zeichneGruppen(); }));
           g.zeile('Warnalter', 'kurz vor der Grenze vormerken und später automatisch sperren', [zahlE(d.warnYears, (v) => { d.warnYears = v; }), el('span', { text: 'Jahr(e) vor „Ignorieren ab“' }), schalter(d.watch !== false, 'vormerken', (v) => { d.watch = v; })]);
           const gruppenBox = el('div');
