@@ -957,3 +957,18 @@ test('Framework 45: SC.Scans.bedarf, SC.scrollKasten', async () => {
   assert.deepEqual(r, [['Blockieren', 'Vermessen', 'Aufräumen'], [], ['Anfragen'], ['Aufräumen'], 'k']);
   await ctx.close();
 });
+
+// 0.18 Framework 46: Eingabefelder der Seite beschreiben im Kern
+test('Framework 46: SC.eingabeSetzen/eingabeEinfuegen', async () => {
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/', html: '<html><head><meta charset="utf-8"></head><body><input id="i"><textarea id="t">A\nB</textarea></body></html>', api: () => null, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  await wait(1500);
+  const r = await page.evaluate(() => {
+    const S = window.__SC, i = document.getElementById('i'), t = document.getElementById('t'); const ev = [];
+    i.addEventListener('input', () => ev.push('in')); i.addEventListener('change', () => ev.push('ch')); t.addEventListener('change', () => ev.push('tch'));
+    S.eingabeSetzen(i, 'hallo');
+    t.setSelectionRange(1, 1); S.eingabeEinfuegen(t, 'X');
+    return { i: i.value, t: t.value, ev, pos: t.selectionStart };
+  });
+  assert.deepEqual(r, { i: 'hallo', t: 'A\nX\nB', ev: ['in', 'ch'], pos: 3 });
+  await ctx.close();
+});

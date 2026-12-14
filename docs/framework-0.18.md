@@ -327,3 +327,11 @@ EroNity-Quallen-Suche und Moppel-Ziele nutzen eine Rechnung.
 SC.Scans.bedarf: eine Regel, wann Blockieren/Vermessen/Aufräumen nötig sind (JOYclub, Poppen, EroNity; JOYclub mit eigenem
 Zusatzgrund Kommentare, EroNity mit festem „Anfragen“; Vermessen nur, wo die Plattform vermessen kann). xHamster bleibt eigen
 (Aufräumen immer: Favoriten säubern). SC.scrollKasten ersetzt die Kopien in JOYclub und Poppen.
+
+### Schritt 46: Eingabefelder der Seite beschreiben im Kern (test64)
+
+SC.eingabeSetzen/eingabeEinfuegen: Wert so setzen, dass das Programm der Seite ihn sieht, und Text als eigene Zeile an der
+Schreibmarke einfügen. Vorher sechs Kopien (JOYclub setValue; Poppen Nick-Feld der Blockierliste, Notizfeld, zwei
+Einfügen-Varianten im Chat, Termin anhängen).
+- Kosmetik (für den Schluss): Hinweis „Daten gehören zu einem anderen Konto“ sieht auf JOYclub (oben, schmal) und Poppen
+  (unten, groß, mit ×) verschieden aus – Inhalt gleich; vereinheitlichen nur nach Nutzer.

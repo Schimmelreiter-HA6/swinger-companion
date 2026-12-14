@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test63
+// @version      0.18.0-test64
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -82,6 +82,28 @@ const __scGM = (() => {
     const pad2 = (n) => String(n).padStart(2, '0');
     const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
     const norm = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase();
+    // 0.18 Framework 46: Wert in ein Eingabefeld der Seite schreiben, so dass deren Programm (React, Vue) ihn sieht –
+    //  JOYclub und Poppen führten je mehrere Kopien. Prototyp und Ereignis aus dem Fenster des Elements (auch Rahmen).
+    function eingabeSetzen(el, v, { change = true, fokus = false } = {}) {
+      // im eigenen Dokument: Prototyp der Seite (wie bisher Poppen, unsafeWindow) und Ereignis wie bisher; in Rahmen deren Fenster
+      const eigen = !el.ownerDocument || el.ownerDocument === document;
+      const w = eigen ? W : el.ownerDocument.defaultView, Ev = eigen ? Event : w.Event;
+      const proto = el.tagName === 'TEXTAREA' ? w.HTMLTextAreaElement.prototype : w.HTMLInputElement.prototype;
+      if (fokus) el.focus();
+      try { Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v); } catch (e) { el.value = v; }
+      el.dispatchEvent(new Ev('input', { bubbles: true, composed: true }));
+      if (change) el.dispatchEvent(new Ev('change', { bubbles: true, composed: true }));
+    }
+    // Text als eigene Zeile an der Schreibmarke einfügen (nurMitFokus: Marke nur, wenn das Feld den Fokus hat, sonst ans Ende)
+    function eingabeEinfuegen(ta, text, { nurMitFokus = false } = {}) {
+      const v = ta.value || '';
+      const pos = typeof ta.selectionStart === 'number' && (!nurMitFokus || ta.ownerDocument.activeElement === ta) ? ta.selectionStart : v.length;
+      const before = v.slice(0, pos), after = v.slice(pos);
+      const ins = (before && !/\n$/.test(before) ? '\n' : '') + text + (after && !/^\n/.test(after) ? '\n' : '');
+      eingabeSetzen(ta, before + ins + after, { change: false });
+      ta.focus();
+      const c = (before + ins).length; try { ta.setSelectionRange(c, c); } catch (e) { /* egal */ }
+    }
     // 0.18 Framework 45: der Kasten, in dem ein Element scrollt (Seite, wenn keiner) – JOYclub und Poppen führten je eine Kopie
     function scrollKasten(el, doc = document) {
       const w = doc.defaultView;
@@ -297,7 +319,7 @@ const __scGM = (() => {
         try { s.start(); } catch (e) { console.error(`[Swinger Companion] ${s.titel}`, e); }
       }
     }
-    return { DEBUG: SC_DEBUG, W, VER, TAB_ID, now, sleep, pad2, rand, norm, scrollKasten, datum, uhrzeit, isoTag, gm, gs, gmVergessen, b64, unb64, b64url, haKey, haPost, sha16, esc, stable, haUrl, haUrlSet, SH, STORES, VERSIONED, dbKey, verKey, tabelle, beiAenderung, seite, starten, haAdresse, haFrage, haMelden, haGrund, haStatus, namensLink, vorrangPf };
+    return { DEBUG: SC_DEBUG, W, VER, TAB_ID, now, sleep, pad2, rand, norm, scrollKasten, eingabeSetzen, eingabeEinfuegen, datum, uhrzeit, isoTag, gm, gs, gmVergessen, b64, unb64, b64url, haKey, haPost, sha16, esc, stable, haUrl, haUrlSet, SH, STORES, VERSIONED, dbKey, verKey, tabelle, beiAenderung, seite, starten, haAdresse, haFrage, haMelden, haGrund, haStatus, namensLink, vorrangPf };
   })();
 
   // =====================================================================
@@ -7682,12 +7704,7 @@ const __scGM = (() => {
         target.click();
       }
 
-      function setValue(input, value) {
-        const proto = input.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-        Object.getOwnPropertyDescriptor(proto, 'value').set.call(input, value);
-        input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
-        input.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
-      }
+      function setValue(input, value) { SC.eingabeSetzen(input, value); }   // 0.18: Kern
 
       function openDialog() {
         return deepAll().find((e) =>
@@ -20805,12 +20822,7 @@ const __scGM = (() => {
       if (!doc) return 'Fehler: Blockierliste nicht ladbar';
       const w = doc.defaultView;
       const inp = () => doc.querySelector('main input#nickname');
-      const setVal = (el, v) => {
-        el.focus();
-        Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value').set.call(el, v);
-        el.dispatchEvent(new w.Event('input', { bubbles: true }));
-        el.dispatchEvent(new w.Event('change', { bubbles: true }));
-      };
+      const setVal = (el, v) => SC.eingabeSetzen(el, v, { fokus: true });   // 0.18: Kern
       const l = norm(nick);
       const opts = () => [...doc.querySelectorAll('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option')];
       const match = (o) => norm(o.getAttribute('title')) === l || norm(o.textContent) === l || norm(o.textContent).startsWith(l + ' ') ||
@@ -24425,10 +24437,7 @@ const __scGM = (() => {
     async function writeNote(item, text, overwrite = false) {
       const inp = item.querySelector('input.ant-input') || item.querySelector('input');
       if (!inp || (inp.value.trim() && !overwrite)) return false;
-      inp.focus();
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(inp, text);
-      inp.dispatchEvent(new Event('input', { bubbles: true }));
-      inp.dispatchEvent(new Event('change', { bubbles: true }));
+      SC.eingabeSetzen(inp, text, { fokus: true });   // 0.18: Kern
       await sleep(200);
       for (const type of ['keydown', 'keypress', 'keyup']) inp.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
       await sleep(200);
@@ -26043,23 +26052,12 @@ const __scGM = (() => {
       if (send) {   // Termin ans Ende anhängen (eigene Zeile, ohne Return) und alles zusammen senden
         const v0 = ta.value || '';
         const nv0 = v0 + (v0 && !/\n$/.test(v0) ? '\n' : '') + text;
-        Object.getOwnPropertyDescriptor(W.HTMLTextAreaElement.prototype, 'value').set.call(ta, nv0);
-        ta.dispatchEvent(new Event('input', { bubbles: true }));
+        SC.eingabeSetzen(ta, nv0, { change: false });   // 0.18: Kern
         ta.focus();
         setTimeout(() => chatSend(ta), 120);
         return;
       }
-      const v = ta.value || '';
-      const pos = typeof ta.selectionStart === 'number' && document.activeElement === ta ? ta.selectionStart : v.length;
-      const before = v.slice(0, pos), after = v.slice(pos);
-      const ins = (before && !/\n$/.test(before) ? '\n' : '') + text + (after && !/^\n/.test(after) ? '\n' : '');
-      const nv = before + ins + after;
-      const setter = Object.getOwnPropertyDescriptor(W.HTMLTextAreaElement.prototype, 'value').set;
-      setter.call(ta, nv);
-      ta.dispatchEvent(new Event('input', { bubbles: true }));
-      ta.focus();
-      const c = (before + ins).length;
-      try { ta.setSelectionRange(c, c); } catch {}
+      SC.eingabeEinfuegen(ta, text, { nurMitFokus: true });   // 0.18: Kern
     }
 
     // Nachricht im Eingabefeld senden: Return im Feld auslösen (so sendet poppen), notfalls den Senden-Knopf;
@@ -26770,16 +26768,7 @@ const __scGM = (() => {
     }
 
     // ---------- Einfügen ins Chat-Eingabefeld ----------
-    function insertAtCursor(ta, text) {
-      const v = ta.value || '';
-      const pos = typeof ta.selectionStart === 'number' ? ta.selectionStart : v.length;
-      const before = v.slice(0, pos), after = v.slice(pos);
-      const ins = (before && !/\n$/.test(before) ? '\n' : '') + text + (after && !/^\n/.test(after) ? '\n' : '');
-      try { const setter = Object.getOwnPropertyDescriptor(W.HTMLTextAreaElement.prototype, 'value').set; setter.call(ta, before + ins + after); } catch { ta.value = before + ins + after; }
-      ta.dispatchEvent(new Event('input', { bubbles: true }));
-      ta.focus();
-      const c = (before + ins).length; try { ta.setSelectionRange(c, c); } catch {}
-    }
+    function insertAtCursor(ta, text) { SC.eingabeEinfuegen(ta, text); }   // 0.18: Kern
     // Vorlage in die Chat-Eingabezeile einfügen (Termin-Kurzform ausschreiben)
     async function insertTemplate(tpl) {
       const ta = document.querySelector('main textarea.rc-textarea, main .ant-mentions textarea');
