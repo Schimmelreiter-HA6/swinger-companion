@@ -324,5 +324,11 @@ test('eroNity 0.18: Einstellungsseite in der gemeinsamen Reihenfolge', async () 
   assert.deepEqual(r.alle, ['Moppel-Liebhaber', 'Ausblenden', 'Grenzen und Blockieren', 'AWO-Faktor', 'Scans & Whitelist', 'Ignore-Liste', 'Anzeige', 'Sicherung', 'Home Assistant', 'Kontobindung']);
   assert.deepEqual(r.ex, ['Home Assistant', 'Kontobindung'], 'Home Assistant zuoberst unter „Experten-Einstellungen“ (Nutzer 14.12.)');
   assert.ok(r.schalter);
+  // Framework 51: Ignore-Liste wie xHamster, Vorgemerkt mit Zahl aus der Vormerkliste (Alter zählt seit dem Vormerken weiter)
+  const ig = await page.evaluate(() => {
+    GM_setValue('ern_vorm', { opa1: { n: 'Opa1', t: 'm', a: '40', at: Date.now() - 40 * 365.25 * 864e5 }, jung: { n: 'Jung', t: 'm', a: '30', at: Date.now() } });
+    const s = window.__ero.seiteOpaEcht(); const sec = [...s.querySelectorAll(':scope > .ern-s-sec')].find((x) => x.querySelector(':scope > .ern-s-kopf > span').textContent === 'Ignore-Liste');
+    return sec.innerText; });
+  assert.match(ig, /Vorgemerkt/); assert.match(ig, /2 kurz vor der Grenze · \d+ inzwischen drüber/); assert.match(ig, /Ignore-Liste abgleichen/);
   await ctx.close();
 });

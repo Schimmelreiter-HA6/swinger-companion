@@ -1212,6 +1212,30 @@ test('SC.Einstellungen.sperrStand und moppelRegler', async () => {
   assert.deepEqual(r.werte, [30, 35, 40]);
 });
 
+// 0.18 (Framework 50/51): Helfer im Kern – Vormerkliste, Alter seit, AWO-Farbe, gesuchtes Geschlecht, warten
+test('SC.Vormerkliste, alterSeit, Awo.farbe, moppelGesucht, warten', async () => {
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC;
+    const V = SC.Vormerkliste('test_vorm');
+    const a1 = V.add('x', { n: 'A', a: '48' }), a2 = V.add('x', { n: 'A2' });
+    V.add('y', { n: 'B' }); V.add('z', { n: 'C' });
+    const f = V.faellig((id) => (id === 'x' ? 'faellig' : id === 'y' ? 'weg' : ''));
+    const zweiJahre = Date.now() - 2.1 * 365.25 * 864e5;
+    let n = 0; const w = await SC.warten(() => (++n >= 3 ? 'da' : null), 2000, 10);
+    return { a1, a2, f: f.map((e) => e.id + e.n), rest: Object.keys(V.alle()).sort(), anzahl: V.anzahl(), seit: SC.alterSeit(48, zweiJahre), seit0: SC.alterSeit(48, Date.now()),
+      farbe: [SC.Awo.farbe(null).bg, SC.Awo.farbe(5).bg, SC.Awo.farbe(30).fg, SC.Awo.farbe(50).bg, SC.Awo.farbe(null, { leer: '#3a3d44' }).bg],
+      g: [SC.moppelGesucht({ g: ['m'] }), SC.moppelGesucht({ g: ['w'] }), SC.moppelGesucht({ g: ['m'], sextype: [1] }), SC.moppelGesucht({ g: ['w', 'm'] }), SC.moppelGesucht({ g: ['tv'], types: ['pw'] })],
+      w, xxl: /^<svg[^>]+width="20"/.test(SC.xxlSvg('m', '20')) && SC.xxlSvg('w') !== SC.xxlSvg('w') };
+  });
+  assert.deepEqual([r.a1, r.a2], [true, false]);
+  assert.deepEqual(r.f, ['xA']);
+  assert.deepEqual(r.rest, ['x', 'z']); assert.equal(r.anzahl, 2);
+  assert.equal(r.seit, 50); assert.equal(r.seit0, 48);
+  assert.deepEqual(r.farbe, ['rgba(0,0,0,.75)', '#9ccc65', '#000', '#e53935', '#3a3d44']);
+  assert.deepEqual(r.g, ['w', 'm', 'm', 'w', 'w']);
+  assert.equal(r.w, 'da'); assert.equal(r.xxl, true);
+});
+
 // 0.18 (test88): Party-Scan nach Abbruch/Neuladen ab dem nächsten Event (geräteübergreifend über SC.Fortsetzen)
 test('SC.Eventscan: fortsetzen nach Abbruch', async () => {
   const r = await page.evaluate(async () => {

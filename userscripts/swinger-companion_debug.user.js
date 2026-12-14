@@ -838,6 +838,20 @@ const __scGM = (() => {
     STUFE_FARBE: [null, '#43a047', '#ffb74d', '#ef6c00'],      // Stufe 1–3 (grün, hellorange, dunkelorange)
     FICK_STATUS: { want: 'Will ich', done: 'Gefickt', no: 'Nein, danke!', never: 'Nie wieder!' },
   });
+  // 0.18 (Framework 50): XXL-Symbol (Moppel-Suche) einmal im Kern – jede Zeichnung bekommt eine eigene Masken-ID
+  let xxlSvgN = 0;
+  SC.xxlSvg = (g, groesse = '1em') => { const id = 'sc-xxlm' + (xxlSvgN++); return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="${groesse}" height="${groesse}" fill="currentColor" aria-hidden="true">${SC.Gfx.XXL_ICON[g === 'm' ? 'm' : 'w'].replace(/__ID__/g, id)}</svg>`; };
+  // 0.18 (Framework 50): warten, bis fn etwas liefert (Fehler in fn zählen als „noch nicht“); null nach ms
+  SC.warten = async (fn, ms = 10000, schritt = 250) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { let r = null; try { r = fn(); } catch (e) { r = null; } if (r) return r; await SC.sleep(schritt); } return null; };
+  // 0.18 (Framework 50): welches Geschlecht sucht ein Moppel-Liebhaber? g = eigene Personen (['m'], ['w','m'] …),
+  //  sextype = Poppens Ausrichtung (1 = gleichgeschlechtlich), types = Profiltypen der Moppel-Einstellung
+  SC.moppelGesucht = ({ g = [], sextype = [], types = [] } = {}) => {
+    if (g.length >= 2) return g.every((x) => x === 'm') ? 'm' : 'w';
+    const gay = (sextype || [])[0] === 1, t = g[0];
+    if (t === 'w') return gay ? 'w' : 'm';
+    if (t === 'tv') return (types || []).includes('pw') ? 'w' : 'm';
+    return gay ? 'm' : 'w';                       // Mann, Trans, unbekannt
+  };
 
   // =====================================================================
   // Kern: Symbol des Plattform+-Scans (0.16) – Logo der Plattform mit Lupe unten rechts
@@ -3406,6 +3420,38 @@ const __scGM = (() => {
     return L;
   };
 
+  // 0.18 (Framework 51): Vormerkliste – knapp unter „Ignorieren ab“ merken, sperren sobald drüber (xHamster, EroNity;
+  //  vorher nur xHamster mit eigener Kopie, auf EroNity gab es den Schalter „vormerken“ ohne Liste)
+  //  SC.Vormerkliste(schluessel) → { alle, anzahl, add(id, eintrag), weg(id), faellig(pruef) }
+  //  pruef(id, e) → 'faellig' | 'weg' | sonst (bleibt); faellig liefert [{ id, ...e }] und räumt die Weggefallenen aus
+  SC.Vormerkliste = (schluessel, { max = 3000 } = {}) => {
+    const alle = () => SC.gm(schluessel, {}) || {};
+    return {
+      alle, anzahl: () => Object.keys(alle()).length,
+      add(id, e) {
+        if (id == null || id === '') return false;
+        const v = alle(); if (v[id]) return false;
+        v[id] = Object.assign({}, e, { at: Date.now() });
+        const ids = Object.keys(v);
+        if (ids.length > max) ids.sort((a, b) => (v[a].at || 0) - (v[b].at || 0)).slice(0, ids.length - max).forEach((k) => delete v[k]);
+        SC.gs(schluessel, v); return true;
+      },
+      weg(id) { const v = alle(); if (v[id]) { delete v[id]; SC.gs(schluessel, v); } },
+      faellig(pruef) {
+        const v = alle(), out = []; let ch = false;
+        for (const [id, e] of Object.entries(v)) {
+          let r = ''; try { r = pruef(id, e); } catch (x) { r = ''; }
+          if (r === 'faellig') out.push(Object.assign({ id }, e));
+          else if (r === 'weg') { delete v[id]; ch = true; }
+        }
+        if (ch) SC.gs(schluessel, v);
+        return out;
+      },
+    };
+  };
+  // Alter heute aus einem Alter, das am Zeitpunkt „at“ galt – Untergrenze (nie zu früh über der Grenze)
+  SC.alterSeit = (a, at) => (a == null || !Number.isFinite(+a) ? null : +a + Math.floor((Date.now() - (at || Date.now())) / (365.25 * 864e5)));
+
   // 0.18 (Framework, Schritt 7): „Partys synchronisieren“ im Kern (Nutzer 12.12.: auch SpicyMatch, SDC und eingeschränkt
   //  Poppen haben Events). Die Plattform liest ihre Partys (Status 'A' angemeldet inkl. Warteliste, 'M' gemerkt) und führt
   //  aus (merken, nicht mehr merken, anmelden, stornieren); der Kern plant. Optionen wie bisher auf JOYclub:
@@ -5040,6 +5086,14 @@ const __scGM = (() => {
   //  unsichtbar: Zahl unsichtbarer Gäste (zählen als Stufe 3, verteilt nach dem Anteil der sichtbaren Gruppen; Poppen).
   //  Ergebnis: { wert: Prozent auf eine Stelle | null, anteil: 0–1 | null, gruppen: { gk: { n, cnt, exp, exp3, share, w } }, wsum }
   SC.Awo = {
+    // 0.18 (Framework 50): Farbe der AWO-Pille (Prozent) – vorher je Plattform einzeln
+    farbe(p, { leer = 'rgba(0,0,0,.75)' } = {}) {
+      if (p == null) return { bg: leer, fg: '#fff' };
+      if (p < 10) return { bg: '#9ccc65', fg: '#000' };
+      if (p < 25) return { bg: '#43a047', fg: '#fff' };
+      if (p < 35) return { bg: '#fb8c00', fg: '#000' };
+      return { bg: '#e53935', fg: '#fff' };
+    },
     rechnen(eintraege, { quota = {}, gewicht = [0, 0, 0], unsichtbar = 0 } = {}) {
       const GK = ['m', 'w', 'p'], gr = {};
       GK.forEach((g, i) => { gr[g] = { n: 0, cnt: [0, 0, 0], exp: 0, exp3: 0, share: null, w: Number(gewicht[i]) || 0 }; });
@@ -8273,11 +8327,7 @@ const __scGM = (() => {
         });
       }
 
-      async function waitFor(fn, timeout = 8000) {
-        const t0 = Date.now();
-        while (Date.now() - t0 < timeout) { const r = fn(); if (r) return r; await sleep(300); }
-        return null;
-      }
+      const waitFor = (fn, timeout = 8000) => SC.warten(fn, timeout, 300);   // 0.18: Kern
 
       async function realClick(el) {
         if (CONFIG.DEBUG) {
@@ -10636,13 +10686,7 @@ const __scGM = (() => {
         return (lines.join('\n') || 'keine Anmeldungen') + '\nAWO = gewichtete Summe der Anteile erwarteter Stufe-3-Gäste';
       }
       // Farbe des AWO-Faktors (Prozentwert 0–100): <10 hellgrün, <25 grün, <35 orange, ab 35 rot
-      function awoColor(p) {
-        if (p == null) return { bg: 'rgba(0,0,0,.75)', fg: '#fff' };
-        if (p < 10) return { bg: '#9ccc65', fg: '#000' };
-        if (p < 25) return { bg: '#43a047', fg: '#fff' };
-        if (p < 35) return { bg: '#fb8c00', fg: '#000' };
-        return { bg: '#e53935', fg: '#fff' };
-      }
+      const awoColor = (p) => SC.Awo.farbe(p);   // 0.18: Kern
       const pct = (x) => (x == null ? '–' : (x * 100).toFixed(1).replace('.', ',') + ' %');
       function renderAwo() {
         const ul = document.querySelector('#guest_list ul.nav-pills');
@@ -20410,16 +20454,7 @@ const __scGM = (() => {
     };
     zeitMarke('skriptStart');
 
-    async function waitFor(fn, timeout = 10000, step = 250) {
-      const t0 = now();
-      while (now() - t0 < timeout) {
-        let r = null;
-        try { r = fn(); } catch { r = null; }
-        if (r) return r;
-        await sleep(step);
-      }
-      return null;
-    }
+    const waitFor = (fn, timeout = 10000, step = 250) => SC.warten(fn, timeout, step);   // 0.18: Kern
     function onReady(fn) {
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn, { once: true });
       else fn();
@@ -26271,16 +26306,8 @@ const __scGM = (() => {
     // Wen sucht das eigene Profil bei einem gemischten Paar (bzw. als Symbol)? → 'w' | 'm'
     //  Mann/Trans: Hetero/Bi/keine Angabe → Frau, Gay → Mann · Frau: Hetero/Bi/keine Angabe → Mann, Gay → Frau
     //  Paar (Frau+Mann / Frau+Frau) → Frau · Männer-Paar → Mann · Nicht-binär → Frau, wenn „Paar (Frau)“ angehakt, sonst Mann
-    function mopSeek(s = S()) {
-      const me = Me.get(); const g = (me && me.g) || [];
-      if (g.length >= 2) return g.every((x) => x === 'm') ? 'm' : 'w';
-      const st = (G.get('my_sextype', []) || [])[0];
-      const gay = st === 1;
-      const t = g[0];
-      if (t === 'w') return gay ? 'w' : 'm';
-      if (t === 'tv') return mop(s).types.includes('pw') ? 'w' : 'm';
-      return gay ? 'm' : 'w';                       // Mann, Trans, unbekannt
-    }
+    // 0.18 (Framework 50): Regel im Kern; die eigenen Personen und die Ausrichtung kommen von Poppen
+    const mopSeek = (s = S()) => { const me = Me.get(); return SC.moppelGesucht({ g: (me && me.g) || [], sextype: G.get('my_sextype', []) || [], types: mop(s).types }); };
     // Welche Person(en) eines Mitglieds werden eingestuft? → { idx: [..], show: Index | 'max' } oder null
     function mopPick(m, s = S()) {
       const g = (m && m.g) || [];
@@ -29859,8 +29886,7 @@ const __scGM = (() => {
     //  Beides nur bei „Benutzer ist Moppel-Liebhaber“.
     // =====================================================================================
     const XXL_ICON = SC.Gfx.XXL_ICON;
-    let xxlIconN = 0;
-    const xxlIconSvg = (g) => { const id = 'vaf-xxlm' + (xxlIconN++); return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="1em" height="1em" fill="currentColor" aria-hidden="true">${XXL_ICON[g === 'm' ? 'm' : 'w'].replace(/__ID__/g, id)}</svg>`; };
+    const xxlIconSvg = (g) => SC.xxlSvg(g, '1em');   // 0.18: Kern
     const xxlName = () => SC.Karte.quallenName(S());   // 0.18 (Framework 36): Kern
 
     // ---------- Hintergrund-Suche ----------
@@ -30772,8 +30798,7 @@ const __scGM = (() => {
       m[cms] = { at: now(), awo: awoCalc(guests, invisible), n: guests.length, inv: invisible || 0 };
       G.set('evt_awo', m);
     }
-    const AWO_COLORS = [[10, '#9ccc65', '#000000'], [25, '#43a047', '#ffffff'], [35, '#fb8c00', '#000000'], [Infinity, '#e53935', '#ffffff']];
-    const awoColor = (v) => (v == null ? ['rgba(0,0,0,.75)', '#ffffff'] : AWO_COLORS.find(([t]) => v < t).slice(1));
+    const awoColor = (v) => { const f = SC.Awo.farbe(v); return [f.bg, f.fg]; };   // 0.18: Kern
     const deNum1 = (v) => String(v.toFixed(1)).replace('.', ',');
     const ddmmyyyy = (t) => SC.datum(t);   // 0.18: Kern
     const OPA_MINI = () => `<svg viewBox="0 0 640 1280" width="10" height="12" fill="currentColor" style="margin-right:4px;flex:none" aria-hidden="true"><g transform="translate(0,1280) scale(0.1,-0.1)"><path d="${OLD_MAN_PATH}"/></g></svg>`;
@@ -31648,11 +31673,7 @@ const __scGM = (() => {
     // DOM-Hilfen für Scan und Aktionstest
     // =====================================================================
     const visible = (e) => !!e && !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length) && getComputedStyle(e).visibility !== 'hidden' && !e.closest('.xh-helper-hidden');
-    async function waitFor(fn, ms = 10000, step = 250) {
-      const t0 = now();
-      while (now() - t0 < ms) { let r = null; try { r = fn(); } catch (e) { r = null; } if (r) return r; await sleep(step); }
-      return null;
-    }
+    const waitFor = (fn, ms = 10000, step = 250) => SC.warten(fn, ms, step);   // 0.18: Kern
     function click(el) {
       if (!el) return false;
       try { el.scrollIntoView({ block: 'center' }); } catch (e) { /* egal */ }
@@ -32863,7 +32884,7 @@ const __scGM = (() => {
     // =====================================================================
     const XXL_ICON = SC.Gfx.XXL_ICON;
     let xxlIconN = 0;
-    const xxlIconSvg = (g) => { const id = 'xhsc-xxlm' + (xxlIconN++); return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="20" height="20" fill="currentColor" aria-hidden="true">${XXL_ICON[g === 'm' ? 'm' : 'w'].replace(/__ID__/g, id)}</svg>`; };
+    const xxlIconSvg = (g) => SC.xxlSvg(g, '20');   // 0.18: Kern
     function navCss() {
       if (document.getElementById('xhsc-nav-css')) return;
       const st = document.createElement('style');
@@ -32904,16 +32925,8 @@ const __scGM = (() => {
       }
     }
     // gesuchtes Geschlecht wie mopSeek() im poppen-Skript; ohne poppen-Profil nach dem eigenen xHamster-Geschlecht
-    function mopSeek(s = rules()) {
-      const g = s.popG || [];
-      if (g.length >= 2) return g.every((x) => x === 'm') ? 'm' : 'w';
-      const gay = (s.sextype || [])[0] === 1;
-      let t = g[0];
-      if (!t) { const mg = gm('xh_me_gender', ''); t = mg === 'female' ? 'w' : mg === 'male' ? 'm' : ''; }
-      if (t === 'w') return gay ? 'w' : 'm';
-      if (t === 'tv') return (s.moppel.types || []).includes('pw') ? 'w' : 'm';
-      return gay ? 'm' : 'w';
-    }
+    // 0.18 (Framework 50): Regel im Kern; ohne Poppen-Profil zählt das eigene xHamster-Geschlecht
+    const mopSeek = (s = rules()) => { let g = s.popG || []; if (!g.length) { const mg = gm('xh_me_gender', ''); g = mg === 'female' ? ['w'] : mg === 'male' ? ['m'] : []; } return SC.moppelGesucht({ g, sextype: s.sextype || [], types: (s.moppel && s.moppel.types) || [] }); };
     // 0.3.0: eigene Länder (Vorgabe de) und Altersobergrenze = ein Jahr unter „Ignorieren ab“ der gesuchten Gruppe
     const mopCountries = () => String(gm('xh_mop_cty', 'de') || '').split(/[,; ]+/).map((x) => x.trim().toLowerCase()).filter((x) => /^[a-z]{2}$/.test(x));
     function mopUrl(cc) {
@@ -33554,30 +33567,18 @@ const __scGM = (() => {
       if (a && R.altern(a)) { rulesCache = null; gs('xh_aged_at', now()); uiToast('Alles Gute! Die Altersgrenzen mit „Grenzen altern mit mir“ sind um ein Jahr gealtert.'); }
     }
     // Vormerken: kurz vor der Grenze (Warnalter) merken und sperren, sobald die Person drüber ist
+    // 0.18 (Framework 51): Liste im Kern (SC.Vormerkliste)
+    const VM = SC.Vormerkliste(VORM_K);
     function vmAdd(p, c) {
       if (!c || !c.near || !p || !p.id || p.bday == null) return;
-      const v = gm(VORM_K, {}) || {};
-      if (v[p.id]) return;
-      v[p.id] = { nick: p.nick, url: p.url, bday: p.bday, g: p.gender, at: now() };
-      const ids = Object.keys(v);
-      if (ids.length > 3000) ids.sort((a, b) => v[a].at - v[b].at).slice(0, ids.length - 3000).forEach((k) => delete v[k]);
-      gs(VORM_K, v);
+      VM.add(p.id, { nick: p.nick, url: p.url, bday: p.bday, g: p.gender });
     }
     // fällige Vorgemerkte: jetzt über der Grenze und noch nicht blockiert; Weggefallene (Whitelist, jünger …) entfernen
     function vmDue() {
-      const v = gm(VORM_K, {}) || {};
       const blocked = new Set((gm(K.lists, {}) || {}).blocked || []);
-      const out = [];
-      let ch = false;
-      for (const [id, e] of Object.entries(v)) {
-        if (blocked.has(id)) { delete v[id]; ch = true; continue; }
-        const p = { id, nick: e.nick, url: e.url, gender: e.g, age: ageOf(e.bday), bday: e.bday };
-        const c = classify(p, 'suche');
-        if (c.ignore) out.push(p);
-        else if (!c.near) { delete v[id]; ch = true; }
-      }
-      if (ch) gs(VORM_K, v);
-      return out;
+      const pers = (id, e) => ({ id, nick: e.nick, url: e.url, gender: e.g, age: ageOf(e.bday), bday: e.bday });
+      return VM.faellig((id, e) => { if (blocked.has(id)) return 'weg'; const c = classify(pers(id, e), 'suche'); return c.ignore ? 'faellig' : !c.near ? 'weg' : ''; })
+        .map((e) => pers(e.id, e));
     }
     // 0.8.0: Notiz zur Sperre im Skript-Speicher (xHamster hat keine Notizen; bis 500 Zeichen)
     function bymeAdd(p, src = 'suche') {
@@ -36709,7 +36710,7 @@ const __scGM = (() => {
       const e = R.einstufen({ gk: g, ages: alter }, quelle, s);
       const stufe = e.stage;
       const lab = e.label;   // 0.17: Bezeichnung aus dem Kern
-      return { g, stufe, ign: !!G.ignore && e.over, sichtbar: !!G.visual && R.isOn(), label: lab, farbe: STUFE_FARBE[stufe] };
+      return { g, stufe, ign: !!G.ignore && e.over, near: R.vormerkbar(e, s), sichtbar: !!G.visual && R.isOn(), label: lab, farbe: STUFE_FARBE[stufe] };
     }
     // Nie einstufen oder blockieren (wie auf xHamster „immer ausgenommen“): ich selbst, Whitelist, Kontakte (Freundschaft)
     // und alle Personen der Fickliste (auch mit gleichem Nick auf einer anderen Plattform)
@@ -37267,6 +37268,8 @@ const __scGM = (() => {
       try {
         const s = R.load();
         let max = st.max || 0;
+        // 0.18 (Framework 51): Vorgemerkte, die inzwischen sicher drüber sind (Alter seit dem Vormerken mitgezählt), zuerst
+        try { if (st.modus === 'block' && R.isOn()) { const f = ernVormerkFaellig(s); if (f.length) inWarteliste(f, !!st.still); } } catch (e) { /* weiter */ }
         // 0.18 (Nutzer 14.12.): „Alle Mitglieder“ über den Mitglieder-Scan des Kerns; hier nur die EroNity-Teile
         if (st.running && st.alle !== false && st.phase === 'alle') {
           let ign = {}, treffer = [], neuT = [];
@@ -37301,6 +37304,8 @@ const __scGM = (() => {
             pruefen: (p) => { merken(p.nick, p.typ, p.alter); return treffer.some((t) => nk(t.n) === nk(p.nick)) ? 'schon Treffer' : ''; },
             urteil: (p) => {
               const e = einstufen(p.typ, String(p.alter).split('/').map(Number), 'suche', s);
+              // 0.18 (Framework 51): knapp darunter → Vormerkliste (Schalter „vormerken“ beim Warnalter)
+              if (e && !e.ign && e.near && !aufWhitelist(p.nick, s)) ERN_VM.add(nk(p.nick), { n: p.nick, t: p.typ, a: String(p.alter) });
               if (!e || !e.ign) return { ignore: false, grund: 'unter der Grenze' };
               if (aufWhitelist(p.nick, s)) return { ignore: false, grund: 'Whitelist' };
               p.label = e.label;
@@ -37494,13 +37499,7 @@ const __scGM = (() => {
       return SC.Awo.rechnen(eintraege, { quota: (s.awo && s.awo.quota) || {}, gewicht: (s.awo && s.awo.weight) || [0, 0, 0] }).wert;
     }
     // AWO-Pille auf der Event-Seite (aus den Interessierten mit bekanntem Alter, ohne Abruf) und im Kalender (gespeichert)
-    function awoFarbe(p) {
-      if (p == null) return { bg: '#3a3d44', fg: '#fff' };
-      if (p < 10) return { bg: '#9ccc65', fg: '#000' };
-      if (p < 25) return { bg: '#43a047', fg: '#fff' };
-      if (p < 35) return { bg: '#fb8c00', fg: '#000' };
-      return { bg: '#e53935', fg: '#fff' };
-    }
+    const awoFarbe = (p) => SC.Awo.farbe(p, { leer: '#3a3d44' });   // 0.18: Kern
     function awoPille(awo, titel) {
       const c = awoFarbe(awo), sp = document.createElement('span');
       sp.className = 'ern-awo';
@@ -37814,6 +37813,17 @@ const __scGM = (() => {
 
     // ---- Blockieren über EroNitys „Mitglied blocken“ (ignore.php): Grund bleibt leer (ihn sähe die ignorierte Person)
     const K_BQ = 'ern_block_queue';     // [{ n, a, l }] noch zu blockieren
+    // 0.18 (Framework 51): Vormerkliste (Kern); Alter gelten ab dem Vormerken als Untergrenze weiter
+    const ERN_VM = SC.Vormerkliste('ern_vorm');
+    function ernVormerkFaellig(s = R.load()) {
+      const ign = ignoriert();
+      return ERN_VM.faellig((id, e) => {
+        if (ign[id] || aufWhitelist(e.n, s)) return 'weg';
+        const alter = String(e.a || '').split('/').map((x) => SC.alterSeit(x, e.at)).filter((x) => x != null);
+        const x = einstufen(e.t, alter, 'suche', s);
+        return x && x.ign ? 'faellig' : x && x.near ? '' : 'weg';
+      }).map((e) => { const alter = String(e.a || '').split('/').map((x) => SC.alterSeit(x, e.at)).join('/'); const x = einstufen(e.t, alter.split('/').map(Number), 'suche', s); return { n: e.n, t: e.t, a: alter, l: (x && x.label) || '' }; });
+    }
     const K_BST = 'ern_block_stand';    // { running, done, fail, start, puls, tab, why, fehler }
     let bqLaeuft = false;
     let bqStopp = false;
@@ -38400,7 +38410,7 @@ const __scGM = (() => {
         } : null,
         sperrliste: (i) => {   // 0.18 (Nutzer 14.12.): wie auf xHamster – Stand, Vorgemerkt, „Ignore-Liste abgleichen“
           const ig = ignoriert();
-          const st = SC.Einstellungen.sperrStand('eronity', { anzahl: Object.keys(ign).length, vomSkript: Object.values(ig).filter((x) => x && /^eronity-sc/.test(String(x.von || ''))).length, at: SC.gm('ern_ign_at', 0), vorgemerkt: null });
+          const st = SC.Einstellungen.sperrStand('eronity', { anzahl: Object.keys(ign).length, vomSkript: Object.values(ig).filter((x) => x && /^eronity-sc/.test(String(x.von || ''))).length, at: SC.gm('ern_ign_at', 0), vorgemerkt: ERN_VM.anzahl(), drueber: (() => { try { return ernVormerkFaellig().length; } catch (e) { return undefined; } })() });
           st.zeilen.forEach(([l, t]) => i.zeile(l, '', [el('span', { text: t })]));
           i.zeile('', '', [knopf(st.knopf, { tun: async (e) => { e.preventDefault(); await ignoreAbgleichen({ voll: true }); eigeneSeiteNeu(); } }), el('a', { href: 'ignore.php', text: 'Liste öffnen' })]);
         },
