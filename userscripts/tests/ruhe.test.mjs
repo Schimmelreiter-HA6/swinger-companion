@@ -166,3 +166,19 @@ test('JOYclub: Kopfleiste und Hauptmenü bleiben nach dem Aufbau ruhig', async (
   assert.deepEqual(r, [], 'keine Änderungen');
   await ctx.close();
 });
+
+// 0.18 test58: ausgeblendete Karte ließ ihre Rasterzelle stehen (leere schwarze Kachel mit Stift)
+test('Poppen Profilbesucher: ausgeblendet wird die ganze Rasterzelle', async () => {
+  const k = (nick, txt) => `<div class="ant-list-item"><div class="ant-card" style="border-radius:8px"><div><img src="data:," style="width:150px;height:150px"></div><div><a href="/p/${nick.toLowerCase()}" title="${nick}">${nick}</a><div><span>${txt}</span></div></div></div><button class="stift">✎</button></div>`;
+  const html = `<html><head></head><body><header><a href="/inbox">Post</a></header><main><div class="ant-list"><div class="ant-spin-container"><div class="ant-row">${k('Opa_A', 'Mann · 80 Jahre · 5km')}${k('Frau_B', 'Frau · 23 Jahre · 500 km')}</div></div></div></main></body></html>`;
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/connection/visitors', html, gm: POP_GM, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop && window.__pop.Owner.state === 'ok'));
+  await page.evaluate(async () => { const P = window.__pop; const s = P.S(); for (const g of Object.keys(s.groups)) s.groups[g].visual = true; P.saveSettings(s);
+    await P.Members.update('901', (x) => { x.uid = '901'; x.nick = 'Opa_A'; x.ages = [80]; x.g = ['m']; });
+    await P.Members.update('902', (x) => { x.uid = '902'; x.nick = 'Frau_B'; x.ages = [23]; x.g = ['f']; });
+    document.body.appendChild(document.createElement('i')); });
+  assert.ok(await waitFor(page, () => [...document.querySelectorAll('.ant-list-item')].some((z) => z.style.display === 'none' || z.dataset.scWeg)), 'Zelle ausgeblendet');
+  const r = await page.evaluate(() => [...document.querySelectorAll('.ant-list-item')].map((z) => ({ nick: z.querySelector('a').title, weg: getComputedStyle(z).display === 'none' })));
+  assert.deepEqual(r, [{ nick: 'Opa_A', weg: true }, { nick: 'Frau_B', weg: false }]);
+  await ctx.close();
+});

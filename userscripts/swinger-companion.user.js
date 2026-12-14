@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test58
+// @version      0.18.0-test59
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -22192,7 +22192,10 @@ const __scGM = (() => {
           if (x.inbox) { putMark(x.card, null); inboxDeko(x, info, m); }   // 0.17: Plan C
           else { putMark(x.host, null); poppenKarte(x, info, m); const dm = { info, m }; if (x.uid) dekoMerk.set(String(x.uid), dm); if (x.nick) dekoMerk.set('n:' + norm(x.nick), dm); }   // 0.16: gemeinsamer Aufbau
           const c = info && info.c;
-          weg.push({ el: x.card, gk: c && c.gk, weg: !!(c && c.gk && s.on !== false && s.groups[c.gk].visual && c.stage === 3 && !c.white && !c.unclear && !(x.uid && fl.has(String(x.uid)))) });
+          // 0.18 (test58): im Raster die ganze Zelle (.ant-list-item) ausblenden – sonst bleibt eine leere Kachel mit Stift stehen
+          const zelle = !x.inbox && x.card.closest && x.card.closest('.ant-list-item');
+          const wegEl = zelle && zelle.querySelectorAll('.ant-card').length <= 1 ? zelle : x.card;
+          weg.push({ el: wegEl, gk: c && c.gk, weg: !!(c && c.gk && s.on !== false && s.groups[c.gk].visual && c.stage === 3 && !c.white && !c.unclear && !(x.uid && fl.has(String(x.uid)))) });
           if (auto && info && info.c.ignore && !(m && m.blk && !m.unblk) && !autoDone.has(x.nick)) {
             autoDone.add(x.nick);
             await Queue.add(x, ps.src);
