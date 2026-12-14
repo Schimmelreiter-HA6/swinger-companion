@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test108
+// @version      0.18.0-test109
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -36735,7 +36735,68 @@ const __scGM = (() => {
       if (kurz('ern_fl_nicks', () => SC.gm('ern_fl_nicks', {}) || {})[n]) return 'Fickliste';
       if (kurz('ern_kontakte', () => SC.gm('ern_kontakte', {}) || {})[n]) return 'Kontakt';
       if (kurz('p6', p6Nicks)[n]) return 'P6';
+      { const g = kurz('ern_gruppen_schutz', gruppenSchutz)[n]; if (g) return g; }   // 0.18: Gruppen wie auf Poppen
       return '';
+    }
+    // ---- 0.18 (Nutzer 14.12., Einstellungen Punkt 6): Gruppen wie auf Poppen ----
+    //  Leitung (Besitzer und Moderatoren) der Gruppen, in denen ich Mitglied bin, steht auf der automatischen Whitelist
+    //  („Gruppen-Leitung“); in Gruppen, die ich selbst leite („Verwaltete Gruppen“), auf Wunsch alle Mitglieder.
+    //  EroNity: mygroups.php (Karten mit „Besitzer“), groupmember.php?grid=…&start=… (h6 „N Moderatoren“ und
+    //  „N Mitglieder der Gruppe“, je 120 je Seite)
+    const K_GR = 'ern_gruppen', K_GR_MITGL = 'ern_gruppen_mitgl', K_GR_WL = 'ern_gruppen_wl', K_GR_SCHUTZ = 'ern_gruppen_schutz';
+    const nickAus = (a) => { try { return new URLSearchParams((a.getAttribute('href') || '').split('?')[1] || '').get('n') || a.textContent.trim(); } catch (e) { return a.textContent.trim(); } };
+    function gruppenSchutz() {
+      const g = SC.gm('ern_gruppen', {}) || {}, mg = SC.gm('ern_gruppen_mitgl', {}) || {}, wl = SC.gm('ern_gruppen_wl', {}) || {}, m = {};   // Namen statt Konstanten: kann vor deren Zeile laufen
+      for (const [grid, x] of Object.entries(g)) {
+        if (x.ich && wl[grid] !== false) for (const n of Object.keys((mg[grid] || {}).nicks || {})) m[n] = 'Verwaltete Gruppe';
+      }
+      for (const x of Object.values(g)) for (const n of [x.besitzer, ...(x.mods || [])].filter(Boolean)) m[n] = 'Gruppen-Leitung';
+      delete m[nk(ichNick())];
+      return m;
+    }
+    function gruppenAbschnitt(doc) {
+      const h = [...doc.querySelectorAll('h6')];
+      const box = (re) => { const x = h.find((e) => re.test(e.textContent)); let b = x && x.nextElementSibling; while (b && !b.classList.contains('h6box') && b.tagName !== 'H6') b = b.nextElementSibling; return b && b.classList.contains('h6box') ? b : null; };
+      const nicks = (b) => (b ? [...new Set([...b.querySelectorAll('a[href*="profil.php?n="]')].map((a) => nk(nickAus(a))).filter(Boolean))] : []);
+      return { mods: nicks(box(/Moderatoren/)), mitglieder: nicks(box(/Mitglieder der Gruppe/)) };
+    }
+    async function gruppenMerken() {
+      const html = await fetch('mygroups.php', { credentials: 'same-origin' }).then((r) => r.text());
+      const d = new DOMParser().parseFromString(html, 'text/html');
+      const karten = [...d.querySelectorAll('.UniversialBox_type_group')];
+      if (!karten.length && !/Gruppen Verwaltung/.test(d.title || '')) throw new Error('Gruppenliste nicht lesbar');
+      const ich = nk(ichNick()), alt = SC.gm(K_GR, {}) || {}, g = {}, mg = SC.gm(K_GR_MITGL, {}) || {}, wl = SC.gm(K_GR_WL, {}) || {};
+      for (const k of karten) {
+        const t = k.querySelector('.UniversialBox_title a[href*="group.php?grid="]');
+        const grid = t && (/grid=(\d+)/.exec(t.getAttribute('href')) || [])[1];
+        if (!grid) continue;
+        const f = k.querySelector('.UniversialBox_footer'), b = f && [...f.querySelectorAll('a[href*="profil.php?n="]')].pop();
+        g[grid] = { name: t.textContent.trim(), besitzer: b ? nk(nickAus(b)) : '', mods: (alt[grid] || {}).mods || [], ich: '', at: Date.now() };
+      }
+      for (const [grid, x] of Object.entries(g)) {
+        await SC.sleep(700 + Math.random() * 600);
+        try {
+          const d1 = new DOMParser().parseFromString(await fetch(`groupmember.php?grid=${grid}`, { credentials: 'same-origin' }).then((r) => r.text()), 'text/html');
+          const a = gruppenAbschnitt(d1);
+          x.mods = a.mods;
+          x.ich = x.besitzer === ich ? 'besitzer' : a.mods.includes(ich) ? 'mod' : '';
+          // verwaltete Gruppe: alle Mitglieder lesen (höchstens 50 Seiten)
+          if (x.ich && wl[grid] !== false) {
+            const nicks = {}; a.mitglieder.forEach((n) => { nicks[n] = 1; });
+            for (let start = 120, i = 0; i < 50 && a.mitglieder.length; i++, start += 120) {
+              await SC.sleep(700 + Math.random() * 600);
+              const dn = new DOMParser().parseFromString(await fetch(`groupmember.php?start=${start}&grid=${grid}`, { credentials: 'same-origin' }).then((r) => r.text()), 'text/html');
+              const neu = gruppenAbschnitt(dn).mitglieder.filter((n) => !nicks[n]);
+              if (!neu.length) break;
+              neu.forEach((n) => { nicks[n] = 1; });
+            }
+            mg[grid] = { nicks, at: Date.now() };
+          } else delete mg[grid];
+        } catch (e) { SC.Dbg.add('eronity', 'Gruppe nicht lesbar', { info: String(e && e.message || e) }); }
+      }
+      for (const grid of Object.keys(mg)) if (!g[grid]) delete mg[grid];
+      SC.gs(K_GR, g); SC.gs(K_GR_MITGL, mg); SC.gs('ern_gruppen_at', Date.now()); kurzWeg(K_GR_SCHUTZ);
+      return g;
     }
     // P6 Companion (eigenes Userscript): seine markierten EroNity-Nicks stehen im localStorage der Seite
     function p6Nicks() { try { return JSON.parse(localStorage.getItem('p6c_nicks') || '{}') || {}; } catch (e) { return {}; } }
@@ -36786,10 +36847,13 @@ const __scGM = (() => {
     // 0.17: Kontakte (Freunde, Favoriten): alle auf der Whitelist
     SC.Karte.alleWhitelistSetzen(() => /eronity\./.test(location.hostname) && /^\/mycontacts\.php$/.test(location.pathname));
     if (window.top === window && /^\/mycontacts\.php$/.test(location.pathname)) setTimeout(() => kontakteMerken().then(() => (document.querySelector('a[href*="job=friend_no"]') ? ernAnfragen() : null)).catch(() => {}), 3000);
+    let gruppenLaeuft = false;
     async function schutzlistenAktuell(max = 10 * 60000) {
       const jobs = [];
       if (Date.now() - (SC.gm('ern_fl_nicks_at', 0) || 0) > max) jobs.push(flNicksMerken().catch(() => {}));
       if (Date.now() - (SC.gm('ern_kontakte_at', 0) || 0) > Math.max(max, 3600000)) jobs.push(kontakteMerken().catch(() => {}));
+      // 0.18: Gruppen-Leitung und verwaltete Gruppen einmal am Tag (viele Abrufe; im Hintergrund, blockiert den Scan nicht)
+      if (Date.now() - (SC.gm('ern_gruppen_at', 0) || 0) > 86400000 && !gruppenLaeuft) { gruppenLaeuft = true; gruppenMerken().catch(() => {}).finally(() => { gruppenLaeuft = false; }); }
       await Promise.all(jobs);
     }
     // ---- Listen lesen: „Alle Mitglieder“ und andere Listen mit „Mann, 38“
@@ -36870,7 +36934,7 @@ const __scGM = (() => {
       }
       return { liste, treffer: null, start: -1, schritt, luecken };
     }
-    try { if (typeof SC.W.__scEroTest === 'function') SC.W.__scEroTest({ opaScanStarten, seiteOpaEcht: () => seiteOpaEcht(), ignoreEintraege, ignoreAlle, ernIchNick, pnNick, ernWeg, merken, nicksAus, typAusKlasse, ernAwo, einreihen, einstufen: (...a) => einstufen(...a), scanStand: () => scanStand(), bstNeu: (o, n) => bstNeu(o, n) }); } catch (e) { /* nur für die Tests */ }
+    try { if (typeof SC.W.__scEroTest === 'function') SC.W.__scEroTest({ opaScanStarten, seiteOpaEcht: () => seiteOpaEcht(), ignoreEintraege, ignoreAlle, ernIchNick, pnNick, ernWeg, merken, nicksAus, typAusKlasse, ernAwo, einreihen, einstufen: (...a) => einstufen(...a), scanStand: () => scanStand(), bstNeu: (o, n) => bstNeu(o, n), gruppenMerken: () => gruppenMerken(), schutzGrund: (n) => schutzGrund(n), gruppenSchutz: () => gruppenSchutz() }); } catch (e) { /* nur für die Tests */ }
     // 0.16 (test5): kurzer Abgleich alle 30 Minuten (bis zur ersten Seite ohne neuen Eintrag, ergänzt die Liste), voller Abgleich
     //  einmal am Tag (ersetzt die Liste, damit auch von Hand Entsperrte verschwinden)
     // 0.16 (test6): nur ein Abgleich zur Zeit – Seitenstart, Hintergrundscan, Blockier-Lauf und Zahlen riefen ihn parallel auf
@@ -37155,6 +37219,11 @@ const __scGM = (() => {
       const gewicht = +(wert('Gewicht').match(/\d{2,3}/) || [0])[0];
       if (n && typ && alter) merken(n, typ, alter);
       if (n && typ && nk(n) === nk(ichNick())) ichTypSetzen(n, typ);
+      // 0.18 (Framework 52): „Grenzen altern mit mir“ auch von EroNity aus – nur mit dem angezeigten eigenen Alter einer
+      //  Einzelperson (bei Paaren ist nicht klar, wessen Alter es ist); der Kern altert einmal je Geburtstag für alle Plattformen
+      if (n && nk(n) === nk(ichNick()) && /^\d{2}$/.test(alter) && (typ === 'm' || typ === 'w')) {
+        try { if (R.altern(+alter)) toastErn('Alles Gute! Die Altersgrenzen mit „Grenzen altern mit mir“ sind um ein Jahr gealtert.'); } catch (e) { /* egal */ }
+      }
       // 0.14: eigene Postleitzahl für die Umkreissuche des Hintergrundscans (nur, wenn das Profil sie zeigt)
       if (n && nk(n) === nk(ichNick())) { const plz = (wert('PLZ') || wert('Postleitzahl')).match(/\b\d{4,5}\b/); if (plz) SC.gs('ern_ich_plz', plz[0]); }
       return { nick: n, typ, alter, groesse, gewicht, koerper: wert('Körperbau') };
@@ -38373,12 +38442,29 @@ const __scGM = (() => {
             const m = new Map();
             const add = (o, grund) => { for (const n of Object.keys(o || {})) if (!m.has(n)) m.set(n, grund); };
             add(SC.gm('ern_fl_nicks', {}), 'Fickliste'); add(SC.gm('ern_kontakte', {}), 'Kontakt'); add(p6Nicks(), 'P6');
+            for (const [n, gr] of Object.entries(gruppenSchutz())) if (!m.has(n)) m.set(n, gr);
             return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'de'));
           };
           w.zeile('Automatische Whitelist', '', [el('span', { text: `${auto().length} Mitglieder` }), knopf('Anzeigen', { tun: (e) => { e.preventDefault();
             const l = auto();
             popup('Automatische Whitelist', el('div', { style: 'max-height:60vh;overflow:auto' }, ...(l.length ? l.map(([n, g]) => el('div', { text: `${n} – ${g}` })) : [el('div', { text: 'Noch niemand – Kontakte und Fickliste werden beim nächsten Abgleich eingelesen.' })])));
           } })]);
+        },
+        // 0.18 (Nutzer 14.12., Punkt 6): Gruppen wie auf Poppen – Leitung auf der automatischen Whitelist, verwaltete Gruppen
+        gruppen: (gG) => {
+          const g = SC.gm(K_GR, {}) || {}, wl = SC.gm(K_GR_WL, {}) || {}, mg = SC.gm(K_GR_MITGL, {}) || {};
+          const leit = new Set(); for (const x of Object.values(g)) [x.besitzer, ...(x.mods || [])].filter(Boolean).forEach((n) => leit.add(n));
+          leit.delete(nk(ichNick()));
+          const at = SC.gm('ern_gruppen_at', 0);
+          gG.zeile('Gruppen-Leitung', '', [el('span', { text: `${leit.size} Besitzer und Moderatoren aus ${Object.keys(g).length} Gruppen · ${at ? 'gelesen ' + new Date(at).toLocaleString('de-DE') : 'noch nicht gelesen'}` }),
+            knopf('neu laden', { tun: async (e) => { e.preventDefault(); toastErn('Gruppen werden gelesen …'); try { await gruppenMerken(); toastErn('Gruppen gelesen'); } catch (x) { toastErn('Gruppen nicht lesbar: ' + (x && x.message || x)); } eigeneSeiteNeu(); } })]);
+          const meine = Object.entries(g).filter(([, x]) => x.ich);
+          if (!meine.length) gG.zeile('Verwaltete Gruppen', '', [el('span', { text: 'keine – Du leitest keine Gruppe' })]);
+          for (const [grid, x] of meine) {
+            const n = Object.keys((mg[grid] || {}).nicks || {}).length;
+            gG.zeile(meine[0][0] === grid ? 'Verwaltete Gruppen' : '', '', [el('span', { text: `${x.name} (${x.ich === 'besitzer' ? 'Besitzer' : 'Moderator'}${n ? ', ' + n + ' Mitglieder' : ''})` }),
+              schalter(wl[grid] !== false, 'Mitglieder whitelisten', (v) => { const w = SC.gm(K_GR_WL, {}) || {}; if (v) delete w[grid]; else w[grid] = false; SC.gs(K_GR_WL, w); kurzWeg(K_GR_SCHUTZ); })]);
+          }
         },
         // 0.14: Scans (Hintergrundscan, SC.Scans)
         scans: (gS) => {

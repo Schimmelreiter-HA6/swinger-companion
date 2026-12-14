@@ -23,3 +23,7 @@
 - 5 Scans & Whitelist: xHamster „Whitelist bearbeiten“ + „Automatische Whitelist anzeigen“; EroNity Warteliste Anzeigen/Leeren.
 - 8 xHamster-Menü „Wer blockiert mich?“.
 - Offen: 6 Gruppen (EroNity, JOYclub „Verwaltete Gruppen“ – Funktion fehlt noch), 10 Termine an xHamster-Nachrichten anhängen.
+
+## Umsetzung test109 (14.12. nachts)
+- 6 Gruppen auf EroNity: Abschnitt „Gruppen“ mit „Gruppen-Leitung“ (Besitzer aus mygroups.php, Moderatoren aus groupmember.php; automatische Whitelist, einmal am Tag gelesen, „neu laden“) und „Verwaltete Gruppen“ (Gruppen, die ich besitze/moderiere; Schalter „Mitglieder whitelisten“, Mitglieder aller Seiten).
+- Noch offen: Entsperren von Gruppen-Leitung, die das Skript gesperrt hatte (Poppen macht das über SC.Gruppen.leitung); „Beim Gruppen-Scan prüfen“ – EroNity hat keinen Gruppen-Scan (Mitgliederlisten ohne Alter); JOYclub „Verwaltete Gruppen“.

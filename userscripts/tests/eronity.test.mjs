@@ -321,7 +321,7 @@ test('eroNity 0.18: Einstellungsseite in der gemeinsamen Reihenfolge', async () 
   while (Date.now() - t0 < 8000 && !(await page.evaluate(() => !!window.__ero))) await wait(100);
   const r = await page.evaluate(() => { const s = window.__ero.seiteOpaEcht(); const k = (x) => x.querySelector(':scope > .ern-s-kopf > span').textContent;
     return { alle: [...s.querySelectorAll(':scope > .ern-s-sec')].map(k), ex: [...s.querySelectorAll(':scope > .ern-s-sec[data-sc-experte]')].map(k), schalter: !!s.querySelector('.ern-s-exp') }; });
-  assert.deepEqual(r.alle, ['Moppel-Liebhaber', 'Ausblenden', 'Grenzen und Blockieren', 'AWO-Faktor', 'Scans & Whitelist', 'Ignore-Liste', 'Anzeige', 'Sicherung', 'Home Assistant', 'Kontobindung']);
+  assert.deepEqual(r.alle, ['Moppel-Liebhaber', 'Ausblenden', 'Grenzen und Blockieren', 'AWO-Faktor', 'Scans & Whitelist', 'Gruppen', 'Ignore-Liste', 'Anzeige', 'Sicherung', 'Home Assistant', 'Kontobindung']);
   assert.deepEqual(r.ex, ['Home Assistant', 'Kontobindung'], 'Home Assistant zuoberst unter „Experten-Einstellungen“ (Nutzer 14.12.)');
   assert.ok(r.schalter);
   // Framework 51: Ignore-Liste wie xHamster, Vorgemerkt mit Zahl aus der Vormerkliste (Alter zählt seit dem Vormerken weiter)
@@ -330,5 +330,32 @@ test('eroNity 0.18: Einstellungsseite in der gemeinsamen Reihenfolge', async () 
     const s = window.__ero.seiteOpaEcht(); const sec = [...s.querySelectorAll(':scope > .ern-s-sec')].find((x) => x.querySelector(':scope > .ern-s-kopf > span').textContent === 'Ignore-Liste');
     return sec.innerText; });
   assert.match(ig, /Vorgemerkt/); assert.match(ig, /2 kurz vor der Grenze · \d+ inzwischen drüber/); assert.match(ig, /Ignore-Liste abgleichen/);
+  await ctx.close();
+});
+
+// 0.18 (Nutzer 14.12., Einstellungen Punkt 6): Gruppen wie auf Poppen – Leitung auf der Whitelist, verwaltete Gruppen ganz
+test('eroNity 0.18: Gruppen-Leitung und verwaltete Gruppen', async () => {
+  const karte = (grid, name, besitzer) => `<div class="UniversialBox UniversialBox_type_group"><div class="UniversialBox_title"><span><a href="group.php?grid=${grid}">${name}</a></span></div><div class="UniversialBox_footer">Gruppe verlassen Besitzer <a href="profil.php?n=${besitzer}">${besitzer}</a></div></div>`;
+  const mitgl = (mods, leute) => `<html><head><title>Mitglieder</title></head><body><div class="content_box container-fluid"><h6>${mods.length} Moderatoren</h6><div class="h6box">${mods.map((n) => `<a href="profil.php?n=${n}" class="mann">${n}</a>`).join('')}</div><div class="spacer"></div><h6>${leute.length} Mitglieder der Gruppe</h6><div class="h6box">${leute.map((n) => `<a href="profil.php?n=${n}" class="frau">${n}</a>`).join('')}</div></div></body></html>`;
+  const { page, ctx } = await openPage(browser, {
+    url: 'https://www.eronity.com/start.php',
+    init: 'window.__scEroTest = (x) => { window.__ero = x; };',
+    api: (path, { query }) => {
+      if (path === '/mygroups.php') return { contentType: 'text/html', body: `<html><head><title>Gruppen Verwaltung</title></head><body><div class="content_box">${karte(1, 'Fremd', 'Chef1')}${karte(2, 'Meine', 'Ich')}</div></body></html>` };
+      if (path === '/groupmember.php' && query.grid === '1') return { contentType: 'text/html', body: mitgl(['Mod1'], ['A1', 'A2']) };
+      if (path === '/groupmember.php' && query.grid === '2') return { contentType: 'text/html', body: query.start ? mitgl([], []) : mitgl(['Ich'], ['B1', 'B2']) };
+      return null;
+    },
+  });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 8000 && !(await page.evaluate(() => !!window.__ero))) await wait(100);
+  const r = await page.evaluate(async () => {
+    const d = document.createElement('div'); d.id = 'idlogin'; d.innerHTML = '<span class="logincheck"><a href="profil.php?n=Ich">Ich</a></span>'; document.body.appendChild(d);
+    await window.__ero.gruppenMerken();
+    const g = GM_getValue('ern_gruppen', {});
+    return { ich: [g[1].ich, g[2].ich], gruende: ['Chef1', 'Mod1', 'A1', 'B1', 'Ich'].map((n) => window.__ero.schutzGrund(n)) };
+  });
+  assert.deepEqual(r.ich, ['', 'besitzer']);
+  assert.deepEqual(r.gruende, ['Gruppen-Leitung', 'Gruppen-Leitung', '', 'Verwaltete Gruppe', 'Du selbst']);
   await ctx.close();
 });
