@@ -149,3 +149,21 @@ test('poppen: Startseite – Rahmen, Ring innen, Alter aus der Kopfzeile, eigene
   assert.doesNotMatch(r.wort, /\bMann\b/, 'Geschlechtswort durch Stufenwort ersetzt');
   await ctx.close();
 });
+
+// 0.18 (Nutzer 14.12.): Profil mit Titelbild – der Ring gehört ans runde Profilbild, nicht ans größere Titelbild
+test('poppen: Profilseite – Ring am runden Profilbild, nicht am Titelbild', async () => {
+  const api = poppenApi({ 'user/session/info': () => sessionInfo('free') });
+  const html = `<html><head><meta charset="utf-8"></head><body><main>
+    <div class="banner" style="width:900px;height:300px;border-radius:16px;overflow:hidden"><img src="data:," style="width:900px;height:300px"></div>
+    <div class="av" style="width:160px;height:160px;border-radius:50%;overflow:hidden"><img src="data:," style="width:160px;height:160px"></div>
+    <h1><span>Fremd_Opa</span></h1><div><span>Mann &middot; 61 Jahre &middot; 31 km</span></div></main></body></html>`;
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/p/fremd_opa', html, gm: { ...POP_GM, vaf2_settings: { 'groups.m.visual': { v: true, src: false } } }, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop && !!window.__pop.profilDeko));
+  const r = await page.evaluate(() => {
+    window.__pop.profilDeko({ nick: 'Fremd_Opa', desc: 'Mann · 61 Jahre · 31 km' }, null, '');
+    const m = (sel) => { const e = document.querySelector(sel); return !!(e.classList.contains('sc-ring') || e.querySelector('.sc-ring, .sc-ring2') || e.style.outline || e.style.boxShadow); };
+    return { banner: m('.banner'), av: m('.av') };
+  });
+  assert.deepEqual(r, { banner: false, av: true });
+  await ctx.close();
+});

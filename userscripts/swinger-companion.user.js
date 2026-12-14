@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test90
+// @version      0.18.0-test91
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3702,18 +3702,27 @@ const __scGM = (() => {
   //  A = { pf, events: [...], start?, stop() → bool, ereignis(ev, i) → 'stop' | 'weiter' (übersprungen, ohne Pause) | …,
   //        nachher(i)?, pause()? } → 'fertig' | 'angehalten' | 'abgebrochen: …'. Fehler der Plattform laufen durch.
   SC.Eventscan = (() => {
+    // A.fortsetzen = Name (z. B. 'party'): nach Abbruch oder Neuladen geht es nach dem letzten fertigen Event weiter,
+    //  solange die Event-Liste dieselbe ist (A.schluessel(ev) → Kennung, sonst String(ev)); geräteübergreifend über SC.Fortsetzen
     async function lauf(A) {
       const n = (A.events || []).length;
-      for (let i = A.start || 0; i < n; i++) {
+      const key = (ev) => String(A.schluessel ? A.schluessel(ev) : (ev && (ev.id || ev.url)) || ev);
+      const sig = A.fortsetzen && A.pf ? (A.events || []).map(key).join('|').slice(0, 300) + '#' + n : '';
+      let start = A.start || 0;
+      if (sig && A.start == null) { const f = SC.Fortsetzen.lesen(A.pf, A.fortsetzen); if (f && f.sig === sig && f.i > 0 && f.i < n) start = f.i; }
+      if (A.beginn) A.beginn(start);
+      for (let i = start; i < n; i++) {
         if (A.stop && A.stop()) return 'angehalten';
         if (A.pf && SC.Scans.uebernommen(A.pf)) return 'abgebrochen: auf einem anderen Gerät übernommen';
         if (A.pf) SC.ScanDialog.regt(A.pf);
         const r = await A.ereignis(A.events[i], i);
         if (A.pf) SC.ScanDialog.regt(A.pf);
         if (r === 'stop') return 'angehalten';
+        if (sig) SC.Fortsetzen.schreiben(A.pf, A.fortsetzen, { sig, i: i + 1 });
         if (A.nachher) A.nachher(i);
         if (r !== 'weiter' && i < n - 1 && A.pause && !(A.stop && A.stop())) await A.pause();
       }
+      if (sig) SC.Fortsetzen.loeschen(A.pf, A.fortsetzen);
       return 'fertig';
     }
     return Object.freeze({ lauf });
@@ -13460,9 +13469,10 @@ const __scGM = (() => {
       let bgScan = null; // { stop, popup }
       let bgStill = false;  // 0.14: Hintergrundscan – das Popup gibt es, aber unsichtbar
       let bgVersteckt = false;   // 0.14.2: „In den Hintergrund“ – der Scan läuft weiter, das Popup bleibt zu
+      let bgZeigen = false;   // 0.18 (test88): Fenster des Hintergrundscans auf Wunsch sichtbar
       function bgPopup() {
         let ov = document.getElementById('jaf-bg-popup');
-        if (ov) { if (!bgStill && !bgVersteckt && ov.style.display === 'none') ov.style.display = 'flex'; return ov; }
+        if (ov) { if ((!bgStill || bgZeigen) && !bgVersteckt && ov.style.display === 'none') ov.style.display = 'flex'; return ov; }
         ov = document.createElement('div');
         ov.id = 'jaf-bg-popup';
         ov.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center';
@@ -13484,7 +13494,7 @@ const __scGM = (() => {
         ov.addEventListener('click', (e) => { if (e.target === ov && canClose()) closeBgPopup(); });
         ov.__esc = (e) => { if (e.key === 'Escape' && canClose()) { e.preventDefault(); closeBgPopup(); } };
         document.addEventListener('keydown', ov.__esc, true);
-        if (bgStill || bgVersteckt) ov.style.display = 'none';
+        if ((bgStill && !bgZeigen) || bgVersteckt) ov.style.display = 'none';
         document.body.appendChild(ov);
         return ov;
       }
@@ -13667,7 +13677,7 @@ const __scGM = (() => {
         let fallback = false;
         if (!emb) { window.__jafBgBusy = true; window.addEventListener('beforeunload', beforeUnloadGuard); }
         const st = { done: 0, ignored: 0, skipped: 0, failed: 0, notes: 0, vip: 0, orgs: 0, unblocked: 0, checked: 0, displaced: 0, limitHit: 0 };
-        const stats = () => `Partys fertig: ${st.done}/${events.length} · ignoriert: ${st.ignored} · übersprungen: ${st.skipped} · fehlgeschlagen: ${st.failed}\n` +
+        const stats = () => `Partys fertig: ${st.done}/${events.length} · ignoriert: ${st.ignored} · übersprungen: ${st.skipped}${st.deferred ? ` · für später gesammelt: ${st.deferred}` : ''} · fehlgeschlagen: ${st.failed}\n` +
           `Veranstalter: ${st.orgs} (entsperrt: ${st.unblocked}) · VIP-Gäste: ${st.vip} · Notizen angepasst: ${st.notes}\n` +
           `${fillText()} · verdrängt: ${st.displaced} · Limit erreicht, nicht gesperrt: ${st.limitHit}`;
         if (!emb) { bgUi('Ignorierliste', 'Lese die Ignorierliste …', null, null); try { await syncIgnoreList(true); } catch (e) { /* egal */ } }
@@ -13676,7 +13686,7 @@ const __scGM = (() => {
         let firstFrameOk = false;
         try {
           // 0.18 (Framework): Events über den Event-Scan des Kerns (Stopp, Übernahme durch ein anderes Gerät, Pause)
-          await SC.Eventscan.lauf({ pf: 'joyclub', events,
+          await SC.Eventscan.lauf({ pf: 'joyclub', events, fortsetzen: 'party', beginn: (i) => { st.done = i; if (i) note(`Fortsetzung ab Party ${i + 1}/${events.length}`); },
             stop: () => !!(bgScan && bgScan.stop),
             pause: () => sleep(rand(CONFIG.EVENT_DELAY_MIN_MS, CONFIG.EVENT_DELAY_MAX_MS)),
             ereignis: async (e, ei) => {
@@ -13771,6 +13781,7 @@ const __scGM = (() => {
                 catch (err) { r = { result: 'failed', msg: err.message }; if (err.fatal || bgScan.stop) { bgScan.stop = true; bgScan.stopMsg = bgScan.stopMsg || (err.fatal ? err.message : ''); } }
                 if (r.result === 'ignored') st.ignored++; else if (r.result === 'note') st.notes++; else if (r.result === 'skipped') st.skipped++;
                 else if (r.result === 'limit') { complete = false; unfinished.add(idOf(it.path)); }
+                else if (r.result === 'deferred') { st.deferred = (st.deferred || 0) + 1; complete = false; }   // 0.18 (test88): gebündelt später – kein Fehler
                 else {
                   st.failed++; complete = false; unfinished.add(idOf(it.path));
                   addEvFailure({ party: party.name, partyDate: party.date, partyUrl: e.url, name: it.name, url: it.url || location.origin + it.path,
@@ -15380,7 +15391,15 @@ const __scGM = (() => {
       // 0.14: Auswahl im gemeinsamen Aufbau aller Plattformen (SC.ScanDialog), Knöpfe im JOYclub-Rot
       function comboOpen() {
         bgVersteckt = false;
-        if (bgScan && bgScan.running) { bgPopup(); return; }
+        // 0.18 (test88): läuft schon ein Scan (auch der Hintergrundscan), kommt sein Fenster mit Knöpfen nach vorn
+        if (bgScan && bgScan.running) {
+          bgZeigen = true;   // bgStill bleibt (Profilaufrufe weiter gebündelt), nur das Fenster wird sichtbar
+          const ov = bgPopup(); ov.style.display = 'flex';
+          const t = ov.querySelector('.jaf-bg-title');
+          bgTitle((t && t.textContent && t.textContent !== 'Opa-Scan') ? t.textContent : opaT('Opa-Scan läuft im Hintergrund'), true);
+          if (!ov.querySelector('.jaf-bg-btns').children.length) bgButtons([bgHintergrundButton(), bgStopButton()]);
+          return;
+        }
         closeBgPopup();
         bgScan = null;
         const sel = comboSel();
@@ -15545,7 +15564,7 @@ const __scGM = (() => {
           bgScan = null;
           releaseLock();
           closeBgPopup();
-          bgStill = false;
+          bgStill = false; bgZeigen = false;
           gmSet(K_VIS_RUN, Object.assign({}, visRun() || {}, { ts: 0 }));
           updateTopButton();
         }
@@ -25816,7 +25835,10 @@ const __scGM = (() => {
       const w = SC.Karte.wissen('poppen', uid);
       const main = document.querySelector('main') || document.body;
       const inKopfzeile0 = (e) => { for (let x = e; x && x !== main; x = x.parentElement) { const p = getComputedStyle(x).position; if (p === 'sticky' || p === 'fixed') return true; } return false; };
-      const img = [...main.querySelectorAll('img')].filter((i) => !inKopfzeile0(i)).sort((x, y) => y.getBoundingClientRect().width - x.getBoundingClientRect().width)[0];
+      // 0.18 (Nutzer 14.12.): Profile mit Titelbild – der Ring gehört ans runde Profilbild, nicht ans (größere) Titelbild
+      const rund = (i) => { for (let x = i, k = 0; x && x !== main && k < 4; x = x.parentElement, k++) { const r = getComputedStyle(x).borderRadius; const b = x.getBoundingClientRect(); if (/%/.test(r) ? parseFloat(r) >= 40 : parseFloat(r) >= Math.min(b.width, b.height) / 2 - 1) return true; } return false; };
+      const bilder = [...main.querySelectorAll('img')].filter((i) => !inKopfzeile0(i) && i.getBoundingClientRect().width >= 60).sort((x, y) => y.getBoundingClientRect().width - x.getBoundingClientRect().width);
+      const img = bilder.find(rund) || bilder[0];
       const box = rundBild(img);
       if (box) SC.Karte.ring(box, farb && (c.white ? farb.alter : farb.rahmen), { weiss: !!c.white, z: POP_Z.pillen });
       // 0.17 (test2): Name und Infozeile gibt es zweimal – in der eingeklappten Kopfzeile (sticky, erscheint beim Scrollen) und
@@ -31026,7 +31048,7 @@ const __scGM = (() => {
             zurueck: async (p, info) => { if (info && info.mod) { await apiPost('group/moderator/promote', { cms_id: PRUEF_GRUPPE(), nickname: p.nick }, { _version: 2 }); return 'wieder Moderator'; } return 'nichts zu tun'; } },
         ],
       });
-      if (typeof W.__scPopTest === 'function') W.__scPopTest({ classify, popFeed, feedMark, leafText, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue, renderSettings });   // nur für die Tests
+      if (typeof W.__scPopTest === 'function') W.__scPopTest({ classify, profilDeko, popFeed, feedMark, leafText, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue, renderSettings });   // nur für die Tests
       if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits: R.shift, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
       log(`Version ${VERSION} bereit.`);
     }

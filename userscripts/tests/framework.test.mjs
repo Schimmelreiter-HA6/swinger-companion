@@ -1189,3 +1189,17 @@ test('SC.Einstellungen.sicherung und REGLER_FARBEN', async () => {
   assert.deepEqual(r.nurAlle, [['Alle Daten', 1]]);
   assert.deepEqual(r.farben.vis, ['#43a047', '#ffb74d', '#e53935']);
 });
+
+// 0.18 (test88): Party-Scan nach Abbruch/Neuladen ab dem nächsten Event (geräteübergreifend über SC.Fortsetzen)
+test('SC.Eventscan: fortsetzen nach Abbruch', async () => {
+  const r = await page.evaluate(async () => {
+    const E = window.__SC.Eventscan, log = [], ev = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    const a = await E.lauf({ pf: 'joyclub', events: ev, fortsetzen: 'probe', ereignis: async (e) => { log.push('1' + e.id); return e.id === 'b' ? 'stop' : ''; } });
+    let b0 = -1;
+    const b = await E.lauf({ pf: 'joyclub', events: ev, fortsetzen: 'probe', beginn: (i) => { b0 = i; }, ereignis: async (e) => { log.push('2' + e.id); return 'weiter'; } });
+    let c0 = -1;
+    const c = await E.lauf({ pf: 'joyclub', events: ev, fortsetzen: 'probe', beginn: (i) => { c0 = i; }, ereignis: async () => 'weiter' });
+    return { a, b, c, log, b0, c0 };
+  });
+  assert.deepEqual(r, { a: 'angehalten', b: 'fertig', c: 'fertig', log: ['1a', '1b', '2b', '2c'], b0: 1, c0: 0 });
+});
