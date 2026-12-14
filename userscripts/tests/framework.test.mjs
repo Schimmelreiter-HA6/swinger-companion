@@ -365,6 +365,19 @@ test('Tab-Sperre: verwaiste Einträge verschwinden', async () => {
   assert.deepEqual(r, { alt: null, weg: null, frisch: true, bleibt: true });
 });
 
+// 0.18 (Nutzer 14.12.): laufender Scan → rote Lupe am Fuß des Opa-Symbols, auf allen Plattformen gleich
+test('SC.ScanLupe: an, aus, nur einmal', async () => {
+  const r = await page.evaluate(() => {
+    const SC = window.__SC, el = document.createElement('span'); document.body.appendChild(el);
+    SC.ScanLupe(el, true, 'Scan läuft'); SC.ScanLupe(el, true, 'Scan läuft');
+    const an = el.querySelectorAll('.sc-scan-lupe').length, pos = getComputedStyle(el).position;
+    SC.ScanLupe(el, false);
+    const aus = el.querySelectorAll('.sc-scan-lupe').length; el.remove();
+    return { an, pos, aus };
+  });
+  assert.deepEqual(r, { an: 1, pos: 'relative', aus: 0 });
+});
+
 // 0.18 (Framework 20): verschlüsselte Datenbank im Kern (SC.Tresor) – bis 0.17 Poppens eigene. Einträge einzeln,
 // Schlüssel und Suchindex nur als HMAC, Inhalt nur als Chiffrat; Schlüssel im Tampermonkey-Speicher
 test('Framework 20: SC.Tresor – speichern, lesen, Suchindex, nichts im Klartext', async () => {
