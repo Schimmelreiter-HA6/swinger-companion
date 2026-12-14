@@ -1236,6 +1236,12 @@ test('SC.Vormerkliste, alterSeit, Awo.farbe, moppelGesucht, warten', async () =>
   assert.equal(r.w, 'da'); assert.equal(r.xxl, true);
 });
 
+// Nutzer 15.12.: auf EroNity keine Smileys einfügen – Kürzel und Emoji raus, Text-Smileys wie „:-)“ bleiben
+test('SC.Smileys.ohne', async () => {
+  const r = await page.evaluate(() => window.__SC.Smileys.ohne('Hallo *g* du 😘 :-) ;) :D schöne :heart: Grüße *kuss*\nBis bald 👍🏽 ok'));
+  assert.equal(r, 'Hallo du :-) ;) :D schöne Grüße\nBis bald ok');
+});
+
 // 0.18 (test88): Party-Scan nach Abbruch/Neuladen ab dem nächsten Event (geräteübergreifend über SC.Fortsetzen)
 test('SC.Eventscan: fortsetzen nach Abbruch', async () => {
   const r = await page.evaluate(async () => {

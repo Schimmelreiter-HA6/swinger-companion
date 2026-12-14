@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test111
+// @version      0.18.0-test112
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4870,11 +4870,11 @@ const __scGM = (() => {
     let re = null;
     const muster = () => {
       if (re) return re;
-      const t = [...new Set([...(MAP.joyTokens || []), ...(MAP.poppenTokens || []), ...Object.keys(MAP.joyToPoppen || {})])].filter((x) => x && x.length >= 2).sort((a, b) => b.length - a.length);
+      const t = [...new Set([...(MAP.joyTokens || []), ...(MAP.poppenTokens || []), ...Object.keys(MAP.joyToPoppen || {})])].filter((x) => x && (/^\*[^*\s]+\*$/.test(x) || /^:[a-z0-9_+-]{2,}:$/i.test(x))).sort((a, b) => b.length - a.length);   // Nutzer 15.12.: Text-Smileys wie „:-)“ bleiben
       re = new RegExp(t.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
       return re;
     };
-    // alle Smileys raus: JOYclub-Kürzel (*kuss*), Poppen-Kürzel (:heart:), Text-Smileys (:-)) und Unicode-Emoji
+    // Smileys raus: JOYclub-Kürzel (*kuss*), Poppen-Kürzel (:heart:) und Unicode-Emoji; Text-Smileys (:-) ;) :D) bleiben
     const ohne = (text, { trim = true } = {}) => { const r = String(text || '').replace(muster(), '').replace(/\p{Extended_Pictographic}|\u200d|\ufe0f|[\u{1F3FB}-\u{1F3FF}]/gu, '').replace(/[ \t]{2,}/g, ' ').replace(/ +\n/g, '\n'); return trim ? r.trim() : r; };
     return Object.freeze({ MAP, ohne });
   })();
