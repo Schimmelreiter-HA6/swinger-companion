@@ -392,3 +392,24 @@ an passender Stelle.
 
 Rohdaten des Mitglieder-Scans: `SC.Mitgliederscan.lauf` führt den Stand (gesehen, Treffer, schon blockiert, blockiert,
 Fehler, Gründe je Übersprung); die Plattform ruft daraus `SC.Scans.zahlen` für ihr Fenster.
+
+## Einstellungsseiten: Bestandsaufnahme (14.12.)
+
+| JOYclub | Poppen | xHamster | EroNity |
+|---|---|---|---|
+| Grenzen und Blockieren | Männer / Frauen / Paare (je Karte) | Altersgrenzen | Grenzen und Blockieren |
+| – | Automatik | – | – |
+| (in Grenzen) | Moppel-Liebhaber | (in Altersgrenzen) | (in Grenzen) |
+| (Allgemein) | (Allgemein) | Whitelist | (Allgemein) |
+| Scans | Scans | Scans | Scans |
+| Ausblenden | Ausblenden | Ausblenden (ganz oben) | Ausblenden |
+| AWO-Faktor | AWO-Faktor | – | – |
+| Ignorierliste, Wer ignoriert mich? | Gruppen | Blockierliste und Interaktionen | – |
+| Allgemein | Allgemein | Anzeige, Home Assistant | Allgemein (Whitelist, Home Assistant) |
+| Sicherung | Sicherung | Sicherung und Prüflauf | – |
+| API-Rekorder, Abgleich, Betrieb, Kontobindung | – | – | – |
+
+Vorschlag einheitliche Reihenfolge (BuildSettings): 1 Grenzen und Blockieren · 2 Moppel-Liebhaber · 3 Whitelist ·
+4 Scans · 5 Ausblenden · 6 AWO-Faktor (nur mit Partys) · 7 Plattform-Listen (Ignorier-/Blockierliste, Gruppen, Wer
+ignoriert mich) · 8 Allgemein (Anzeige, Home Assistant) · 9 Sicherung und Prüflauf · 10 Fehlersuche (Rekorder,
+Abgleich, Betrieb, Kontobindung). Abschnitte, die eine Plattform nicht kann, fallen weg; Reihenfolge bleibt.
