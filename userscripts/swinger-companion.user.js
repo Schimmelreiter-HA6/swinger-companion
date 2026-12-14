@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test62
+// @version      0.18.0-test63
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -82,6 +82,15 @@ const __scGM = (() => {
     const pad2 = (n) => String(n).padStart(2, '0');
     const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
     const norm = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase();
+    // 0.18 Framework 45: der Kasten, in dem ein Element scrollt (Seite, wenn keiner) – JOYclub und Poppen führten je eine Kopie
+    function scrollKasten(el, doc = document) {
+      const w = doc.defaultView;
+      for (let e = el; e && e !== doc.body && e !== doc.documentElement; e = e.parentElement) {
+        const oy = w.getComputedStyle(e).overflowY;
+        if ((oy === 'auto' || oy === 'scroll') && e.scrollHeight > e.clientHeight + 10) return e;
+      }
+      return doc.scrollingElement || doc.documentElement;
+    }
     // 0.18 Framework 42: Datum und Uhrzeit (Ortszeit) – jedes Modul baute sie selbst
     const zuDatum = (t) => (t instanceof Date ? t : new Date(t));
     const datum = (t) => { const d = zuDatum(t); return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}`; };
@@ -288,7 +297,7 @@ const __scGM = (() => {
         try { s.start(); } catch (e) { console.error(`[Swinger Companion] ${s.titel}`, e); }
       }
     }
-    return { DEBUG: SC_DEBUG, W, VER, TAB_ID, now, sleep, pad2, rand, norm, datum, uhrzeit, isoTag, gm, gs, gmVergessen, b64, unb64, b64url, haKey, haPost, sha16, esc, stable, haUrl, haUrlSet, SH, STORES, VERSIONED, dbKey, verKey, tabelle, beiAenderung, seite, starten, haAdresse, haFrage, haMelden, haGrund, haStatus, namensLink, vorrangPf };
+    return { DEBUG: SC_DEBUG, W, VER, TAB_ID, now, sleep, pad2, rand, norm, scrollKasten, datum, uhrzeit, isoTag, gm, gs, gmVergessen, b64, unb64, b64url, haKey, haPost, sha16, esc, stable, haUrl, haUrlSet, SH, STORES, VERSIONED, dbKey, verKey, tabelle, beiAenderung, seite, starten, haAdresse, haFrage, haMelden, haGrund, haStatus, namensLink, vorrangPf };
   })();
 
   // =====================================================================
@@ -5213,6 +5222,17 @@ const __scGM = (() => {
     // Umkreis 150 km; als Mann Frauen und Paare, als Frau Männer und Paare (sonst Frauen und Paare); jeder Typ nur bis
     // unter das Alter, ab dem er blockiert würde. → [{ gk, bis }]
     const MOPPEL_KM = 150;
+    // 0.18 Framework 45: Bedarf des Hintergrundscans – eine Regel für alle Plattformen (vorher je Modul eigen):
+    //  Blockieren, wenn der Schutz an ist und eine Gruppe ignoriert wird; Vermessen, wenn Moppel an ist und die Plattform
+    //  vermessen kann; Aufräumen, wenn markiert wird und Nachrichten nicht auf „aus“/„ausblenden“ stehen (oder die Plattform
+    //  einen eigenen Grund hat, z. B. JOYclub-Kommentare löschen). vorne: feste Einträge der Plattform (EroNity „Anfragen“).
+    function bedarf(pf, { s = SC.Regeln.fuer(pf), gruppen = s.groups, moppel = false, nachrichten = 'aus', aufraeumenAuch = false, vorne = [] } = {}) {
+      const b = [...vorne], an = s.on !== false, G = ['m', 'w', 'p'];
+      if (an && G.some((g) => gruppen[g] && gruppen[g].ignore)) b.push('Blockieren');
+      if (moppel && SC.Plattform.kann(pf, 'vermessen') !== false) b.push('Vermessen');
+      if (an && G.some((g) => gruppen[g] && gruppen[g].visual) && ((nachrichten !== 'aus' && nachrichten !== 'ausblenden') || aufraeumenAuch)) b.push('Aufräumen');
+      return b;
+    }
     function moppelZiele(eigen, s = SC.Regeln.load()) {
       const ziel = eigen === 'w' ? ['m', 'p'] : ['w', 'p'];
       const grenze = (set) => SC.Regeln.grenzenAus(set, 'suche', s)[2];   // 0.18: eine Rechnung
@@ -5479,7 +5499,7 @@ const __scGM = (() => {
       return box;
     }
 
-    return Object.freeze({ PFS, get NAME() { return Object.fromEntries(PFS.map((p) => [p, SC.pfPlus(p)])); }, name, INTERVALLE, WARTEN, FAKT_TAGE, MOPPEL_KM, einstellung, setzen, plan, juenger, letzter, zuletztIch, merken, gesperrt, sperre, beiSperre,
+    return Object.freeze({ bedarf, PFS, get NAME() { return Object.fromEntries(PFS.map((p) => [p, SC.pfPlus(p)])); }, name, INTERVALLE, WARTEN, FAKT_TAGE, MOPPEL_KM, einstellung, setzen, plan, juenger, letzter, zuletztIch, merken, gesperrt, sperre, beiSperre,
       unsichtbar, tief, moppelZiele, moppelStufe, moppelVon, vermessenMerken, bmiAus, fakt, faktMerken, einstufungMerken, pufferAn, pufferLeeren, einstufungen, plattform, pruefen, standText, abschnitt, exemplar,
       zaehlen, schnappschuss, statistik, statZeile, statText, melden, manuell, starten,
       // 0.14.14: Tiefenscan auch für den sichtbaren Scan (gleiche Sichtbarkeits-Regeln wie im Hintergrund)
@@ -7563,16 +7583,7 @@ const __scGM = (() => {
       // Seite „echt“ nach unten scrollen: erst etwas hoch, dann ans Ende – so feuert der
       // Nachlade-Auslöser (Infinite Scroll) auch dann erneut, wenn man schon unten stand.
       // das Element, das tatsächlich scrollt (Fenster oder ein Container um die Trefferliste)
-      function scroller() {
-        const cards = readCards();
-        let el = cards.length ? cards[cards.length - 1].a.parentElement : null;
-        while (el && el !== document.body && el !== document.documentElement) {
-          const oy = getComputedStyle(el).overflowY;
-          if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 10) return el;
-          el = el.parentElement;
-        }
-        return document.scrollingElement || document.documentElement;
-      }
+      function scroller() { const cards = readCards(); return SC.scrollKasten(cards.length ? cards[cards.length - 1].a.parentElement : null); }   // 0.18: Kern
 
       async function nudgeScroll() {
         const sc = scroller();
@@ -15019,13 +15030,9 @@ const __scGM = (() => {
       }
       // eigenes Profil als Gruppe (m/w/p) für die Moppel-Ziele
       const joyEigen = () => { const t = String(gmGet(K_OWN_TYPE, '') || ''); return /paar/i.test(t) ? 'p' : /frau/i.test(t) ? 'w' : /mann/i.test(t) ? 'm' : ''; };
-      function joyBedarf() {
-        const b = [];
-        if (SC.Regeln.load().on !== false && GROUP_KEYS.some((g) => CONFIG.GROUPS[g] && CONFIG.GROUPS[g].ignore)) b.push('Blockieren');
-        if (figCfg().on) b.push('Vermessen');
+      function joyBedarf() {   // 0.18: Regel im Kern; JOYclub räumt zusätzlich Kommentare auf
         const ab = SC.Ausblenden.einstellung('joyclub');
-        if (CONFIG.ON && GROUP_KEYS.some((g) => CONFIG.GROUPS[g] && CONFIG.GROUPS[g].visual) && (!['aus', 'ausblenden'].includes(ab.nachrichten) || ab.kommentare === 'loeschen')) b.push('Aufräumen');
-        return b;
+        return SC.Scans.bedarf('joyclub', { s: SC.Regeln.load(), gruppen: CONFIG.GROUPS, moppel: figCfg().on, nachrichten: ab.nachrichten, aufraeumenAuch: ab.kommentare === 'loeschen' });
       }
       // Sichtbar-Schalter auf /edit/invisible/ während des Hintergrundscans ausgrauen
       function sichtSperreZeigen() {
@@ -21065,14 +21072,7 @@ const __scGM = (() => {
     }
 
     // ---------- Profilbesucher (Seite, unsichtbar geladen) ----------
-    function scroller(el, doc = document) {
-      const w = doc.defaultView;
-      for (let e = el; e && e !== doc.body; e = e.parentElement) {
-        const oy = w.getComputedStyle(e).overflowY;
-        if ((oy === 'auto' || oy === 'scroll') && e.scrollHeight > e.clientHeight + 10) return e;
-      }
-      return doc.scrollingElement || doc.documentElement;
-    }
+    const scroller = (el, doc = document) => SC.scrollKasten(el, doc);   // 0.18: Kern
     // Profilbesucher über die Schnittstelle profile/visitors (kein Durchscrollen einer Seite mehr → hintergrundtauglich)
     async function scanVisitors(ctx) {
       return leseQuelle(ctx, 'scan_vis', 'Besucher', {
@@ -29048,14 +29048,7 @@ const __scGM = (() => {
     // ---------- 0.14: Hintergrundscan Popcorn+ (SC.Scans) ----------
     // Startet den gewohnten Scan (Auswahl wie zuletzt, XXL-Suche bei Moppel-Liebhabern) ohne Popup und wartet auf sein Ende.
     // Profilabfragen schaltet poppen selbst gebündelt unsichtbar (VisAuto, Footprint).
-    function popBedarf() {
-      const b = [], s = S();
-      if (s.on !== false && GROUP_KEYS.some((g) => s.groups[g] && s.groups[g].ignore)) b.push('Blockieren');
-      if (mopOn(s)) b.push('Vermessen');
-      const ab = SC.Ausblenden.einstellung('poppen', s).nachrichten;
-      if (s.on !== false && GROUP_KEYS.some((g) => s.groups[g] && s.groups[g].visual) && ab !== 'aus' && ab !== 'ausblenden') b.push('Aufräumen');
-      return b;
-    }
+    function popBedarf() { const s = S(); return SC.Scans.bedarf('poppen', { s, moppel: mopOn(s), nachrichten: SC.Ausblenden.einstellung('poppen', s).nachrichten }); }   // 0.18: Kern
     if (!IN_FRAME) setInterval(popAbBeimOeffnen, 5000);
     if (!IN_FRAME) SC.Scans.plattform('poppen', {
       aktiv: () => !!Me.uid(),
@@ -36636,14 +36629,7 @@ const __scGM = (() => {
       if (erg.abgelehnt || erg.weg) SC.Dbg.add('eronity', 'Anfragen geprüft', erg);
       return erg;
     }
-    function ernBedarf() {
-      const b = ['Anfragen'], s = R.load();
-      if (s.on !== false && ['m', 'w', 'p'].some((g) => s.groups[g] && s.groups[g].ignore)) b.push('Blockieren');
-      if (moppelAn()) b.push('Vermessen');
-      const ab = SC.Ausblenden.einstellung('eronity', s).nachrichten;
-      if (s.on !== false && ['m', 'w', 'p'].some((g) => s.groups[g] && s.groups[g].visual) && ab !== 'aus' && ab !== 'ausblenden') b.push('Aufräumen');
-      return b;
-    }
+    function ernBedarf() { const s = R.load(); return SC.Scans.bedarf('eronity', { s, moppel: moppelAn(), nachrichten: SC.Ausblenden.einstellung('eronity', s).nachrichten, vorne: ['Anfragen'] }); }   // 0.18: Kern
     // ---- 0.14: Hintergrundscan EroNity+ (SC.Scans): Opa-Scan und Quallen-Suche ohne Anzeige; EroNity hat keinen Unsichtbar-Modus
     if (window.top === window) SC.Scans.plattform('eronity', {
       aktiv: () => !!ichNick(),

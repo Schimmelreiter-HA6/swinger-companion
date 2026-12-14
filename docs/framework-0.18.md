@@ -321,3 +321,9 @@ SC.Regeln.grenzen/grenzenAus: Welche Grenzen für eine Quelle gelten (gemeinsame
 Ausweichen interaktionen → global → aus). Vorher je Modul eigen mit unterschiedlichen Ausweichen (Moppel-Ziele erst global,
 xHamster-Anzeige ohne Ausweichen → leer). Kern-Einstufung, Poppen limitsOf, xHamster (Scan, Einstellungen, Anzeige),
 EroNity-Quallen-Suche und Moppel-Ziele nutzen eine Rechnung.
+
+### Schritt 45: Bedarf des Hintergrundscans und Scroll-Kasten im Kern (test63)
+
+SC.Scans.bedarf: eine Regel, wann Blockieren/Vermessen/Aufräumen nötig sind (JOYclub, Poppen, EroNity; JOYclub mit eigenem
+Zusatzgrund Kommentare, EroNity mit festem „Anfragen“; Vermessen nur, wo die Plattform vermessen kann). xHamster bleibt eigen
+(Aufräumen immer: Favoriten säubern). SC.scrollKasten ersetzt die Kopien in JOYclub und Poppen.

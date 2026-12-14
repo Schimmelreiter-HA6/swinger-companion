@@ -938,3 +938,22 @@ test('Framework 44: SC.Regeln.grenzen/grenzenAus', async () => {
   assert.equal(r[4].length, 3);
   await ctx.close();
 });
+
+// 0.18 Framework 45: Bedarf des Hintergrundscans und Scroll-Kasten im Kern
+test('Framework 45: SC.Scans.bedarf, SC.scrollKasten', async () => {
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/', html: '<html><head><meta charset="utf-8"></head><body><div id="k" style="height:100px;overflow-y:auto"><div style="height:500px"><i id="in">x</i></div></div></body></html>', api: () => null, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  await wait(1500);
+  const r = await page.evaluate(() => {
+    const S = window.__SC, g = (ig, vis) => ({ m: { ignore: ig, visual: vis }, w: { ignore: false, visual: false }, p: { ignore: false, visual: false } });
+    S.Plattform.setzen('testpf', { kann: { vermessen: true } });
+    return [
+      S.Scans.bedarf('testpf', { s: { on: true, groups: g(true, true) }, moppel: true, nachrichten: 'markieren' }),
+      S.Scans.bedarf('xhamster', { s: { on: true, groups: g(false, true) }, moppel: true, nachrichten: 'aus' }),
+      S.Scans.bedarf('testpf', { s: { on: false, groups: g(true, true) }, nachrichten: 'loeschen', vorne: ['Anfragen'] }),
+      S.Scans.bedarf('testpf', { s: { on: true, groups: g(false, true) }, nachrichten: 'ausblenden', aufraeumenAuch: true }),
+      S.scrollKasten(document.getElementById('in')).id,
+    ];
+  });
+  assert.deepEqual(r, [['Blockieren', 'Vermessen', 'Aufräumen'], [], ['Anfragen'], ['Aufräumen'], 'k']);
+  await ctx.close();
+});
