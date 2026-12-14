@@ -1203,3 +1203,10 @@ test('SC.Eventscan: fortsetzen nach Abbruch', async () => {
   });
   assert.deepEqual(r, { a: 'angehalten', b: 'fertig', c: 'fertig', log: ['1a', '1b', '2b', '2c'], b0: 1, c0: 0 });
 });
+
+// 0.18 (test90): Diagnose, warum kein Hintergrundscan startet – liefert alle Gründe, ändert nichts
+test('SC.Scans.diagnose', async () => {
+  const r = await page.evaluate(() => { const d = window.__SC.Scans.diagnose('poppen'); return { keys: Object.keys(d).sort(), plan: typeof d.plan.faellig }; });
+  assert.ok(['plan', 'lockFrei', 'fremdesGeraet', 'erlaubt', 'bedarf', 'letzter'].every((k) => r.keys.includes(k)), r.keys.join());
+  assert.equal(r.plan, 'boolean');
+});

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test91
+// @version      0.18.0-test92
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -5762,6 +5762,17 @@ const __scGM = (() => {
     setTimeout(() => { try { for (const pf of PFS) tabSperre(pf).fremd(); } catch (e) { /* egal */ } }, 5000);
     const laeuftIrgendwo = (pf) => { const l = tabSperre(pf).lesen(); return !!(l && SC.now() - ((l.ts || l.at || 0)) < 90000) || !!fremdesGeraet(pf); };
     const erlaubt = () => !(SC.host && SC.host.hintergrundScans === false);
+    // 0.18 (test90: Poppen-Hintergrundscan lief seit 11:02 nicht): warum startet hier keiner? – nur lesen
+    function diagnose(pf) {
+      const a = A[pf], ich = a && a.ich ? a.ich() : (SC.FL.ichFuer(pf) || null);
+      let bedarf = []; try { bedarf = (a && a.bedarf && a.bedarf()) || []; } catch (e) { bedarf = ['Fehler: ' + e.message]; }
+      const l = letzter(pf, ich), alt = (SC.gm(K_LAUF, {}) || {})[pf] || null, sp = tabSperre(pf).fremd();
+      return { angemeldet: !!a, ich: ich ? 'ja' : 'nein', laeuftHier: laeuft || '', erlaubt: erlaubt(), oben: window.top === window,
+        aktiv: a && a.aktiv ? !!a.aktiv() : null, plattformLaeuft: a && a.laeuft ? !!a.laeuft() : null, bedarf,
+        plan: plan(einstellung(pf), l, SC.now(), bedarf), lockFrei: !sp, lock: sp ? { alterS: Math.round((SC.now() - (sp.ts || sp.at || 0)) / 1000) } : null,
+        fremdesGeraet: !!fremdesGeraet(pf, ich), altLauf: alt ? { alterMin: Math.round((SC.now() - alt.beginn) / 60000), fertig: alt.fertig } : null,
+        letzter: l ? { beginnMin: l.beginn ? Math.round((SC.now() - l.beginn) / 60000) : null, endeMin: l.ende ? Math.round((SC.now() - l.ende) / 60000) : null, eigenesGeraet: l.geraet === geraet() } : null };
+    }
     async function pruefen(pf) {
       const a = A[pf];
       if (!a || laeuft || !erlaubt() || window.top !== window) return null;
@@ -5927,7 +5938,7 @@ const __scGM = (() => {
       return z.concat(o.extra || []);   // was nur eine Plattform kennt, steht hinten
     }
 
-    return Object.freeze({ zeile, zahlen, bedarf, PFS, get NAME() { return Object.fromEntries(PFS.map((p) => [p, SC.pfPlus(p)])); }, name, INTERVALLE, WARTEN, FAKT_TAGE, MOPPEL_KM, einstellung, setzen, plan, juenger, letzter, zuletztIch, merken, gesperrt, sperre, beiSperre,
+    return Object.freeze({ diagnose, zeile, zahlen, bedarf, PFS, get NAME() { return Object.fromEntries(PFS.map((p) => [p, SC.pfPlus(p)])); }, name, INTERVALLE, WARTEN, FAKT_TAGE, MOPPEL_KM, einstellung, setzen, plan, juenger, letzter, zuletztIch, merken, gesperrt, sperre, beiSperre,
       unsichtbar, tief, moppelZiele, moppelStufe, moppelVon, vermessenMerken, bmiAus, fakt, faktMerken, einstufungMerken, pufferAn, pufferLeeren, einstufungen, plattform, pruefen, standText, abschnitt, exemplar,
       zaehlen, schnappschuss, statistik, statZeile, statText, melden, manuell, starten, laeuftIrgendwo, fremdesGeraet, fremdText, geraet, regtAlle, uebernommen,
       // 0.14.14: Tiefenscan auch für den sichtbaren Scan (gleiche Sichtbarkeits-Regeln wie im Hintergrund)
@@ -5940,6 +5951,7 @@ const __scGM = (() => {
       SC.W.__scApi = Object.freeze({
         version: 1,
         scanStarten: (pf) => SC.Scans.starten(pf),
+        scanDiagnose: (pf) => SC.Scans.diagnose(pf),   // 0.18: warum startet kein Hintergrundscan?
         scanStand: (pf) => { const ich = SC.FL.ichFuer(pf) || SC.Scans.zuletztIch(pf) || null; const l = SC.Scans.letzter(pf, ich); return { stand: SC.Scans.standText(pf, ich), letzter: l ? Object.assign({}, l) : null, text: SC.Scans.statText(pf, ich) }; },
         opaSchutz: (an) => { if (typeof an === 'boolean') SC.Regeln.setOn(an); return SC.Regeln.isOn(); },
         pushPruefen: (pf, kat, absender) => SC.Push.pruefen(pf, kat, absender),
