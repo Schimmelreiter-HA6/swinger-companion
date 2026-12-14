@@ -4645,6 +4645,26 @@ const __scGM = (() => {
   //       verweis?(r) → lid, auf die der Eintrag zeigt (Standard: pfIds[pf]), absatz?(t) → Schlüssel eines Absatzes zum Zusammenführen }
   // 0.18 Framework 29: Dateien speichern und wählen im Kern (vorher sieben eigene Kopien in den Modulen)
   SC.Datei = {
+    // 0.18 (Nutzer 14.12.): Datei dauerhaft öffnen (showOpenFilePicker). In Tampermonkey scheitert der Aufruf je nach Version
+    //  über die eine oder andere Fensterhülle mit „Illegal invocation“ – dann der nächste Weg. Liefert FileSystemFileHandle.
+    async waehlenDauerhaft(opt) {
+      const wege = [];
+      try { if (typeof unsafeWindow !== 'undefined') wege.push(unsafeWindow); } catch (e) { /* egal */ }
+      for (const w of [window, document.defaultView, globalThis, self]) if (w && !wege.includes(w)) wege.push(w);
+      let fehler = null;
+      for (const w of wege) {
+        let fn = null;
+        try { fn = w.showOpenFilePicker; } catch (e) { fn = null; }
+        if (typeof fn !== 'function') continue;
+        try { return await fn.call(w, opt); } catch (e) {
+          if (e && e.name === 'AbortError') throw e;
+          if (!/Illegal invocation|Illegal|invocation/i.test(String((e && e.message) || e))) throw e;
+          fehler = e;
+        }
+      }
+      if (fehler) throw fehler;
+      throw Object.assign(new Error('Dein Browser kann keine Datei dauerhaft öffnen (Chrome oder Edge nötig).'), { kein: true });
+    },
     speichern(name, inhalt, typ = 'application/json') {
       const text = typeof inhalt === 'string' ? inhalt : JSON.stringify(inhalt);
       const a = document.createElement('a');
@@ -17209,9 +17229,7 @@ const __scGM = (() => {
           const st = txt('keine Datei gewählt · Format: Wann - Wo - Was - Link', 'jaf-st');
           const pickT = async () => {
             try {
-              const pickWin = typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.showOpenFilePicker === 'function' ? unsafeWindow : (typeof window.showOpenFilePicker === 'function' ? window : null);   // 0.18: Seitenfenster zuerst – das Tampermonkey-window gibt „Illegal invocation“
-              const pickFn = pickWin && ((o) => pickWin.showOpenFilePicker(o));
-              if (!pickFn) { flToast('Dein Browser kann keine Datei dauerhaft öffnen (Chrome nötig).'); return; }
+              const pickFn = (o) => SC.Datei.waehlenDauerhaft(o);   // 0.18: alle Fensterwege (Illegal invocation)
               const [h] = await pickFn({ types: [{ description: 'Textdatei', accept: { 'text/plain': ['.txt', '.csv', '.md'] } }], multiple: false });
               if (h) { await tplHandle(h); try { await shTermineText(h, true); } catch (err) { /* egal */ } showT(); }
             } catch (e) { if (!e || e.name !== 'AbortError') flToast('Datei ließ sich nicht öffnen: ' + ((e && e.message) || e)); }
@@ -19378,9 +19396,7 @@ const __scGM = (() => {
         box.appendChild(wrap);
         const pick = async () => {
           try {
-            const pickWin = typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.showOpenFilePicker === 'function' ? unsafeWindow : (typeof window.showOpenFilePicker === 'function' ? window : null);   // 0.18: Seitenfenster zuerst – das Tampermonkey-window gibt „Illegal invocation“
-              const pickFn = pickWin && ((o) => pickWin.showOpenFilePicker(o));
-            if (!pickFn) { flToast('Dein Browser kann keine Datei dauerhaft öffnen (Chrome nötig).'); return; }
+            const pickFn = (o) => SC.Datei.waehlenDauerhaft(o);   // 0.18: alle Fensterwege (Illegal invocation)
             const [h] = await pickFn({ types: [{ description: 'Textdatei', accept: { 'text/plain': ['.txt', '.csv', '.md'] } }], multiple: false });
             if (h) { await tplHandle(h); ov.__jafTermPicked = true; tplTermineRender(ov, box); }
           } catch (e) { if (!e || e.name !== 'AbortError') flToast('Datei ließ sich nicht öffnen: ' + ((e && e.message) || e)); }
