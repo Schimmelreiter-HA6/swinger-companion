@@ -347,3 +347,5 @@ Alter als Stufe 3, EroNity lässt sie weg (offen für Nutzer: vereinheitlichen?)
 - Offen (test67): JOYclub-Gästeliste /event/1278334 lädt 100 Gäste (56/14/30), JOYclub zeigt 117 (68/16/33); bei 1882169 nur Verschiebungen zwischen den Gruppen. Vermutung: guests_scroll_data liefert keine unsichtbaren/anonymen Gäste oder hat eine Obergrenze. Nicht weiter verfolgt.
 
 - Entschieden (Nutzer 14.12.): AWO – Gäste ohne Alter überall Stufe 3 (EroNity angepasst, test69). jaf_lock später mit PC-Test. Kosmetik am Schluss.
+
+- Befund Paaralter (14.12.): Poppens Listen und user/info liefern bei Paaren je Person ein Alter (age[i] ↔ user_trait.gender[i]); fehlt eins: 126 / Geburtsjahr 1900. Sugar-Erkennung funktioniert damit bei Paaren mit zwei Angaben. test70: Paar mit einer gültigen Angabe nutzt die Grenzen dieser Person (einzelWer). Offen: ob user/search ebenso zwei Alter liefert (Zähler im Debug-Protokoll).

@@ -577,3 +577,23 @@ test('JOYclub: Gästeliste lädt weiter, wenn eine Zwischenseite nur Bekannte en
   assert.deepEqual(r, ['1', '2', '3']);
   await ctx.close();
 });
+
+// 0.18 (Auftrag Paaralter 14.12.): Poppen-Paar mit Platzhalter 126 für eine Person – Grenzen der Person mit gültigem Alter; mit
+// zwei gültigen Altern wird Sugar Daddy erkannt
+test('poppen: Paar mit Platzhalter-Alter 126 nutzt die Grenzen der anderen Person; zwei Alter → Sugar Daddy', async () => {
+  const api = poppenApi({ 'user/session/info': () => sessionInfo('premium') });
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/', html: POP_HTML, gm: POP_GM, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop), 'poppen-Modul gestartet');
+  const r = await page.evaluate(() => {
+    const P = window.__pop, s = JSON.parse(JSON.stringify(P.S()));
+    const p = s.groups.p; p.ignore = true; p.separate = true; p.sugarDaddy = { on: true, gap: 18 };
+    const lim = (a) => ({ interaktionen: a, besucher: a, party: a, gruppen: a, suche: a, global: a });
+    p.srcW = lim([30, 40, 45]); p.srcM = lim([60, 70, 80]); p.src = lim([60, 70, 80]);
+    const a = P.classify({ uid: '1', nick: 'x', g: ['m', 'w'], ages: [126, 50] }, 'Suche', s);
+    const b = P.classify({ uid: '2', nick: 'y', g: ['w', 'm'], ages: [25, 62] }, 'Suche', s);
+    return { aIgnore: a.ignore, bSugar: b.sugar };
+  });
+  assert.equal(r.aIgnore, true, 'Frau 50 ≥ 45 (ihre Grenze), Mann ohne Angabe');
+  assert.equal(r.bSugar, 'Sugar Daddy');
+  await ctx.close();
+});

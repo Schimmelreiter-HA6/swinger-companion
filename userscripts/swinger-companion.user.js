@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test69
+// @version      0.18.0-test70
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -20378,7 +20378,14 @@ const __scGM = (() => {
       r.gk = groupOf(x.g, s);
       r.white = whiteReason(x, x.nick);
       if (!ages.length || !r.gk) return r;
-      const e = R.einstufen({ gk: r.gk, ages, g: x.g, ruhr: Me.region() === 'ruhr' }, srcKeyOf(src), s);      // 0.10.0: Einstufung aus dem Kern
+      // 0.18 (Auftrag Paaralter 14.12.): Poppen liefert bei Paaren je Person ein Alter (age[i] gehört zu gender[i]); fehlt eins,
+      //  steht 126 bzw. Geburtsjahr 1900. Bleibt nur ein gültiges Alter, gelten die Grenzen dieser Person (einzelWer).
+      let einzelWer;
+      if (r.gk === 'p' && Array.isArray(x.ages) && Array.isArray(x.g) && x.ages.length === 2 && x.g.length === 2) {
+        const ok = x.ages.map((a) => Number(a) >= 18 && Number(a) <= 99);
+        if (ok[0] !== ok[1]) einzelWer = x.g[ok[0] ? 0 : 1];
+      }
+      const e = R.einstufen({ gk: r.gk, ages, g: x.g, einzelWer, ruhr: Me.region() === 'ruhr' }, srcKeyOf(src), s);      // 0.10.0: Einstufung aus dem Kern
       r.stage = e.stage; r.near = e.near; r.sugar = e.sugar;
       r.vormerkbar = R.vormerkbar(e, s);   // 0.18 (Framework)
       r.label = e.label;   // 0.17: Bezeichnung aus dem Kern
@@ -30278,7 +30285,7 @@ const __scGM = (() => {
             zurueck: async (p, info) => { if (info && info.mod) { await apiPost('group/moderator/promote', { cms_id: PRUEF_GRUPPE(), nickname: p.nick }, { _version: 2 }); return 'wieder Moderator'; } return 'nichts zu tun'; } },
         ],
       });
-      if (typeof W.__scPopTest === 'function') W.__scPopTest({ markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo });   // nur für die Tests
+      if (typeof W.__scPopTest === 'function') W.__scPopTest({ classify, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo });   // nur für die Tests
       if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits: R.shift, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
       log(`Version ${VERSION} bereit.`);
     }
