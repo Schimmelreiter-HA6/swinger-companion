@@ -31051,9 +31051,16 @@ const __scGM = (() => {
     }
     // 0.14: während des stillen Hintergrundscans keine Anzeige
     const xhStill = () => !!(gm(K.oscan, null) || {}).still || now() - (gm('xh_still_bis', 0) || 0) < 0;
-    function uiStatus(t) { if (xhStill()) return; const b = uiBox(); if (b) b.querySelector('[data-s]').textContent = t; }
+    // 0.18 (Nutzer 14.12.): der Opa-Scan zeigt nur das gemeinsame Scan-Fenster, kein zweites Kästchen
+    const nurOscan = () => !!gm(K.oscan, null) && !gm(K.scan, null) && !gm(K.act, null);
+    function uiStatus(t) {
+      if (xhStill()) return;
+      if (nurOscan()) { const l = SC.ScanDialog.laufVon('xhamster'); if (l) l.text(t); return; }
+      const b = uiBox(); if (b) b.querySelector('[data-s]').textContent = t;
+    }
     function uiLog(t) {
       if (xhStill()) return;
+      if (nurOscan()) return;
       logLines.push(new Date().toLocaleTimeString() + ' ' + t);
       if (logLines.length > 60) logLines.shift();
       const b = (gm(K.scan, null) || gm(K.act, null) || gm(K.oscan, null)) ? uiBox() : box;
@@ -33801,7 +33808,7 @@ const __scGM = (() => {
       oscanSchritte(st);
       return st;
     }
-    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ oscanUrl, oscanWeiter, xhSeitenListe, setPanelHtml: () => setPanelHtml() }); } catch (e) { /* nur Tests */ }
+    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ oscanUrl, oscanWeiter, xhSeitenListe, setPanelHtml: () => setPanelHtml(), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
     function oscanUrl(st) {
       if (st.url) return st.url;
       const x = oscanSchritte(st);

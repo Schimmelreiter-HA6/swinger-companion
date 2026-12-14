@@ -63,3 +63,13 @@ test('xHamster: Einstellungen in der gemeinsamen Reihenfolge', async () => {
   assert.deepEqual(r.ex, ['Kontobindung', 'Prüflauf'], 'unter „Experten-Einstellungen“');
   assert.equal(r.zu, true, 'zugeklappt');
 });
+
+// Nutzer 14.12.: der Opa-Scan zeigt kein zweites Kästchen („Swinger Companion · xHamster“ mit Abbrechen), nur das Scan-Fenster
+test('xHamster: Opa-Scan ohne zusätzliches Kästchen', async () => {
+  await page.evaluate(() => { document.getElementById('xhsc-box')?.remove(); window.GM_setValue('xh_oscan', { mode: 'block', page: 1, plan: [], countries: ['de'] }); window.__xh.uiStatus('Probe'); });
+  const mitScan = await page.evaluate(() => window.__xh.uiBoxDa());
+  await page.evaluate(() => { window.GM_setValue('xh_oscan', null); window.__xh.uiStatus('Probe 2'); });
+  const ohne = await page.evaluate(() => window.__xh.uiBoxDa());
+  assert.equal(mitScan, false, 'während des Opa-Scans kein Kästchen');
+  assert.equal(ohne, true, 'andere Läufe zeigen es weiter');
+});
