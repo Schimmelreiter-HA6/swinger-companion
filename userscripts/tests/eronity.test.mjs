@@ -321,7 +321,7 @@ test('eroNity 0.18: Einstellungsseite in der gemeinsamen Reihenfolge', async () 
   while (Date.now() - t0 < 8000 && !(await page.evaluate(() => !!window.__ero))) await wait(100);
   const r = await page.evaluate(() => { const s = window.__ero.seiteOpaEcht(); const k = (x) => x.querySelector(':scope > .ern-s-kopf > span').textContent;
     return { alle: [...s.querySelectorAll(':scope > .ern-s-sec')].map(k), ex: [...s.querySelectorAll(':scope > .ern-s-sec[data-sc-experte]')].map(k), schalter: !!s.querySelector('.ern-s-exp') }; });
-  assert.deepEqual(r.alle, ['Moppel-Liebhaber', 'Ausblenden', 'Grenzen und Blockieren', 'Scans & Whitelist', 'Ignore-Liste', 'Anzeige', 'Sicherung', 'Home Assistant', 'Kontobindung']);
+  assert.deepEqual(r.alle, ['Moppel-Liebhaber', 'Ausblenden', 'Grenzen und Blockieren', 'AWO-Faktor', 'Scans & Whitelist', 'Ignore-Liste', 'Anzeige', 'Sicherung', 'Home Assistant', 'Kontobindung']);
   assert.deepEqual(r.ex, ['Home Assistant', 'Kontobindung'], 'Home Assistant zuoberst unter „Experten-Einstellungen“ (Nutzer 14.12.)');
   assert.ok(r.schalter);
   await ctx.close();

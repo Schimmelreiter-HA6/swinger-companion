@@ -208,7 +208,10 @@ test('JOYclub: Einstellungen in der gemeinsamen Reihenfolge', async () => {
   assert.ok(sw.every((x) => ['Hintergrundscan', 'Rangfolge der Quellen', 'Limit'].includes(x.l) || !x.d), JSON.stringify(sw));
   // Nutzer 14.12. 17:35: Rangfolge der Quellen und Limit (nur JOYclub) am Ende von „Scans & Whitelist“, keine eigene Ignorierliste-Überschrift
   { const L = sw.map((x) => x.l); assert.deepEqual(L.slice(-2), ['Rangfolge der Quellen', 'Limit'], JSON.stringify(L)); }
-  assert.ok(!haupt.includes('Ignorierliste'), haupt.join(' | '));
+  // Nutzer 14.12. 19:5x: Ignorierliste wie auf xHamster (Ignoriert, Vorgemerkt, „Ignorierliste abgleichen“)
+  assert.ok(haupt.includes('Ignorierliste'), haupt.join(' | '));
+  { const ig = await page.evaluate(() => { const h = [...document.querySelectorAll('#c > .h2')].find((x) => x.textContent.trim() === 'Ignorierliste'); return h.nextElementSibling.innerText; });
+    assert.ok(/Ignoriert/.test(ig) && /Vorgemerkt/.test(ig) && /Ignorierliste abgleichen/.test(ig), ig); }
   // Erklärtexte weg
   const txt = await page.evaluate(() => document.getElementById('c').innerText);
   for (const t of ['1000er-Grenze', 'nichts wird automatisch gesperrt', 'einzeln eingeklappt', 'erledigt der Hintergrundscan', 'Blendet die höchste Altersstufe aus']) assert.ok(!txt.includes(t), t);

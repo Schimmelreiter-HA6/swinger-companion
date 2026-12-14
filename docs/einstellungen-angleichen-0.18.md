@@ -15,3 +15,11 @@
 12. Home Assistant: wie EroNity – Feld + „Speichern“, Erklärtext kurz, auf allen vier (JOYclub ohne „und senden“/Hinweis, Poppen und xHamster mit Knopf).
 13. Kontobindung: angeglichen (test101).
 14. Betrieb: wie JOYclub überall – nur „Lauf zurücksetzen“; Poppens „Wartungsseite“ wird fest im PAL (keine Einstellung).
+
+## Umsetzung test104
+- 9 Sperrliste: überall Stand (Ignoriert/Blockiert · davon vom Skript · abgeglichen), Vorgemerkt, „<Liste> abgleichen“ (Kern SC.Einstellungen.sperrStand). EroNity: Vormerkliste gibt es noch nicht („noch nicht verfügbar“).
+- 1 Moppel: farbiger BMI-Regler mit Legende im Kern (moppelRegler) auf JOYclub, xHamster, EroNity; Bezeichnungen als eigene Zeile. Poppen-Unterstufe „Plus-Size“ über PAL moppelUnterstufe.
+- 4 AWO: Poppen als Raster wie JOYclub, EroNity neu (Raster + Gewichtungsregler).
+- 5 Scans & Whitelist: xHamster „Whitelist bearbeiten“ + „Automatische Whitelist anzeigen“; EroNity Warteliste Anzeigen/Leeren.
+- 8 xHamster-Menü „Wer blockiert mich?“.
+- Offen: 6 Gruppen (EroNity, JOYclub „Verwaltete Gruppen“ – Funktion fehlt noch), 10 Termine an xHamster-Nachrichten anhängen.

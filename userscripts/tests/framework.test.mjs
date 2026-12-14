@@ -1191,6 +1191,27 @@ test('SC.Einstellungen.sicherung und REGLER_FARBEN', async () => {
   assert.deepEqual(r.farben.vis, ['#43a047', '#ffb74d', '#e53935']);
 });
 
+// 0.18 (Nutzer 14.12.): Sperrliste überall wie xHamster, Moppel-Regler wie Poppen
+test('SC.Einstellungen.sperrStand und moppelRegler', async () => {
+  const r = await page.evaluate(() => {
+    const E = window.__SC.Einstellungen;
+    const j = E.sperrStand('joyclub', { anzahl: 1200, vomSkript: 3, at: 0, vorgemerkt: 2 });
+    const e = E.sperrStand('eronity', { anzahl: 5, vorgemerkt: null });
+    const reg = E.moppelRegler('eronity', { bmi: [30, 35, 40], labels: ['A', 'As', 'B', 'Bs', 'C', 'Cs'] });
+    document.body.appendChild(reg);
+    const leg = [...reg.firstChild.children].map((x) => x.textContent);
+    reg.setLabels(['X', 'Xs', 'B', 'Bs', 'C', 'Cs']);
+    return { j, e, leg, leg2: [...reg.firstChild.children].map((x) => x.textContent), werte: reg.werte() };
+  });
+  assert.deepEqual(r.j.zeilen.map((z) => z[0]), ['Ignoriert', 'Vorgemerkt']);
+  assert.ok(/1\.200 · davon 3 vom Skript · abgeglichen noch nie/.test(r.j.zeilen[0][1]), r.j.zeilen[0][1]);
+  assert.equal(r.j.knopf, 'Ignorierliste abgleichen');
+  assert.equal(r.e.zeilen[0][0], 'Blockiert'); assert.equal(r.e.zeilen[1][1], 'noch nicht verfügbar'); assert.equal(r.e.knopf, 'Ignore-Liste abgleichen');
+  assert.deepEqual(r.leg, ['A', 'B', 'C'], 'ohne Plattform-Unterstufe drei Bezeichnungen');
+  assert.deepEqual(r.leg2, ['X', 'B', 'C']);
+  assert.deepEqual(r.werte, [30, 35, 40]);
+});
+
 // 0.18 (test88): Party-Scan nach Abbruch/Neuladen ab dem nächsten Event (geräteübergreifend über SC.Fortsetzen)
 test('SC.Eventscan: fortsetzen nach Abbruch', async () => {
   const r = await page.evaluate(async () => {
