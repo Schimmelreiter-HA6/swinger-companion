@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test98
+// @version      0.18.0-test99
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -24521,7 +24521,23 @@ const __scGM = (() => {
           for (const { r } of zeilen) neuC.scanwl.appendChild(r);
           for (const r of neuC.scanwl.children) { const l = r.querySelector('.vaf-l'); if (!l || !/^Hintergrundscan/.test(l.textContent.trim())) r.querySelectorAll('.vaf-d').forEach((x) => x.remove()); }
         }
-        SC.Einstellungen.ordnen(body, teile, rest, exp ? { schalter: exp, offen, dazu: ce ? [ce] : [] } : null);
+        // 0.18 (Nutzer 14.12.): Poppens eigener Experten-Kasten verteilt sich auf die gemeinsamen Abschnitte wie auf JOYclub
+        //  (Kontobindung, Betrieb, API-Rekorder); „Gemeinsame Grenzen“ gehört zu „Grenzen und Blockieren“
+        let ceRest = ce;
+        if (ce) {
+          const lab1 = (r) => ((r.querySelector('.vaf-l') || r).textContent || '').trim();
+          const BETRIEB = ['Debug-Ausgaben', 'Testlauf', 'Erster Scan', 'Wartungsseite', 'Lauf zurücksetzen'];
+          for (const r of [...ce.querySelectorAll(':scope > .vaf-r')]) {
+            const l = lab1(r);
+            if (/^Gemeinsame Grenzen/.test(l)) { const g = neu('grenzen'); g.prepend(r); }
+            else if (/^API-Rekorder/.test(l)) neu('rekorder').appendChild(r);
+            else if (/^Kontobindung/.test(l)) neu('kontobindung').appendChild(r);
+            else if (BETRIEB.some((b) => l.startsWith(b))) neu('betrieb').appendChild(r);
+          }
+          if (neuC.betrieb) { const rang = (r) => { const i = BETRIEB.findIndex((b) => lab1(r).startsWith(b)); return i < 0 ? 99 : i; }; [...neuC.betrieb.children].sort((a, b) => rang(a) - rang(b)).forEach((r) => neuC.betrieb.appendChild(r)); }
+          if (!ce.children.length) { ce.remove(); ceRest = null; }
+        }
+        SC.Einstellungen.ordnen(body, teile, rest, exp ? { schalter: exp, offen, dazu: ceRest ? [ceRest] : [] } : null);
         if (exp && !exp.__scEx) { exp.__scEx = true; exp.addEventListener('click', () => { const auf = ce && ce.style.display !== 'none'; for (const n of body.querySelectorAll('[data-sc-experte]')) n.style.display = auf ? '' : 'none'; }); }
       }
       // 0.8.0: „Quelltext-Wert“ an jeder Einstellung, die vom Werkswert abweicht (wie auf JOYclub)
@@ -24843,7 +24859,7 @@ const __scGM = (() => {
         recEx.addEventListener('click', async () => download(`poppen-api-rekorder-${stamp()}.json`, JSON.stringify(await Recorder.export(), null, 2)));
         const recCl = document.createElement('button'); recCl.type = 'button'; recCl.className = 'vaf-btn'; recCl.textContent = 'Leeren';
         recCl.addEventListener('click', async () => { if (W.confirm('Rekorder leeren?')) { await Recorder.clear(); recSt.textContent = '0 Schnittstellen erfasst'; } });
-        row(ce, lab('API-Rekorder', 'expert.recorder'), 'schneidet Abfragen der Seite mit (Sensibles geschwärzt)', sw(x.recorder, (v) => { x.recorder = v; touch(); }), recSt, recEx, recCl);
+        row(ce, lab('API-Rekorder', 'expert.recorder'), 'Schneidet mit, welche Schnittstellen poppen benutzt.', sw(x.recorder, (v) => { x.recorder = v; touch(); }), recSt, recEx, recCl);
         // Daten
         const btn = (t, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'vaf-btn'; b.textContent = t; b.addEventListener('click', fn); return b; };
         // Kontobindung: Daten bewusst an ein anderes Konto übergeben
@@ -24864,9 +24880,9 @@ const __scGM = (() => {
         if (Etappe.running && Etappe.manual) work.textContent = 'Anhalten';
         row(ce, 'Warteliste', 'Blockiert wird im Hintergrund; „Jetzt abarbeiten“ arbeitet die Warteliste auch bei ausgeschaltetem Schalter einmal ganz ab', btn('Anzeigen', showQueue), work, btn('Leeren', async () => { if (W.confirm('Warteliste leeren?')) { await Queue.clear(); updateCounts(); } }));
 
-        row(ce, lab('Debug-Ausgaben', 'expert.debug'), 'zusätzliche Ausgaben in der Konsole (F12)', sw(x.debug, (v) => { x.debug = v; touch(); }));
-        row(ce, lab('Testlauf', 'expert.dryRun'), 'nichts wird verändert, nur protokolliert', sw(x.dryRun, (v) => { x.dryRun = v; touch(); }));
-        row(ce, lab('Obergrenze erster Scan', 'expert.firstScanMax'), 'Profilbesucher / Interaktionen', numIn(x.firstScanMax, (v) => { x.firstScanMax = v; touch(); }, 10, 1000000));
+        row(ce, lab('Debug-Ausgaben', 'expert.debug'), 'Meldungen in der Browser-Konsole', sw(x.debug, (v) => { x.debug = v; touch(); }));
+        row(ce, lab('Testlauf', 'expert.dryRun'), 'Spielt alles durch, blockiert niemanden', sw(x.dryRun, (v) => { x.dryRun = v; touch(); }));
+        row(ce, lab('Erster Scan', 'expert.firstScanMax'), 'Höchstens so viele Einträge bei „Profilbesucher“ und „Interaktionen“', numIn(x.firstScanMax, (v) => { x.firstScanMax = v; touch(); }, 10, 1000000));
 
         // ---- Fuß ----
         const foot = document.createElement('div'); foot.className = 'vaf-foot';

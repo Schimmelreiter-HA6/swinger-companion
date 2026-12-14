@@ -99,8 +99,14 @@ test('poppen: Einstellungen in der gemeinsamen Reihenfolge', async () => {
     const R = window.__SC.Einstellungen.REIHENFOLGE.map(([, t]) => t);
     const h = [...d.querySelectorAll('#vaf-set-body > h2')].find((x) => x.textContent.trim() === 'Scans & Whitelist');
     const sw = h ? [...h.nextElementSibling.children].map((r) => ({ l: (r.querySelector('.vaf-l') || r).textContent.trim(), d: !!r.querySelector('.vaf-d') })) : null;
-    return { titel, R, sw };
+    const inAbschnitt = (l) => { const r = [...d.querySelectorAll('.vaf-r')].find((x) => (x.querySelector('.vaf-l') || x).textContent.trim() === l); if (!r) return null; let h = r.parentElement.previousElementSibling; return h && h.tagName === 'H2' ? h.textContent.trim() : '?'; };
+    const ex = Object.fromEntries(['Debug-Ausgaben', 'Testlauf', 'Erster Scan', 'Lauf zurücksetzen', 'API-Rekorder', 'Gemeinsame Grenzen für alle Quellen'].map((l) => [l, inAbschnitt(l)]));
+    const betrieb = (() => { const h = [...d.querySelectorAll('#vaf-set-body > h2')].find((x) => x.textContent.trim() === 'Betrieb'); return h ? [...h.nextElementSibling.children].map((r) => (r.querySelector('.vaf-l') || r).textContent.trim()) : []; })();
+    return { titel, R, sw, ex, betrieb };
   });
+  // Nutzer 14.12. 18:53: Experten wie auf JOYclub in Abschnitten
+  assert.deepEqual(r.ex, { 'Debug-Ausgaben': 'Betrieb', Testlauf: 'Betrieb', 'Erster Scan': 'Betrieb', 'Lauf zurücksetzen': 'Betrieb', 'API-Rekorder': 'API-Rekorder', 'Gemeinsame Grenzen für alle Quellen': 'Grenzen und Blockieren' });
+  assert.deepEqual(r.betrieb.filter((l) => ['Debug-Ausgaben', 'Testlauf', 'Erster Scan', 'Wartungsseite', 'Lauf zurücksetzen'].includes(l)), ['Debug-Ausgaben', 'Testlauf', 'Erster Scan', 'Wartungsseite', 'Lauf zurücksetzen']);
   const rang = (t) => { const i = r.R.indexOf(t === 'Blockierliste' ? 'Ignorierliste / Blockierliste' : t); return i < 0 ? -1 : i; };
   const haupt = r.titel.filter((t) => !['Männer', 'Frauen', 'Paare'].includes(t));
   assert.equal(haupt[0], 'Moppel-Liebhaber', haupt.join(' | '));
