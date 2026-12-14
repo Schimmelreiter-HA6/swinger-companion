@@ -3477,6 +3477,86 @@ const __scGM = (() => {
   //  (Länder, Umkreise …; je Alter jeder Ort einzeln), altersfilterBis (JOYclub: der Altersfilter endet bei 70 → „70+“
   //  als ein Schritt; das genaue Alter prüft die Einstufung) }
   //  Ergebnis: [{ von, bis, land }] – land ist der Ort (Ländercode oder Umkreis-Eintrag)
+  // 0.18 (Nutzer 14.12., „DoMemberScan“): ein Mitglieder-Scan für alle Plattformen. Der Kern blättert die Suchschritte,
+  //  bewertet und blockiert; die Plattform liefert nur die Teile (A = Adapter des Laufs, alles außer holen/person/urteil
+  //  optional):
+  //   lesen() → Stand | null (null = angehalten)      schreiben(st)          lebt() → darf dieser Tab weiter?
+  //   schritt(st) → false, wenn alle Schritte erledigt holen(st) → { liste, weiter } („ListMembers“; Fehler mit e.retry = später)
+  //   person(roh) → { id, nick, … }                    pruefen(p, roh, st) → '' | Grund (gelöscht, anderes Land …)
+  //   urteil(p) → { ignore, grund }                    gesperrt(p) → schon blockiert?
+  //   blockieren(p, roh) → { ok, msg } („DoMemberBlock“) nachBlock(p, roh, r, st) → '' | Abbruchgrund
+  //   weiter(st, naechste) → nächste Seite/Schritt      status(st), log(t), puls(), eintrag(p), wartezeit(n), pause(ms)
+  //  Stand st: { mode: 'block'|'dry', max, seen, hits, schon, done, fail, failRun, skip: { Grund: n }, list, err, verified }.
+  //  Ergebnis: 'fertig' | 'angehalten' | 'anderer Tab' | 'Höchstzahl … erreicht' | 'abgebrochen: …'.
+  //  Weitere Teile: treffer(p, roh, st) für jeden Treffer (auch im Probelauf), nachSeite(st) nach jeder Seite (z. B. die
+  //  Treffer gesammelt auf die Warteliste), felder { seen, hits, mode } für eigene Feldnamen im Stand. Ohne blockieren()
+  //  blockiert der Kern nicht selbst (die Plattform reiht ein).
+  SC.Mitgliederscan = (() => {
+    const zaehl = (st, grund) => { st.skip = st.skip || {}; st.skip[grund] = (st.skip[grund] || 0) + 1; };
+    async function lauf(A) {
+      const pause = A.pause || SC.sleep;
+      const F = Object.assign({ seen: 'seen', hits: 'hits', mode: 'mode' }, A.felder || {});
+      for (;;) {
+        const st = A.lesen();
+        if (!st) return 'angehalten';
+        if (A.lebt && !A.lebt()) return 'anderer Tab';
+        if (A.schritt(st) === false) return 'fertig';
+        if (A.status) A.status(st);
+        let seite;
+        try { seite = await A.holen(st); } catch (e) {
+          st.err = (st.err || 0) + 1;
+          if (e && e.retry && st.err <= 6) {
+            const w = A.wartezeit ? A.wartezeit(st.err) : 5000 * st.err;
+            if (A.log) A.log(`${e.message} – neuer Versuch in ${Math.round(w / 1000)} s`);
+            A.schreiben(st); await pause(w); continue;
+          }
+          return 'abgebrochen: ' + ((e && e.message) || e);
+        }
+        st.err = 0;
+        const liste = (seite && seite.liste) || [];
+        for (const roh of liste) {
+          if (!A.lesen()) break;
+          const p = A.person(roh);
+          if (!p || !p.id) continue;
+          st[F.seen] = (st[F.seen] || 0) + 1;
+          const vor = A.pruefen ? A.pruefen(p, roh, st) : '';
+          if (vor) { zaehl(st, vor); continue; }
+          const u = A.urteil(p) || {};
+          if (!u.ignore) { zaehl(st, u.grund || 'unter der Grenze'); continue; }
+          if (A.gesperrt && A.gesperrt(p)) { zaehl(st, 'schon blockiert'); st.schon = (st.schon || 0) + 1; continue; }
+          st[F.hits] = (st[F.hits] || 0) + 1;
+          if (A.treffer) A.treffer(p, roh, st);
+          else { st.list = st.list || []; if (st.list.length < 3000) st.list.push(A.eintrag ? A.eintrag(p) : p); }
+          if (st[F.mode] !== 'block' || !A.blockieren) continue;
+          if ((st.done || 0) >= st.max) break;
+          let r;
+          try { r = await A.blockieren(p, roh); } catch (e) { r = { ok: false, msg: (e && e.message) || String(e) }; }
+          if (r && r.ok) {
+            st.done = (st.done || 0) + 1; st.failRun = 0;
+            const ab = A.nachBlock ? A.nachBlock(p, roh, r, st) : '';
+            if (ab) { A.schreiben(st); return ab; }
+          } else {
+            st.fail = (st.fail || 0) + 1; st.failRun = (st.failRun || 0) + 1;
+            zaehl(st, 'Block abgelehnt');
+            if (A.fehler) A.fehler(p, r || {});
+            // einzelne Fehler überspringen; abbrechen nach 3 Fehlern hintereinander oder wenn schon der erste scheitert
+            if (!st.verified || st.failRun >= 3) { A.schreiben(st); return 'abgebrochen: Blockieren klappt nicht' + (r && r.msg ? ` (${r.msg})` : ''); }
+          }
+          A.schreiben(st);
+          if (A.puls) A.puls();
+          await pause(2000 + Math.random() * 3000);
+        }
+        if (A.nachSeite) await A.nachSeite(st);
+        if (!A.lesen()) return 'angehalten';
+        if (st[F.mode] === 'block' && A.blockieren && (st.done || 0) >= st.max) return `Höchstzahl ${st.max} erreicht`;
+        A.weiter(st, liste.length ? (seite && seite.weiter) || '' : '');
+        A.schreiben(st);
+        await pause(2500 + Math.random() * 3000);
+      }
+    }
+    return Object.freeze({ lauf });
+  })();
+
   SC.Suche = (() => {
     const OBEN = 99;
     function schritte(p, o = {}) {
@@ -33537,83 +33617,82 @@ const __scGM = (() => {
             } else gs(K.oscan, st);
             continue;
           }
-          // 0.18: ein laufender Scan aus der Zeit vor der systematischen Suche fängt mit den neuen Schritten neu an
-          if (!st.sch) { st.url = ''; st.page = 1; }
-          oscanSchritte(st);
-          if (st.pi >= st.plan.length) { oscanDone(st, 'fertig'); break; }
-          const pl = st.plan[st.pi];
-          const url = oscanUrl(st);
-          { const t = SC.Scans.zeile({ was: `${st.mode === 'dry' ? 'Nur einlesen' : 'Blockieren'}: ${pl.gender} ${st.age} Jahre (bis ${pl.minAge}), ${st.countries[st.ci] || 'alle Länder'}`, seite: st.page, gesehen: st.seen, treffer: (st.hits || 0) + (st.schon || 0), schon: st.schon, blockiert: st.done, probe: st.mode === 'dry' }); uiStatus(`${OW()}-Scan – ${t}`); xhLaufText(SC.Scans.zeile({ was: `${st.mode === 'dry' ? 'Nur einlesen' : 'Blockieren'}: ${pl.gender} ${st.age} Jahre (bis ${pl.minAge}), ${st.countries[st.ci] || 'alle Länder'}`, seite: st.page, kurz: true }), (st.pi + st.ci / Math.max(1, st.countries.length)) / Math.max(1, st.plan.length), xhZahlen(st)); }
-          let html = '';
-          try {
-            const res = await W.fetch(url, { credentials: 'include' });
+          // 0.18 (Nutzer 14.12.): die Suche selbst läuft über den Mitglieder-Scan des Kerns; hier nur die xHamster-Teile
+          break;
+        }
+        if (!gm(K.oscan, null) || !lockMine()) return;
+        const blockiert = () => new Set((gm(K.lists, {}) || {}).blocked || []);
+        let blockSet = blockiert(), html = '';
+        const why = await SC.Mitgliederscan.lauf({
+          lesen: () => gm(K.oscan, null),
+          schreiben: (st) => { gs(K.oscan, st); gs('xh_oscan_lock', { tab: TAB_ID, at: now() }); },
+          lebt: () => { if (!lockMine()) { uiStatus(`${OW()}-Scan läuft in einem anderen Tab.`); return false; } gs('xh_oscan_lock', { tab: TAB_ID, at: now() }); return true; },
+          schritt: (st) => {
+            // ein laufender Scan aus der Zeit vor der systematischen Suche fängt mit den neuen Schritten neu an
+            if (!st.sch) { st.url = ''; st.page = 1; }
+            oscanSchritte(st);
+            return st.pi < st.plan.length;
+          },
+          status: (st) => {
+            const pl = st.plan[st.pi];
+            const was = `${st.mode === 'dry' ? 'Nur einlesen' : 'Blockieren'}: ${pl.gender} ${st.age} Jahre (bis ${pl.minAge}), ${st.countries[st.ci] || 'alle Länder'}`;
+            uiStatus(`${OW()}-Scan – ${SC.Scans.zeile({ was, seite: st.page, gesehen: st.seen, treffer: (st.hits || 0) + (st.schon || 0), schon: st.schon, blockiert: st.done, probe: st.mode === 'dry' })}`);
+            xhLaufText(SC.Scans.zeile({ was, seite: st.page, kurz: true }), (st.pi + st.ci / Math.max(1, st.countries.length)) / Math.max(1, st.plan.length), xhZahlen(st));
+          },
+          // „ListMembers“: eine Seite der Dating-Suche
+          holen: async (st) => {
+            const res = await W.fetch(oscanUrl(st), { credentials: 'include' });
             if (res.status === 503 || res.status === 429) throw Object.assign(new Error('Server ' + res.status), { retry: true });
             html = await res.text();
             // 0.18 (test1 F1): ohne Treffer antwortet xHamster mit 404, liefert aber eine normale Seite mit leerer Liste
             //  → keine Treffer, weiter mit dem nächsten Schritt; nur 404 ohne Seitendaten bleibt ein Abbruch
             if (res.status === 404 && ((initialsOf(html) || {}).datingListComponent)) { /* leer */ }
             else if (res.status !== 200) throw new Error('Seite ' + res.status);
-          } catch (e) {
-            st.err = (st.err || 0) + 1;
-            if (e.retry && st.err <= 6) { const w = retryDelay(st.err); uiLog(`${e.message} – neuer Versuch in ${Math.round(w / 1000)} s`); gs(K.oscan, st); await sleep(w); continue; }
-            oscanDone(st, 'abgebrochen: ' + e.message); break;
-          }
-          st.err = 0;
-          const ini = initialsOf(html);
-          const users = (((ini || {}).datingListComponent || {}).users) || [];
-          if (ini) peopleWalk(users);
-          const lists = gm(K.lists, {}) || {};
-          const blocked = new Set(lists.blocked || []);
-          for (const u of users) {
-            if (!gm(K.oscan, null)) break;
-            const p = personOf(u);
-            if (!p || !p.id) continue;
-            st.seen++;
-            if (p.retired) { st.skip.gelöscht = (st.skip.gelöscht || 0) + 1; continue; }
+            const ini = initialsOf(html);
+            const users = (((ini || {}).datingListComponent || {}).users) || [];
+            if (ini) peopleWalk(users);
+            blockSet = blockiert();
+            return { liste: users, weiter: users.length ? nextPageUrl(html, st.page) : '' };
+          },
+          wartezeit: retryDelay,
+          person: personOf,
+          pruefen: (p, u, st) => {
+            if (p.retired) return 'gelöscht';
             const cc = ((u.personalInfo || {}).geo || {}).countryCode;
-            if (st.countries[st.ci] && cc && cc.toLowerCase() !== st.countries[st.ci]) { st.skip['anderes Land'] = (st.skip['anderes Land'] || 0) + 1; continue; }
-            const c = classify(p, 'suche');
-            if (!c.ignore) { const why = c.white || (p.age == null ? 'ohne Alter' : 'unter der Grenze'); st.skip[why] = (st.skip[why] || 0) + 1; continue; }
-            if (blocked.has(p.id)) { st.skip['schon blockiert'] = (st.skip['schon blockiert'] || 0) + 1; st.schon = (st.schon || 0) + 1; continue; }
-            st.hits++;
-            if (st.list.length < 3000) st.list.push({ id: p.id, nick: p.nick, age: p.age, city: p.city, g: p.gender });
-            if (st.mode !== 'block') continue;
-            if (st.done >= st.max) break;
-            let r;
-            try { r = await blockUser(p.id, true); } catch (e) { r = { ok: false, msg: e.message }; }
-            if (r.ok) {
-              st.done++;
-              st.failRun = 0;
-              blocked.add(p.id);
-              lists.blocked = [...blocked]; gs(K.lists, lists);
-              if (!r.schon) bymeAdd(Object.assign({}, p, { bday: (u.personalInfo || {}).birthday }));
-              uiLog(`blockiert: ${p.nick} (${p.age}, ${p.city || '?'})`);
-              if (!st.verified) {
-                st.verified = true;
-                recEvent('Opa-Scan: erster Block geprüft', { info: `Beziehung danach: ${r.rel || '?'}` });
-                if (r.rel && r.rel !== 'blocked') { gs(K.oscan, st); oscanDone(st, `abgebrochen: nach dem Blockieren meldet xHamster „${r.rel}“ statt „blocked“`); return; }
-              }
-            } else {
-              st.fail++;
-              st.failRun = (st.failRun || 0) + 1;
-              st.skip['Block abgelehnt'] = (st.skip['Block abgelehnt'] || 0) + 1;
-              uiLog(`nicht blockiert: ${p.nick} – ${r.msg || 'Status ' + r.status}`);
-              recEvent('Opa-Scan: Block fehlgeschlagen', { info: `${r.status || ''} ${r.msg || ''}`.trim(), resp: r.text || '' });
-              // 0.3.0: einzelne Fehler überspringen; abbrechen erst nach 3 Fehlern hintereinander (oder wenn schon der erste scheitert)
-              if (!st.verified || st.failRun >= 3) { gs(K.oscan, st); oscanDone(st, 'abgebrochen: Blockieren klappt nicht' + (r.msg ? ` (${r.msg})` : '')); return; }
+            if (st.countries[st.ci] && cc && cc.toLowerCase() !== st.countries[st.ci]) return 'anderes Land';
+            return '';
+          },
+          urteil: (p) => { const c = classify(p, 'suche'); return { ignore: c.ignore, grund: c.white || (p.age == null ? 'ohne Alter' : 'unter der Grenze') }; },
+          gesperrt: (p) => blockSet.has(p.id),
+          eintrag: (p) => ({ id: p.id, nick: p.nick, age: p.age, city: p.city, g: p.gender }),
+          blockieren: (p) => blockUser(p.id, true),
+          nachBlock: (p, u, r, st) => {
+            blockSet.add(p.id);
+            const lists = gm(K.lists, {}) || {}; lists.blocked = [...blockSet]; gs(K.lists, lists);
+            if (!r.schon) bymeAdd(Object.assign({}, p, { bday: (u.personalInfo || {}).birthday }));
+            uiLog(`blockiert: ${p.nick} (${p.age}, ${p.city || '?'})`);
+            if (!st.verified) {
+              st.verified = true;
+              recEvent('Opa-Scan: erster Block geprüft', { info: `Beziehung danach: ${r.rel || '?'}` });
+              if (r.rel && r.rel !== 'blocked') return `abgebrochen: nach dem Blockieren meldet xHamster „${r.rel}“ statt „blocked“`;
             }
-            gs(K.oscan, st);
-            gs('xh_oscan_lock', { tab: TAB_ID, at: now() });
-            await sleep(2000 + Math.random() * 3000);
-          }
-          if (!gm(K.oscan, null)) { uiStatus(`${OW()}-Scan angehalten.`); break; }
-          if (st.mode === 'block' && st.done >= st.max) { oscanDone(st, `Höchstzahl ${st.max} erreicht`); break; }
-          const next = users.length ? nextPageUrl(html, st.page) : '';
-          if (st.page >= 200 && next) recEvent('Opa-Scan: Seitenende erreicht', { info: `${pl.gender} ${st.age} ${st.countries[st.ci] || 'alle'}` });
-          oscanWeiter(st, next);
-          gs(K.oscan, st);
-          await sleep(2500 + Math.random() * 3000);
-        }
+            return '';
+          },
+          fehler: (p, r) => {
+            uiLog(`nicht blockiert: ${p.nick} – ${r.msg || 'Status ' + r.status}`);
+            recEvent('Opa-Scan: Block fehlgeschlagen', { info: `${r.status || ''} ${r.msg || ''}`.trim(), resp: r.text || '' });
+          },
+          weiter: (st, next) => {
+            if (st.page >= 200 && next) recEvent('Opa-Scan: Seitenende erreicht', { info: `${st.plan[st.pi].gender} ${st.age} ${st.countries[st.ci] || 'alle'}` });
+            oscanWeiter(st, next);
+          },
+          log: uiLog,
+          pause: sleep,
+        });
+        if (why === 'angehalten') { uiStatus(`${OW()}-Scan angehalten.`); return; }
+        if (why === 'anderer Tab') return;
+        const st = gm(K.oscan, null);
+        if (st) oscanDone(st, why);
       } finally { oscanBusy = false; }
     }
     function oscanDone(st, why) {
@@ -35910,7 +35989,7 @@ const __scGM = (() => {
       }
       return { liste, treffer: null, start: -1, schritt, luecken };
     }
-    try { if (typeof SC.W.__scEroTest === 'function') SC.W.__scEroTest({ ignoreEintraege, ignoreAlle, ernIchNick, pnNick, ernWeg, merken, nicksAus, typAusKlasse, ernAwo, einreihen, einstufen: (...a) => einstufen(...a), scanStand: () => scanStand(), bstNeu: (o, n) => bstNeu(o, n) }); } catch (e) { /* nur für die Tests */ }
+    try { if (typeof SC.W.__scEroTest === 'function') SC.W.__scEroTest({ opaScanStarten, ignoreEintraege, ignoreAlle, ernIchNick, pnNick, ernWeg, merken, nicksAus, typAusKlasse, ernAwo, einreihen, einstufen: (...a) => einstufen(...a), scanStand: () => scanStand(), bstNeu: (o, n) => bstNeu(o, n) }); } catch (e) { /* nur für die Tests */ }
     // 0.16 (test5): kurzer Abgleich alle 30 Minuten (bis zur ersten Seite ohne neuen Eintrag, ergänzt die Liste), voller Abgleich
     //  einmal am Tag (ersetzt die Liste, damit auch von Hand Entsperrte verschwinden)
     // 0.16 (test6): nur ein Abgleich zur Zeit – Seitenstart, Hintergrundscan, Blockier-Lauf und Zahlen riefen ihn parallel auf
@@ -36303,44 +36382,57 @@ const __scGM = (() => {
       try {
         const s = R.load();
         let max = st.max || 0;
-        while (st.running && st.alle !== false && st.phase === 'alle') {
-          // angehalten (Knopf hier oder in einem anderen Tab, gespeicherter Stand gelöscht)? Erst prüfen, dann schreiben
-          const jetzt = scanStand();
-          if (scanStopp || !jetzt || !jetzt.running) { st.running = false; st.why = (jetzt && jetzt.why) || 'angehalten'; break; }
-          st.puls = Date.now(); SC.gs(K_SCAN, st);
-          scanPanel(SC.Scans.zeile({ was: `Opa-Scan (${st.modus === 'block' ? 'Blockieren' : 'Probelauf'})`, seite: st.seiten + 1, seiten: max, gesehen: st.gesehen, treffer: (st.treffer || 0) + (st.schon || 0), schon: st.schon, probe: st.modus !== 'block' }));
-          { const lv = SC.ScanDialog.laufVon('eronity'); if (lv && lv.zahlen && !(scanStand() || {}).still) lv.text(SC.Scans.zeile({ was: `Opa-Scan (${st.modus === 'block' ? 'Blockieren' : 'Probelauf'})`, seite: st.seiten + 1, seiten: max, kurz: true })); if (lv && lv.zahlen) lv.zahlen(SC.Scans.zahlen({ gesehen: st.gesehen, treffer: (st.treffer || 0) + (st.schon || 0), schon: st.schon, probe: st.modus !== 'block', weiss: st.weiss || 0 })); }
-          const html = await fetch(`amateure.php?start=${st.start}`, { credentials: 'same-origin' }).then((r) => r.text());
-          const d = new DOMParser().parseFromString(html, 'text/html');
-          if (!max) {
-            const starts = [...d.querySelectorAll('.content_box a[href*="start="]')].map((a) => +(/start=(\d+)/.exec(a.getAttribute('href')) || [0, 0])[1]);
-            max = st.max = Math.floor(Math.max(0, ...starts) / 50) + 1;
-          }
-          const liste = listeLesen(d);
-          if (!liste.length) break;
-          const ign = ignoriert();
-          const treffer = SC.gm(K_TREFFER, []) || [];
-          const neuT = [];
-          for (const x of liste) {
-            merken(x.nick, x.typ, x.alter);
-            st.gesehen++;
-            const e = einstufen(x.typ, String(x.alter).split('/').map(Number), 'suche', s);
-            if (!e || !e.ign) continue;
-            if (aufWhitelist(x.nick, s)) { st.weiss = (st.weiss || 0) + 1; continue; }
-            if (ign[nk(x.nick)]) { st.schon = (st.schon || 0) + 1; continue; }   // 0.18: schon blockiert zählt als Treffer
-            if (treffer.some((t) => nk(t.n) === nk(x.nick))) continue;
-            const t = { n: x.nick, t: x.typ, a: x.alter, l: e.label };
-            treffer.push(t); neuT.push(t);
-            st.treffer++;
-          }
-          SC.gs(K_TREFFER, treffer);
-          // 0.15: Treffer gleich auf die Warteliste – das Blockieren beginnt sofort, ein Abbruch kostet nichts mehr
-          if (st.modus === 'block' && R.isOn()) inWarteliste(neuT, !!st.still);
-          st.seiten++; st.start += 50;
-          const neu = scanStand();
-          if (neu && !neu.running) { st.running = false; st.why = neu.why || 'angehalten'; break; }
-          if (st.seiten >= max) break;
-          await SC.sleep(1500 + Math.random() * 2000);
+        // 0.18 (Nutzer 14.12.): „Alle Mitglieder“ über den Mitglieder-Scan des Kerns; hier nur die EroNity-Teile
+        if (st.running && st.alle !== false && st.phase === 'alle') {
+          let ign = {}, treffer = [], neuT = [];
+          const was = () => `Opa-Scan (${st.modus === 'block' ? 'Blockieren' : 'Probelauf'})`;
+          const why = await SC.Mitgliederscan.lauf({
+            felder: { seen: 'gesehen', hits: 'treffer', mode: 'modus' },
+            // angehalten (Knopf hier oder in einem anderen Tab, gespeicherter Stand gelöscht)? Erst prüfen, dann schreiben
+            lesen: () => { const j = scanStand(); return !scanStopp && j && j.running ? st : null; },
+            schreiben: () => { st.puls = Date.now(); SC.gs(K_SCAN, st); },
+            schritt: () => !st.leer && (!max || st.seiten < max),
+            status: () => {
+              st.puls = Date.now(); SC.gs(K_SCAN, st);
+              const z = { gesehen: st.gesehen, treffer: (st.treffer || 0) + (st.schon || 0), schon: st.schon, probe: st.modus !== 'block', weiss: (st.skip && st.skip.Whitelist) || 0 };
+              scanPanel(SC.Scans.zeile({ was: was(), seite: st.seiten + 1, seiten: max, ...z }));
+              const lv = SC.ScanDialog.laufVon('eronity');
+              if (lv && lv.zahlen && !(scanStand() || {}).still) { lv.text(SC.Scans.zeile({ was: was(), seite: st.seiten + 1, seiten: max, kurz: true })); lv.zahlen(SC.Scans.zahlen(z)); }
+            },
+            // „ListMembers“: eine Seite der Amateure-Liste (50 je Seite)
+            holen: async () => {
+              const html = await fetch(`amateure.php?start=${st.start}`, { credentials: 'same-origin' }).then((r) => r.text());
+              const d = new DOMParser().parseFromString(html, 'text/html');
+              if (!max) {
+                const starts = [...d.querySelectorAll('.content_box a[href*="start="]')].map((a) => +(/start=(\d+)/.exec(a.getAttribute('href')) || [0, 0])[1]);
+                max = st.max = Math.floor(Math.max(0, ...starts) / 50) + 1;
+              }
+              const liste = listeLesen(d);
+              if (!liste.length) st.leer = true;
+              ign = ignoriert(); treffer = SC.gm(K_TREFFER, []) || []; neuT = [];
+              return { liste, weiter: 'ja' };
+            },
+            person: (x) => ({ id: nk(x.nick), nick: x.nick, typ: x.typ, alter: x.alter }),
+            pruefen: (p) => { merken(p.nick, p.typ, p.alter); return treffer.some((t) => nk(t.n) === nk(p.nick)) ? 'schon Treffer' : ''; },
+            urteil: (p) => {
+              const e = einstufen(p.typ, String(p.alter).split('/').map(Number), 'suche', s);
+              if (!e || !e.ign) return { ignore: false, grund: 'unter der Grenze' };
+              if (aufWhitelist(p.nick, s)) return { ignore: false, grund: 'Whitelist' };
+              p.label = e.label;
+              return { ignore: true };
+            },
+            gesperrt: (p) => !!ign[nk(p.nick)],
+            treffer: (p) => { const t = { n: p.nick, t: p.typ, a: p.alter, l: p.label }; treffer.push(t); neuT.push(t); },
+            nachSeite: () => {
+              SC.gs(K_TREFFER, treffer);
+              // 0.15: Treffer gleich auf die Warteliste – das Blockieren beginnt sofort, ein Abbruch kostet nichts mehr
+              if (st.modus === 'block' && R.isOn()) inWarteliste(neuT, !!st.still);
+            },
+            weiter: () => { st.seiten++; st.start += 50; },
+            pause: (ms) => SC.sleep(Math.min(ms, 1500 + Math.random() * 2000)),
+          });
+          delete st.leer;
+          if (why === 'angehalten') { const j = scanStand(); st.running = false; st.why = (j && j.why) || 'angehalten'; }
         }
         // Quallen-Suche als letzte Quelle (wie die XXL-Suche auf Poppen)
         if (st.running && st.qn && st.phase !== 'qu') { st.phase = 'qn'; SC.gs(K_SCAN, st); await quellenPhase(st); }

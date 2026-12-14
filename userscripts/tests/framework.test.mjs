@@ -1044,3 +1044,40 @@ test('Scan-Fenster: Zahlen-Tabelle wie bei Poppen (SC.Scans.zahlen + lauf.zahlen
   assert.deepEqual(r.probe, ['Mitglieder gelesen', 'Über der Grenze', 'Schon blockiert', 'Würden blockiert']);
   assert.equal(r.kurz, 'X · Seite 3 von 9');
 });
+
+// 0.18 (Nutzer 14.12., „DoMemberScan“): Mitglieder-Scan im Kern mit einem Spiel-Adapter
+test('SC.Mitgliederscan: Schritte, Seiten, Bewertung, schon blockiert, Blockieren, Höchstzahl, Abbruch nach Fehlern', async () => {
+  const r = await page.evaluate(async () => {
+    const MS = window.__SC.Mitgliederscan;
+    const seiten = { '1:1': { liste: [{ id: 1, a: 70 }, { id: 2, a: 30 }, { id: 3, a: 80 }, { id: 4, a: 75, weg: 1 }], weiter: 'x' }, '1:2': { liste: [{ id: 5, a: 90 }], weiter: '' }, '2:1': { liste: [{ id: 6, a: 66 }], weiter: '' } };
+    const mk = (o = {}) => {
+      let st = { mode: 'block', max: 99, schritt: 1, seite: 1, ...o.st };
+      const blockiert = [];
+      const A = {
+        lesen: () => st, schreiben: (x) => { st = x; },
+        schritt: (x) => x.schritt <= 2,
+        holen: async (x) => seiten[`${x.schritt}:${x.seite}`] || { liste: [] },
+        person: (u) => ({ id: u.id, alter: u.a, weg: u.weg }),
+        pruefen: (p) => (p.weg ? 'gelöscht' : ''),
+        urteil: (p) => ({ ignore: p.alter >= 50, grund: 'unter der Grenze' }),
+        gesperrt: (p) => p.id === 3,
+        blockieren: async (p) => (o.kaputt ? { ok: false, msg: 'nein' } : (blockiert.push(p.id), { ok: true })),
+        nachBlock: (p, u, res, x) => { x.verified = true; return ''; },
+        weiter: (x, n) => { if (n) x.seite++; else { x.schritt++; x.seite = 1; } },
+        pause: async () => {},
+      };
+      return { A, get st() { return st; }, blockiert };
+    };
+    const a = mk(); const wa = await MS.lauf(a.A);
+    const b = mk({ st: { max: 1 } }); const wb = await MS.lauf(b.A);
+    const c = mk({ kaputt: true }); const wc = await MS.lauf(c.A);
+    const d = mk({ st: { mode: 'dry' } }); const wd = await MS.lauf(d.A);
+    return { wa, a: { seen: a.st.seen, hits: a.st.hits, schon: a.st.schon, done: a.st.done, skip: a.st.skip, bl: a.blockiert },
+      wb, b: b.blockiert, wc, c: c.st.fail, wd, d: { hits: d.st.hits, done: d.st.done || 0, bl: d.blockiert.length } };
+  });
+  assert.equal(r.wa, 'fertig');
+  assert.deepEqual(r.a, { seen: 6, hits: 3, schon: 1, done: 3, skip: { 'unter der Grenze': 1, 'schon blockiert': 1, gelöscht: 1 }, bl: [1, 5, 6] });
+  assert.equal(r.wb, 'Höchstzahl 1 erreicht'); assert.deepEqual(r.b, [1]);
+  assert.match(r.wc, /^abgebrochen: Blockieren klappt nicht \(nein\)/); assert.equal(r.c, 1);
+  assert.equal(r.wd, 'fertig'); assert.deepEqual(r.d, { hits: 3, done: 0, bl: 0 });
+});

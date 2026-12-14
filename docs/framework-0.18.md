@@ -377,3 +377,18 @@ Umsetzung (Namen wie im übrigen Kern):
   (ListMembers), `gesperrt(m)`, `blockieren(m, notiz)` (DoMemberBlock), `vermessen(m)` (GetMemberBMI), `merken(m)`.
 - Reihenfolge der Umstellung: xHamster → EroNity → Poppen → JOYclub (vom einfachsten zum umfangreichsten);
   Stand und Fortsetzen über Seitenwechsel übernimmt der Kern.
+
+## Ausgaben: Build im Kern, Draw im PAL (Nutzer 14.12. 12:53)
+
+Kernroutinen liefern Rohdaten (Position im Scan, gefunden, schon blockiert/vermessen, zu blockieren/vermessen …) an
+Kern-Bauroutinen, die Aufbau und Reihenfolge festlegen; PAL-Zeichenroutinen zeichnen das im Look'n'Feel der Plattform
+an passender Stelle.
+
+| Nutzer | Umsetzung |
+|---|---|
+| BuildScanProgress | `SC.Scans.zahlen(roh)` (Zeilen der Tabelle, feste Reihenfolge, Plattform-Eigenes hinten) und `SC.Scans.zeile(roh)` (eine Zeile für Rekorder/Statuszeilen) |
+| DrawScanProgress | `SC.ScanDialog.lauf(…)` mit dem Stil der Plattform (`STIL[pf]`: Akzent, Rundung, Schrift); ein Adapter kann eine eigene Zeichnung liefern (`SC.Plattform.setzen(pf, { zeichne: { scan } })`), sonst gilt die des Kerns |
+| BuildSettings / DrawSettings | als Nächstes: Einstellungsseiten aus einer Beschreibung im Kern (Abschnitte, Zeilen, Steuerelemente), gezeichnet je Plattform |
+
+Rohdaten des Mitglieder-Scans: `SC.Mitgliederscan.lauf` führt den Stand (gesehen, Treffer, schon blockiert, blockiert,
+Fehler, Gründe je Übersprung); die Plattform ruft daraus `SC.Scans.zahlen` für ihr Fenster.

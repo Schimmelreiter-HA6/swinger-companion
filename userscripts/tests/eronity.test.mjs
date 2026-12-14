@@ -293,3 +293,23 @@ test('eroNity 0.18: Quallen-Liste mit Karten, Stufe statt Geschlechtswort, ohne 
   assert.equal(r.navi, 'nowrap auto', 'test12 R2: Reiterleiste bricht nicht um, sondern scrollt');
   await ctx.close();
 });
+
+// 0.18 (Nutzer 14.12.): „Alle Mitglieder“ über den Mitglieder-Scan des Kerns – Zählung wie bisher
+test('eroNity 0.18: Opa-Scan „Alle Mitglieder“ über den Kern – gesehen, Treffer, Trefferliste', async () => {
+  const zeile = (nick, txt) => `<div class="row"><a href="profil.php?n=${nick}">${nick}</a> ${txt}</div>`;
+  const AM = `<html><body><div class="content_box">${zeile('AltA', 'Mann, 70')}${zeile('JungB', 'Mann, 30')}${zeile('AltC', 'Mann, 81')}</div></body></html>`;
+  const api = (path, req) => (path === '/amateure.php' ? { contentType: 'text/html', body: req.query.start === '0' ? AM : '<html><body><div class="content_box"></div></body></html>' } : null);
+  const gm = { vaf2_settings: { 'groups.m.ignore': { v: true, src: false } } };
+  const { page, ctx } = await openPage(browser, { url: 'https://www.eronity.com/', api, gm, init: 'window.__scEroTest = (x) => { window.__ero = x; };' });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 8000 && !(await page.evaluate(() => !!window.__ero))) await wait(100);
+  await page.evaluate(() => { window.__ero.opaScanStarten('probe', { alle: true }, true); });
+  let st = null;
+  for (let i = 0; i < 100; i++) { st = await page.evaluate(() => window.__ero.scanStand()); if (st && !st.running) break; await wait(200); }
+  assert.ok(st && !st.running, 'Scan beendet');
+  assert.equal(st.gesehen, 3);
+  assert.equal(st.treffer, 2);
+  const tr = await page.evaluate(() => GM_getValue('ern_oscan_treffer', []).map((t) => t.n));
+  assert.deepEqual(tr, ['AltA', 'AltC']);
+  await ctx.close();
+});
