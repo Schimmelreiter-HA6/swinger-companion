@@ -193,8 +193,10 @@ test('Poppen Profilbesucher (virtuelle Liste): ausgeblendete Zelle bleibt unsich
     await P.Members.update('901', (x) => { x.uid = '901'; x.nick = 'Opa_A'; x.ages = [80]; x.g = ['m']; });
     await P.Members.update('902', (x) => { x.uid = '902'; x.nick = 'Frau_B'; x.ages = [23]; x.g = ['f']; });
     document.body.appendChild(document.createElement('i')); });
-  assert.ok(await waitFor(page, () => document.querySelector('[data-index="0"]').style.visibility === 'hidden'), 'unsichtbar');
-  const r = await page.evaluate(() => { const z = document.querySelector('[data-index="0"]'); const b = document.querySelector('[data-index="1"]'); return { h: z.getBoundingClientRect().height, disp: getComputedStyle(z).display, order: z.style.order, vorne: b.getBoundingClientRect().left < z.getBoundingClientRect().left, leiste: !!document.querySelector('.sc-ab-leiste') }; });
+  assert.ok(await waitFor(page, () => document.querySelector('[data-index="0"]').style.opacity === '0'), 'unsichtbar');
+  const r = await page.evaluate(() => { const z = document.querySelector('[data-index="0"]'); const b = document.querySelector('[data-index="1"]'); return { h: z.getBoundingClientRect().height, disp: getComputedStyle(z).display, order: z.style.order, vorne: b.getBoundingClientRect().left < z.getBoundingClientRect().left, leiste: !!document.querySelector('.sc-ab-leiste'), vis: getComputedStyle(z).visibility, pe: getComputedStyle(z).pointerEvents }; });
+  assert.equal(r.vis, 'visible', 'visibility bleibt (gemeinsame clipPaths der Seite)');
+  assert.equal(r.pe, 'none');
   assert.ok(r.h > 0, 'Höhe > 0');
   assert.notEqual(r.disp, 'none');
   assert.equal(r.order, '9999');

@@ -312,3 +312,5 @@ Termine nutzen eine Rechnung. Formate unverändert.
 SC.OpaText (wort, text, ruhr, nachziehen): Ein eigenes Männerprofil schützt sich vor „Omas“, im Ruhrgebiet „Oppa“/„Omma“.
 Vorher je Modul eigen: JOYclub (opaT, ruhrText, ruhrifyUi), Poppen (word), xHamster (OW), EroNity (omaT, omaTexte).
 EroNity hat keine Ruhrgebiets-Erkennung (kein Wohnort), daher dort weiter nur Opa/Oma.
+
+- Offen (test60): Poppen-Profilbesucher – Zahl in der Ausblenden-Leiste zählt nur den gezeichneten Ausschnitt der virtuellen Liste (oben 2, unten 3).

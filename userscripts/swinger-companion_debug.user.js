@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test60
+// @version      0.18.0-test61
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -5697,11 +5697,13 @@ const __scGM = (() => {
         //  (und unseren eigenen), die die Liste dann erneut aufbauen
         if (w) { if (e.el.dataset.scWeg !== '1') e.el.dataset.scWeg = '1'; } else if (e.el.dataset.scWeg != null) delete e.el.dataset.scWeg;
         // 0.18 (test59): e.platzhalter – in virtuellen Listen (Poppen) darf ein Element nie die Höhe 0 bekommen, sonst rendert
-        //  die Liste nichts mehr; dort bleibt es unsichtbar stehen und rückt ans Ende (order)
+        //  die Liste nichts mehr; dort bleibt es unsichtbar (opacity) stehen und rückt ans Ende (order)
         const zu = w && !offen[k];
         if (e.platzhalter) {
-          const vis = zu ? 'hidden' : '', ord = zu ? '9999' : '';
-          if (e.el.style.visibility !== vis) e.el.style.visibility = vis;
+          // test60: opacity statt visibility – sonst verschwinden gemeinsam genutzte SVG-clipPaths der Seite (Poppens Stifte)
+          const op = zu ? '0' : '', pe = zu ? 'none' : '', ord = zu ? '9999' : '';
+          if (e.el.style.opacity !== op) e.el.style.opacity = op;
+          if (e.el.style.pointerEvents !== pe) e.el.style.pointerEvents = pe;
           if (e.el.style.order !== ord) e.el.style.order = ord;
           if (e.el.style.display === 'none') e.el.style.display = '';
         } else {
