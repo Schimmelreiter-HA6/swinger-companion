@@ -5564,7 +5564,34 @@ const __scGM = (() => {
       return box;
     }
 
-    return Object.freeze({ bedarf, PFS, get NAME() { return Object.fromEntries(PFS.map((p) => [p, SC.pfPlus(p)])); }, name, INTERVALLE, WARTEN, FAKT_TAGE, MOPPEL_KM, einstellung, setzen, plan, juenger, letzter, zuletztIch, merken, gesperrt, sperre, beiSperre,
+    // 0.18 (Nutzer 14.12.): eine Fortschrittszeile für alle Scans – Treffer zählen alle über der Grenze, davon schon
+    //  blockiert, Rest neu (Poppen zählte so, xHamster und EroNity zählten Schon-Blockierte gar nicht als Treffer)
+    //  o = { was, seite, seiten, gesehen, treffer, schon, blockiert, probe }
+    function zeile(o = {}) {
+      const n = (x) => Number(x || 0).toLocaleString('de-DE');
+      const t = [];
+      if (o.seite != null) t.push(`Seite ${n(o.seite)}${o.seiten ? ' von ' + n(o.seiten) : ''}`);
+      if (o.kurz) return (o.was ? o.was + (t.length ? ' · ' : '') : '') + t.join(' · ');   // nur Schritt und Seite (die Zahlen stehen in der Tabelle)
+      if (o.gesehen != null) t.push(`${n(o.gesehen)} gesehen`);
+      const tr = Number(o.treffer || 0), sc = Number(o.schon || 0);
+      t.push(`${n(tr)} Treffer` + (sc ? ` (${n(sc)} schon blockiert)` : ''));
+      const neu = Math.max(0, tr - sc);
+      if (o.probe) t.push(`${n(neu)} würden blockiert`);
+      else { t.push(`${n(neu)} neu zu blockieren`); if (o.blockiert != null) t.push(`${n(o.blockiert)} blockiert`); }
+      return (o.was ? o.was + ': ' : '') + t.join(' · ');
+    }
+
+    // dieselben Zahlen als Zeilen für das Scan-Fenster (Bezeichnungen wie bei Poppen); weiss/vorgemerkt nur, wenn bekannt
+    function zahlen(o = {}) {
+      const tr = Number(o.treffer || 0), sc = Number(o.schon || 0), z = [['Mitglieder gelesen', o.gesehen], ['Über der Grenze', tr], ['Schon blockiert', sc]];
+      z.push([o.probe ? 'Würden blockiert' : 'Neu zu blockieren', Math.max(0, tr - sc)]);
+      if (!o.probe && o.blockiert != null) z.push(['Blockiert', o.blockiert]);
+      if (o.weiss != null) z.push(['Whitelist', o.weiss]);
+      if (o.vorgemerkt != null) z.push(['Vorgemerkt (knapp unter der Grenze)', o.vorgemerkt]);
+      return z;
+    }
+
+    return Object.freeze({ zeile, zahlen, bedarf, PFS, get NAME() { return Object.fromEntries(PFS.map((p) => [p, SC.pfPlus(p)])); }, name, INTERVALLE, WARTEN, FAKT_TAGE, MOPPEL_KM, einstellung, setzen, plan, juenger, letzter, zuletztIch, merken, gesperrt, sperre, beiSperre,
       unsichtbar, tief, moppelZiele, moppelStufe, moppelVon, vermessenMerken, bmiAus, fakt, faktMerken, einstufungMerken, pufferAn, pufferLeeren, einstufungen, plattform, pruefen, standText, abschnitt, exemplar,
       zaehlen, schnappschuss, statistik, statZeile, statText, melden, manuell, starten,
       // 0.14.14: Tiefenscan auch für den sichtbaren Scan (gleiche Sichtbarkeits-Regeln wie im Hintergrund)
@@ -5617,6 +5644,8 @@ const __scGM = (() => {
       .sc-sd .sc-sd-modus { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin: 4px 0 6px; }
       .sc-sd .sc-sd-modus .sc-sd-q { margin: 0; }
       .sc-sd .sc-sd-hinweis { font-size: 13px; color: #a6a6a6; margin: 4px 0 0; }
+      .sc-sd .sc-sd-zahlen { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; background: #2a2b2e; border-radius: 12px; padding: 12px 16px; margin: 0 0 12px; }
+      .sc-sd .sc-sd-zahlen b { color: #fff; text-align: right; }
       .sc-sd .sc-sd-knopf { width: 100%; display: flex; justify-content: center; align-items: center; gap: 8px; border: 0; border-radius: var(--sc-rund); padding: 13px; font: 700 18px/1.2 var(--sc-font); cursor: pointer; }
       .sc-sd .sc-sd-start { background: var(--sc-akzent); color: var(--sc-text); }
       .sc-sd .sc-sd-start:disabled { opacity: .45; cursor: not-allowed; }
@@ -5689,6 +5718,7 @@ const __scGM = (() => {
         <header>${o.icon || ''}<span>${esc(o.titel)}</span></header>
         <section><p class="sc-sd-stand" data-r="text">Starte …</p>
           <div class="sc-sd-bahn" style="height:8px;border-radius:4px;background:#3a3b3e;overflow:hidden;margin:0 0 12px"><div data-r="balken" style="height:100%;width:0;background:var(--sc-akzent);transition:width .3s"></div></div>
+          <div class="sc-sd-zahlen" data-r="zahlen" style="display:none"></div>
           <p class="sc-sd-hinweis" data-r="stat" style="display:none"></p></section>
         <footer data-r="knoepfe"></footer></div>`;
       const box = hg.querySelector('.sc-sd'), $ = (r) => box.querySelector(`[data-r="${r}"]`);
@@ -5708,6 +5738,13 @@ const __scGM = (() => {
       const h = {
         text: (t) => { if (laeuft) $('text').textContent = t; },
         anteil: (f) => { $('balken').style.width = `${Math.round(Math.max(0, Math.min(1, f || 0)) * 100)}%`; },
+        // 0.18 (Nutzer 14.12.): Zahlen wie bei Poppen (Zeilen [Bezeichnung, Wert]), siehe SC.Scans.zahlen
+        zahlen: (zeilen) => {
+          const z = $('zahlen'); if (!zeilen || !zeilen.length) { z.style.display = 'none'; return; }
+          const html = zeilen.map(([l, v]) => `<span>${esc(l)}</span><b>${esc(Number(v || 0).toLocaleString('de-DE'))}</b>`).join('');
+          if (z.innerHTML !== html) z.innerHTML = html;
+          z.style.display = '';
+        },
         fertig: (zeile, zusatz = '') => {
           laeuft = false;
           $('text').textContent = zusatz || 'Fertig.';
@@ -32176,7 +32213,7 @@ const __scGM = (() => {
       const o = opa();
       const last = gm('xh_oscan_last', null);
       const sw = (id, on) => `<input type="checkbox" class="switcher" id="${id}" ${on ? 'checked' : ''}><label for="${id}" class="switcher-visible"></label>`;
-      const lastTxt = last ? `${last.mode === 'dry' ? 'Probelauf' : 'Blockieren'} am ${esc(new Date(last.at).toLocaleString('de-DE'))}: ${esc(last.why)} · ${last.seen} gesehen · ${last.hits} Treffer · ${last.done} blockiert${last.fail ? ` · ${last.fail} Fehler` : ''}` : '<span style="opacity:.6">noch keiner</span>';
+      const lastTxt = last ? `${last.mode === 'dry' ? 'Probelauf' : 'Blockieren'} am ${esc(new Date(last.at).toLocaleString('de-DE'))}: ${esc(last.why)} · ${esc(SC.Scans.zeile({ gesehen: last.seen, treffer: last.hits, schon: last.schon, blockiert: last.done, probe: last.mode === 'dry' }))}${last.fail ? ` · ${last.fail} Fehler` : ''}` : '<span style="opacity:.6">noch keiner</span>';
       const ha = haParse(SC.haUrl());
       return `<style>${SET_CSS}${SLIDER_CSS}</style>
         <section><h3>Ausblenden</h3><div data-k="ausbl"></div></section>
@@ -33489,7 +33526,7 @@ const __scGM = (() => {
           if (st.pi >= st.plan.length) { oscanDone(st, 'fertig'); break; }
           const pl = st.plan[st.pi];
           const url = oscanUrl(st);
-          { const t = `${st.mode === 'dry' ? 'Nur einlesen' : 'Blockieren'}: ${pl.gender} ${st.age} Jahre (bis ${pl.minAge}), ${st.countries[st.ci] || 'alle Länder'}, Seite ${st.page} · ${st.hits} Treffer · ${st.done} blockiert`; uiStatus(`${OW()}-Scan – ${t}`); xhLaufText(t, (st.pi + st.ci / Math.max(1, st.countries.length)) / Math.max(1, st.plan.length)); }
+          { const t = SC.Scans.zeile({ was: `${st.mode === 'dry' ? 'Nur einlesen' : 'Blockieren'}: ${pl.gender} ${st.age} Jahre (bis ${pl.minAge}), ${st.countries[st.ci] || 'alle Länder'}`, seite: st.page, gesehen: st.seen, treffer: (st.hits || 0) + (st.schon || 0), schon: st.schon, blockiert: st.done, probe: st.mode === 'dry' }); uiStatus(`${OW()}-Scan – ${t}`); xhLaufText(SC.Scans.zeile({ was: `${st.mode === 'dry' ? 'Nur einlesen' : 'Blockieren'}: ${pl.gender} ${st.age} Jahre (bis ${pl.minAge}), ${st.countries[st.ci] || 'alle Länder'}`, seite: st.page, kurz: true }), (st.pi + st.ci / Math.max(1, st.countries.length)) / Math.max(1, st.plan.length), xhZahlen(st)); }
           let html = '';
           try {
             const res = await W.fetch(url, { credentials: 'include' });
@@ -33520,7 +33557,7 @@ const __scGM = (() => {
             if (st.countries[st.ci] && cc && cc.toLowerCase() !== st.countries[st.ci]) { st.skip['anderes Land'] = (st.skip['anderes Land'] || 0) + 1; continue; }
             const c = classify(p, 'suche');
             if (!c.ignore) { const why = c.white || (p.age == null ? 'ohne Alter' : 'unter der Grenze'); st.skip[why] = (st.skip[why] || 0) + 1; continue; }
-            if (blocked.has(p.id)) { st.skip['schon blockiert'] = (st.skip['schon blockiert'] || 0) + 1; continue; }
+            if (blocked.has(p.id)) { st.skip['schon blockiert'] = (st.skip['schon blockiert'] || 0) + 1; st.schon = (st.schon || 0) + 1; continue; }
             st.hits++;
             if (st.list.length < 3000) st.list.push({ id: p.id, nick: p.nick, age: p.age, city: p.city, g: p.gender });
             if (st.mode !== 'block') continue;
@@ -33571,9 +33608,9 @@ const __scGM = (() => {
       if (st.still) gs('xh_still_bis', now() + 2000);
       gs(K.oscan, null);
       gs('xh_oscan_lock', null);
-      const sum = { mode: st.mode, at: now(), why, seen: st.seen, hits: st.hits, done: st.done, fail: st.fail, skip: st.skip, list: st.list.slice(0, 3000) };
+      const sum = { mode: st.mode, at: now(), why, seen: st.seen, hits: (st.hits || 0) + (st.schon || 0), schon: st.schon || 0, done: st.done, fail: st.fail, skip: st.skip, list: st.list.slice(0, 3000) };
       gs('xh_oscan_last', sum);
-      recEvent('Opa-Scan beendet', { info: `${st.mode}: ${why} · ${st.seen} gesehen · ${st.hits} Treffer · ${st.done} blockiert · ${st.fail} Fehler` });
+      recEvent('Opa-Scan beendet', { info: `${st.mode}: ${why} · ${SC.Scans.zeile({ gesehen: st.seen, treffer: (st.hits || 0) + (st.schon || 0), schon: st.schon, blockiert: st.done, probe: st.mode === 'dry' })} · ${st.fail} Fehler` });
       const skip = Object.entries(st.skip).map(([k, v]) => `${k} ${v}`).join(', ');
       uiStatus(`${OW()}-Scan ${why}: ${st.seen} gesehen, ${st.hits} ${st.mode === 'dry' ? 'würden blockiert' : 'Treffer'}, ${st.done} blockiert${st.fail ? `, ${st.fail} Fehler` : ''}.`);
       uiLog(`Übersprungen: ${skip || '–'}`);
@@ -33699,7 +33736,7 @@ const __scGM = (() => {
       const au = gm(K_AUFR, null);
       SC.ScanDialog.oeffnen({
         pf: 'xhamster', titel: SC.pfPlus('xhamster') + '-Scan', icon: SC.scanSymbol('xhamster', 28),
-        stand: `${last ? `Zuletzt von Hand: ${esc(new Date(last.at).toLocaleString('de-DE'))} · ${esc(last.seen)} gesehen · ${esc(last.hits)} Treffer · ${esc(last.done)} blockiert<br>` : ''}Hintergrundscan: ${esc(SC.Scans.standText('xhamster', SC.FL.ichFuer('xhamster')))}`,
+        stand: `${last ? `Zuletzt von Hand: ${esc(new Date(last.at).toLocaleString('de-DE'))} · ${esc(SC.Scans.zeile({ gesehen: last.seen, treffer: last.hits, schon: last.schon, blockiert: last.done, probe: last.mode === 'dry' }))}<br>` : ''}Hintergrundscan: ${esc(SC.Scans.standText('xhamster', SC.FL.ichFuer('xhamster')))}`,
         // 0.16: zwei Teile – Opa-Scan der Dating-Suche und Aufräumen
         zeilen: [
           { k: 'opa', titel: `${OW()}-Scan`, sub: 'Dating-Suche nach den Regeln', an: sel.opa !== false },
@@ -33725,7 +33762,11 @@ const __scGM = (() => {
         icon: SC.scanSymbol('xhamster', 28),
         abbrechen: () => { const st = gm(K.oscan, null); if (st) oscanDone(st, 'abgebrochen'); } });
     }
-    const xhLaufText = (t, f) => { const l = SC.ScanDialog.laufVon('xhamster'); if (l) { l.text(t); if (f != null) l.anteil(f); } };
+    const xhLaufText = (t, f, z) => { const l = SC.ScanDialog.laufVon('xhamster'); if (l) { l.text(t); if (f != null) l.anteil(f); if (z) l.zahlen(z); } };
+    // 0.18: Whitelist-Gründe stehen in st.skip unter ihrem Text; die übrigen Schlüssel sind feste Gründe
+    const XH_SKIP_FEST = new Set(['unter der Grenze', 'ohne Alter', 'anderes Land', 'gelöscht', 'schon blockiert', 'Block abgelehnt']);
+    const xhZahlen = (st) => SC.Scans.zahlen({ gesehen: st.seen, treffer: (st.hits || 0) + (st.schon || 0), schon: st.schon, blockiert: st.done, probe: st.mode === 'dry',
+      weiss: Object.entries(st.skip || {}).filter(([k]) => !XH_SKIP_FEST.has(k)).reduce((a, [, v]) => a + v, 0) });
     const ACTIONS = [
       { g: 'fl', icon: 'fick', label: () => 'Fickliste', fn: flOpen },
       // 0.8.15: „Quallen-Liste“ (Moppel-Suche) direkt hinter der Fickliste, nur für Moppel-Liebhaber
@@ -36250,7 +36291,8 @@ const __scGM = (() => {
           const jetzt = scanStand();
           if (scanStopp || !jetzt || !jetzt.running) { st.running = false; st.why = (jetzt && jetzt.why) || 'angehalten'; break; }
           st.puls = Date.now(); SC.gs(K_SCAN, st);
-          scanPanel(`Opa-Scan (${st.modus === 'block' ? 'Blockieren' : 'Probelauf'}): Seite ${st.seiten + 1}${max ? ' von ' + max : ''} · ${st.gesehen} gesehen · ${st.treffer} Treffer`);
+          scanPanel(SC.Scans.zeile({ was: `Opa-Scan (${st.modus === 'block' ? 'Blockieren' : 'Probelauf'})`, seite: st.seiten + 1, seiten: max, gesehen: st.gesehen, treffer: (st.treffer || 0) + (st.schon || 0), schon: st.schon, probe: st.modus !== 'block' }));
+          { const lv = SC.ScanDialog.laufVon('eronity'); if (lv && lv.zahlen && !(scanStand() || {}).still) lv.text(SC.Scans.zeile({ was: `Opa-Scan (${st.modus === 'block' ? 'Blockieren' : 'Probelauf'})`, seite: st.seiten + 1, seiten: max, kurz: true })); if (lv && lv.zahlen) lv.zahlen(SC.Scans.zahlen({ gesehen: st.gesehen, treffer: (st.treffer || 0) + (st.schon || 0), schon: st.schon, probe: st.modus !== 'block', weiss: st.weiss || 0 })); }
           const html = await fetch(`amateure.php?start=${st.start}`, { credentials: 'same-origin' }).then((r) => r.text());
           const d = new DOMParser().parseFromString(html, 'text/html');
           if (!max) {
@@ -36266,7 +36308,10 @@ const __scGM = (() => {
             merken(x.nick, x.typ, x.alter);
             st.gesehen++;
             const e = einstufen(x.typ, String(x.alter).split('/').map(Number), 'suche', s);
-            if (!e || !e.ign || aufWhitelist(x.nick, s) || ign[nk(x.nick)] || treffer.some((t) => nk(t.n) === nk(x.nick))) continue;
+            if (!e || !e.ign) continue;
+            if (aufWhitelist(x.nick, s)) { st.weiss = (st.weiss || 0) + 1; continue; }
+            if (ign[nk(x.nick)]) { st.schon = (st.schon || 0) + 1; continue; }   // 0.18: schon blockiert zählt als Treffer
+            if (treffer.some((t) => nk(t.n) === nk(x.nick))) continue;
             const t = { n: x.nick, t: x.typ, a: x.alter, l: e.label };
             treffer.push(t); neuT.push(t);
             st.treffer++;
@@ -36290,7 +36335,7 @@ const __scGM = (() => {
         const min = Math.max(1, Math.round((Date.now() - (st.at || Date.now())) / 60000));
         // 0.15.2: auch die Quallen-Suche nennen; „0 gesehen, 0 Treffer“ nur, wenn „Alle Mitglieder“ wirklich lief
         const teile = [];
-        if (st.alle !== false || st.gesehen || st.treffer) teile.push(`${st.gesehen} gesehen, ${st.treffer} Treffer`);
+        if (st.alle !== false || st.gesehen || st.treffer) teile.push(SC.Scans.zeile({ gesehen: st.gesehen, treffer: (st.treffer || 0) + (st.schon || 0), schon: st.schon, probe: st.modus !== 'block' }));
         if (st.qn) teile.push(`${teile.length ? 'weitere Quellen: ' : ''}${st.qn.gesehen} eingestuft, ${st.qn.treffer} Treffer, ${st.qn.profile} Profile nachgesehen${st.qn.ohneAlter ? `, ${st.qn.ohneAlter} ohne Alter` : ''}${st.qn.events ? `, ${st.qn.events} Events` : ''}`);
         if (st.qu) teile.push(`${quallenName()}: ${st.qu.gefunden || 0} gefunden (${st.qu.neu || 0} neu), ${st.qu.gemessen || 0} vermessen`);
         const zusammen = `${st.why === 'fertig' ? 'Fertig' : 'Abgebrochen (' + st.why + ')'}: ${teile.join(' · ') || 'nichts gelesen'} · ${min} min.`;

@@ -1012,3 +1012,35 @@ test('Framework 47: SC.Awo.rechnen', async () => {
   assert.equal(r.leer, null);
   await ctx.close();
 });
+
+// 0.18 (Nutzer 14.12.): eine Fortschrittszeile für alle Scans – Treffer inkl. schon blockierter, Rest „neu zu blockieren“
+test('SC.Scans.zeile: Treffer, schon blockiert, neu, blockiert; Probelauf', async () => {
+  const r = await page.evaluate(() => {
+    const z = window.__SC.Scans.zeile;
+    return [
+      z({ was: 'Blockieren: male 78', seite: 5, gesehen: 120, treffer: 40, schon: 37, blockiert: 2 }),
+      z({ seite: 140, seiten: 500, gesehen: 5815, treffer: 270, probe: true }),
+      z({ gesehen: 0, treffer: 0 }),
+    ];
+  });
+  assert.deepEqual(r, [
+    'Blockieren: male 78: Seite 5 · 120 gesehen · 40 Treffer (37 schon blockiert) · 3 neu zu blockieren · 2 blockiert',
+    'Seite 140 von 500 · 5.815 gesehen · 270 Treffer · 270 würden blockiert',
+    '0 gesehen · 0 Treffer · 0 neu zu blockieren',
+  ]);
+});
+
+test('Scan-Fenster: Zahlen-Tabelle wie bei Poppen (SC.Scans.zahlen + lauf.zahlen)', async () => {
+  const r = await page.evaluate(() => {
+    const SC = window.__SC;
+    const z = SC.Scans.zahlen({ gesehen: 120, treffer: 40, schon: 37, blockiert: 2, weiss: 4 });
+    const l = SC.ScanDialog.lauf({ pf: 'xhamster', titel: 'Test' });
+    l.zahlen(z);
+    const t = [...document.querySelectorAll('.sc-sd-zahlen span')].map((x, i) => x.textContent + '=' + document.querySelectorAll('.sc-sd-zahlen b')[i].textContent);
+    document.querySelector('.sc-sd-hg').remove();
+    return { z, t, probe: SC.Scans.zahlen({ gesehen: 5, treffer: 2, probe: true }).map((x) => x[0]), kurz: SC.Scans.zeile({ was: 'X', seite: 3, seiten: 9, gesehen: 1, treffer: 1, kurz: true }) };
+  });
+  assert.deepEqual(r.t, ['Mitglieder gelesen=120', 'Über der Grenze=40', 'Schon blockiert=37', 'Neu zu blockieren=3', 'Blockiert=2', 'Whitelist=4']);
+  assert.deepEqual(r.probe, ['Mitglieder gelesen', 'Über der Grenze', 'Schon blockiert', 'Würden blockiert']);
+  assert.equal(r.kurz, 'X · Seite 3 von 9');
+});
