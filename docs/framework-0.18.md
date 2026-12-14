@@ -343,3 +343,5 @@ Stufe 3, verteilt nach den sichtbaren Gruppen). Die Einstufung je Gast bleibt be
 Alter als Stufe 3, EroNity lässt sie weg (offen für Nutzer: vereinheitlichen?).
 - Kosmetik (für den Schluss): AWO-Zahl auf JOYclub „12,5 %“/„12 %“ (ohne Nachkommastelle bei ganzen Zahlen), auf Poppen immer
   „12,0 %“; Farben gleich, Plaketten gleich aufgebaut.
+
+- Offen (test67): JOYclub-Gästeliste /event/1278334 lädt 100 Gäste (56/14/30), JOYclub zeigt 117 (68/16/33); bei 1882169 nur Verschiebungen zwischen den Gruppen. Vermutung: guests_scroll_data liefert keine unsichtbaren/anonymen Gäste oder hat eine Obergrenze. Nicht weiter verfolgt.
