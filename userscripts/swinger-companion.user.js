@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test73
+// @version      0.18.0-test74
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -20374,7 +20374,10 @@ const __scGM = (() => {
     // Ergebnis: { gk, stage 0–3, ignore, near, white, unclear, sugar, label }
     function classify(x, src, s = S()) {
       const r = { gk: null, stage: 0, ignore: false, near: false, white: '', unclear: false, sugar: '', label: '', reason: '' };
-      const ages = (x.ages || []).filter((a) => a > 0);
+      // 0.18 (14.12.): Platzhalter-Alter (126, 2011 …) sind kein Alter – nur 18–99 zählt
+      const gueltig = (x.ages || []).map(Number).filter((a) => a >= 18 && a <= 99);
+      // Paare behalten ihre Liste (age[i] gehört zu gender[i], einzelWer unten), sofern eins gültig ist
+      const ages = gueltig.length && Array.isArray(x.ages) && x.ages.length === 2 && Array.isArray(x.g) && x.g.length === 2 ? x.ages.map(Number) : gueltig;
       r.gk = groupOf(x.g, s);
       r.white = whiteReason(x, x.nick);
       if (!ages.length || !r.gk) return r;

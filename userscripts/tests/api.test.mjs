@@ -591,8 +591,10 @@ test('poppen: Paar mit Platzhalter-Alter 126 nutzt die Grenzen der anderen Perso
     p.srcW = lim([30, 40, 45]); p.srcM = lim([60, 70, 80]); p.src = lim([60, 70, 80]);
     const a = P.classify({ uid: '1', nick: 'x', g: ['m', 'w'], ages: [126, 50] }, 'Suche', s);
     const b = P.classify({ uid: '2', nick: 'y', g: ['w', 'm'], ages: [25, 62] }, 'Suche', s);
-    return { aIgnore: a.ignore, bSugar: b.sugar };
+    const c = P.classify({ uid: '3', nick: 'z', g: ['m'], ages: [2011] }, 'Suche', s);
+    return { aIgnore: a.ignore, bSugar: b.sugar, cIgnore: c.ignore, cStage: c.stage };
   });
+  assert.equal(r.cIgnore, false, 'Platzhalter 2011 ist kein Alter'); assert.equal(r.cStage, 0);
   assert.equal(r.aIgnore, true, 'Frau 50 ≥ 45 (ihre Grenze), Mann ohne Angabe');
   assert.equal(r.bSugar, 'Sugar Daddy');
   await ctx.close();
