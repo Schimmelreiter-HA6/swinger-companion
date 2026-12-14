@@ -320,6 +320,6 @@ test('eroNity 0.18: Einstellungsseite in der gemeinsamen Reihenfolge', async () 
   const t0 = Date.now();
   while (Date.now() - t0 < 8000 && !(await page.evaluate(() => !!window.__ero))) await wait(100);
   const r = await page.evaluate(() => { const s = window.__ero.seiteOpaEcht(); return [...s.querySelectorAll(':scope > .ern-s-sec > .ern-s-kopf > span')].map((x) => x.textContent); });
-  assert.deepEqual(r, ['Moppel-Liebhaber', 'Ausblenden', 'Grenzen und Blockieren', 'Automatik', 'Scan & Whitelist', 'Ignore-Liste', 'Home Assistant']);
+  assert.deepEqual(r, ['Moppel-Liebhaber', 'Ausblenden', 'Grenzen und Blockieren', 'Scans & Whitelist', 'Ignore-Liste', 'Home Assistant']);
   await ctx.close();
 });

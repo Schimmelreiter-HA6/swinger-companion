@@ -97,7 +97,7 @@ test('poppen: Einstellungen in der gemeinsamen Reihenfolge', async () => {
     window.__pop.renderSettings(d);
     const titel = [...d.querySelectorAll('#vaf-set-body > h2')].map((h) => (h.childNodes[0] ? h.childNodes[0].textContent : h.textContent).trim());
     const R = window.__SC.Einstellungen.REIHENFOLGE.map(([, t]) => t);
-    const h = [...d.querySelectorAll('#vaf-set-body > h2')].find((x) => x.textContent.trim() === 'Scan & Whitelist');
+    const h = [...d.querySelectorAll('#vaf-set-body > h2')].find((x) => x.textContent.trim() === 'Scans & Whitelist');
     const sw = h ? [...h.nextElementSibling.children].map((r) => ({ l: (r.querySelector('.vaf-l') || r).textContent.trim(), d: !!r.querySelector('.vaf-d') })) : null;
     return { titel, R, sw };
   });
@@ -112,9 +112,11 @@ test('poppen: Einstellungen in der gemeinsamen Reihenfolge', async () => {
   assert.ok(raenge.every((x) => x >= 0), haupt.join(' | '));
   assert.deepEqual(raenge, [...raenge].sort((a, b) => a - b), haupt.join(' | '));
   assert.ok(r.titel.indexOf('Männer') > r.titel.indexOf('Grenzen und Blockieren'), 'Gruppen unter „Grenzen und Blockieren“');
-  assert.ok(r.sw, 'Abschnitt „Scan & Whitelist“');
+  assert.ok(r.sw, 'Abschnitt „Scans & Whitelist“');
   assert.ok(!haupt.includes('Scans') && !haupt.includes('Whitelist'), haupt.join(' | '));
-  assert.deepEqual(r.sw.map((x) => x.l).slice(0, 2), ['Hintergrundscan', 'Tiefenscans auch sichtbar'], JSON.stringify(r.sw));
+  // Nutzer 14.12. 16:47: Whitelist(en), Warteliste, Scan-Einstellungen
+  { const L = r.sw.map((x) => x.l), wi = L.findIndex((l) => /Whitelist/.test(l)), wa = L.findIndex((l) => /^Warteliste/.test(l)), hs = L.findIndex((l) => /^Hintergrundscan/.test(l));
+    assert.ok(wi === 0 && wa > wi && hs > wa, JSON.stringify(L)); }
   assert.ok(r.sw.some((x) => /^Automatische Whitelist/.test(x.l)), JSON.stringify(r.sw));
   assert.ok(r.sw.every((x) => /^Hintergrundscan/.test(x.l) || !x.d), JSON.stringify(r.sw));
   await ctx.close();

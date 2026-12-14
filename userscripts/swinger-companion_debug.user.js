@@ -426,6 +426,8 @@ const __scGM = (() => {
         setPath(s, p, clone(e.v));
       }
       s.on = lokalAn(s.on !== false);
+      // 0.18 (Nutzer 14.12.): die Automatik läuft immer (Schalter entfallen) – alte gespeicherte „aus“ zählen nicht mehr
+      s.auto = Object.fromEntries(Object.keys(DEFAULTS.auto).map((k) => [k, true]));
       return normalize(s);
     }
     // 0.14.2: Hauptschalter „Opa-Schutz aktiv“ gilt je Exemplar (dieser Browser bzw. die App) und wird nicht abgeglichen.
@@ -3502,13 +3504,14 @@ const __scGM = (() => {
   SC.Einstellungen = (() => {
     const REIHENFOLGE = [
       ['moppel', 'Moppel-Liebhaber'], ['ausblenden', 'Ausblenden'], ['grenzen', 'Grenzen und Blockieren'], ['awo', 'AWO-Faktor'],
-      ['automatik', 'Automatik'], ['scanwl', 'Scan & Whitelist'], ['gruppen', 'Gruppen'], ['interaktionen', 'Interaktionen'],
+      ['scanwl', 'Scans & Whitelist'], ['gruppen', 'Gruppen'], ['interaktionen', 'Interaktionen'],
       ['sperrliste', 'Ignorierliste / Blockierliste'], ['werIgnoriert', 'Wer ignoriert mich?'], ['anzeige', 'Anzeige'], ['ha', 'Home Assistant'],
       ['abgleich', 'Abgleich mit den anderen Seiten'], ['kontobindung', 'Kontobindung'], ['sicherung', 'Sicherung'], ['pruef', 'Prüflauf'],
       ['betrieb', 'Betrieb'], ['rekorder', 'API-Rekorder'],
     ];
     // 0.18 (Nutzer 14.12. 14:18): Scans und Whitelist sind ein Abschnitt; Teile mit den alten Schlüsseln landen darin (Scans zuerst)
-    const ZUSAMMEN = { scans: 'scanwl', whitelist: 'scanwl' };
+    // 0.18 (Nutzer 14.12. 16:47): Reihenfolge im Abschnitt: Whitelist(en), Warteliste (ehemals „Automatik“), Scan-Einstellungen
+    const ZUSAMMEN = { whitelist: 'scanwl', automatik: 'scanwl', scans: 'scanwl' };
     const haupt = (k) => ZUSAMMEN[k] || k;
     const titel = (k, pf) => { k = haupt(k); const t = (REIHENFOLGE.find(([x]) => x === k) || [])[1] || k; return k === 'sperrliste' ? ({ joyclub: 'Ignorierliste', poppen: 'Blockierliste', xhamster: 'Blockierliste', eronity: 'Ignore-Liste' }[pf] || t) : t; };
     // → Abschnitte in fester Reihenfolge (die Plattform hängt sie in ihre Seite)
@@ -3753,7 +3756,7 @@ const __scGM = (() => {
       const fremd = () => {
         const l = lesen();
         // 0.18 (test80): längst verwaiste Sperren (Tab geschlossen, über eine Stunde und 10 × ttl alt) wegräumen
-        if (l && l.tab !== SC.TAB_ID && SC.now() - zeit(l) > Math.max(10 * ttl, 3600000)) { SC.gs(schluessel, null); return null; }
+        if (l && l.tab !== SC.TAB_ID && SC.now() - zeit(l) > Math.max(10 * ttl, 15 * 60000)) { SC.gs(schluessel, null); return null; }
         return l && l.tab !== SC.TAB_ID && SC.now() - zeit(l) < ttl ? l : null;
       };
       return {
@@ -16962,7 +16965,7 @@ const __scGM = (() => {
           const tb = block[1] && block[1].querySelector && block[1].querySelector('tbody');
           const verschieben = (wohin) => { if (!tb) return; for (const tr of [...tb.children]) { const z = wohin(label(tr)); if (z) ziel(z).appendChild(tr); } };
           if (k === 'grenzen') {
-            verschieben((l) => (/^Automatik|^Warteliste/.test(l) ? 'automatik' : /^Beim Gruppen-Scan/.test(l) ? 'gruppen' : /^Moppel-Liebhaber/.test(l) ? 'moppel' : ''));
+            verschieben((l) => (/^Warteliste/.test(l) ? 'scanwl' : /^Beim Gruppen-Scan/.test(l) ? 'gruppen' : /^Moppel-Liebhaber/.test(l) ? 'moppel' : ''));
             grenzenTeil = { k, knoten: block }; teile.push(grenzenTeil); continue;
           }
           if (k === 'scans') { verschieben(() => 'scanwl'); block.forEach((n) => n.remove()); continue; }   // 0.18: „Scan & Whitelist“
@@ -16976,8 +16979,14 @@ const __scGM = (() => {
         }
         // die Gruppen (Männer, Frauen, Paare) stehen unter „Grenzen und Blockieren“
         if (grenzenTeil) { const gr = teile.filter((t) => t.k === 'grenzen' && t !== grenzenTeil); for (const t of gr) teile.splice(teile.indexOf(t), 1); grenzenTeil.knoten.push(...gr.flatMap((t) => t.knoten)); }
-        // 0.18 (Nutzer 14.12.): in „Scan & Whitelist“ keine Erklärtexte (nur der Stand des Hintergrundscans bleibt)
-        if (neu.scanwl) for (const tr of neu.scanwl.tb.children) if (!/^Hintergrundscan/.test(label(tr))) tr.querySelectorAll('.jaf-desc').forEach((x) => x.remove());
+        // 0.18 (Nutzer 14.12.): in „Scans & Whitelist“ keine Erklärtexte (nur der Stand des Hintergrundscans bleibt);
+        //  Reihenfolge: Whitelist(en), Warteliste, Scan-Einstellungen
+        if (neu.scanwl) {
+          const rang = (tr) => { const l = label(tr); return /Whitelist/.test(l) ? 0 : /^Warteliste/.test(l) ? 1 : 2; };
+          const zeilen = [...neu.scanwl.tb.children].map((tr, i) => ({ tr, i })).sort((a, b) => rang(a.tr) - rang(b.tr) || a.i - b.i);
+          for (const { tr } of zeilen) neu.scanwl.tb.appendChild(tr);
+          for (const tr of neu.scanwl.tb.children) if (!/^Hintergrundscan/.test(label(tr))) tr.querySelectorAll('.jaf-desc').forEach((x) => x.remove());
+        }
         SC.Einstellungen.ordnen(c, teile, rest, exp ? { schalter: exp, offen: expOpen } : null);
       }
       let jafExpOffen = false;
@@ -17083,9 +17092,7 @@ const __scGM = (() => {
           // global, sofort wirksam (ohne „Speichern“)
           const gl = SC.Regeln.load();
           r(opaT('Opa-Schutz aktiv'), 'aus = nichts wird automatisch gesperrt', mkToggle(gl.on !== false, gl.on !== false ? 'an' : 'aus', (on) => { SC.Regeln.setOn(on); CONFIG.ON = on; renderSettingsSicher(); }));
-          const au = gl.auto || {};
-          const at = (k, lab) => mkToggle(!!au[k], lab, (on) => { SC.Regeln.patch({ ['auto.' + k]: on }); renderSettingsSicher(); });
-          r('Automatik', 'beim Öffnen der Liste prüfen und Treffer auf die Warteliste', at('besucher', 'Profilbesuche'), at('interaktionen', '„Mögen mich“ und ClubMail'), at('suche', 'Mitgliedersuche'), at('party', 'Partygäste'));
+          // 0.18 (Nutzer 14.12.): Automatik läuft immer – kein Schalter mehr
           const btn = (t, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-default btn-xs'; b.style.cssText = 'border-radius:14px;padding:3px 12px;margin-right:6px'; b.textContent = t; b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fn(); }); return b; };
           {
             const known = gmGet(K_GROUP_KNOWN, {}) || {}, sel = gmGet(K_GROUP_SCAN, {}) || {};
@@ -24412,7 +24419,10 @@ const __scGM = (() => {
             h.remove(); c.remove();
             continue;
           }
-          if (titel === 'Scans') {   // 0.18 (Nutzer 14.12.): „Scan & Whitelist“, Scans zuerst
+          if (titel === 'Automatik') {   // 0.18 (Nutzer 14.12.): Automatik läuft immer; übrig ist die Wartungsseite → Betrieb
+            const b = neu('betrieb'); zeilen.forEach((r) => b.appendChild(r)); h.remove(); c.remove(); continue;
+          }
+          if (titel === 'Scans') {   // 0.18 (Nutzer 14.12.): „Scans & Whitelist“
             const w = neu('scanwl'); zeilen.reverse().forEach((r) => w.prepend(r)); h.remove(); c.remove(); continue;
           }
           if (titel === 'Sicherung') {
@@ -24428,7 +24438,16 @@ const __scGM = (() => {
         const ce = exp && exp.nextElementSibling;
         const offen = !!(ce && ce.style.display !== 'none');
         // 0.18 (Nutzer 14.12.): in „Scan & Whitelist“ keine Erklärtexte (nur der Stand des Hintergrundscans bleibt)
-        if (neuC.scanwl) for (const r of neuC.scanwl.children) { const l = r.querySelector('.vaf-l'); if (!l || !/^Hintergrundscan/.test(l.textContent.trim())) r.querySelectorAll('.vaf-d').forEach((x) => x.remove()); }
+        if (neuC.scanwl) {
+          // Warteliste aus Poppens Experten-Kasten hierher; Reihenfolge: Whitelist(en), Warteliste, Scan-Einstellungen
+          const wl = [...body.querySelectorAll('.vaf-r')].find((r) => { const l = r.querySelector('.vaf-l'); return l && /^Warteliste$/.test(l.textContent.trim()) && !neuC.scanwl.contains(r); });
+          if (wl) neuC.scanwl.appendChild(wl);
+          const lab0 = (r) => ((r.querySelector('.vaf-l') || r).textContent || '').trim();
+          const rang = (r) => (/Whitelist/.test(lab0(r)) ? 0 : /^Warteliste/.test(lab0(r)) ? 1 : 2);
+          const zeilen = [...neuC.scanwl.children].map((r, i) => ({ r, i })).sort((a, b) => rang(a.r) - rang(b.r) || a.i - b.i);
+          for (const { r } of zeilen) neuC.scanwl.appendChild(r);
+          for (const r of neuC.scanwl.children) { const l = r.querySelector('.vaf-l'); if (!l || !/^Hintergrundscan/.test(l.textContent.trim())) r.querySelectorAll('.vaf-d').forEach((x) => x.remove()); }
+        }
         SC.Einstellungen.ordnen(body, teile, rest, exp ? { schalter: exp, offen, dazu: ce ? [ce] : [] } : null);
         if (exp && !exp.__scEx) { exp.__scEx = true; exp.addEventListener('click', () => { const auf = ce && ce.style.display !== 'none'; for (const n of body.querySelectorAll('[data-sc-experte]')) n.style.display = auf ? '' : 'none'; }); }
       }
@@ -24601,10 +24620,8 @@ const __scGM = (() => {
         }
 
         // ---- Automatik ----
+        // 0.18 (Nutzer 14.12.): die Automatik läuft immer – keine Schalter mehr; die Wartungsseite gehört zu „Betrieb“
         const cu = card(body, 'Automatik');
-        row(cu, lab('Besucherliste', 'auto.besucher'), '', sw(draft.auto.besucher, (v) => { draft.auto.besucher = v; touch(); }), 'beim Öffnen automatisch prüfen');
-        row(cu, lab('Mitgliedersuche (Seite)', 'auto.suche'), '', sw(draft.auto.suche, (v) => { draft.auto.suche = v; touch(); }), 'beim Öffnen automatisch prüfen');
-        row(cu, lab('Interaktionen (Seiten)', 'auto.interaktionen'), 'Likes, Sticker, Posteingang', sw(draft.auto.interaktionen, (v) => { draft.auto.interaktionen = v; touch(); }), 'beim Öffnen automatisch prüfen');
         // 0.8.0: „Automatisch anmelden“ ist fest an (wie JOYclub), höchstens alle 30 Minuten
         row(cu, lab('Wartungsseite', 'maintenanceMin'), '', 'neuer Versuch nach', numIn(draft.maintenanceMin, (x) => { draft.maintenanceMin = x; touch(); }, 1, 1440), 'Min.');
 
@@ -32834,8 +32851,6 @@ const __scGM = (() => {
         </div>
         ${['m', 'w', 'p'].map((gk) => grpHtml(gk, s)).join('')}`,
         automatik: () => `<div class="xs-grid">
-        ${setRow('Automatik: Dating-Suche', sw('xhsc-set-asuche', !!(s.auto || {}).suche), 'Treffer beim Ansehen auf die Warteliste')}
-        ${setRow('Automatik: Interaktionen', sw('xhsc-set-aint', !!(s.auto || {}).interaktionen), 'Benachrichtigungen, Nachrichten, Freundschaftsanfragen')}
         ${setRow('Warteliste', `${Q.all().length} warten`, 'wird im Hintergrund blockiert')}
         </div>
         <div class="xs-btns"><button type="button" class="xh-button black" data-a="qshow">Warteliste anzeigen</button><button type="button" class="xh-button black" data-a="qrun">Jetzt abarbeiten</button><button type="button" class="xh-button black" data-a="qclear">Leeren</button></div>`,
@@ -32892,8 +32907,6 @@ const __scGM = (() => {
       const q = (sel) => box.querySelector(sel);
       q('#xhsc-set-hide').onchange = (e) => { const o = opa(); o.hide = !!e.target.checked; gs(K.opa, o); };
       q('#xhsc-set-on').onchange = (e) => { R.setOn(!!e.target.checked); rulesCache = null; };
-      q('#xhsc-set-asuche').onchange = (e) => rulesPatch({ 'auto.suche': !!e.target.checked });
-      q('#xhsc-set-aint').onchange = (e) => rulesPatch({ 'auto.interaktionen': !!e.target.checked });
       q('[data-a=qshow]').onclick = xhQueueShow;
       q('[data-a=qrun]').onclick = () => { if (xqBusy) xqStop = true; else xhQueueRun(true).then(() => setFill(box)); };
       q('[data-a=qclear]').onclick = () => { Q.clear(); setFill(box); };
@@ -36950,6 +36963,9 @@ const __scGM = (() => {
       scanLaeuft = true;
       st.tab = SC.TAB_ID;
       if (st.man) try { SC.Scans.manuell('eronity', st.man).puls(); } catch (e) { /* egal */ }   // 0.18: Sperre über Geräte
+      // 0.18 (test87): ein von Hand gestarteter Lauf geht nach Neustart/Neuladen weiter – sein Fenster liegt unsichtbar bereit
+      //  und sammelt den Fortschritt; der Menüeintrag holt es nach vorn
+      if (!st.still && !SC.ScanDialog.laufVon('eronity')) try { ernLauf(true); } catch (e) { /* egal */ }
       try {
         const s = R.load();
         let max = st.max || 0;
@@ -37986,9 +38002,10 @@ const __scGM = (() => {
           };
           zeichneGruppen();
         },
+        // 0.18 (Nutzer 14.12.): Automatik läuft immer – kein Schalter mehr; die Warteliste steht in „Scans & Whitelist“
         automatik: (u) => {
-          u.zeile('Automatik', 'beim Öffnen der Liste prüfen und Treffer auf die Warteliste setzen',
-            [schalter(!!d.auto.interaktionen, 'Posteingang, Fans und Ereignisse', (v) => { d.auto.interaktionen = v; }), schalter(!!d.auto.suche, 'Mitgliedersuche und Online-Liste', (v) => { d.auto.suche = v; }), schalter(!!d.auto.party, 'Events', (v) => { d.auto.party = v; })]);
+          const n = (SC.gm(K_BQ, []) || []).length;
+          u.zeile('Warteliste', '', [el('span', { text: `${n} Mitglieder` }), knopf('Jetzt abarbeiten', { tun: (e) => { e.preventDefault(); blockLauf().catch(() => {}); toastErn('Warteliste wird abgearbeitet'); } })]);
         },
         whitelist: (w) => {
           const wl = ((d.whitelist && d.whitelist.names) || []).filter((x) => R.wlPf(typeof x === 'string' ? { n: x } : x) === 'eronity');
@@ -38247,7 +38264,7 @@ const __scGM = (() => {
     }
     async function scanPopup() {
       const lv = SC.ScanDialog.laufVon('eronity');
-      if (lv && (lv.aktiv() || lv.versteckt())) { lv.zeigen(); return; }
+      if (lv && (lv.aktiv() || lv.versteckt() || lv.laeuft())) { lv.zeigen(); return; }
       const lst = scanStand(), bst = SC.gm(K_BST, null);
       if ((lst && lst.running && !lst.still) || (bst && bst.running && bst.man)) { ernLauf(); return; }
       const stand = el('p', { class: 'ern-scan-stand' }, 'Blockiert: ', el('b', { text: '…' }), ' · Warteliste: ', el('b', { text: String((SC.gm(K_BQ, []) || []).length) }), ' · Vorgemerkt: ', el('b', { text: '–' }));
