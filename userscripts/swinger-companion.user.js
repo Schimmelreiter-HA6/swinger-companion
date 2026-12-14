@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test86
+// @version      0.18.0-test87
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -5685,6 +5685,8 @@ const __scGM = (() => {
     const tabSperre = (pf) => sperren[pf] || (sperren[pf] = SC.Sperre(K_LOCK + ':' + pf, { ttl: 90000 }));
     const lockFrei = (pf) => !tabSperre(pf).fremd();
     // 0.18: läuft gerade ein Hintergrundscan dieser Plattform – in irgendeinem Tab?
+    // 0.18 (test85): verwaiste Sperren gleich beim Start wegräumen (nicht erst, wenn ein Hintergrundscan fragt)
+    setTimeout(() => { try { for (const pf of PFS) tabSperre(pf).fremd(); } catch (e) { /* egal */ } }, 5000);
     const laeuftIrgendwo = (pf) => { const l = tabSperre(pf).lesen(); return !!(l && SC.now() - ((l.ts || l.at || 0)) < 90000) || !!fremdesGeraet(pf); };
     const erlaubt = () => !(SC.host && SC.host.hintergrundScans === false);
     async function pruefen(pf) {
@@ -5948,7 +5950,12 @@ const __scGM = (() => {
       pruefen();
       const hol = async () => { try { await SC.F3.abgleichen(); } catch (e) { /* ohne HA */ } if (hg.isConnected) pruefen(); };
       hol();
-      const t = setInterval(() => { if (!hg.isConnected) { clearInterval(t); return; } if (SC.Scans.fremdesGeraet(pf)) hol(); }, 15000);
+      const t = setInterval(() => { if (!hg.isConnected) { clearInterval(t); document.removeEventListener('visibilitychange', sicht); return; } if (SC.Scans.fremdesGeraet(pf)) hol(); }, 15000);
+      // 0.18 (test86): ruhende Geräte (Fire TV) drosseln Zeitgeber – beim Aufwachen sofort neu prüfen
+      const sicht = () => { if (document.visibilityState === 'visible' && hg.isConnected) hol(); };
+      document.addEventListener('visibilitychange', sicht);
+      // auch ohne Abgleich: das Alter des Pulses wächst, nach 2 Minuten gibt das Fenster den Start frei
+      const tk = setInterval(() => { if (!hg.isConnected) { clearInterval(tk); return; } pruefen(); }, 5000);
     }
     function oeffnen(o) {
       stil();
@@ -6008,7 +6015,8 @@ const __scGM = (() => {
     function lauf(o) {
       stil();
       const alt = laeufe[o.pf];
-      if (alt && alt.aktiv()) { alt.zeigen(); return alt; }
+      // 0.18 (test86): auch ein unsichtbar angelegtes Fenster eines laufenden Scans (nach Neuladen) – es hat den Fortschritt
+      if (alt && (alt.aktiv() || alt.laeuft())) { if (!o.versteckt) alt.zeigen(); return alt; }
       const s = STIL[o.pf] || STIL.joyclub;
       const hg = document.createElement('div');
       hg.className = 'sc-sd-hg';
@@ -6060,6 +6068,7 @@ const __scGM = (() => {
         },
         zeigen: () => { hg.style.display = ''; if (!hg.isConnected) document.body.appendChild(hg); },
         aktiv: () => laeuft && hg.isConnected,
+        laeuft: () => laeuft,
         versteckt: () => hg.style.display === 'none',
       };
       laeufe[o.pf] = h;
@@ -31274,7 +31283,8 @@ const __scGM = (() => {
     const nurOscan = () => !!gm(K.oscan, null) && !gm(K.scan, null) && !gm(K.act, null);
     function uiStatus(t) {
       if (xhStill()) return;
-      if (nurOscan()) { const l = SC.ScanDialog.laufVon('xhamster'); if (l) l.text(t); return; }
+      { const l = SC.ScanDialog.laufVon('xhamster'); if (nurOscan() || (l && (l.aktiv() || l.laeuft()))) { if (l) l.text(t); return; } }
+      if (!gm(K.oscan, null) && /^(Oppa|Opa|Omma|Oma)-Scan (angehalten|läuft)/.test(t)) return;   // 0.18 (test86): Ende eines Scans mit Fenster
       const b = uiBox(); if (b) b.querySelector('[data-s]').textContent = t;
     }
     function uiLog(t) {
@@ -34295,7 +34305,7 @@ const __scGM = (() => {
     // 0.14: Auswahl im gemeinsamen Aufbau aller Plattformen (SC.ScanDialog), Knöpfe im xHamster-Grau
     function scanWahl() {
       const lv = SC.ScanDialog.laufVon('xhamster');
-      if (lv && (lv.aktiv() || lv.versteckt())) { lv.zeigen(); return; }
+      if (lv && (lv.aktiv() || lv.versteckt() || lv.laeuft())) { lv.zeigen(); return; }
       const lst = gm(K.oscan, null);
       if (lst && !lst.still) { xhLauf(); return; }
       const last = gm('xh_oscan_last', null);

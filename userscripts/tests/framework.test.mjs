@@ -415,6 +415,21 @@ test('Scan-Sperre über Geräte: fremdes Gerät sperrt, Fortschritt sichtbar, al
   assert.deepEqual(r, { f: true, gesperrt: true, zeigt: true, alterPuls: null, haengt: null, eigenes: null });
 });
 
+// 0.18 (test86): nach Neuladen legt der Lauf sein Fenster unsichtbar an; der Menüeintrag holt genau dieses (mit Fortschritt)
+test('Scan-Fenster: unsichtbar angelegtes Fenster wird mit Fortschritt nach vorn geholt', async () => {
+  const r = await page.evaluate(() => {
+    const D = window.__SC.ScanDialog;
+    const a = D.lauf({ pf: 'xhamster', titel: 'T', versteckt: true });
+    a.text('male 87 · Seite 3');
+    const b = D.lauf({ pf: 'xhamster', titel: 'T' });
+    const da = document.querySelector('.sc-sd [data-r="text"]');
+    const out = { gleich: a === b, sichtbar: !!(da && da.isConnected), text: da && da.textContent };
+    b.fertig('', 'x'); document.querySelector('.sc-sd-hg')?.remove();
+    return out;
+  });
+  assert.deepEqual(r, { gleich: true, sichtbar: true, text: 'male 87 · Seite 3' });
+});
+
 // 0.18 (Framework 20): verschlüsselte Datenbank im Kern (SC.Tresor) – bis 0.17 Poppens eigene. Einträge einzeln,
 // Schlüssel und Suchindex nur als HMAC, Inhalt nur als Chiffrat; Schlüssel im Tampermonkey-Speicher
 test('Framework 20: SC.Tresor – speichern, lesen, Suchindex, nichts im Klartext', async () => {
