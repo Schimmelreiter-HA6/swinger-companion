@@ -257,6 +257,22 @@ test('JOYclub: AWO zählt nicht ladbare Gäste als Stufe 3', async () => {
   await ctx.close();
 });
 
+// 0.18 (Nutzer 14.12., Punkt 6): JOYclub erkennt Gruppen, in denen das eigene Konto Moderator ist („Verwaltete Gruppen“)
+test('JOYclub: Gruppen-Startseite – eigenes Konto unter Moderation', async () => {
+  const html = '<html><head></head><body data-session-user-id="9000"><main></main></body></html>';
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/groups/', html, api: joyApi(() => ({ data: null })), init: HOOK_JOY });
+  assert.ok(await waitFor(page, () => !!window.__joy));
+  const r = await page.evaluate(() => {
+    const doc = (h) => new DOMParser().parseFromString(`<div data-group-name="G"></div><div class="group_info"><span class="group_info_label">Moderation</span><span class="group_info_text">${h}</span></div>`, 'text/html');
+    const a = window.__joy.parseGroupStart(doc('<a href="/profile/9000.ich.html">Ich</a><a href="/profile/12.x.html">X</a>'), { name: 'G' });
+    const b = window.__joy.parseGroupStart(doc('<a href="/my/">Ich</a>'), { name: 'G' });
+    const c = window.__joy.parseGroupStart(doc('<a href="/profile/12.x.html">X</a>'), { name: 'G' });
+    return [a.ichMod, b.ichMod, c.ichMod, a.mods.length];
+  });
+  assert.deepEqual(r, [true, true, false, 2]);
+  await ctx.close();
+});
+
 test('poppen in der App (kontobindung: false): fremder Besitzer wird still ersetzt, keine Sperre', async () => {
   const api = poppenApi({ 'user/session/info': () => sessionInfo('premium') });
   const gm = { vaf2_owner: { uid: '999', nick: 'Alt', seit: 1 } };

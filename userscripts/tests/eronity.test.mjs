@@ -359,3 +359,27 @@ test('eroNity 0.18: Gruppen-Leitung und verwaltete Gruppen', async () => {
   assert.deepEqual(r.gruende, ['Gruppen-Leitung', 'Gruppen-Leitung', '', 'Verwaltete Gruppe', 'Du selbst']);
   await ctx.close();
 });
+
+// 0.18 (Framework 53): Textvorlagen und Termine im EroNity-Nachrichtenfeld – fügt ein, sendet nicht
+test('eroNity 0.18: Textvorlage im Nachrichtenfeld einfügen', async () => {
+  const html = '<html><head></head><body><form action="pn.php" method="post"><div class="h6box"><textarea required name="ckinputtext" id="ckinputtext"></textarea></div></form></body></html>';
+  const { page, ctx } = await openPage(browser, { url: 'https://www.eronity.com/pn.php?id=x&answ=1', html,
+    init: 'window.__scTest = (SC) => { window.__SC = SC; }; window.CKEDITOR = { instances: { ckinputtext: { focus() {}, insertText(t) { window.__eingefuegt = (window.__eingefuegt || []).concat(t); } } } };' });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 8000 && !(await page.evaluate(() => !!document.getElementById('sc-ern-tpl')))) await wait(100);
+  const r = await page.evaluate(async () => {
+    window.__SC.SH.call = async (op, a) => (op === 'all' ? [{ name: 'Hallo', text: 'Hallo du *g*' }, { name: 'Weg', text: 'x', deleted: true }] : { text: '31.12.2099 - Club - Silvester - https://beispiel.de' });
+    document.querySelector('#sc-ern-tpl button').click();
+    for (let i = 0; i < 40 && !document.querySelector('#sc-ern-tpl-dd [style*="cursor"]'); i++) await new Promise((x) => setTimeout(x, 100));
+    const zeilen = [...document.querySelectorAll('#sc-ern-tpl-dd [style*="cursor"]')];
+    const titel = zeilen.map((z) => z.firstChild.textContent);
+    zeilen[zeilen.length - 1].click();
+    zeilen[0].click();
+    return { titel, eingefuegt: window.__eingefuegt, gesendet: false, dd: !!document.getElementById('sc-ern-tpl-dd') };
+  });
+  assert.equal(r.titel.length, 2, JSON.stringify(r));
+  assert.equal(r.titel[1], 'Hallo');
+  assert.deepEqual(r.eingefuegt[0], 'Hallo du *g*');
+  assert.match(r.eingefuegt[1] || '', /Silvester/);
+  await ctx.close();
+});

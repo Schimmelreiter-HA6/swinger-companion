@@ -27,3 +27,5 @@
 ## Umsetzung test109 (14.12. nachts)
 - 6 Gruppen auf EroNity: Abschnitt „Gruppen“ mit „Gruppen-Leitung“ (Besitzer aus mygroups.php, Moderatoren aus groupmember.php; automatische Whitelist, einmal am Tag gelesen, „neu laden“) und „Verwaltete Gruppen“ (Gruppen, die ich besitze/moderiere; Schalter „Mitglieder whitelisten“, Mitglieder aller Seiten).
 - Noch offen: Entsperren von Gruppen-Leitung, die das Skript gesperrt hatte (Poppen macht das über SC.Gruppen.leitung); „Beim Gruppen-Scan prüfen“ – EroNity hat keinen Gruppen-Scan (Mitgliederlisten ohne Alter); JOYclub „Verwaltete Gruppen“.
+- test110: EroNity „Textvorlage einfügen“ im Nachrichtenfeld (Termine + Textvorlagen aus der gemeinsamen Ablage, Kern SC.Vorlagen; fügt nur ein). Punkt 10 (Termine an xHamster-Nachrichten) war schon vorhanden (Textvorlagen-Knopf zeigt „Termine“ zuerst).
+- test110: JOYclub „Verwaltete Gruppen“ – der Gruppen-Scan erkennt Gruppen, in denen das eigene Konto Moderator ist; deren Mitglieder kommen auf die automatische Whitelist („Verwaltete Gruppe: …“), dort wird niemand ignoriert. Einstellungen → Gruppen: Liste mit Haken „Mitglieder whitelisten“.

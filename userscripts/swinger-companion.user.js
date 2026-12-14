@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test109
+// @version      0.18.0-test110
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4863,6 +4863,17 @@ const __scGM = (() => {
   //  xHamster). Superset: Datum oder Zeitraum (14.09.2026 · 14.09.-23.09.2026 · 14.-23.09.2026 · 28.12.2026 - 02.01.2027),
   //  zwei- oder vierstellige Jahre, vergangen erst nach dem letzten Tag, höchstens max kommende, nach Beginn sortiert
   //  (gleicher Beginn: Reihenfolge der Datei). Drift behoben: JOYclub ließ laufende Zeiträume weg und kannte keine Zeiträume.
+  // 0.18 (Framework 53): Textvorlagen und kommende Termine aus der gemeinsamen Ablage (für Plattformen ohne eigene Vorlagen;
+  //  xHamster las sie bisher selbst, EroNity hatte keine)
+  SC.Vorlagen = {
+    async liste({ termine = 5 } = {}) {
+      let tpl = [], ter = [];
+      try { tpl = ((await SC.SH.call('all', { s: 'tpl' }, 20000)) || []).filter((x) => x && !x.deleted && x.name).sort((a, b) => String(a.name).localeCompare(String(b.name), 'de', { sensitivity: 'base' })); } catch (e) { tpl = null; }
+      try { const r = await SC.SH.call('get', { s: 'meta', k: 'termine_file' }, 15000); ter = SC.Termine.kommende((r && r.text) || '', { max: termine }).list; } catch (e) { ter = []; }
+      return { vorlagen: tpl, termine: ter };
+    },
+    terminText: (t) => [t.wann, t.wo, t.was, t.link].filter(Boolean).join(' - '),
+  };
   SC.Termine = (() => {
     const D = '(\\d{1,2})\\.(?:(\\d{1,2})\\.)?(\\d{4}|\\d{2}(?!\\d))?';
     const RE = new RegExp(`^\\s*${D}(?:\\s*[-–]\\s*${D})?(?=\\s*(?:[-–]\\s|$))`);
@@ -9485,6 +9496,7 @@ const __scGM = (() => {
       // ---- Schritt 1: „Alle meine Gruppen“ aufklappen und Gruppen einsammeln ----
       // 0.8.0: Gruppenwahl (wie Poppen): einzelne Gruppen beim Opa-Scan auslassen; bekannte Gruppen werden gemerkt
       const K_GROUP_SCAN = 'jaf_group_scan';   // { key: false } = auslassen
+      const K_GROUP_MANAGED = 'jaf_group_managed', K_GROUP_MANAGED_WL = 'jaf_group_managed_wl';   // 0.18: verwaltete Gruppen (ich Moderator)
       const K_GROUP_KNOWN = 'jaf_groups_known'; // { key: name }
       const groupScanOn = (key) => (gmGet(K_GROUP_SCAN, {}) || {})[key] !== false;
       function rememberGroups(list) { const k = gmGet(K_GROUP_KNOWN, {}) || {}; let ch = false; for (const g of list || []) if (g && g.key && k[g.key] !== g.name) { k[g.key] = g.name; ch = true; } if (ch) gmSet(K_GROUP_KNOWN, k); }
@@ -9521,12 +9533,15 @@ const __scGM = (() => {
         const nameEl = doc.querySelector('[data-group-name]');
         const name = (nameEl && nameEl.getAttribute('data-group-name')) || g.name;
         const mods = [];
+        let ichMod = false;
         doc.querySelectorAll('.group_info').forEach((gi) => {
           const lab = gi.querySelector('.group_info_label');
           if (!lab || !/moderation/i.test(lab.textContent)) return;
           gi.querySelectorAll('.group_info_text a[href]').forEach((a) => {
             let u; try { u = new URL(a.getAttribute('href'), location.origin); } catch { return; }
             const path = cleanPath(u.pathname);
+            // 0.18: das eigene Konto (JOYclub verlinkt es auch als /my/…) – dann ist die Gruppe „verwaltet“
+            if (/^\/my(\/|$)/.test(path) || ((path.match(/\/profile\/(\d+)\./) || [])[1] && (path.match(/\/profile\/(\d+)\./) || [])[1] === sessionId())) ichMod = true;
             if (!CONFIG.PROFILE_PATH_RE.test(path)) return; // z. B. Party-Seiten überspringen
             mods.push({ name: a.textContent.trim(), path, url: location.origin + path, id: (path.match(/\/profile\/(\d+)\./) || [])[1] });
           });
@@ -9539,7 +9554,7 @@ const __scGM = (() => {
         if (!members) members = g.url + 'mitglieder/';
         const gid = (doc.querySelector('[data-group-id]') || { getAttribute: () => '' }).getAttribute('data-group-id');
         const modsFound = [...doc.querySelectorAll('.group_info_label')].some((l) => /moderation/i.test(l.textContent));
-        return { name, mods, members, gid, modsFound };
+        return { name, mods, members, gid, modsFound, ichMod };
       }
 
 
@@ -15506,6 +15521,22 @@ const __scGM = (() => {
               const members = res.members;
               recordAccounts(members);
               noteSighting(members, 'Gruppen', null);
+              // 0.18 (Nutzer 14.12., Einstellungen Punkt 6): verwaltete Gruppe (ich bin Moderator) – wie auf Poppen alle
+              //  Mitglieder auf die automatische Whitelist („Verwaltete Gruppe“), dort wird niemand ignoriert
+              {
+                const ich = sessionId();
+                const verwaltet = !!cur.ichMod || (!!ich && cur.mods.some((m) => String(m.id || idOf(m.path || '')) === String(ich)));
+                const vm = gmGet(K_GROUP_MANAGED, {}) || {};
+                if (verwaltet) { vm[cur.key] = { name: cur.name, at: Date.now(), n: members.length }; } else delete vm[cur.key];
+                gmSet(K_GROUP_MANAGED, vm);
+                if (verwaltet && (gmGet(K_GROUP_MANAGED_WL, {}) || {})[cur.key] !== false) {
+                  let neu = 0;
+                  if (!CONFIG.DRY_RUN) for (const m of members) if (m && m.name && String(idOf(m.path || '')) !== String(ich) && addWhite(m.name, m.url || '', `Verwaltete Gruppe: ${cur.name}`)) neu++;
+                  st.managedWhite = (st.managedWhite || 0) + neu;
+                  bgUi(null, `${g.name}: verwaltete Gruppe – ${members.length} Mitglieder geschützt`, f0 + fN, stats());
+                  return { komplett: !res.partial };
+                }
+              }
               updateWatch(members, getLog(), getIgnored(), 'Gruppen');
               const white = whiteList(), log_ = getLog(), ign = getIgnored();
               st.checked += members.length;
@@ -17190,7 +17221,7 @@ const __scGM = (() => {
           const tb = block[1] && block[1].querySelector && block[1].querySelector('tbody');
           const verschieben = (wohin) => { if (!tb) return; for (const tr of [...tb.children]) { const z = wohin(label(tr)); if (z) ziel(z).appendChild(tr); } };
           if (k === 'grenzen') {
-            verschieben((l) => (/^Warteliste/.test(l) ? 'scanwl' : /^Beim Gruppen-Scan/.test(l) ? 'gruppen' : /^Moppel-Liebhaber|^Bezeichnungen.*Oben Einzahl/.test(l) ? 'moppel' : ''));
+            verschieben((l) => (/^Warteliste/.test(l) ? 'scanwl' : /^Beim Gruppen-Scan|^Verwaltete Gruppen/.test(l) ? 'gruppen' : /^Moppel-Liebhaber|^Bezeichnungen.*Oben Einzahl/.test(l) ? 'moppel' : ''));
             grenzenTeil = { k, knoten: block }; teile.push(grenzenTeil); continue;
           }
           if (k === 'scans') { verschieben(() => 'scanwl'); block.forEach((n) => n.remove()); continue; }   // 0.18: „Scan & Whitelist“
@@ -17332,6 +17363,20 @@ const __scGM = (() => {
             }
             if (!box.children.length) box.textContent = opaT('Noch keine Gruppen bekannt – einmal den Opa-Scan der Gruppen starten oder /groups/ öffnen.');
             r('Beim Gruppen-Scan prüfen', 'Haken weg = Gruppe auslassen (sofort wirksam)', box);
+          }
+          // 0.18 (Nutzer 14.12., Punkt 6): „Verwaltete Gruppen“ wie auf Poppen – Gruppen, in denen ich Moderator bin; ihre Mitglieder
+          //  stehen nach dem Gruppen-Scan auf der automatischen Whitelist (Haken weg = nicht schützen)
+          {
+            const vm = gmGet(K_GROUP_MANAGED, {}) || {}, wl = gmGet(K_GROUP_MANAGED_WL, {}) || {};
+            const box = document.createElement('div'); box.style.cssText = 'display:flex;flex-direction:column;gap:3px';
+            for (const [key, x] of Object.entries(vm).sort((a, b) => String(a[1].name).localeCompare(String(b[1].name), 'de'))) {
+              const l = document.createElement('label'); l.style.cssText = 'font-weight:normal;display:flex;gap:6px;align-items:center';
+              const ch = document.createElement('input'); ch.type = 'checkbox'; ch.checked = wl[key] !== false;
+              ch.addEventListener('change', () => { const m = gmGet(K_GROUP_MANAGED_WL, {}) || {}; if (ch.checked) delete m[key]; else m[key] = false; gmSet(K_GROUP_MANAGED_WL, m); });
+              l.append(ch, document.createTextNode(`${x.name}${x.n ? ` (${x.n} Mitglieder)` : ''} – Mitglieder whitelisten`)); box.appendChild(l);
+            }
+            if (!box.children.length) box.textContent = 'keine – der Gruppen-Scan hat Dich noch in keiner Gruppe als Moderator gefunden';
+            r('Verwaltete Gruppen', '', box);
           }
           {
             // 0.8.0: Moppel-Liebhaber global (alle Plattformen): Bezeichnungen und BMI-Stufen, sofort wirksam
@@ -20410,7 +20455,7 @@ const __scGM = (() => {
             } },
         ],
       });
-      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
+      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __jafMain, { once: true });
       else __jafMain();
@@ -36846,6 +36891,38 @@ const __scGM = (() => {
     // 0.16: „Kontakte“ geöffnet (auch nach Akzeptieren einer Anfrage): Schutzliste sofort neu lesen
     // 0.17: Kontakte (Freunde, Favoriten): alle auf der Whitelist
     SC.Karte.alleWhitelistSetzen(() => /eronity\./.test(location.hostname) && /^\/mycontacts\.php$/.test(location.pathname));
+    // 0.18 (Framework 53): Textvorlagen und Termine im Nachrichtenfeld (pn.php) wie auf JOYclub, Poppen und xHamster –
+    //  fügt nur ein, sendet nie. EroNity ersetzt das Feld durch CKEditor (#ckinputtext), daher dessen insertText.
+    function ernVorlagenKnopf() {
+      const ta = document.getElementById('ckinputtext');
+      if (!ta || document.getElementById('sc-ern-tpl')) return !!ta;
+      const w = el('div', { id: 'sc-ern-tpl', style: 'position:relative;margin:6px 0' });
+      const b = el('button', { type: 'button', class: 'btn btn-default', text: 'Textvorlage einfügen' });
+      w.append(b);
+      const einfuegen = (t) => {
+        const ck = SC.W.CKEDITOR && SC.W.CKEDITOR.instances && SC.W.CKEDITOR.instances.ckinputtext;
+        if (ck && ck.insertText) { ck.focus(); ck.insertText(t); } else { ta.value = (ta.value ? ta.value + '\n' : '') + t; ta.dispatchEvent(new Event('input', { bubbles: true })); }
+      };
+      b.addEventListener('click', async (e) => {
+        e.preventDefault();
+        const alt = document.getElementById('sc-ern-tpl-dd'); if (alt) { alt.remove(); return; }
+        const dd = el('div', { id: 'sc-ern-tpl-dd', style: 'position:absolute;left:0;top:calc(100% + 4px);z-index:1000;width:min(360px,90vw);max-height:360px;overflow:auto;background:#fff;color:#222;border:1px solid #bbb;border-radius:6px;padding:4px 0;box-shadow:0 6px 20px rgba(0,0,0,.25)' }, el('div', { style: 'padding:8px 12px;opacity:.6', text: 'Lade die Textvorlagen …' }));
+        w.append(dd);
+        const { vorlagen, termine } = await SC.Vorlagen.liste();
+        dd.replaceChildren();
+        const kopf = (t) => dd.append(el('div', { style: 'padding:6px 12px 2px;font-weight:bold;opacity:.8', text: t }));
+        const zeile = (titel, sub, text) => { const r = el('div', { style: 'padding:6px 12px;cursor:pointer' }, el('div', { style: 'font-weight:bold', text: titel }), sub ? el('div', { style: 'opacity:.65;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', text: sub }) : '');
+          r.addEventListener('mouseenter', () => { r.style.background = '#eee'; }); r.addEventListener('mouseleave', () => { r.style.background = ''; });
+          r.addEventListener('click', (ev) => { ev.stopPropagation(); dd.remove(); einfuegen(text); }); dd.append(r); };
+        if (termine.length) { kopf('Termine'); for (const t of termine) zeile([t.wann, t.wo, t.was].filter(Boolean).join(' · '), '', SC.Vorlagen.terminText(t)); }
+        if (vorlagen && vorlagen.length) { kopf('Textvorlagen'); for (const t of vorlagen) zeile(t.name, String(t.text || '').replace(/\s+/g, ' ').slice(0, 90), String(t.text || '')); }
+        if (!termine.length && !(vorlagen && vorlagen.length)) dd.append(el('div', { style: 'padding:8px 12px;opacity:.6', text: vorlagen === null ? 'Textvorlagen nicht erreichbar (Home Assistant)' : 'Keine Textvorlagen. Angelegt werden sie im JOYclub- oder Poppen-Skript.' }));
+        setTimeout(() => document.addEventListener('click', function weg(ev) { if (!w.contains(ev.target)) { dd.remove(); document.removeEventListener('click', weg, true); } }, true), 0);
+      });
+      ta.parentElement.insertBefore(w, ta);
+      return true;
+    }
+    if (window.top === window && /^\/pn\.php$/.test(location.pathname)) { let n = 0; const t = setInterval(() => { if (ernVorlagenKnopf() || ++n > 20) clearInterval(t); }, 500); }
     if (window.top === window && /^\/mycontacts\.php$/.test(location.pathname)) setTimeout(() => kontakteMerken().then(() => (document.querySelector('a[href*="job=friend_no"]') ? ernAnfragen() : null)).catch(() => {}), 3000);
     let gruppenLaeuft = false;
     async function schutzlistenAktuell(max = 10 * 60000) {
