@@ -659,3 +659,17 @@ test('JOYclub: Opa-Scan Partys – wartender Tab übernimmt, sobald die fremde S
   assert.ok(await waitFor(page, () => window.__joy.getEv().ownerTab === window.__SC.TAB_ID || window.__joy.getEv().running === false, 20000), 'Lauf übernommen');
   await ctx.close();
 });
+
+// 0.18 (Nutzer 14.12., Zwei-Tab-Test): „Scan zurzeit nicht möglich“ wegen eines anderen Tabs – Fenster baut sich neu auf, sobald frei
+test('JOYclub: Opa-Scan-Partys-Fenster wird frei, sobald die fremde Sperre abläuft', async () => {
+  const gm = { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 }, jaf_lock: { tab: 'andererTab', ts: Date.now(), info: 'Opa-Scan Partys (Hintergrund)' } };
+  const html = '<html><head><meta charset="utf-8"></head><body data-session-user-id="9000"><button class="button_past_events">x</button></body></html>';
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/dates_partys/events/registrations/', html, gm, api: () => null, init: HOOK_JOY + ' window.__scTest = (SC) => { window.__SC = SC; };' });
+  assert.ok(await waitFor(page, () => !!(window.__joy && window.__SC)), 'JOYclub-Modul gestartet');
+  await page.evaluate(() => window.__joy.bgEvStart());
+  const txt = () => page.evaluate(() => (document.getElementById('jaf-bg-popup') || {}).innerText || '');
+  assert.match(await txt(), /anderer Tab arbeitet gerade/);
+  await page.evaluate(() => window.__SC.gs('jaf_lock', { tab: 'andererTab', ts: Date.now() - 60000, info: 'alt' }));
+  assert.ok(await waitFor(page, () => { const p = document.getElementById('jaf-bg-popup'); return p && !/anderer Tab arbeitet gerade/.test(p.innerText); }, 20000), 'Fenster neu aufgebaut');
+  await ctx.close();
+});

@@ -13188,7 +13188,18 @@ const __scGM = (() => {
         bgUi('Suche Eventanmeldungen …', '', null, '');
         bgButtons([startBtn(null), closeBtn(true)]);
         const why = scanBlockedReason();
-        if (why) { blocked(why); bgScan = null; return; }
+        if (why) {
+          blocked(why); bgScan = null;
+          // 0.18 (Nutzer 14.12., Zwei-Tab-Test): blockiert nur ein anderer Tab, wird das Fenster frei, sobald dessen Sperre
+          //  abläuft (Tab geschlossen) – dann neu aufbauen; gestartet wird weiter erst mit „Jetzt scannen …“
+          if (lockedByOther() && !window.__jafBgWarte) window.__jafBgWarte = setInterval(() => {
+            if (!document.getElementById('jaf-bg-popup')) { clearInterval(window.__jafBgWarte); window.__jafBgWarte = 0; return; }
+            if (scanBlockedReason()) return;
+            clearInterval(window.__jafBgWarte); window.__jafBgWarte = 0;
+            bgEvStart().catch((e) => console.warn('[Alter-Filter] Partys nach Freigabe', e));
+          }, 5000);
+          return;
+        }
         let list;
         try { list = await scanEventList((n) => bgUi('Lade alle Eventanmeldungen …', `${n} Partys geladen (die Seite scrollt dazu kurz)`, null, null)); }
         catch (e) { blocked(e.message || String(e)); bgScan = null; return; }
@@ -19642,7 +19653,7 @@ const __scGM = (() => {
             } },
         ],
       });
-      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ autoWhiteApply, getDynWhite, getEv, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
+      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __jafMain, { once: true });
       else __jafMain();
