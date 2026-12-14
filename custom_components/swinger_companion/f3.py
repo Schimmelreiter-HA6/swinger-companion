@@ -28,6 +28,7 @@ MEDIEN_MODI = ("alle", "person", "keine")
 BEZUG_ARTEN = ("partner", "stamm", "sonst")
 THUMB_MAX = 64 * 1024
 STAND_MAX = 32 * 1024
+FORTSETZEN_MAX = 4 * 1024   # Stelle eines abgebrochenen Scans (Schritt, Seite …)
 GAESTE_MAX = 256 * 1024   # Gästeliste einer Party (0.22.5: mit Vorschaubild je Gast)
 TEILNAHME = ("registered", "waitlist", "bookmarked")
 FIG_PERSONEN = 4
@@ -38,6 +39,7 @@ _UNITS: list[tuple[re.Pattern[str], str]] = [(re.compile(f"^f3/{rx}$"), kind) fo
     (f"ich/({_I})/name", "str60"),
     (f"ich/({_I})/konten", "konten"),
     (f"ich/({_I})/scan/{_PF}", "scan"),                   # 0.24: letzter Scan dieser eigenen Person je Plattform
+    (f"ich/({_I})/fortsetzen/{_PF}/[a-z]{{1,20}}", "fortsetzen"),   # 0.26.2: Stelle eines abgebrochenen Scans (alle Geräte)
     (f"ich/({_I})/moppel/{_K}", "einstufung"),           # 0.24: Moppel-Einstufung eines Kontos durch diese eigene Person
     (f"person/({_P})", "rec"),
     (f"person/({_P})/typ", "str40"),
@@ -278,6 +280,13 @@ def check(unit: str, value: Any) -> Any:
         if value.get("bmi") is not None:
             out["bmi"] = _bmi(value["bmi"])
         return out
+    if kind == "fortsetzen":
+        if not isinstance(value, dict) or not _ms(value.get("at")) or not isinstance(value.get("s"), dict):
+            raise F3Error("{at, s: {…}}")
+        out = {"at": int(value["at"]), "s": value["s"]}
+        if len(json.dumps(out, ensure_ascii=False)) > FORTSETZEN_MAX:
+            raise F3Error(f"Stelle zu groß (höchstens {FORTSETZEN_MAX} Zeichen)")
+        return out
     if kind == "fig":
         if not isinstance(value, dict) or not _ms(value.get("at")) or not isinstance(value.get("p", []), list) or len(value.get("p", [])) > FIG_PERSONEN:
             raise F3Error(f"{{at, p: [{{h, w, wmax?, g?}}] (bis {FIG_PERSONEN}), kb?}}")
@@ -361,6 +370,9 @@ def view(units: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
                 m.update(v)
         elif col == "konto" and parts[0] == "stand":
             rec.setdefault("staende", []).append(dict(v, at=int(parts[1])) if isinstance(v, dict) else {"at": int(parts[1])})
+        elif col == "ich" and parts[0] == "fortsetzen" and len(parts) == 3:
+            if v is not None:
+                rec.setdefault("fortsetzen", {}).setdefault(parts[1], {})[parts[2]] = v
         elif col == "ich" and parts[0] in ("scan", "moppel"):
             if v is not None:
                 rec.setdefault(parts[0], {})[parts[1]] = v

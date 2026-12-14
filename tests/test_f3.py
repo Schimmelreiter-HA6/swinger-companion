@@ -184,3 +184,17 @@ def test_scan_fig_einstufung() -> None:
     assert v["ich"]["i:w"]["scan"]["joyclub"]["ende"] == NOW - 3000
     assert v["ich"]["i:w"]["moppel"]["joyclub:7"]["s"] == 2
     assert v["konto"]["joyclub:7"]["fig"]["p"][0]["w"] == 112.0
+
+
+def test_fortsetzen() -> None:
+    """0.26.2: Stelle eines abgebrochenen Scans je eigener Person, Plattform und Lauf (alle Geräte)."""
+    w = {"at": 5, "s": {"sig": "[]", "si": 3, "page": 2}}
+    assert f3.check("f3/ich/i:w/fortsetzen/xhamster/oscan", w) == w
+    assert f3.check("f3/ich/i:w/fortsetzen/poppen/suche", None) is None
+    for bad in ({"s": {}}, {"at": 5}, {"at": 5, "s": "x"}, {"at": 5, "s": {"x": "y" * 5000}}):
+        with pytest.raises(f3.F3Error):
+            f3.check("f3/ich/i:w/fortsetzen/poppen/suche", bad)
+    with pytest.raises(f3.F3Error):
+        f3.check("f3/ich/i:w/fortsetzen/poppen/Suche1", w)
+    v = f3.view({"f3/ich/i:w": {"v": True, "ts": 1}, "f3/ich/i:w/fortsetzen/xhamster/oscan": {"v": w, "ts": 2}})
+    assert v["ich"]["i:w"]["fortsetzen"] == {"xhamster": {"oscan": w}}

@@ -378,6 +378,18 @@ test('SC.ScanLupe: an, aus, nur einmal', async () => {
   assert.deepEqual(r, { an: 1, pos: 'relative', aus: 0 });
 });
 
+// 0.18 (Nutzer 14.12.): Stelle eines abgebrochenen Scans – schreiben, lesen, nach vollständigem Durchgang leer
+test('SC.Fortsetzen: Stelle merken und leeren', async () => {
+  const r = await page.evaluate(() => {
+    const F = window.__SC.Fortsetzen;
+    F.schreiben('xhamster', 'oscan', { si: 4, page: 2 });
+    const a = F.lesen('xhamster', 'oscan'), b = F.lesen('poppen', 'suche');
+    F.loeschen('xhamster', 'oscan');
+    return { a, b, c: F.lesen('xhamster', 'oscan') };
+  });
+  assert.deepEqual(r, { a: { si: 4, page: 2 }, b: null, c: null });
+});
+
 // 0.18 (Framework 20): verschlüsselte Datenbank im Kern (SC.Tresor) – bis 0.17 Poppens eigene. Einträge einzeln,
 // Schlüssel und Suchindex nur als HMAC, Inhalt nur als Chiffrat; Schlüssel im Tampermonkey-Speicher
 test('Framework 20: SC.Tresor – speichern, lesen, Suchindex, nichts im Klartext', async () => {
