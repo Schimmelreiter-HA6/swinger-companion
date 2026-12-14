@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test66
+// @version      0.18.0-test67
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -9769,6 +9769,7 @@ const __scGM = (() => {
       async function scrollGuests(eventId, onProgress) {
         if (!eventId) throw new Error('Event-ID unbekannt');
         const out = [], seen = new Set();
+        let leer = 0;
         for (let page = 1; page <= 100; page++) {
           const c = await joyPost('/event/guests_scroll_data', { event_id: Number(eventId), gender: 'alle', page });
           const els = (c && c.elements) || [];
@@ -9780,7 +9781,11 @@ const __scGM = (() => {
             seen.add(k); out.push(h); neu++;
           }
           if (onProgress) onProgress(out.length);
-          if (!els.length || !neu) break;
+          // 0.18 (test66: geladen 56/14/30, JOYclub zeigt 68/16/33): eine Seite nur mit schon bekannten Gästen ist noch kein Ende –
+          //  JOYclub sortiert beim Blättern um; erst zwei solche Seiten hintereinander (oder eine leere) beenden das Laden
+          if (!els.length) break;
+          leer = neu ? 0 : leer + 1;
+          if (leer >= 2) break;
           await sleep(rand(250, 550));
         }
         return out;

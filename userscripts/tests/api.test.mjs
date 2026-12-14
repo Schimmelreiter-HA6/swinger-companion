@@ -183,7 +183,7 @@ test('JOYclub: Gästekarten mit Bild über guests_scroll_data, seitenweise bis n
   assert.deepEqual(r.map((x) => x[0]), ['1', '2', '3']);
   assert.match(r[0][1], /u1\.jpg/);
   const q = calls.filter((c) => c.path === '/event/guests_scroll_data');
-  assert.equal(q.length, 3);
+  assert.equal(q.length, 4);   // 0.18: zwei Seiten ohne Neues hintereinander beenden das Laden
   assert.equal(new URLSearchParams(q[0].body).get('cache_killer'), 'abcdef0123456789abcdef0123456789abcdef01');
   await ctx.close();
 });
@@ -558,5 +558,22 @@ test('JOYclub: Kontakt fehlt – automatische Whitelist erst nach 30 Tagen weg',
   assert.ok(await waitFor(page, () => !!window.__joy), 'JOYclub-Modul gestartet');
   const r = await page.evaluate(() => { window.__joy.autoWhiteApply([], []); const w = window.__joy.getDynWhite(); return Object.keys(w).sort(); });
   assert.deepEqual(r, ['frisch']);
+  await ctx.close();
+});
+
+// 0.18 test66: JOYclub sortiert beim Blättern um – eine Seite nur mit Bekannten ist noch kein Ende
+test('JOYclub: Gästeliste lädt weiter, wenn eine Zwischenseite nur Bekannte enthält', async () => {
+  const card = (id) => `<li class="date_card"><a class="card" href="https://www.joyclub.de/my/${id}.nick${id}.html"><strong>Nick${id}</strong></a></li>`;
+  const html = '<html><head></head><body data-session-user-id="9000"><div data-cache-killer="abcdef0123456789abcdef0123456789abcdef01"></div><main></main></body></html>';
+  const api = (path, req) => {
+    if (path !== '/event/guests_scroll_data') return null;
+    const d = JSON.parse(new URLSearchParams(req.body).get('data'));
+    const els = { 1: [card(1), card(2)], 2: [card(2), card(1)], 3: [card(3)], 4: [card(3)], 5: [card(1)] }[d.page] || [];
+    return { json: { status_code: 200, content: { elements: els, page: d.page } } };
+  };
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/event/123.party.html', html, api, init: HOOK_JOY });
+  assert.ok(await waitFor(page, () => !!window.__joy));
+  const r = await page.evaluate(async () => window.__joy.htmlToItems(await window.__joy.scrollGuests('123')).map((li) => window.__joy.parseGuest(li).id));
+  assert.deepEqual(r, ['1', '2', '3']);
   await ctx.close();
 });
