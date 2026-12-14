@@ -178,3 +178,20 @@ test('JOYclub /groups/: Knopf öffnet den JOY+-Scan, alter Opa-Lauf wird beendet
   assert.ok(await page.evaluate(() => /Gruppen/.test(document.body.innerText)));
   await ctx.close();
 });
+
+// 0.18 (Nutzer 14.12.): Einstellungen in der gemeinsamen Reihenfolge des Kerns
+test('JOYclub: Einstellungen in der gemeinsamen Reihenfolge', async () => {
+  const html = '<html><head><meta charset="utf-8"></head><body data-session-user-id="9000"><div class="navigation_title_bar_title"></div><div id="c"></div></body></html>';
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/edit/account/#opa-schutz', html, gm: { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 } }, api: () => null,
+    init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 15000 && !(await page.evaluate(() => document.querySelectorAll('#c > .h2').length > 3))) await wait(200);
+  const r = await page.evaluate(() => ({ titel: [...document.querySelectorAll('#c > .h2')].map((h) => (h.querySelector('h2') || h).textContent.trim()), R: window.__SC.Einstellungen.REIHENFOLGE.map(([, t]) => t) }));
+  const haupt = r.titel.filter((t) => !['Männer', 'Frauen', 'Paare'].includes(t));
+  const rang = (t) => r.R.indexOf(t === 'Ignorierliste' ? 'Ignorierliste / Blockierliste' : t);
+  const raenge = haupt.map(rang);
+  assert.ok(raenge.length > 5 && raenge.every((x) => x >= 0), haupt.join(' | '));
+  assert.deepEqual(raenge, [...raenge].sort((a, b) => a - b), haupt.join(' | '));
+  assert.ok(!haupt.includes('Allgemein'), haupt.join(' | '));
+  await ctx.close();
+});

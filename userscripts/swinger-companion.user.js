@@ -3477,6 +3477,40 @@ const __scGM = (() => {
   //  (Länder, Umkreise …; je Alter jeder Ort einzeln), altersfilterBis (JOYclub: der Altersfilter endet bei 70 → „70+“
   //  als ein Schritt; das genaue Alter prüft die Einstufung) }
   //  Ergebnis: [{ von, bis, land }] – land ist der Ort (Ländercode oder Umkreis-Eintrag)
+  // 0.18 (Nutzer 14.12., „BuildSettings“): Aufbau der Einstellungsseiten im Kern – Abschnitte und ihre Reihenfolge sind auf
+  //  allen Plattformen gleich (Grundsatzentscheidung 14.12.); die Plattform zeichnet („DrawSettings“): sektion(titel) liefert
+  //  ihren Abschnitt, teile[schluessel](sektion) füllt ihn. Was eine Plattform nicht hat, fehlt in teile und fällt weg.
+  //  Umsortieren: nur REIHENFOLGE ändern.
+  SC.Einstellungen = (() => {
+    const REIHENFOLGE = [
+      ['moppel', 'Moppel-Liebhaber'], ['ausblenden', 'Ausblenden'], ['grenzen', 'Grenzen und Blockieren'], ['awo', 'AWO-Faktor'],
+      ['automatik', 'Automatik'], ['whitelist', 'Whitelist'], ['scans', 'Scans'], ['gruppen', 'Gruppen'], ['interaktionen', 'Interaktionen'],
+      ['sperrliste', 'Ignorierliste / Blockierliste'], ['werIgnoriert', 'Wer ignoriert mich?'], ['anzeige', 'Anzeige'], ['ha', 'Home Assistant'],
+      ['abgleich', 'Abgleich mit den anderen Seiten'], ['kontobindung', 'Kontobindung'], ['sicherung', 'Sicherung'], ['pruef', 'Prüflauf'],
+      ['betrieb', 'Betrieb'], ['rekorder', 'API-Rekorder'],
+    ];
+    const titel = (k, pf) => { const t = (REIHENFOLGE.find(([x]) => x === k) || [])[1] || k; return k === 'sperrliste' ? ({ joyclub: 'Ignorierliste', poppen: 'Blockierliste', xhamster: 'Blockierliste', eronity: 'Ignore-Liste' }[pf] || t) : t; };
+    // → Abschnitte in fester Reihenfolge (die Plattform hängt sie in ihre Seite)
+    function bauen(pf, { sektion, teile }) {
+      const out = [];
+      for (const [k] of REIHENFOLGE) {
+        const f = teile && teile[k];
+        if (typeof f !== 'function') continue;
+        const sec = sektion(titel(k, pf), k);
+        try { if (f(sec) !== false) out.push(sec); } catch (e) { console.warn('[Swinger Companion] Einstellungen ' + k, e); }
+      }
+      return out;
+    }
+    // fertige Abschnitte einer Seite nachträglich ordnen: teile = [{ k, knoten: [Elemente] }]; Unbekanntes bleibt hinten
+    function ordnen(wurzel, teile, rest = []) {
+      const rang = (k) => { const i = REIHENFOLGE.findIndex(([x]) => x === k); return i < 0 ? 999 : i; };
+      const sortiert = teile.map((t, i) => ({ ...t, i })).sort((a, b) => rang(a.k) - rang(b.k) || a.i - b.i);
+      for (const t of sortiert) for (const n of t.knoten) if (n) wurzel.appendChild(n);
+      for (const n of rest) if (n) wurzel.appendChild(n);
+    }
+    return Object.freeze({ REIHENFOLGE, titel, bauen, ordnen });
+  })();
+
   // 0.18 (Nutzer 14.12., „DoMemberScan“): ein Mitglieder-Scan für alle Plattformen. Der Kern blättert die Suchschritte,
   //  bewertet und blockiert; die Plattform liefert nur die Teile (A = Adapter des Laufs, alles außer holen/person/urteil
   //  optional):
@@ -16641,6 +16675,49 @@ const __scGM = (() => {
         upd();
         return () => { clearTimeout(_infoTimer); _infoTimer = setTimeout(() => { try { upd(); } catch (e) { /* egal */ } }, 250); };
       }
+      // 0.18 (Nutzer 14.12.): Abschnitte in der gemeinsamen Reihenfolge des Kerns (SC.Einstellungen); Zeilen aus
+      //  „Grenzen und Blockieren“, „Allgemein“ und „Sicherung“ wandern in ihre eigenen Abschnitte. Der Schalter
+      //  „Experten-Einstellungen“ steht am Ende; geöffnet reihen sich seine Abschnitte an ihrer Stelle ein.
+      function ordnenJoy(c) {
+        const T = (k) => SC.Einstellungen.titel(k, 'joyclub');
+        const KEY = { 'Grenzen und Blockieren': 'grenzen', Scans: 'scans', Ausblenden: 'ausblenden', 'AWO-Faktor': 'awo', Allgemein: 'allgemein', Sicherung: 'sicherung',
+          'Wer ignoriert mich?': 'werIgnoriert', Ignorierliste: 'sperrliste', 'API-Rekorder': 'rekorder', 'Abgleich mit den anderen Seiten': 'abgleich', Betrieb: 'betrieb', Kontobindung: 'kontobindung' };
+        const kopf = (k) => { const h = document.createElement('div'); h.className = 'h2'; h.innerHTML = '<h2 class="m0"></h2>'; h.querySelector('h2').textContent = T(k);
+          const t = document.createElement('table'); t.className = 'table_row_xs'; t.innerHTML = '<tbody></tbody>'; return { h, t, tb: t.querySelector('tbody') }; };
+        const teile = [], rest = [], neu = {};
+        const ziel = (k) => { if (!neu[k]) { neu[k] = kopf(k); teile.push({ k, knoten: [neu[k].h, neu[k].t] }); } return neu[k].tb; };
+        const label = (tr) => ((tr.querySelector('td') || {}).textContent || '').trim();
+        const kids = [...c.children];
+        let i = 0;
+        while (i < kids.length && !kids[i].classList.contains('h2')) i++;   // Überschrift und Hinweise bleiben oben
+        let grenzenTeil = null;
+        while (i < kids.length) {
+          const h = kids[i];
+          if (!h.classList.contains('h2')) { rest.push(h); i++; continue; }
+          const block = [h]; i++;
+          while (i < kids.length && !kids[i].classList.contains('h2') && !kids[i].classList.contains('jaf-exp-toggle')) block.push(kids[i++]);
+          const titel = ((h.querySelector('h2') || h).textContent || '').trim();
+          if (Object.values(GROUP_LABELS).includes(titel)) { teile.push({ k: 'grenzen', knoten: block }); continue; }
+          const k = KEY[titel];
+          if (!k) { rest.push(...block); continue; }
+          const tb = block[1] && block[1].querySelector && block[1].querySelector('tbody');
+          const verschieben = (wohin) => { if (!tb) return; for (const tr of [...tb.children]) { const z = wohin(label(tr)); if (z) ziel(z).appendChild(tr); } };
+          if (k === 'grenzen') {
+            verschieben((l) => (/^Automatik|^Warteliste/.test(l) ? 'automatik' : /^Beim Gruppen-Scan/.test(l) ? 'gruppen' : /^Moppel-Liebhaber/.test(l) ? 'moppel' : ''));
+            grenzenTeil = { k, knoten: block }; teile.push(grenzenTeil); continue;
+          }
+          if (k === 'allgemein') {
+            verschieben((l) => (/Whitelist/.test(l) ? 'whitelist' : /^Home Assistant/.test(l) ? 'ha' : 'anzeige'));
+            block.forEach((n) => n.remove());
+            continue;   // „Allgemein“ gibt es nicht mehr
+          }
+          if (k === 'sicherung') verschieben((l) => (/^Prüflauf/.test(l) ? 'pruef' : ''));
+          teile.push({ k, knoten: block });
+        }
+        // die Gruppen (Männer, Frauen, Paare) stehen unter „Grenzen und Blockieren“
+        if (grenzenTeil) { const gr = teile.filter((t) => t.k === 'grenzen' && t !== grenzenTeil); for (const t of gr) teile.splice(teile.indexOf(t), 1); grenzenTeil.knoten.push(...gr.flatMap((t) => t.knoten)); }
+        SC.Einstellungen.ordnen(c, teile, rest);
+      }
       function renderSettingsPage() {
         if (!isSettingsPage()) return false;
         const c = document.getElementById('c');
@@ -16871,10 +16948,7 @@ const __scGM = (() => {
           const ab = SC.Ausblenden.abschnitt('joyclub', { titel: '', einleitung: false, schalter: joySchalter, auswahl: joyAuswahl, zeile: (l, ctl, h) => row2(tbA, l, h, ctl) });
           row2(tbA, 'Höchste Altersstufe ausblenden', SC.Ausblenden.EINLEITUNG, ab);
           tbA.insertBefore(tbA.lastElementChild, tbA.firstElementChild);
-          // 0.14.2: ganz oben, direkt vor den Profiltypen (Männer, Frauen, Paare)
-          const tA = tbA.closest('table'), hA = tA.previousElementSibling;
-          const erste = [...c.querySelectorAll(':scope > .h2')].find((h) => Object.values(GROUP_LABELS).includes(((h.querySelector('h2') || h).textContent || '').trim()));
-          if (erste && hA) { erste.before(hA); erste.before(tA); }
+          // 0.18: die Stelle bestimmt jetzt die gemeinsame Reihenfolge (ordnenJoy)
         }
         // ---- Allgemein: Whitelist, Automatische Whitelist, Party-Termine ----
         tb2 = section('Allgemein');
@@ -17032,6 +17106,7 @@ const __scGM = (() => {
             }
           }
         }
+        ordnenJoy(c);
         // ---- Buttons ----
         const bw = document.createElement('div');
         bw.className = 'td_button td_button_xs sp_ts';
@@ -23997,7 +24072,47 @@ const __scGM = (() => {
       const body = el.querySelector('#vaf-set-body');
       const touch = () => { settingsDirty = true; projectLater(); };
       const lab = (text, path) => `<span data-path="${path}">${text}</span>`;
-      const rerender = () => { const y = W.scrollY; body.innerHTML = ''; build(); markDev(); W.scrollTo(0, y); };
+      const rerender = () => { const y = W.scrollY; body.innerHTML = ''; build(); ordnenPop(); markDev(); W.scrollTo(0, y); };
+      // 0.18 (Nutzer 14.12.): Abschnitte in der gemeinsamen Reihenfolge des Kerns (SC.Einstellungen); Zeilen aus
+      //  „Allgemein“ und „Sicherung“ wandern in ihre eigenen Abschnitte
+      function ordnenPop() {
+        const T = (k) => SC.Einstellungen.titel(k, 'poppen');
+        const KEY = { Gruppen: 'gruppen', Automatik: 'automatik', 'Moppel-Liebhaber': 'moppel', Scans: 'scans', Ausblenden: 'ausblenden', 'AWO-Faktor': 'awo', Sicherung: 'sicherung' };
+        const teile = [], rest = [];
+        const neu = (k) => { const h = document.createElement('h2'); h.textContent = T(k); const c = document.createElement('div'); c.className = 'vaf-card'; teile.push({ k, knoten: [h, c] }); return c; };
+        const kids = [...body.children];
+        let grenzen = null;
+        for (let i = 0; i < kids.length; i++) {
+          const h = kids[i], c = kids[i + 1];
+          if (h.tagName !== 'H2' || !c || !c.classList.contains('vaf-card')) { if (!teile.some((t) => t.knoten.includes(h))) rest.push(h); continue; }
+          i++;
+          const titel = (h.childNodes[0] && h.childNodes[0].textContent || h.textContent).trim();
+          if (Object.values(GROUP_NAMES).includes(titel)) {
+            if (!grenzen) grenzen = neu('grenzen');
+            h.style.fontSize = '16px';                       // Männer/Frauen/Paare als Unterabschnitte
+            teile.push({ k: 'grenzen', knoten: [h, c] });
+            continue;
+          }
+          const zeilen = [...c.children];
+          const finde = (t) => zeilen.find((r) => (r.textContent || '').trim().startsWith(t));
+          if (titel === 'Allgemein') {
+            const g = grenzen || (grenzen = neu('grenzen')); const w = neu('whitelist'), a = neu('anzeige');
+            const warn = finde('Warnalter'); if (warn) g.appendChild(warn);
+            for (const t of ['Whitelist', 'Automatische Whitelist']) { const r = finde(t); if (r) w.appendChild(r); }
+            for (const r of [...c.children]) a.appendChild(r);          // Party-Termine
+            h.remove(); c.remove();
+            continue;
+          }
+          if (titel === 'Sicherung') {
+            const pr = finde('Prüflauf'), lz = finde('Lauf zurücksetzen');
+            if (pr) neu('pruef').appendChild(pr);
+            if (lz) neu('betrieb').appendChild(lz);
+          }
+          const k = KEY[titel];
+          if (k) { h.firstChild && h.firstChild.nodeType === 3 ? (h.firstChild.textContent = T(k)) : null; teile.push({ k, knoten: [h, c] }); } else rest.push(h, c);
+        }
+        SC.Einstellungen.ordnen(body, teile, rest);
+      }
       // 0.8.0: „Quelltext-Wert“ an jeder Einstellung, die vom Werkswert abweicht (wie auf JOYclub)
       function markDev() {
         for (const sp of body.querySelectorAll('[data-path]')) {
@@ -24228,10 +24343,7 @@ const __scGM = (() => {
           const ab = SC.Ausblenden.abschnitt('poppen', { titel: '', draft, touch, auswahl: (opts, wert, fn) => pkSelect(opts, wert, fn), schalter: (an, fn) => sw(an, fn) });
           ab.style.padding = '4px 16px 12px';
           ca.appendChild(ab);
-          // ganz oben, direkt vor den Profiltypen
-          const oben = (el) => { let x = el; while (x && x.parentElement !== body) x = x.parentElement; return x; };
-          const ziel = body.__scErsteGruppe && oben(body.__scErsteGruppe), mein = oben(ca);
-          if (ziel && mein && ziel !== mein) ziel.before(mein);
+          // 0.18: die Stelle bestimmt jetzt die gemeinsame Reihenfolge (ordnenPop)
         }
 
         // ---- AWO-Faktor (Events) ----
@@ -24347,6 +24459,7 @@ const __scGM = (() => {
         body.appendChild(foot);
       }
       build();
+      ordnenPop();
       markDev();
       updateCounts();
       projectLater();
@@ -30536,7 +30649,7 @@ const __scGM = (() => {
             zurueck: async (p, info) => { if (info && info.mod) { await apiPost('group/moderator/promote', { cms_id: PRUEF_GRUPPE(), nickname: p.nick }, { _version: 2 }); return 'wieder Moderator'; } return 'nichts zu tun'; } },
         ],
       });
-      if (typeof W.__scPopTest === 'function') W.__scPopTest({ classify, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue });   // nur für die Tests
+      if (typeof W.__scPopTest === 'function') W.__scPopTest({ classify, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue, renderSettings });   // nur für die Tests
       if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits: R.shift, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
       log(`Version ${VERSION} bereit.`);
     }
@@ -32368,54 +32481,67 @@ const __scGM = (() => {
       const sw = (id, on) => `<input type="checkbox" class="switcher" id="${id}" ${on ? 'checked' : ''}><label for="${id}" class="switcher-visible"></label>`;
       const lastTxt = last ? `${last.mode === 'dry' ? 'Probelauf' : 'Blockieren'} am ${esc(new Date(last.at).toLocaleString('de-DE'))}: ${esc(last.why)} · ${esc(SC.Scans.zeile({ gesehen: last.seen, treffer: last.hits, schon: last.schon, blockiert: last.done, probe: last.mode === 'dry' }))}${last.fail ? ` · ${last.fail} Fehler` : ''}` : '<span style="opacity:.6">noch keiner</span>';
       const ha = haParse(SC.haUrl());
-      return `<style>${SET_CSS}${SLIDER_CSS}</style>
-        <section><h3>Ausblenden</h3><div data-k="ausbl"></div></section>
-        <section><h3>Altersgrenzen</h3>
-        ${['m', 'w', 'p'].map((gk) => grpHtml(gk, s)).join('')}</section>
-        <section><h3>Whitelist</h3><div class="xs-grid">
-        ${setRow('Whitelist: Namen', `<textarea class="xs-in" data-white="names" rows="3" style="max-width:360px;width:100%">${esc(ownWhite().names.join('\n'))}</textarea>`, 'ein Nick je Zeile')}
-        ${setRow('Immer ausgenommen', 'Freunde, Abos (Subscriptions), Fickliste, Du selbst')}
-        </div></section>
-        <section><h3>Anzeige</h3><div class="xs-grid">
+      // 0.18 (Nutzer 14.12.): Abschnitte in der gemeinsamen Reihenfolge des Kerns (SC.Einstellungen); der Opa-Scan steht bei „Scans“
+      const teile = {
+        ausblenden: () => `<div data-k="ausbl"></div>`,
+        moppel: () => `<div class="xs-grid">
         ${setRow('Moppel-Liebhaber', sw('xhsc-set-mop', !!s.moppel.on), s.moppel.on ? `Eintrag „${esc(SC.Karte.quallenName(s))}-Liste“ im Konto-Menü` : '')}
         ${s.moppel.on ? setRow('', `<div class="xs-mop">${[0, 1, 2].map((i) => `<label class="xs-mop-bmi"><span>ab BMI</span><input class="xs-in" type="number" min="20" max="80" data-mopbmi="${i}" value="${esc((s.moppel.bmi || [])[i] ?? '')}"></label>`).join('')}${[0, 2, 4, 1, 3, 5].map((i) => `<input class="xs-in" data-moplab="${i}" value="${esc((s.moppel.labels || [])[i] || '')}" aria-label="Stufe ${(i >> 1) + 1}, ${i % 2 ? 'Mehrzahl' : 'Einzahl'}">`).join('')}</div>`) : ''}
         ${s.moppel.on ? setRow(`Länder für „${SC.Karte.quallenName(s)}“`, `<input class="xs-in" data-k="mopcty" value="${esc(gm('xh_mop_cty', 'de'))}">`, 'Kürzel, durch Komma getrennt; mehrere = Aufklappmenü') : ''}
-        ${setRow(`${OWs()} in der Dating-Suche ausblenden`, sw('xhsc-set-hide', o.hide), 'aus = nur abdunkeln')}
         ${s.moppel.on ? setRow(`${esc(SC.Karte.quallenName(s))} zuerst`, sw('xhsc-set-mopsort', !!gm('xh_mop_sort', false)), 'Dating-Suche nach Körpertyp sortieren (bekannt aus Profilen und der Suche „Large“)') : ''}
-        </div></section>
-        <section><h3>${OW()}-Scan</h3><div class="xs-grid">
+        </div>`,
+        grenzen: () => `<div class="xs-grid">
+        ${setRow(`${OW()}-Schutz aktiv`, sw('xhsc-set-on', s.on !== false), 'aus = nichts wird automatisch blockiert')}
+        ${setRow('Warnalter', `<span style="display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap"><input class="xs-in" data-k="warn" type="number" min="0" max="10" value="${esc(s.warnYears ?? 1)}" style="max-width:80px"> Jahr(e) vor „Ignorieren ab“ ${sw('xhsc-set-watch', s.watch !== false)} vormerken</span>`, 'kurz vor der Grenze vormerken und später automatisch blockieren')}
+        </div>
+        ${['m', 'w', 'p'].map((gk) => grpHtml(gk, s)).join('')}`,
+        automatik: () => `<div class="xs-grid">
+        ${setRow('Automatik: Dating-Suche', sw('xhsc-set-asuche', !!(s.auto || {}).suche), 'Treffer beim Ansehen auf die Warteliste')}
+        ${setRow('Automatik: Interaktionen', sw('xhsc-set-aint', !!(s.auto || {}).interaktionen), 'Benachrichtigungen, Nachrichten, Freundschaftsanfragen')}
+        ${setRow('Warteliste', `${Q.all().length} warten`, 'wird im Hintergrund blockiert')}
+        </div>
+        <div class="xs-btns"><button type="button" class="xh-button black" data-a="qshow">Warteliste anzeigen</button><button type="button" class="xh-button black" data-a="qrun">Jetzt abarbeiten</button><button type="button" class="xh-button black" data-a="qclear">Leeren</button></div>`,
+        whitelist: () => `<div class="xs-grid">
+        ${setRow('Whitelist: Namen', `<textarea class="xs-in" data-white="names" rows="3" style="max-width:360px;width:100%">${esc(ownWhite().names.join('\n'))}</textarea>`, 'ein Nick je Zeile')}
+        ${setRow('Immer ausgenommen', 'Freunde, Abos (Subscriptions), Fickliste, Du selbst')}
+        </div>`,
+        scans: () => `<div class="xs-grid">
+        ${setRow('Hintergrundscan', `<select class="xs-in" data-k="scanint" style="max-width:240px">${SC.Scans.INTERVALLE.map(([h, t]) => `<option value="${h}"${h === SC.Scans.einstellung('xhamster').intervall ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`, SC.Scans.standText('xhamster', SC.FL.ichFuer('xhamster')))}
+        ${setRow('Tiefenscans auch sichtbar', `${sw('xhsc-set-scansicht', SC.Scans.einstellung('xhamster').sichtbar)}`, 'xHamster hat keinen Unsichtbar-Modus; der Schalter gilt für spätere Funktionen')}
         ${setRow('Länder', `<input class="xs-in" data-k="cty" value="${esc(gm('xh_oscan_cty', 'de,at,ch'))}">`, 'Kürzel, durch Komma getrennt; leer = alle')}
         ${setRow('Höchstens je Lauf blockieren', `<input class="xs-in" data-k="max" type="number" min="1" value="${esc(gm('xh_oscan_max', 200))}" style="max-width:120px">`)}
         ${setRow('Letzter Lauf', lastTxt)}
         </div>
-        <div class="xs-btns"><button type="button" class="xh-button red" data-a="block">${OWs()} blockieren</button></div></section>
-        <section><h3>${OW()}-Schutz und Automatik</h3><div class="xs-grid">
-        ${setRow(`${OW()}-Schutz aktiv`, sw('xhsc-set-on', s.on !== false), 'aus = nichts wird automatisch blockiert')}
-        ${setRow('Automatik: Dating-Suche', sw('xhsc-set-asuche', !!(s.auto || {}).suche), 'Treffer beim Ansehen auf die Warteliste')}
-        ${setRow('Automatik: Interaktionen', sw('xhsc-set-aint', !!(s.auto || {}).interaktionen), 'Benachrichtigungen, Nachrichten, Freundschaftsanfragen')}
-        ${setRow('Warnalter', `<span style="display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap"><input class="xs-in" data-k="warn" type="number" min="0" max="10" value="${esc(s.warnYears ?? 1)}" style="max-width:80px"> Jahr(e) vor „Ignorieren ab“ ${sw('xhsc-set-watch', s.watch !== false)} vormerken</span>`, 'kurz vor der Grenze vormerken und später automatisch blockieren')}
-        ${setRow('Warteliste', `${Q.all().length} warten`, 'wird im Hintergrund blockiert')}
-        </div>
-        <div class="xs-btns"><button type="button" class="xh-button black" data-a="qshow">Warteliste anzeigen</button><button type="button" class="xh-button black" data-a="qrun">Jetzt abarbeiten</button><button type="button" class="xh-button black" data-a="qclear">Leeren</button></div></section>
-        <section><h3>Blockierliste und Interaktionen</h3><div class="xs-grid">
-        ${setRow('Blockiert', `${((gm(K.lists, {}) || {}).blocked || []).length} · davon ${Object.keys(gm(BYME_K, {}) || {}).length} vom Skript · abgeglichen ${gm('xh_blocksync_at', 0) ? esc(new Date(gm('xh_blocksync_at', 0)).toLocaleString('de-DE')) : 'noch nie'}`, 'Abgleichen liest alle Seiten von „Blocked users“; danach Rückfrage, falls nach den Regeln jemand entsperrt werden kann')}
-        ${setRow('Vorgemerkt', `${Object.keys(gm(VORM_K, {}) || {}).length} kurz vor der Grenze · ${vmDue().length} inzwischen drüber`, `werden beim nächsten „${OWs()} blockieren“ zuerst gesperrt`)}
+        <div class="xs-btns"><button type="button" class="xh-button red" data-a="block">${OWs()} blockieren</button></div>`,
+        interaktionen: () => `<div class="xs-grid">
         ${(() => { const il = gm('xh_iscan_last', null); return setRow('Interaktionen', il ? `${il.mode === 'dry' ? 'Probelauf' : 'Blockieren'} am ${esc(new Date(il.at).toLocaleString('de-DE'))}: ${il.seen} Absender · ${il.hits} über der Grenze · ${il.done} blockiert` : '<span style="opacity:.6">noch nicht geprüft</span>', 'Absender aus den Benachrichtigungen (Kommentare, Gifts, Freundschaften)'); })()}
         </div>
-        <div class="xs-btns"><button type="button" class="xh-button black" data-a="bsync">Blockierliste abgleichen</button><button type="button" class="xh-button black" data-a="idry">Interaktionen: Probelauf</button><button type="button" class="xh-button red" data-a="iblock">Interaktionen: blockieren</button></div></section>
-        <section><h3>Scans</h3><div class="xs-grid">
-        ${setRow('Hintergrundscan', `<select class="xs-in" data-k="scanint" style="max-width:240px">${SC.Scans.INTERVALLE.map(([h, t]) => `<option value="${h}"${h === SC.Scans.einstellung('xhamster').intervall ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`, SC.Scans.standText('xhamster', SC.FL.ichFuer('xhamster')))}
-        ${setRow('Tiefenscans auch sichtbar', `${sw('xhsc-set-scansicht', SC.Scans.einstellung('xhamster').sichtbar)}`, 'xHamster hat keinen Unsichtbar-Modus; der Schalter gilt für spätere Funktionen')}
-        </div></section>
-        <section><h3>Home Assistant</h3><div class="xs-grid">
+        <div class="xs-btns"><button type="button" class="xh-button black" data-a="idry">Interaktionen: Probelauf</button><button type="button" class="xh-button red" data-a="iblock">Interaktionen: blockieren</button></div>`,
+        sperrliste: () => `<div class="xs-grid">
+        ${setRow('Blockiert', `${((gm(K.lists, {}) || {}).blocked || []).length} · davon ${Object.keys(gm(BYME_K, {}) || {}).length} vom Skript · abgeglichen ${gm('xh_blocksync_at', 0) ? esc(new Date(gm('xh_blocksync_at', 0)).toLocaleString('de-DE')) : 'noch nie'}`, 'Abgleichen liest alle Seiten von „Blocked users“; danach Rückfrage, falls nach den Regeln jemand entsperrt werden kann')}
+        ${setRow('Vorgemerkt', `${Object.keys(gm(VORM_K, {}) || {}).length} kurz vor der Grenze · ${vmDue().length} inzwischen drüber`, `werden beim nächsten „${OWs()} blockieren“ zuerst gesperrt`)}
+        </div>
+        <div class="xs-btns"><button type="button" class="xh-button black" data-a="bsync">Blockierliste abgleichen</button></div>`,
+        anzeige: () => `<div class="xs-grid">
+        ${setRow(`${OWs()} in der Dating-Suche ausblenden`, sw('xhsc-set-hide', o.hide), 'aus = nur abdunkeln')}
+        </div>`,
+        ha: () => `<div class="xs-grid">
         ${setRow('Adresse', `${ha ? '<span>eingetragen</span> ' : '<span class="xs-warn">nicht eingetragen</span> '}<input class="xs-in" data-k="ha" type="password" autocomplete="off" placeholder="neue Adresse einfügen" style="max-width:360px;margin-top:6px">`, 'aus Home Assistant: Swinger Companion › Konfigurieren (gleiche Adresse wie beim JOYclub-Skript)')}
         ${setRow('Stand der Meldungen', SC.haStatus('xhamster', ['msg']).map((x) => `${'Zähler'}: <span class="${x.art === 'err' ? 'xs-warn' : ''}">${esc(x.text)}</span>`).join('<br>'), 'zuletzt von Home Assistant angenommen (0.8.10)')}
-        </div></section>
-        <section><h3>Sicherung und Prüflauf</h3><div class="xs-grid">
+        </div>`,
+        kontobindung: () => `<div class="xs-grid">
         ${setRow('Konto', (() => { const ow = gm(OWNER_K, null); return ow ? `gebunden an ${esc(ow.nick)} seit ${esc(new Date(ow.seit).toLocaleDateString('de-DE'))}${(ow.also || []).length ? ` · auch: ${esc(ow.also.map((y) => y.nick).join(', '))}` : ''}` : 'noch nicht gebunden'; })(), 'bei einem anderen angemeldeten Konto bleibt das Skript aus')}
+        </div>`,
+        sicherung: () => `<div class="xs-btns"><button type="button" class="xh-button black" data-a="bexp">Gedächtnis exportieren</button><button type="button" class="xh-button black" data-a="bimp">Sicherung einspielen</button></div>`,
+        pruef: () => `<div class="xs-grid">
         ${(() => { const t = gm('xh_selftest_last', null); return setRow('Letzter Prüflauf', t ? `${esc(new Date(t.at).toLocaleString('de-DE'))} (${esc(t.ver)}): ${t.bad} Fehler · ${t.warn} Hinweise` : '<span style="opacity:.6">noch keiner</span>', 'geht alle Funktionen durch und ändert nichts'); })()}
         </div>
-        <div class="xs-btns"><button type="button" class="xh-button black" data-a="test">Prüflauf starten</button><button type="button" class="xh-button black" data-a="bexp">Gedächtnis exportieren</button><button type="button" class="xh-button black" data-a="bimp">Sicherung einspielen</button></div></section>`;
+        <div class="xs-btns"><button type="button" class="xh-button black" data-a="test">Prüflauf starten</button></div>`,
+      };
+      const html = [];
+      SC.Einstellungen.bauen('xhamster', { sektion: (t) => ({ t }), teile: Object.fromEntries(Object.entries(teile).map(([k, f]) => [k, (x) => { html.push(`<section><h3>${esc(x.t)}</h3>${f()}</section>`); }])) });
+      return `<style>${SET_CSS}${SLIDER_CSS}</style>
+        ${html.join('\n')}`;
     }
     function setBind(box) {
       const q = (sel) => box.querySelector(sel);
@@ -33636,7 +33762,7 @@ const __scGM = (() => {
       oscanSchritte(st);
       return st;
     }
-    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ oscanUrl, oscanWeiter, xhSeitenListe }); } catch (e) { /* nur Tests */ }
+    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ oscanUrl, oscanWeiter, xhSeitenListe, setPanelHtml: () => setPanelHtml() }); } catch (e) { /* nur Tests */ }
     function oscanUrl(st) {
       if (st.url) return st.url;
       const x = oscanSchritte(st);
@@ -36045,7 +36171,7 @@ const __scGM = (() => {
       }
       return { liste, treffer: null, start: -1, schritt, luecken };
     }
-    try { if (typeof SC.W.__scEroTest === 'function') SC.W.__scEroTest({ opaScanStarten, ignoreEintraege, ignoreAlle, ernIchNick, pnNick, ernWeg, merken, nicksAus, typAusKlasse, ernAwo, einreihen, einstufen: (...a) => einstufen(...a), scanStand: () => scanStand(), bstNeu: (o, n) => bstNeu(o, n) }); } catch (e) { /* nur für die Tests */ }
+    try { if (typeof SC.W.__scEroTest === 'function') SC.W.__scEroTest({ opaScanStarten, seiteOpaEcht: () => seiteOpaEcht(), ignoreEintraege, ignoreAlle, ernIchNick, pnNick, ernWeg, merken, nicksAus, typAusKlasse, ernAwo, einreihen, einstufen: (...a) => einstufen(...a), scanStand: () => scanStand(), bstNeu: (o, n) => bstNeu(o, n) }); } catch (e) { /* nur für die Tests */ }
     // 0.16 (test5): kurzer Abgleich alle 30 Minuten (bis zur ersten Seite ohne neuen Eintrag, ergänzt die Liste), voller Abgleich
     //  einmal am Tag (ersetzt die Liste, damit auch von Hand Entsperrte verschwinden)
     // 0.16 (test6): nur ein Abgleich zur Zeit – Seitenstart, Hintergrundscan, Blockier-Lauf und Zahlen riefen ihn parallel auf
@@ -37374,114 +37500,124 @@ const __scGM = (() => {
       s.append(el('div', { class: 'ern-s-info' }, el('span', { text: 'Derzeit blockiert (EroNity):' }), el('b', { text: String(Object.keys(ign).length) }),
         el('span', { text: 'Mitglieder mit bekanntem Alter:' }), el('b', { text: String(Object.keys(mitglieder()).length) })));
 
-      const g = sektion('Grenzen und Blockieren');
-      g.zeile('Opa-Schutz aktiv', 'aus = nichts wird automatisch gesperrt', schalter(d.on !== false, 'an', (v) => { d.on = v; }));
-      g.zeile('Gemeinsame Grenzen für alle Quellen', '', schalter(!!(d.expert && d.expert.sharedLimits), 'eine Zeile „Alle Quellen“', (v) => { d.expert.sharedLimits = v; zeichneGruppen(); }));
-      g.zeile('Warnalter', 'kurz vor der Grenze vormerken und später automatisch sperren', [zahlE(d.warnYears, (v) => { d.warnYears = v; }), el('span', { text: 'Jahr(e) vor „Ignorieren ab“' }), schalter(d.watch !== false, 'vormerken', (v) => { d.watch = v; })]);
-      g.zeile('Automatik', 'beim Öffnen der Liste prüfen und Treffer auf die Warteliste setzen',
-        [schalter(!!d.auto.interaktionen, 'Posteingang, Fans und Ereignisse', (v) => { d.auto.interaktionen = v; }), schalter(!!d.auto.suche, 'Mitgliedersuche und Online-Liste', (v) => { d.auto.suche = v; }), schalter(!!d.auto.party, 'Events', (v) => { d.auto.party = v; })]);
+      // 0.18 (Nutzer 14.12.): Abschnitte in der gemeinsamen Reihenfolge des Kerns (SC.Einstellungen)
       const mo = d.moppel;
-      // Moppel-Stufen und EroNity-Körperbau nur bei eingeschaltetem Moppel-Liebhaber
-      const moLabs = el('div', { class: 'ern-s-labs' },
-        ...[0, 1, 2].map((i) => el('div', { style: 'display:flex;align-items:center;gap:6px;min-width:0' }, el('span', { class: 'ern-s-grau', style: 'white-space:nowrap', text: 'ab BMI' }), zahlE(mo.bmi[i], (v) => { mo.bmi[i] = v; }))),
-        ...[0, 1, 2].map((i) => textE(mo.labels[i * 2], (v) => { if (v) mo.labels[i * 2] = v; })), ...[0, 1, 2].map((i) => textE(mo.labels[i * 2 + 1], (v) => { if (v) mo.labels[i * 2 + 1] = v; })));
-      let moKb = null;
-      const moZeigen = () => { const an = mo.on === true; moLabs.style.setProperty('display', an ? '' : 'none', 'important'); if (moKb) moKb.style.setProperty('display', an ? '' : 'none', 'important'); };
-      g.zeile('Moppel-Liebhaber', '', [schalter(mo.on === true, 'an', (v) => { mo.on = v; moZeigen(); }), moLabs]);
-      g.zeile('EroNity-Körperbau', 'Stufen laut Profil, wenn nicht vermessen werden kann', [el('span', { text: 'Mollig und Übergewichtig = Stufe 1 · höhere Stufen nur durch Vermessen' }),
-        (() => { const t = tg(SC.gm('ern_vermessen', true), 'selbst vermessen (BMI aus Größe/Gewicht)'); t.addEventListener('click', () => SC.gs('ern_vermessen', t.classList.contains('ern-an'))); return t; })()]);
-      moKb = g.letzte;
-      moZeigen();
-      g.zeile('Ignore-Liste', 'EroNity „Mitglied blocken“', [el('span', { text: `${Object.keys(ign).length} blockiert` }), knopf('Jetzt abgleichen', { tun: async (e) => { e.preventDefault(); await ignoreAbgleichen({ voll: true }); eigeneSeiteNeu(); } }), el('a', { href: 'ignore.php', text: 'Liste öffnen' })]);
-      s.append(g);
-      // 0.14: Scans (Hintergrundscan, SC.Scans)
-      {
-        const sc = ((d.scans || (d.scans = {})).eronity || (d.scans.eronity = { intervall: 6, sichtbar: false }));
-        const gS = sektion('Scans');
-        const sel = el('select', {}, ...SC.Scans.INTERVALLE.map(([h, t]) => el('option', { value: String(h), text: t, selected: h === SC.Scans.einstellung('eronity', d).intervall })));
-        sel.addEventListener('change', () => { sc.intervall = Number(sel.value); });
-        gS.zeile('Hintergrundscan', SC.Scans.standText('eronity', SC.FL.ichFuer('eronity')), sel);
-        gS.zeile('Tiefenscans auch sichtbar', 'EroNity hat keinen Unsichtbar-Modus: Profile werden immer sichtbar aufgerufen', schalter(!!sc.sichtbar, 'ja', (v) => { sc.sichtbar = v; }));
-        s.append(gS);
-        // 0.14.1: Ausblenden (mit „Speichern“)
-        // 0.14.2: Zeilen, Schalter und Klapplisten wie im übrigen EroNity+-Einstellungsbereich (lesbar im dunklen Aufbau)
-        const gA = sektion('Ausblenden', SC.Ausblenden.EINLEITUNG);
-        const ernAuswahl = (opts, wert, fn) => { const sel = el('select', {}, ...opts.map(([v, t]) => el('option', { value: v, text: t, selected: v === wert }))); sel.addEventListener('change', () => { fn(sel.value); neu(); }); return sel; };
-        SC.Ausblenden.abschnitt('eronity', { titel: '', einleitung: false, draft: d, touch: neu, schalter: (an, fn) => schalter(an, '', fn), auswahl: ernAuswahl, zeile: (l, ctl, h) => gA.zeile(l, h, ctl) });   // 0.15: Schalter ohne festes „an“ daneben
-        s.append(gA);
-      }
-
-      const gruppenBox = el('div');
-      s.append(gruppenBox);
-      function zeichneGruppen() {
-        gruppenBox.replaceChildren();
-        const quellen = d.expert && d.expert.sharedLimits ? [['global', 'Alle Quellen', '']] : QUELLEN_E;
-        for (const k of ['m', 'w', 'p']) {
-          const G = d.groups[k];
-          const sec = sektion({ m: 'Männer', w: 'Frauen', p: 'Paare' }[k]);
-          // wie bei JOYclub: zwei Spalten – oben Visuelle Einstufung | Ignorieren aktiv, darunter jeweils „… altern mit mir“
-          sec.zeile('', '', el('div', { class: 'ern-s-2sp' },
-            schalter(!!G.visual, 'Visuelle Einstufung', (v) => { G.visual = v; zeichneGruppen(); }), schalter(!!G.ignore, 'Ignorieren aktiv', (v) => { G.ignore = v; zeichneGruppen(); }),
-            sichtbar(schalter(!!G.ageVisual, 'Grenzen altern mit mir', (v) => { G.ageVisual = v; }), G.visual), sichtbar(schalter(!!G.ageIgnore, 'Grenze altert mit mir', (v) => { G.ageIgnore = v; }), G.ignore)));
-          // Unterpunkte nur, wenn die Option an ist: Schieber der visuellen Einstufung nur bei „Visuelle Einstufung“, „Ignorieren ab“ nur bei „Ignorieren aktiv“; ist beides aus, bleibt nur die Schalterzeile
-          if (!G.visual && !G.ignore) { gruppenBox.append(sec); continue; }
-          // zwei gleich breite Spalten über die ganze Breite: links visuell, rechts ignorieren – Schalter, Überschriften und Regler genau untereinander
-          const regler = (arr) => el('div', { class: 'ern-s-2sp' }, sichtbar(reglerEcht(arr, 0, 2, neu), G.visual), sichtbar(reglerEcht(arr, 2, 1, neu), G.ignore));
-          sec.zeile('', '', el('div', { class: 'ern-s-2sp' }, sichtbar(el('span', { class: 'ern-s-grau', text: 'Stufe 1 bis · Stufe 2 bis' }), G.visual), sichtbar(grau('Ignorieren ab'), G.ignore)));
-          for (const [q, label, desc] of quellen) {
-            if (k === 'p' && G.separate) {
-              sec.zeile(el('span', {}, label, ' ', grau('Frau')), desc, regler(G.srcW[q]));
-              sec.zeile('Mann', '', regler(G.srcM[q]), true);
-            } else sec.zeile(label, desc, regler(G.src[q]));
-          }
-          if (quellen.length > 1) sec.zeile('', '', knopf('Werte der ersten Zeile für alle Quellen übernehmen', { rund: true, tun: (e) => {
+      let zeichneGruppen = () => {};
+      const teile = {
+        moppel: (m) => {
+          // Moppel-Stufen und EroNity-Körperbau nur bei eingeschaltetem Moppel-Liebhaber
+          const moLabs = el('div', { class: 'ern-s-labs' },
+            ...[0, 1, 2].map((i) => el('div', { style: 'display:flex;align-items:center;gap:6px;min-width:0' }, el('span', { class: 'ern-s-grau', style: 'white-space:nowrap', text: 'ab BMI' }), zahlE(mo.bmi[i], (v) => { mo.bmi[i] = v; }))),
+            ...[0, 1, 2].map((i) => textE(mo.labels[i * 2], (v) => { if (v) mo.labels[i * 2] = v; })), ...[0, 1, 2].map((i) => textE(mo.labels[i * 2 + 1], (v) => { if (v) mo.labels[i * 2 + 1] = v; })));
+          let moKb = null;
+          const moZeigen = () => { const an = mo.on === true; moLabs.style.setProperty('display', an ? '' : 'none', 'important'); if (moKb) moKb.style.setProperty('display', an ? '' : 'none', 'important'); };
+          m.zeile('Moppel-Liebhaber', '', [schalter(mo.on === true, 'an', (v) => { mo.on = v; moZeigen(); }), moLabs]);
+          m.zeile('EroNity-Körperbau', 'Stufen laut Profil, wenn nicht vermessen werden kann', [el('span', { text: 'Mollig und Übergewichtig = Stufe 1 · höhere Stufen nur durch Vermessen' }),
+            (() => { const t = tg(SC.gm('ern_vermessen', true), 'selbst vermessen (BMI aus Größe/Gewicht)'); t.addEventListener('click', () => SC.gs('ern_vermessen', t.classList.contains('ern-an'))); return t; })()]);
+          moKb = m.letzte;
+          moZeigen();
+        },
+        // 0.14.1: Ausblenden (mit „Speichern“); 0.14.2: Zeilen, Schalter und Klapplisten wie im übrigen Bereich
+        ausblenden: (gA) => {
+          const k = gA.querySelector('.ern-s-kopf'); if (k && SC.Ausblenden.EINLEITUNG) k.append(el('small', { text: SC.Ausblenden.EINLEITUNG }));
+          const ernAuswahl = (opts, wert, fn) => { const sel = el('select', {}, ...opts.map(([v, t]) => el('option', { value: v, text: t, selected: v === wert }))); sel.addEventListener('change', () => { fn(sel.value); neu(); }); return sel; };
+          SC.Ausblenden.abschnitt('eronity', { titel: '', einleitung: false, draft: d, touch: neu, schalter: (an, fn) => schalter(an, '', fn), auswahl: ernAuswahl, zeile: (l, ctl, h) => gA.zeile(l, h, ctl) });
+        },
+        grenzen: (g) => {
+          g.zeile('Opa-Schutz aktiv', 'aus = nichts wird automatisch gesperrt', schalter(d.on !== false, 'an', (v) => { d.on = v; }));
+          g.zeile('Gemeinsame Grenzen für alle Quellen', '', schalter(!!(d.expert && d.expert.sharedLimits), 'eine Zeile „Alle Quellen“', (v) => { d.expert.sharedLimits = v; zeichneGruppen(); }));
+          g.zeile('Warnalter', 'kurz vor der Grenze vormerken und später automatisch sperren', [zahlE(d.warnYears, (v) => { d.warnYears = v; }), el('span', { text: 'Jahr(e) vor „Ignorieren ab“' }), schalter(d.watch !== false, 'vormerken', (v) => { d.watch = v; })]);
+          const gruppenBox = el('div');
+          g.append(gruppenBox);
+          zeichneGruppen = () => {
+            gruppenBox.replaceChildren();
+            const quellen = d.expert && d.expert.sharedLimits ? [['global', 'Alle Quellen', '']] : QUELLEN_E;
+            for (const k of ['m', 'w', 'p']) {
+              const G = d.groups[k];
+              const sec = sektion({ m: 'Männer', w: 'Frauen', p: 'Paare' }[k]);
+              // wie bei JOYclub: zwei Spalten – oben Visuelle Einstufung | Ignorieren aktiv, darunter jeweils „… altern mit mir“
+              sec.zeile('', '', el('div', { class: 'ern-s-2sp' },
+                schalter(!!G.visual, 'Visuelle Einstufung', (v) => { G.visual = v; zeichneGruppen(); }), schalter(!!G.ignore, 'Ignorieren aktiv', (v) => { G.ignore = v; zeichneGruppen(); }),
+                sichtbar(schalter(!!G.ageVisual, 'Grenzen altern mit mir', (v) => { G.ageVisual = v; }), G.visual), sichtbar(schalter(!!G.ageIgnore, 'Grenze altert mit mir', (v) => { G.ageIgnore = v; }), G.ignore)));
+              // Unterpunkte nur, wenn die Option an ist: Schieber der visuellen Einstufung nur bei „Visuelle Einstufung“, „Ignorieren ab“ nur bei „Ignorieren aktiv“; ist beides aus, bleibt nur die Schalterzeile
+              if (!G.visual && !G.ignore) { gruppenBox.append(sec); continue; }
+              // zwei gleich breite Spalten über die ganze Breite: links visuell, rechts ignorieren – Schalter, Überschriften und Regler genau untereinander
+              const regler = (arr) => el('div', { class: 'ern-s-2sp' }, sichtbar(reglerEcht(arr, 0, 2, neu), G.visual), sichtbar(reglerEcht(arr, 2, 1, neu), G.ignore));
+              sec.zeile('', '', el('div', { class: 'ern-s-2sp' }, sichtbar(el('span', { class: 'ern-s-grau', text: 'Stufe 1 bis · Stufe 2 bis' }), G.visual), sichtbar(grau('Ignorieren ab'), G.ignore)));
+              for (const [q, label, desc] of quellen) {
+                if (k === 'p' && G.separate) {
+                  sec.zeile(el('span', {}, label, ' ', grau('Frau')), desc, regler(G.srcW[q]));
+                  sec.zeile('Mann', '', regler(G.srcM[q]), true);
+                } else sec.zeile(label, desc, regler(G.src[q]));
+              }
+              if (quellen.length > 1) sec.zeile('', '', knopf('Werte der ersten Zeile für alle Quellen übernehmen', { rund: true, tun: (e) => {
+                e.preventDefault();
+                for (const key of ['src', 'srcW', 'srcM']) if (G[key]) for (const [q] of quellen.slice(1)) G[key][q] = [...G[key][quellen[0][0]]];
+                neu(); zeichneGruppen();
+              } }));
+              if (k === 'p') {
+                const sel = el('select', {}, el('option', { value: 'all', text: 'beide über der Grenze' }), el('option', { value: 'any', text: 'einer über der Grenze' }));
+                sel.value = G.coupleMode === 'all' ? 'all' : 'any';
+                sel.addEventListener('change', () => { G.coupleMode = sel.value; neu(); });
+                sec.zeile('Paar-Regel', '', sel);
+                const cb = el('input', { type: 'checkbox', checked: !!G.separate });
+                // beim Einschalten beginnen Frau und Mann mit den gemeinsamen Werten
+                cb.addEventListener('change', () => { G.separate = cb.checked; if (cb.checked) for (const key of ['srcW', 'srcM']) G[key] = R.clone(G.src); neu(); zeichneGruppen(); });
+                sec.zeile('Getrenntes Alter', '', el('label', {}, cb, ' Frau und Mann getrennt einstellen'));
+                sec.zeile('Sugar Daddy', '', [schalter(!!G.sugarDaddy.on, '', (v) => { G.sugarDaddy.on = v; }), el('span', { text: 'ab' }), zahlE(G.sugarDaddy.gap, (v) => { G.sugarDaddy.gap = v; }), el('span', { text: 'Jahren Altersunterschied (Mann älter)' })]);
+                sec.zeile('Sugar Mom', '', [schalter(!!G.sugarMom.on, '', (v) => { G.sugarMom.on = v; }), el('span', { text: 'ab' }), zahlE(G.sugarMom.gap, (v) => { G.sugarMom.gap = v; }), el('span', { text: 'Jahren Altersunterschied (Frau älter)' })]);
+              }
+              sec.zeile('Bezeichnungen', 'Einzahl/Mehrzahl', el('div', { class: 'ern-s-labs' }, ...[0, 2, 4, 1, 3, 5].map((i) => textE(G.labels[i], (v) => { if (v) G.labels[i] = v; }))));
+              sec.zeile('Profiltypen', 'wie EroNity sie nennt', TYPEN_E.filter(([code]) => !['m', 'w', 'p'].includes(code) || code === k).map(([code, name]) => {
+                // Mann, Frau, Paar fest in ihrer Gruppe: dort angehakt und gesperrt, in den anderen nicht wählbar
+                const fest = ['m', 'w', 'p'].includes(code);
+                const cb = el('input', { type: 'checkbox', checked: fest ? code === k : (G.types || []).includes(code), disabled: fest });
+                cb.addEventListener('change', () => {
+                  G.types = (G.types || []).filter((x) => x !== code);
+                  if (cb.checked) { G.types.push(code); for (const o of ['m', 'w', 'p']) if (o !== k) d.groups[o].types = (d.groups[o].types || []).filter((x) => x !== code); }
+                  neu(); zeichneGruppen();
+                });
+                return el('label', {}, cb, ' ' + name);
+              }));
+              gruppenBox.append(sec);
+            }
+      
+          };
+          zeichneGruppen();
+        },
+        automatik: (u) => {
+          u.zeile('Automatik', 'beim Öffnen der Liste prüfen und Treffer auf die Warteliste setzen',
+            [schalter(!!d.auto.interaktionen, 'Posteingang, Fans und Ereignisse', (v) => { d.auto.interaktionen = v; }), schalter(!!d.auto.suche, 'Mitgliedersuche und Online-Liste', (v) => { d.auto.suche = v; }), schalter(!!d.auto.party, 'Events', (v) => { d.auto.party = v; })]);
+        },
+        whitelist: (w) => {
+          const wl = ((d.whitelist && d.whitelist.names) || []).filter((x) => R.wlPf(typeof x === 'string' ? { n: x } : x) === 'eronity');
+          w.zeile('Whitelist', 'nur EroNity (jede Plattform hat ihre eigene)', [el('span', { text: `${wl.length} Mitglieder` }), knopf('Whitelist bearbeiten', { tun: (e) => { e.preventDefault(); whitelistPopupEcht(); } })]);
+        },
+        // 0.14: Scans (Hintergrundscan, SC.Scans)
+        scans: (gS) => {
+          const sc = ((d.scans || (d.scans = {})).eronity || (d.scans.eronity = { intervall: 6, sichtbar: false }));
+          const sel = el('select', {}, ...SC.Scans.INTERVALLE.map(([h, t]) => el('option', { value: String(h), text: t, selected: h === SC.Scans.einstellung('eronity', d).intervall })));
+          sel.addEventListener('change', () => { sc.intervall = Number(sel.value); });
+          gS.zeile('Hintergrundscan', SC.Scans.standText('eronity', SC.FL.ichFuer('eronity')), sel);
+          gS.zeile('Tiefenscans auch sichtbar', 'EroNity hat keinen Unsichtbar-Modus: Profile werden immer sichtbar aufgerufen', schalter(!!sc.sichtbar, 'ja', (v) => { sc.sichtbar = v; }));
+        },
+        sperrliste: (i) => {
+          i.zeile('Ignore-Liste', 'EroNity „Mitglied blocken“', [el('span', { text: `${Object.keys(ign).length} blockiert` }), knopf('Jetzt abgleichen', { tun: async (e) => { e.preventDefault(); await ignoreAbgleichen({ voll: true }); eigeneSeiteNeu(); } }), el('a', { href: 'ignore.php', text: 'Liste öffnen' })]);
+        },
+        ha: (a) => {
+          const ha = el('input', { type: 'text', placeholder: 'https://…/api/webhook/…#Schlüssel', style: 'flex:1 1 100%' });
+          ha.value = SC.haUrl() ? '(eingetragen)' : '';
+          ha.addEventListener('focus', () => { if (ha.value === '(eingetragen)') ha.value = ''; });
+          a.zeile('Home Assistant', 'Adresse aus der Integration „Swinger Companion“; Fickliste', [ha, knopf('Speichern', { tun: (e) => {
             e.preventDefault();
-            for (const key of ['src', 'srcW', 'srcM']) if (G[key]) for (const [q] of quellen.slice(1)) G[key][q] = [...G[key][quellen[0][0]]];
-            neu(); zeichneGruppen();
-          } }));
-          if (k === 'p') {
-            const sel = el('select', {}, el('option', { value: 'all', text: 'beide über der Grenze' }), el('option', { value: 'any', text: 'einer über der Grenze' }));
-            sel.value = G.coupleMode === 'all' ? 'all' : 'any';
-            sel.addEventListener('change', () => { G.coupleMode = sel.value; neu(); });
-            sec.zeile('Paar-Regel', '', sel);
-            const cb = el('input', { type: 'checkbox', checked: !!G.separate });
-            // beim Einschalten beginnen Frau und Mann mit den gemeinsamen Werten
-            cb.addEventListener('change', () => { G.separate = cb.checked; if (cb.checked) for (const key of ['srcW', 'srcM']) G[key] = R.clone(G.src); neu(); zeichneGruppen(); });
-            sec.zeile('Getrenntes Alter', '', el('label', {}, cb, ' Frau und Mann getrennt einstellen'));
-            sec.zeile('Sugar Daddy', '', [schalter(!!G.sugarDaddy.on, '', (v) => { G.sugarDaddy.on = v; }), el('span', { text: 'ab' }), zahlE(G.sugarDaddy.gap, (v) => { G.sugarDaddy.gap = v; }), el('span', { text: 'Jahren Altersunterschied (Mann älter)' })]);
-            sec.zeile('Sugar Mom', '', [schalter(!!G.sugarMom.on, '', (v) => { G.sugarMom.on = v; }), el('span', { text: 'ab' }), zahlE(G.sugarMom.gap, (v) => { G.sugarMom.gap = v; }), el('span', { text: 'Jahren Altersunterschied (Frau älter)' })]);
-          }
-          sec.zeile('Bezeichnungen', 'Einzahl/Mehrzahl', el('div', { class: 'ern-s-labs' }, ...[0, 2, 4, 1, 3, 5].map((i) => textE(G.labels[i], (v) => { if (v) G.labels[i] = v; }))));
-          sec.zeile('Profiltypen', 'wie EroNity sie nennt', TYPEN_E.filter(([code]) => !['m', 'w', 'p'].includes(code) || code === k).map(([code, name]) => {
-            // Mann, Frau, Paar fest in ihrer Gruppe: dort angehakt und gesperrt, in den anderen nicht wählbar
-            const fest = ['m', 'w', 'p'].includes(code);
-            const cb = el('input', { type: 'checkbox', checked: fest ? code === k : (G.types || []).includes(code), disabled: fest });
-            cb.addEventListener('change', () => {
-              G.types = (G.types || []).filter((x) => x !== code);
-              if (cb.checked) { G.types.push(code); for (const o of ['m', 'w', 'p']) if (o !== k) d.groups[o].types = (d.groups[o].types || []).filter((x) => x !== code); }
-              neu(); zeichneGruppen();
-            });
-            return el('label', {}, cb, ' ' + name);
-          }));
-          gruppenBox.append(sec);
-        }
-      }
-      zeichneGruppen();
-
-      const a = sektion('Allgemein');
-      const wl = ((d.whitelist && d.whitelist.names) || []).filter((x) => R.wlPf(typeof x === 'string' ? { n: x } : x) === 'eronity');
-      a.zeile('Whitelist', 'nur EroNity (jede Plattform hat ihre eigene)', [el('span', { text: `${wl.length} Mitglieder` }), knopf('Whitelist bearbeiten', { tun: (e) => { e.preventDefault(); whitelistPopupEcht(); } })]);
-      const ha = el('input', { type: 'text', placeholder: 'https://…/api/webhook/…#Schlüssel', style: 'flex:1 1 100%' });
-      ha.value = SC.haUrl() ? '(eingetragen)' : '';
-      ha.addEventListener('focus', () => { if (ha.value === '(eingetragen)') ha.value = ''; });
-      a.zeile('Home Assistant', 'Adresse aus der Integration „Swinger Companion“; Fickliste', [ha, knopf('Speichern', { tun: (e) => {
-        e.preventDefault();
-        const v = ha.value.trim();
-        if (!v) return;
-        if (!SC.haAdresse(v)) { toastErn('Das ist keine vollständige Adresse aus Home Assistant'); return; }
-        SC.haUrlSet(v); ha.value = '(eingetragen)'; toastErn('Home-Assistant-Adresse gespeichert');
-      } }), grau(SC.F3.standText())]);
-      s.append(a);
+            const v = ha.value.trim();
+            if (!v) return;
+            if (!SC.haAdresse(v)) { toastErn('Das ist keine vollständige Adresse aus Home Assistant'); return; }
+            SC.haUrlSet(v); ha.value = '(eingetragen)'; toastErn('Home-Assistant-Adresse gespeichert');
+          } }), grau(SC.F3.standText())]);
+        },
+      };
+      s.append(...SC.Einstellungen.bauen('eronity', { sektion: (t) => sektion(t), teile }));
       s.append(el('div', { class: 'ern-s-fuss' }, stand, speichernKn));
       window.onbeforeunload = () => (geaendert ? 'Nicht gespeichert' : undefined);
       return s;

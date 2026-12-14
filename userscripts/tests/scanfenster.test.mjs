@@ -77,3 +77,25 @@ test('poppen: Mitgliedersuche über den Kern – Schritte alt → jung, Seiten, 
   assert.equal(r.queued, 4);
   await ctx.close();
 });
+
+// 0.18 (Nutzer 14.12.): Einstellungen in der gemeinsamen Reihenfolge des Kerns
+test('poppen: Einstellungen in der gemeinsamen Reihenfolge', async () => {
+  const api = poppenApi({ 'user/session/info': () => sessionInfo('premium') });
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/', html: POP_HTML, gm: POP_GM, api, init: HOOK_POP + ' window.__scTest = (SC) => { window.__SC = SC; };' });
+  assert.ok(await waitFor(page, () => !!(window.__pop && window.__SC)), 'poppen-Modul gestartet');
+  const r = await page.evaluate(() => {
+    const d = document.createElement('div'); document.body.appendChild(d);
+    window.__pop.renderSettings(d);
+    const titel = [...d.querySelectorAll('#vaf-set-body > h2')].map((h) => (h.childNodes[0] ? h.childNodes[0].textContent : h.textContent).trim());
+    const R = window.__SC.Einstellungen.REIHENFOLGE.map(([, t]) => t);
+    return { titel, R };
+  });
+  const rang = (t) => { const i = r.R.indexOf(t === 'Blockierliste' ? 'Ignorierliste / Blockierliste' : t); return i < 0 ? -1 : i; };
+  const haupt = r.titel.filter((t) => !['Männer', 'Frauen', 'Paare'].includes(t));
+  assert.equal(haupt[0], 'Moppel-Liebhaber', haupt.join(' | '));
+  const raenge = haupt.map(rang);
+  assert.ok(raenge.every((x) => x >= 0), haupt.join(' | '));
+  assert.deepEqual(raenge, [...raenge].sort((a, b) => a - b), haupt.join(' | '));
+  assert.ok(r.titel.indexOf('Männer') > r.titel.indexOf('Grenzen und Blockieren'), 'Gruppen unter „Grenzen und Blockieren“');
+  await ctx.close();
+});

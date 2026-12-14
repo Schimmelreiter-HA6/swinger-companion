@@ -55,3 +55,9 @@ test('xHamster: Seitenliste Desktop, mobil und nicht gefunden', async () => {
   assert.deepEqual(r.leer, [0, 1]);
   assert.deepEqual(r.weg, [null, ['pk', 'urls']]);
 });
+
+// 0.18 (Nutzer 14.12.): Einstellungen in der gemeinsamen Reihenfolge des Kerns
+test('xHamster: Einstellungen in der gemeinsamen Reihenfolge', async () => {
+  const r = await page.evaluate(() => { const d = document.createElement('div'); d.innerHTML = window.__xh.setPanelHtml(); return [...d.querySelectorAll('section > h3')].map((h) => h.textContent); });
+  assert.deepEqual(r, ['Moppel-Liebhaber', 'Ausblenden', 'Grenzen und Blockieren', 'Automatik', 'Whitelist', 'Scans', 'Interaktionen', 'Blockierliste', 'Anzeige', 'Home Assistant', 'Kontobindung', 'Sicherung', 'Prüflauf']);
+});

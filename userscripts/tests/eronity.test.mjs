@@ -313,3 +313,13 @@ test('eroNity 0.18: Opa-Scan „Alle Mitglieder“ über den Kern – gesehen, T
   assert.deepEqual(tr, ['AltA', 'AltC']);
   await ctx.close();
 });
+
+// 0.18 (Nutzer 14.12.): Einstellungen in der gemeinsamen Reihenfolge des Kerns (SC.Einstellungen)
+test('eroNity 0.18: Einstellungsseite in der gemeinsamen Reihenfolge', async () => {
+  const { page, ctx } = await openPage(browser, { url: 'https://www.eronity.com/', init: 'window.__scEroTest = (x) => { window.__ero = x; };' });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 8000 && !(await page.evaluate(() => !!window.__ero))) await wait(100);
+  const r = await page.evaluate(() => { const s = window.__ero.seiteOpaEcht(); return [...s.querySelectorAll(':scope > .ern-s-sec > .ern-s-kopf > span')].map((x) => x.textContent); });
+  assert.deepEqual(r, ['Moppel-Liebhaber', 'Ausblenden', 'Grenzen und Blockieren', 'Automatik', 'Whitelist', 'Scans', 'Ignore-Liste', 'Home Assistant']);
+  await ctx.close();
+});
