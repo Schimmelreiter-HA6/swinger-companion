@@ -13178,7 +13178,7 @@ const __scGM = (() => {
         return '';
       }
       // Klick auf „Opa-Scan starten“: Popup sofort öffnen, Partys sammeln, Start erst mit „Jetzt scannen …“
-      async function bgEvStart() {
+      async function bgEvStart(fortsetzen = false) {
         if (bgScan) { bgPopup(); return; }
         bgScan = { stop: false, running: false };
         const startBtn = (fn) => ({ label: 'Jetzt scannen …', primary: true, focus: !!fn, disabled: !fn, fn });
@@ -13192,11 +13192,14 @@ const __scGM = (() => {
           blocked(why); bgScan = null;
           // 0.18 (Nutzer 14.12., Zwei-Tab-Test): blockiert nur ein anderer Tab, wird das Fenster frei, sobald dessen Sperre
           //  abläuft (Tab geschlossen) – dann neu aufbauen; gestartet wird weiter erst mit „Jetzt scannen …“
-          if (lockedByOther() && !window.__jafBgWarte) window.__jafBgWarte = setInterval(() => {
+          //  (Nutzer 14.12.): lief dort der Party-Scan im Hintergrund, wurde er unterbrochen – dann hier selbst weiterlaufen
+          const fremd = lockedByOther();
+          const warPartyScan = !!fremd && /Partys \(Hintergrund\)/.test(fremd.what || '');
+          if (fremd && !window.__jafBgWarte) window.__jafBgWarte = setInterval(() => {
             if (!document.getElementById('jaf-bg-popup')) { clearInterval(window.__jafBgWarte); window.__jafBgWarte = 0; return; }
             if (scanBlockedReason()) return;
             clearInterval(window.__jafBgWarte); window.__jafBgWarte = 0;
-            bgEvStart().catch((e) => console.warn('[Alter-Filter] Partys nach Freigabe', e));
+            bgEvStart(warPartyScan).catch((e) => console.warn('[Alter-Filter] Partys nach Freigabe', e));
           }, 5000);
           return;
         }
@@ -13211,6 +13214,7 @@ const __scGM = (() => {
           'Für jede Party: Veranstalter und VIP-Gäste auf die Whitelist, Gästeliste lesen, Treffer ignorieren. ' +
           'Bereits gescannte Partys prüfen nur Neuanmeldungen.\nDiese Seite muss während des Scans geöffnet bleiben.');
         bgButtons([startBtn(async () => { if (await visGuard()) bgEvRun(list); }), closeBtn(false)]);
+        if (fortsetzen) { log(opaT('Opa-Scan Partys: Der andere Tab ist weg – der unterbrochene Scan läuft hier weiter.')); if (await visGuard()) bgEvRun(list); }
       }
       // emb = true: als Teil des Opa-Scans (Hamburger-Menü) – Popup, Sperre und Abbruch gehören dem Aufrufer; Rückgabe: Statistik
       async function bgEvRun(list, emb = false) {
