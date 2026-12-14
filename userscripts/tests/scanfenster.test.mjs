@@ -45,3 +45,35 @@ test('poppen: Scan-Zahlen – gemeinsame Zeilen zuerst, Warteliste hinten; Fenst
   assert.match(r.font, /Source Sans 3/);
   await ctx.close();
 });
+
+// 0.18 (Nutzer 14.12., „DoMemberScan“): Poppens Mitgliedersuche über den Mitglieder-Scan des Kerns
+test('poppen: Mitgliedersuche über den Kern – Schritte alt → jung, Seiten, Zählung, Warteliste', async () => {
+  const u = (uid, age) => ({ uid, nickname: 'N' + uid, gender: ['m'], age: [age] });
+  const api = poppenApi({
+    'user/session/info': () => sessionInfo('premium'),
+    'user/search': (req) => {
+      const b = req.body || {};
+      if (b.limit === 1) return ok({ users: [], total: 0 });
+      if (b.age_min === 99) return ok({ users: b.page === 1 ? [u('901', 99), u('902', 99)] : [u('903', 99)], total: 3, next_page: b.page === 1 ? 2 : 0 });
+      if (b.age_min === 98) return ok({ users: [u('904', 98)], total: 1, next_page: 0 });
+      return ok({ users: [], total: 0, next_page: 0 });
+    },
+  });
+  const gm = { ...POP_GM, vaf2_settings: { 'groups.m.ignore': { v: true, src: false } } };
+  const { page, ctx, calls } = await openPage(browser, { url: 'https://www.poppen.de/', html: POP_HTML, gm, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop), 'poppen-Modul gestartet');
+  const r = await page.evaluate(async () => {
+    const steps = [];
+    const res = await window.__pop.scanSearch({ stop: () => false, outer: (i, n) => steps.push(`${i}/${n}`), phase: () => {}, step: () => {}, hinweis: () => {} });
+    return { total: res.total, hits: res.hits, queued: res.queued, steps };
+  });
+  const such = calls.filter((c) => c.path === '/v2-api/user/search' && c.body && c.body.limit === 20).map((c) => `${c.body.age_min}-${c.body.age_max}:${c.body.page}`);
+  // Grenze aus den Werkswerten (Opa ab 50): Jahr für Jahr 99 … 50, bei 99 zwei Seiten
+  assert.deepEqual(such.slice(0, 4), ['99-99:1', '99-99:2', '98-98:1', '97-97:1']);
+  assert.equal(such.length, 51); assert.equal(such[such.length - 1], '50-50:1');
+  assert.equal(r.steps.length, 51); assert.equal(r.steps[0], '0/50'); assert.equal(r.steps[50], '50/50');
+  assert.equal(r.total, 4);
+  assert.equal(r.hits, 4);
+  assert.equal(r.queued, 4);
+  await ctx.close();
+});

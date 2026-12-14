@@ -3491,6 +3491,9 @@ const __scGM = (() => {
   //  Weitere Teile: treffer(p, roh, st) für jeden Treffer (auch im Probelauf), nachSeite(st) nach jeder Seite (z. B. die
   //  Treffer gesammelt auf die Warteliste), felder { seen, hits, mode } für eigene Feldnamen im Stand. Ohne blockieren()
   //  blockiert der Kern nicht selbst (die Plattform reiht ein).
+  //  Zweite Art (Poppen, JOYclub): sichten(liste, st) bewertet eine ganze Seite selbst (SC.Blockieren.sichten: Warteliste,
+  //  Vormerken) und liefert { hits, known } zurück; der Kern zählt dann nur mit und blättert. seitenPause() ersetzt die
+  //  Pause zwischen zwei Seiten (z. B. eigene Wartezeiten der Plattform).
   SC.Mitgliederscan = (() => {
     const zaehl = (st, grund) => { st.skip = st.skip || {}; st.skip[grund] = (st.skip[grund] || 0) + 1; };
     async function lauf(A) {
@@ -3514,7 +3517,13 @@ const __scGM = (() => {
         }
         st.err = 0;
         const liste = (seite && seite.liste) || [];
-        for (const roh of liste) {
+        if (A.sichten) {
+          const r = (liste.length && await A.sichten(liste, st)) || {};
+          st[F.seen] = (st[F.seen] || 0) + liste.length;
+          st[F.hits] = (st[F.hits] || 0) + (r.hits || 0);
+          st.schon = (st.schon || 0) + (r.known || 0);
+        }
+        for (const roh of (A.sichten ? [] : liste)) {
           if (!A.lesen()) break;
           const p = A.person(roh);
           if (!p || !p.id) continue;
@@ -3551,7 +3560,7 @@ const __scGM = (() => {
         if (st[F.mode] === 'block' && A.blockieren && (st.done || 0) >= st.max) return `Höchstzahl ${st.max} erreicht`;
         A.weiter(st, liste.length ? (seite && seite.weiter) || '' : '');
         A.schreiben(st);
-        await pause(2500 + Math.random() * 3000);
+        await (A.seitenPause ? A.seitenPause() : pause(2500 + Math.random() * 3000));
       }
     }
     return Object.freeze({ lauf });
@@ -14085,41 +14094,53 @@ const __scGM = (() => {
             const w = (x) => (x.bis > x.von ? 10 : 1);
             const wSum = schritte.reduce((s2, x) => s2 + w(x), 0);
             const optSave = { types: opt.types, min: opt.min, max: opt.max, lands: opt.lands };
+            // 0.18 (Nutzer 14.12., „DoMemberScan“): Schritte und Durchläufe über den Mitglieder-Scan des Kerns; „ListMembers“
+            //  lädt eine Ergebnisliste (Rahmen), die Bewertung einer Seite (ignorieren bzw. zählen) bleibt process()
             let wDone = 0;
-            for (let si = 0; si < schritte.length && !bgScan.stop; si++) {
-              const x = schritte[si], { a, land } = x.land, age = x.von;
-              if (si < (opt.startSi || 0)) { wDone += w(x); continue; }   // beim Fortsetzen überspringen
-              const ai = areas.indexOf(x.land);
-              gmSet(K_MS_RESUME, { v: 2, opt: optSave, si, n: schritte.length, ai, nAreas: areas.length, city: a[0], age, ts: Date.now() });
-              const url = msUrl(a, opt.types, age);
-              const ageLbl = x.bis > x.von ? '70+' : String(age);
-              const head = `Alter ${ageLbl} · Umkreis ${ai + 1}/${areas.length}: ${a[0]} (${land})`;
-              const base = wDone / wSum, span = w(x) / wSum;
-              {
-                const maxRuns = x.bis > x.von ? 200 : 20;
-                const seen = new Set();
-                let runs = 0;
-                while (runs < maxRuns && !bgScan.stop) {
-                  runs++;
-                  const step = `Durchlauf ${runs}/${maxRuns}`;
-                  const fracOf = (f) => { bgBar2(f, `Altersklasse ${ageLbl} in ${a[0]} · Durchlauf ${runs}`); return base + span * (runs === 1 ? f : 1); };
-                  bgUi(head, `${step} · lade Ergebnisse …`, fracOf(0), stats());
-                  let data;
-                  try { data = await load(url, (n) => bgUi(null, `${step} · lade Ergebnisse … ${n}`, fracOf(0.25), null)); }
-                  catch (err) {
-                    if (err.fatal || bgScan.stop) { bgScan.stop = true; bgScan.stopMsg = bgScan.stopMsg || (err.fatal ? err.message : ''); break; }
-                    st.failed++; msAddFailure({ search: `${a[0]} ${ageLbl}`, url, msg: 'Suche nicht ladbar: ' + err.message }); break;
-                  }
-                  const fresh = (data.cards || []).filter((c) => { const k = idOf(c.path) || c.path; if (seen.has(k)) return false; seen.add(k); return true; });
-                  if (!fresh.length) break;
-                  await process(fresh, { label: `${a[0]} (${land}), Alter ${ageLbl}`, step }, fracOf);
-                  await sleep(rand(1500, 3000));
+            for (let k = 0; k < Math.min(opt.startSi || 0, schritte.length); k++) wDone += w(schritte[k]);   // beim Fortsetzen überspringen
+            const ms = { mode: 'block', si: opt.startSi || 0, runs: 0, seen: 0, hits: 0, schon: 0 };
+            let gesehen = new Set();
+            const akt = () => {
+              const x = schritte[ms.si], { a, land } = x.land, ai = areas.indexOf(x.land);
+              const ageLbl = x.bis > x.von ? '70+' : String(x.von);
+              return { x, a, land, ai, ageLbl, maxRuns: x.bis > x.von ? 200 : 20, base: wDone / wSum, span: w(x) / wSum };
+            };
+            const fracOf = (f) => { const k = akt(); bgBar2(f, `Altersklasse ${k.ageLbl} in ${k.a[0]} · Durchlauf ${ms.runs}`); return k.base + k.span * (ms.runs === 1 ? f : 1); };
+            const naechster = () => { const k = akt(); st.searches++; wDone += w(k.x); bgUi(null, null, k.base + k.span, stats()); ms.si++; ms.runs = 0; gesehen = new Set(); };
+            await SC.Mitgliederscan.lauf({
+              lesen: () => (bgScan.stop ? null : ms),
+              schreiben: () => {},
+              schritt: () => {
+                if (ms.si >= schritte.length) return false;
+                const k = akt();
+                if (!ms.runs) gmSet(K_MS_RESUME, { v: 2, opt: optSave, si: ms.si, n: schritte.length, ai: k.ai, nAreas: areas.length, city: k.a[0], age: k.x.von, ts: Date.now() });
+                ms.runs++;
+                bgUi(`Alter ${k.ageLbl} · Umkreis ${k.ai + 1}/${areas.length}: ${k.a[0]} (${k.land})`, `Durchlauf ${ms.runs}/${k.maxRuns} · lade Ergebnisse …`, fracOf(0), stats());
+                return true;
+              },
+              holen: async () => {
+                const k = akt(), url = msUrl(k.a, opt.types, k.x.von);
+                let data;
+                try { data = await load(url, (n) => bgUi(null, `Durchlauf ${ms.runs}/${k.maxRuns} · lade Ergebnisse … ${n}`, fracOf(0.25), null)); }
+                catch (err) {
+                  if (err.fatal || bgScan.stop) { bgScan.stop = true; bgScan.stopMsg = bgScan.stopMsg || (err.fatal ? err.message : ''); return { liste: [] }; }
+                  st.failed++; msAddFailure({ search: `${k.a[0]} ${k.ageLbl}`, url, msg: 'Suche nicht ladbar: ' + err.message });
+                  return { liste: [] };
                 }
-                st.searches++;
-                wDone += w(x);
-                bgUi(null, null, base + span, stats());
-              }
-            }
+                const fresh = (data.cards || []).filter((c) => { const id = idOf(c.path) || c.path; if (gesehen.has(id)) return false; gesehen.add(id); return true; });
+                ms.leer = !fresh.length;
+                return { liste: fresh, weiter: ms.runs < k.maxRuns ? 'ja' : '' };
+              },
+              sichten: async (fresh) => {
+                const k = akt();
+                const n0 = st.ignored;
+                await process(fresh, { label: `${k.a[0]} (${k.land}), Alter ${k.ageLbl}`, step: `Durchlauf ${ms.runs}/${k.maxRuns}` }, fracOf);
+                return { hits: st.ignored - n0 };
+              },
+              // gleiche Suche noch einmal laden (JOYclub mischt die Ergebnisse), bis nichts Neues mehr kommt
+              weiter: (x0, weiter) => { if (!weiter) naechster(); },
+              seitenPause: () => (ms.leer ? Promise.resolve() : sleep(rand(1500, 3000))),   // nur nach einer Liste mit Neuem (wie bisher)
+            });
             headline = `${areas.length} Umkreise`;
             if (!bgScan.stop) gmSet(K_MS_RESUME, null);
           }
@@ -21841,26 +21862,61 @@ const __scGM = (() => {
       const plaene = plan.map((p) => ({ p, sch: suchSchritte(p, voll[p.t]) }));
       // 0.18 (test1 H1): leerer Plan – sagen, warum nichts zu tun ist
       if (!plaene.length) { ctx.phase && ctx.phase('keine Gruppe wird ignoriert – nichts zu tun'); ctx.hinweis && ctx.hinweis('Mitgliedersuche: keine Gruppe wird ignoriert, nichts zu tun'); return res; }
-      const steps = plaene.reduce((a, x) => a + x.sch.length, 0);
-      let done = 0;
+      // 0.18 (Nutzer 14.12., „DoMemberScan“): Schritte, Blättern und Zählen über den Mitglieder-Scan des Kerns; die
+      //  Bewertung einer Seite (Warteliste, Vormerken) bleibt Poppens judge über SC.Blockieren.sichten
+      const flach = [];
+      plaene.forEach(({ p, sch }, pi) => sch.forEach(([von, bis], k) => flach.push({ p, pi, von, bis, letzter: k === sch.length - 1 })));
+      const steps = flach.length;
+      const st = { mode: 'block', si: 0, seite: 1, seen: 0, hits: 0, schon: 0 };
+      let total = 0, n = 0;
+      await SearchGuard.ensureState();
       try {
-      for (const { p, sch } of plaene) {
-        let fertig = true;
-        for (const [von, bis] of sch) {
-          if (ctx.stop()) { fertig = false; break; }
-          ctx.outer && ctx.outer(done++, steps);
-          const txt = von === bis ? `${von} Jahre` : `${von}–${bis} Jahre`;
-          ctx.phase && ctx.phase(`${TYPE_NAMES[p.t]} · ${txt}`);
-          await searchAll({ ...base, genders: [p.t], age_min: von, age_max: bis }, ctx, async (users) => {
+        await SC.Mitgliederscan.lauf({
+          lesen: () => (ctx.stop() ? null : st),
+          schreiben: () => {},
+          schritt: () => {
+            const x = flach[st.si];
+            if (!x) return false;
+            if (st.seite === 1) {
+              ctx.outer && ctx.outer(st.si, steps);
+              ctx.phase && ctx.phase(`${TYPE_NAMES[x.p.t]} · ${x.von === x.bis ? `${x.von} Jahre` : `${x.von}–${x.bis} Jahre`}`);
+              total = 0; n = 0;
+            }
+            return true;
+          },
+          // „ListMembers“: eine Seite der Mitgliedersuche (20 je Seite)
+          holen: async () => {
+            const x = flach[st.si];
+            await SearchGuard.wait(ctx);
+            if (ctx.stop()) return { liste: [] };
+            G.set('search_dirty', true);
+            const d = await apiPost('user/search', { ...base, genders: [x.p.t], age_min: x.von, age_max: x.bis, page: st.seite, limit: 20 });
+            const l = (d && d.users) || [];
+            total = (d && d.total) || total;
+            return { liste: l.map(normUser).filter(Boolean), weiter: l.length && d.next_page ? 'ja' : '' };
+          },
+          sichten: async (users) => {
+            const x = flach[st.si], p = x.p;
             for (const u of users) await seen(u, 'Suche', { images: false });
             await sperreAuffrischen(users);
             // 0.18 (Auftrag Paaralter): zählen, ob die Suche bei Paaren zwei Alter liefert (nur Zahlen ins Debug-Protokoll)
             if (p.gk === 'p') { const z = { zwei: 0, eins: 0 }; for (const u of users) { const a = Array.isArray(u.age) ? u.age.map(Number).filter((x) => x >= 18 && x <= 99) : []; if (a.length >= 2) z.zwei++; else if (a.length === 1) z.eins++; } try { SC.Dbg.add('poppen', 'Suche Paare Alter', z); } catch (e) { /* egal */ } }
-            addRes(res, await judge(users, 'Suche'));
-          }, `${TYPE_NAMES[p.t]}, ${txt}`);
-        }
-        if (fertig && !ctx.stop()) { const v = G.get('suche_voll', {}) || {}; v[p.t] = Math.min(v[p.t] == null ? AGE_MAX + 1 : v[p.t], p.from); G.set('suche_voll', v); }
-      }
+            const r = await judge(users, 'Suche');
+            addRes(res, r);
+            n += users.length;
+            const txt = x.von === x.bis ? `${x.von} Jahre` : `${x.von}–${x.bis} Jahre`;
+            ctx.step(n, total, `${TYPE_NAMES[p.t]}, ${txt}: ${fmtN(n)} von ${fmtN(total)}`);
+            return r;
+          },
+          weiter: (x0, weiter) => {
+            if (weiter) { st.seite++; return; }
+            const x = flach[st.si];
+            // Gruppe vollständig Jahr für Jahr durchsucht → ab jetzt genügen größere Spannen
+            if (x && x.letzter && !ctx.stop()) { const v = G.get('suche_voll', {}) || {}; v[x.p.t] = Math.min(v[x.p.t] == null ? AGE_MAX + 1 : v[x.p.t], x.p.from); G.set('suche_voll', v); }
+            st.si++; st.seite = 1;
+          },
+          seitenPause: () => Promise.resolve(),   // Poppens SearchGuard wartet selbst vor jeder Anfrage
+        }).then((why) => { if (/^abgebrochen: /.test(why)) throw new Error(why.replace(/^abgebrochen: /, '')); });
       } finally { await SearchGuard.restore(); }
       ctx.outer && ctx.outer(steps, steps);
       return res;
@@ -30480,7 +30536,7 @@ const __scGM = (() => {
             zurueck: async (p, info) => { if (info && info.mod) { await apiPost('group/moderator/promote', { cms_id: PRUEF_GRUPPE(), nickname: p.nick }, { _version: 2 }); return 'wieder Moderator'; } return 'nichts zu tun'; } },
         ],
       });
-      if (typeof W.__scPopTest === 'function') W.__scPopTest({ classify, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen });   // nur für die Tests
+      if (typeof W.__scPopTest === 'function') W.__scPopTest({ classify, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue });   // nur für die Tests
       if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits: R.shift, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
       log(`Version ${VERSION} bereit.`);
     }
