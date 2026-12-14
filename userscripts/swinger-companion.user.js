@@ -3753,7 +3753,7 @@ const __scGM = (() => {
       const fremd = () => {
         const l = lesen();
         // 0.18 (test80): längst verwaiste Sperren (Tab geschlossen, über eine Stunde und 10 × ttl alt) wegräumen
-        if (l && l.tab !== SC.TAB_ID && SC.now() - zeit(l) > Math.max(10 * ttl, 3600000)) { SC.gs(schluessel, null); return null; }
+        if (l && l.tab !== SC.TAB_ID && SC.now() - zeit(l) > Math.max(10 * ttl, 15 * 60000)) { SC.gs(schluessel, null); return null; }
         return l && l.tab !== SC.TAB_ID && SC.now() - zeit(l) < ttl ? l : null;
       };
       return {
@@ -36950,6 +36950,9 @@ const __scGM = (() => {
       scanLaeuft = true;
       st.tab = SC.TAB_ID;
       if (st.man) try { SC.Scans.manuell('eronity', st.man).puls(); } catch (e) { /* egal */ }   // 0.18: Sperre über Geräte
+      // 0.18 (test87): ein von Hand gestarteter Lauf geht nach Neustart/Neuladen weiter – sein Fenster liegt unsichtbar bereit
+      //  und sammelt den Fortschritt; der Menüeintrag holt es nach vorn
+      if (!st.still && !SC.ScanDialog.laufVon('eronity')) try { ernLauf(true); } catch (e) { /* egal */ }
       try {
         const s = R.load();
         let max = st.max || 0;
@@ -38247,7 +38250,7 @@ const __scGM = (() => {
     }
     async function scanPopup() {
       const lv = SC.ScanDialog.laufVon('eronity');
-      if (lv && (lv.aktiv() || lv.versteckt())) { lv.zeigen(); return; }
+      if (lv && (lv.aktiv() || lv.versteckt() || lv.laeuft())) { lv.zeigen(); return; }
       const lst = scanStand(), bst = SC.gm(K_BST, null);
       if ((lst && lst.running && !lst.still) || (bst && bst.running && bst.man)) { ernLauf(); return; }
       const stand = el('p', { class: 'ern-scan-stand' }, 'Blockiert: ', el('b', { text: '…' }), ' · Warteliste: ', el('b', { text: String((SC.gm(K_BQ, []) || []).length) }), ' · Vorgemerkt: ', el('b', { text: '–' }));
