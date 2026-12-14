@@ -1207,7 +1207,7 @@ const __scGM = (() => {
     const I = 'i:[A-Za-z0-9_-]{1,40}', P = 'p:[A-Za-z0-9_-]{1,40}', T = 't:[A-Za-z0-9_-]{1,40}';
     const K = '[a-z][a-z0-9]{1,15}:[^/\\s|]{1,120}', MK = '[^/\\s]{1,120}';
     const FORMEN = [
-      `ich/(${I})`, `ich/(${I})/(name|konten)`, `ich/(${I})/(scan/[a-z][a-z0-9]{1,15})`, `ich/(${I})/(moppel/${K})`,
+      `ich/(${I})`, `ich/(${I})/(name|konten)`, `ich/(${I})/(scan/[a-z][a-z0-9]{1,15})`, `ich/(${I})/(moppel/${K})`, `ich/(${I})/(fortsetzen/[a-z][a-z0-9]{1,15}/[a-z]{1,20})`,
       `person/(${P})`, `person/(${P})/(typ|ext|ich)`, `person/(${P})/(medium/${MK})`, `person/(${P})/(medium/${MK}/personen)`, `person/(${P})/(tel|anschrift|kommentar)`,
       `konto/(${K})`, `konto/(${K})/(pf|uid|nick|typ|url|tot|thumb|fig)`, `konto/(${K})/(person/${P})`,
       `konto/(${K})/(medium/${MK})`, `konto/(${K})/(medium/${MK}/personen)`, `konto/(${K})/(stand/[0-9]{1,16})`,
@@ -1323,6 +1323,7 @@ const __scGM = (() => {
         else if (p.col === 'eintrag' && teile[0] === 'medien') (rec.medien || (rec.medien = {}))[teile[1]] = v2;
         else if (p.col === 'eintrag' && teile[0] === 'verlauf') (rec.verlauf || (rec.verlauf = [])).push({ at: Number(teile[1]), was: v2 });
         else if (p.col === 'party' && teile[0] === 'konto') { if (v2) (rec.konten || (rec.konten = {}))[teile[1]] = v2; }
+        else if (p.col === 'ich' && teile[0] === 'fortsetzen' && teile.length === 3) { if (v2) ((rec.fortsetzen || (rec.fortsetzen = {}))[teile[1]] || (rec.fortsetzen[teile[1]] = {}))[teile[2]] = v2; }
         else if (p.col === 'ich' && (teile[0] === 'scan' || teile[0] === 'moppel')) { if (v2) (rec[teile[0]] || (rec[teile[0]] = {}))[teile[1]] = v2; }
         else if (v2 !== null && v2 !== undefined) rec[teile[0]] = v2;
       }
@@ -3560,6 +3561,30 @@ const __scGM = (() => {
     }
     if (tipp && l.title !== tipp) l.title = tipp;
   };
+
+  // 0.18 (Nutzer 14.12.): Stelle eines abgebrochenen Scans – auf allen Geräten derselben eigenen Person (Format 3:
+  //  f3/ich/<i>/fortsetzen/<pf>/<art> = { at, s }); lokal zusätzlich im Tampermonkey-Speicher. Gilt der jüngere Stand.
+  //  art: Name des Laufs (z. B. 'oscan', 'suche', 'ms'); s: was die Plattform zum Fortsetzen braucht (klein halten)
+  SC.Fortsetzen = (() => {
+    const K = 'sc_fortsetzen';
+    const lokal = () => SC.gm(K, {}) || {};
+    function lesen(pf, art) {
+      const l = ((lokal()[pf] || {})[art]) || null;
+      let g = null;
+      try { const ich = SC.FL.ichFuer(pf); const i = ich && SC.F3.view().ich[ich]; g = (i && i.fortsetzen && i.fortsetzen[pf] && i.fortsetzen[pf][art]) || null; } catch (e) { g = null; }
+      const neu = !l ? g : !g ? l : (g.at || 0) > (l.at || 0) ? g : l;
+      return neu && neu.s ? neu.s : null;   // { at, s: null } = erledigt (vollständiger Durchgang)
+    }
+    function schreiben(pf, art, stelle) {
+      const w = { at: SC.now(), s: stelle || null };
+      const a = lokal(); (a[pf] || (a[pf] = {}))[art] = w; SC.gs(K, a);
+      try {
+        const ich = SC.FL.ichFuer(pf);
+        if (ich) SC.F3.aendern([{ unit: `f3/ich/${ich}/fortsetzen/${pf}/${art}`, value: stelle ? w : null }], `script ${SC.VER} Scan`);
+      } catch (e) { console.warn('[Swinger Companion] Fortsetzen', e); }
+    }
+    return Object.freeze({ lesen, schreiben, loeschen: (pf, art) => schreiben(pf, art, null) });
+  })();
 
   SC.Mitgliederscan = (() => {
     const zaehl = (st, grund) => { st.skip = st.skip || {}; st.skip[grund] = (st.skip[grund] || 0) + 1; };
@@ -13958,7 +13983,7 @@ const __scGM = (() => {
         bgUi('', 'Wie soll gesucht werden?', null, '');
         bgPopup().querySelector('.jaf-bg-barwrap').style.display = 'none';
         bgBody(null);
-        const res = gmGet(K_MS_RESUME, null);
+        const res = SC.Fortsetzen.lesen('joyclub', 'ms') || gmGet(K_MS_RESUME, null);   // 0.18: geräteübergreifend
         const btns = [
           { label: 'Mit aktuellen Sucheinstellungen filtern', fn: () => msRun({ mode: 'current' }) },
           { label: 'Systematische Suche starten', fn: () => { closeBgPopup(); msSetup(); } },
@@ -14195,7 +14220,7 @@ const __scGM = (() => {
               schritt: () => {
                 if (ms.si >= schritte.length) return false;
                 const k = akt();
-                if (!ms.runs) gmSet(K_MS_RESUME, { v: 2, opt: optSave, si: ms.si, n: schritte.length, ai: k.ai, nAreas: areas.length, city: k.a[0], age: k.x.von, ts: Date.now() });
+                if (!ms.runs) { const w = { v: 2, opt: optSave, si: ms.si, n: schritte.length, ai: k.ai, nAreas: areas.length, city: k.a[0], age: k.x.von, ts: Date.now() }; gmSet(K_MS_RESUME, null); SC.Fortsetzen.schreiben('joyclub', 'ms', w); }
                 ms.runs++;
                 bgUi(`Alter ${k.ageLbl} · Umkreis ${k.ai + 1}/${areas.length}: ${k.a[0]} (${k.land})`, `Durchlauf ${ms.runs}/${k.maxRuns} · lade Ergebnisse …`, fracOf(0), stats());
                 return true;
@@ -14225,7 +14250,7 @@ const __scGM = (() => {
               seitenPause: () => (ms.leer ? Promise.resolve() : sleep(rand(1500, 3000))),   // nur nach einer Liste mit Neuem (wie bisher)
             });
             headline = `${areas.length} Umkreise`;
-            if (!bgScan.stop) gmSet(K_MS_RESUME, null);
+            if (!bgScan.stop) { gmSet(K_MS_RESUME, null); SC.Fortsetzen.loeschen('joyclub', 'ms'); }
           }
           if (emb) return st;
           const dur = Math.round((Date.now() - t0) / 60000);
@@ -22002,9 +22027,10 @@ const __scGM = (() => {
       // 0.18 (test80, Nutzer 14.12.): Stelle merken – ein abgebrochener Lauf geht beim nächsten Start dort weiter (gleiche
       //  Schritte); erst nach einem vollständigen Durchgang wieder von vorn
       const sig = JSON.stringify(flach.map((x) => [x.p.t, x.von, x.bis]));
-      const rs = G.get('suche_resume', null);
+      const rs = SC.Fortsetzen.lesen('poppen', 'suche');   // 0.18: geräteübergreifend
       if (rs && rs.sig === sig && rs.si < steps) { st.si = rs.si; st.seite = rs.seite || 1; }
-      const merken = () => G.set('suche_resume', { sig, si: st.si, seite: st.seite, at: Date.now() });
+      // während des Laufs nur lokal (jede Seite), beim Ende einmal für alle Geräte
+      const merken = (alle = false) => { const w = { sig, si: st.si, seite: st.seite }; if (alle) SC.Fortsetzen.schreiben('poppen', 'suche', w); else { const a = SC.gm('sc_fortsetzen', {}) || {}; (a.poppen || (a.poppen = {})).suche = { at: Date.now(), s: w }; SC.gs('sc_fortsetzen', a); } };
       let total = 0, n = 0;
       await SearchGuard.ensureState();
       try {
@@ -22054,7 +22080,7 @@ const __scGM = (() => {
           },
           seitenPause: () => Promise.resolve(),   // Poppens SearchGuard wartet selbst vor jeder Anfrage
         }).then((why) => {
-          if (why === 'fertig') G.set('suche_resume', null); else merken();
+          if (why === 'fertig') SC.Fortsetzen.loeschen('poppen', 'suche'); else merken(true);
           if (/^abgebrochen: /.test(why)) throw new Error(why.replace(/^abgebrochen: /, ''));
         });
       } finally { await SearchGuard.restore(); }
@@ -33672,7 +33698,7 @@ const __scGM = (() => {
     var K_OSCAN_RESUME = 'xh_oscan_resume';
     var oscanSig = (st) => JSON.stringify([st.plan.map((p) => [p.gender, p.minAge]), st.countries]);
     function oscanFortsetzen(st) {
-      const rs = gm(K_OSCAN_RESUME, null);
+      const rs = SC.Fortsetzen.lesen('xhamster', 'oscan') || gm(K_OSCAN_RESUME, null);   // 0.18: geräteübergreifend
       if (!rs || rs.sig !== oscanSig(st)) return st;
       oscanSchritte(st);
       if (rs.si < st.sch.length) { st.si = rs.si; st.page = rs.page || 1; st.url = rs.url || ''; oscanSchritte(st); st.fortgesetzt = true; }
@@ -33988,8 +34014,8 @@ const __scGM = (() => {
     }
     function oscanDone(st, why) {
       // 0.18: Stelle merken (siehe oscanStart); vollständig durch → wieder von vorn
-      if (why === 'fertig') gs(K_OSCAN_RESUME, null);
-      else if (st.sch && st.si < st.sch.length) gs(K_OSCAN_RESUME, { sig: oscanSig(st), si: st.si, page: st.page, url: st.url, at: now() });
+      if (why === 'fertig') { gs(K_OSCAN_RESUME, null); SC.Fortsetzen.loeschen('xhamster', 'oscan'); }
+      else if (st.sch && st.si < st.sch.length) { const w = { sig: oscanSig(st), si: st.si, page: st.page, url: st.url, at: now() }; gs(K_OSCAN_RESUME, null); SC.Fortsetzen.schreiben('xhamster', 'oscan', w); }
       if (st.man) {
         const stat = SC.Scans.manuell('xhamster', st.man).ende({ abgebrochen: why !== 'fertig' });
         const l = SC.ScanDialog.laufVon('xhamster') || xhLauf(true);
