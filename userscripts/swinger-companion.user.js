@@ -3461,6 +3461,7 @@ const __scGM = (() => {
       for (let guard = 0; guard < (o.maxSeiten || 100000) && !stop(); guard++) {
         const d = (await o.holen(c)) || {};
         nr++;
+        try { SC.Scans.regtAlle(); } catch (e) { /* egal */ }   // 0.18: Lebenszeichen laufender Scans (andere Geräte)
         if ((await o.seite(d, nr, c)) === false) break;
         if (!d.weiter || d.weiter === c) break;
         c = d.weiter;
@@ -3595,6 +3596,7 @@ const __scGM = (() => {
         const st = A.lesen();
         if (!st) return 'angehalten';
         if (A.lebt && !A.lebt()) return 'anderer Tab';
+        if (A.pf && SC.Scans.uebernommen(A.pf)) return 'abgebrochen: auf einem anderen Gerät übernommen';
         if (A.schritt(st) === false) return 'fertig';
         if (A.status) A.status(st);
         let seite;
@@ -3608,6 +3610,7 @@ const __scGM = (() => {
           return 'abgebrochen: ' + ((e && e.message) || e);
         }
         st.err = 0;
+        if (A.pf) SC.ScanDialog.regt(A.pf);   // 0.18: Lebenszeichen für andere Geräte (2 Minuten ohne = hängt)
         const liste = (seite && seite.liste) || [];
         if (A.sichten) {
           const r = (liste.length && await A.sichten(liste, st)) || {};
@@ -5342,7 +5345,57 @@ const __scGM = (() => {
       for (const [k, v] of Object.entries(st)) if (k !== '-' && v && (v.ende || v.beginn || 0) > t) { best = k; t = v.ende || v.beginn || 0; }
       return best;
     }
+    // 0.18 (Nutzer 14.12.): Sperre über alle Geräte – ein Scan eines Kontos läuft nur auf einem Gerät. Jeder Stand trägt
+    //  das Gerät (dauerhafte Kennung dieser Installation) und einen Puls (jede Minute, solange er läuft); läuft auf einem
+    //  anderen Gerät ein Scan mit Puls jünger als 3 Minuten, startet hier keiner (von Hand und im Hintergrund).
+    // Nutzer 14.12.: meldet ein Scan länger als 2 Minuten keinen Fortschritt (und kein „beendet“), gilt er als abgebrochen
+    //  oder hängend – dann darf ein anderes Gerät übernehmen
+    const K_GERAET = 'sc_geraet', PULS_MAX = 2 * 60000;
+    function geraet() { let g = SC.gm(K_GERAET, ''); if (!g) { g = Math.random().toString(36).slice(2, 12); SC.gs(K_GERAET, g); } return g; }
+    const aktivePf = {};   // pf → { ich, wert } solange hier ein Scan läuft
+    // 0.18 (Nutzer 14.12.): mit dem Puls (alle 15 s) geht der Fortschritt des Scan-Fensters mit – andere Geräte sehen ihn
+    //  Vor jedem Puls erst abgleichen: hat inzwischen ein anderes Gerät übernommen (2 Minuten ohne Fortschritt, dort jüngerer
+    //  Beginn), bricht dieser Lauf ab (Home Assistant nimmt seinen Stand dann auch nicht mehr an, siehe docs/FORMAT3.md)
+    const uebernommenPf = {};
+    setInterval(async () => {
+      if (!Object.keys(aktivePf).length) return;
+      try { await SC.F3.abgleichen(); } catch (e) { /* ohne HA weiter */ }
+      for (const [pf, x] of Object.entries(aktivePf)) {
+        if (pruefeUebernahme(pf)) continue;
+        merken(pf, x.ich, Object.assign({}, x.wert, { fortschritt: fortschrittVon(pf) }));
+      }
+    }, 15000);
+    function pruefeUebernahme(pf) {
+      const x = aktivePf[pf];
+      if (!x) return !!uebernommenPf[pf];
+      const l = letzter(pf, x.ich);
+      if (l && l.geraet && l.geraet !== geraet() && (l.beginn || 0) > (x.wert.beginn || 0)) {
+        uebernommenPf[pf] = SC.now(); delete aktivePf[pf];
+        console.warn(`[Swinger Companion] ${name(pf)}-Scan: von einem anderen Gerät übernommen – hier abgebrochen`);
+        try { SC.Dbg && SC.Dbg.add(pf, 'Scan', { msg: 'von einem anderen Gerät übernommen – abgebrochen' }); } catch (e) { /* egal */ }
+        return true;
+      }
+      return false;
+    }
+    // läuft hier ein Scan, den ein anderes Gerät übernommen hat? (Läufe fragen das je Seite bzw. Schritt)
+    const uebernommen = (pf) => { const t = uebernommenPf[pf]; return !!(t && SC.now() - t < 10 * 60000); };
+    function fortschrittVon(pf) {
+      const f = SC.ScanDialog && SC.ScanDialog.stand ? SC.ScanDialog.stand(pf) : null;
+      if (!f) return { text: 'läuft im Hintergrund', at: SC.now() };
+      return Object.assign({ text: String(f.text || '').slice(0, 200), anteil: Math.max(0, Math.min(1, Number(f.anteil) || 0)), zahlen: (f.zahlen || []).slice(0, 12).map(([l, v]) => [String(l).slice(0, 40), Math.max(0, Math.round(Number(v) || 0))]), at: SC.now() }, f.regung ? { regung: f.regung } : {});
+    }
+    const regtAlle = () => { for (const pf of Object.keys(aktivePf)) SC.ScanDialog.regt(pf); };
+    function fremdesGeraet(pf, ich = SC.FL.ichFuer(pf) || null) {
+      const l = letzter(pf, ich);
+      if (!l || !l.beginn || l.ende >= l.beginn || !l.geraet || l.geraet === geraet()) return null;
+      const regung = Math.max(Number(l.beginn) || 0, Number(l.fortschritt && l.fortschritt.regung) || 0);
+      return SC.now() - (l.puls || l.beginn) < PULS_MAX && SC.now() - (regung || l.puls || l.beginn) < PULS_MAX ? l : null;
+    }
+    const fremdText = (l, pf) => `Ein ${name(pf)}-Scan läuft gerade auf einem anderen Gerät${l && l.von ? ` (${l.von})` : ''} – hier erst danach möglich.`;
     function merken(pf, ich, wert) {
+      wert = Object.assign({}, wert, { geraet: geraet(), puls: SC.now() });
+      if (!wert.ende && !aktivePf[pf]) delete uebernommenPf[pf];   // neuer Lauf hier
+      if (wert.ende) { delete aktivePf[pf]; delete wert.fortschritt; } else aktivePf[pf] = { ich, wert: Object.assign({}, wert, { fortschritt: undefined }) };
       const st = SC.gm(K_STAND, {}) || {};
       (st[pf] || (st[pf] = {}))[ich || '-'] = wert;
       SC.gs(K_STAND, st);
@@ -5616,7 +5669,7 @@ const __scGM = (() => {
     const tabSperre = (pf) => sperren[pf] || (sperren[pf] = SC.Sperre(K_LOCK + ':' + pf, { ttl: 90000 }));
     const lockFrei = (pf) => !tabSperre(pf).fremd();
     // 0.18: läuft gerade ein Hintergrundscan dieser Plattform – in irgendeinem Tab?
-    const laeuftIrgendwo = (pf) => { const l = tabSperre(pf).lesen(); return !!(l && SC.now() - ((l.ts || l.at || 0)) < 90000); };
+    const laeuftIrgendwo = (pf) => { const l = tabSperre(pf).lesen(); return !!(l && SC.now() - ((l.ts || l.at || 0)) < 90000) || !!fremdesGeraet(pf); };
     const erlaubt = () => !(SC.host && SC.host.hintergrundScans === false);
     async function pruefen(pf) {
       const a = A[pf];
@@ -5628,7 +5681,7 @@ const __scGM = (() => {
       const ich = a.ich ? a.ich() : (SC.FL.ichFuer(pf) || null);
       // eigener, durch Seitenwechsel unterbrochener Lauf: sofort fortsetzen
       const alt = (SC.gm(K_LAUF, {}) || {})[pf];
-      if (alt && (alt.ich || null) === ich && SC.now() - alt.beginn < LAUF_MAX && lockFrei(pf)) { await laufen(pf, ich, bedarf, alt); return { faellig: true, warum: 'fortgesetzt' }; }
+      if (alt && (alt.ich || null) === ich && SC.now() - alt.beginn < LAUF_MAX && lockFrei(pf) && !fremdesGeraet(pf, ich)) { await laufen(pf, ich, bedarf, alt); return { faellig: true, warum: 'fortgesetzt' }; }
       if (alt && SC.now() - alt.beginn >= LAUF_MAX) laufStand(pf, null);
       const p = plan(einstellung(pf), letzter(pf, ich), SC.now(), bedarf);
       if (!p.faellig || !lockFrei(pf)) return p;
@@ -5636,6 +5689,7 @@ const __scGM = (() => {
       try { await SC.F3.abgleichen(); } catch (e) { /* ohne HA weiter */ }
       const p2 = plan(einstellung(pf), letzter(pf, ich), SC.now(), bedarf);
       if (!p2.faellig || !lockFrei(pf)) return p2;
+      if (fremdesGeraet(pf, ich)) return { faellig: false, warum: 'läuft auf einem anderen Gerät' };
       await laufen(pf, ich, bedarf);
       return p2;
     }
@@ -5656,13 +5710,14 @@ const __scGM = (() => {
       let stopp = false, fehler = null;
       const ctx = {
         pf, ich, bedarf, still: true, beginn, zusammen: '',
-        stop: () => stopp || !erlaubt(),
+        stop: () => stopp || !erlaubt() || uebernommen(pf),
         abbrechen: () => { stopp = true; },
         unsichtbar: (fn) => unsichtbar(pf, a, fn),
         tief: (liste, schritt, o = {}) => tief(pf, a, liste, schritt, Object.assign({ stop: ctx.stop }, o)),
         // ein Schritt läuft je Scan nur einmal, auch über einen Seitenwechsel hinweg
         async schritt(n, fn) {
           if (fertig.has(n) || ctx.stop()) return null;
+          SC.ScanDialog.regt(pf);
           const r = await fn();
           fertig.add(n);
           laufStand(pf, { ich, beginn, snap, fertig: [...fertig], at: SC.now() });
@@ -5692,6 +5747,8 @@ const __scGM = (() => {
       if (laeuft || (a.laeuft && a.laeuft())) return { fehler: 'Es läuft schon ein Scan' };
       if (!lockFrei(pf)) return { fehler: 'Ein anderer Tab scannt gerade' };
       const ich = a.ich ? a.ich() : (SC.FL.ichFuer(pf) || null);
+      try { await SC.F3.abgleichen(); } catch (e) { /* ohne HA weiter */ }
+      { const f = fremdesGeraet(pf, ich); if (f) return { fehler: fremdText(f, pf) }; }
       let bedarf = [];
       try { bedarf = (a.bedarf && a.bedarf()) || []; } catch (e) { bedarf = []; }
       return (await laufen(pf, ich, bedarf)) || { fehler: 'Ein anderer Tab scannt gerade' };
@@ -5781,7 +5838,7 @@ const __scGM = (() => {
 
     return Object.freeze({ zeile, zahlen, bedarf, PFS, get NAME() { return Object.fromEntries(PFS.map((p) => [p, SC.pfPlus(p)])); }, name, INTERVALLE, WARTEN, FAKT_TAGE, MOPPEL_KM, einstellung, setzen, plan, juenger, letzter, zuletztIch, merken, gesperrt, sperre, beiSperre,
       unsichtbar, tief, moppelZiele, moppelStufe, moppelVon, vermessenMerken, bmiAus, fakt, faktMerken, einstufungMerken, pufferAn, pufferLeeren, einstufungen, plattform, pruefen, standText, abschnitt, exemplar,
-      zaehlen, schnappschuss, statistik, statZeile, statText, melden, manuell, starten, laeuftIrgendwo,
+      zaehlen, schnappschuss, statistik, statZeile, statText, melden, manuell, starten, laeuftIrgendwo, fremdesGeraet, fremdText, geraet, regtAlle, uebernommen,
       // 0.14.14: Tiefenscan auch für den sichtbaren Scan (gleiche Sichtbarkeits-Regeln wie im Hintergrund)
       tiefManuell: (pf, liste, schritt, o) => (A[pf] ? tief(pf, A[pf], liste, schritt, o) : Promise.resolve(0)) });
   })();
@@ -5883,7 +5940,7 @@ const __scGM = (() => {
       const auswahl = () => [...box.querySelectorAll('.sc-sd-zeilen input:checked')].map((i) => i.value);
       const modus = () => { const r = box.querySelector('.sc-sd-modus input:checked'); return r ? r.value : ''; };
       const knopf = box.querySelector('.sc-sd-start');
-      const pruefe = () => { knopf.disabled = !!(o.zeilen && o.zeilen.length) && !auswahl().length; };
+      const pruefe = () => { knopf.disabled = (!!(o.zeilen && o.zeilen.length) && !auswahl().length) || !!(o.pf && SC.Scans.fremdesGeraet(o.pf)); };
       box.querySelectorAll('.sc-sd-zeilen input').forEach((i) => i.addEventListener('change', () => { if (o.onChange) o.onChange(i.value, i.checked); pruefe(); }));
       knopf.addEventListener('click', () => { if (knopf.disabled) return; zu(); o.onStart(auswahl(), modus()); });
       box.querySelector('[data-ab]').addEventListener('click', zu);
@@ -5891,11 +5948,45 @@ const __scGM = (() => {
       pruefe();
       document.body.appendChild(hg);
       setTimeout(() => knopf.focus(), 0);
-      return { hg, schliessen: zu, knopf, setzeStand: (html) => { const p = box.querySelector('.sc-sd-stand'); if (p) p.innerHTML = html; } };
+      // 0.18 (Nutzer 14.12.): läuft auf einem anderen Gerät desselben Kontos ein Scan, bleibt „Start“ gesperrt
+      // 0.18 (Nutzer 14.12.): dazu den Fortschritt des anderen Geräts zeigen, alle 15 s aus Home Assistant aufgefrischt
+      const geraetPruefen = () => {
+        const f = SC.Scans.fremdesGeraet(o.pf);
+        const p = box.querySelector('.sc-sd-stand') || box.querySelector('section') || box;
+        let w = p && p.querySelector('.sc-sd-fremd');
+        if (!f) { if (w) { w.remove(); pruefe(); } return false; }
+        knopf.disabled = true; knopf.title = SC.Scans.fremdText(f, o.pf);
+        if (p && !w) { w = document.createElement('div'); w.className = 'sc-sd-fremd'; w.style.cssText = 'margin-top:8px'; p.appendChild(w); }
+        if (w) {
+          const fs = f.fortschritt || {};
+          const alt = fs.at ? Math.round((SC.now() - fs.at) / 1000) : null;
+          w.innerHTML = `<b style="display:block;color:#ff8a80">${esc(SC.Scans.fremdText(f, o.pf))}</b>` +
+            (fs.text ? `<span style="display:block;color:#fff;margin-top:4px">${esc(fs.text)}</span>` : '') +
+            (fs.anteil != null ? `<span style="display:block;height:8px;border-radius:4px;background:#3a3b3e;overflow:hidden;margin:6px 0"><span style="display:block;height:100%;width:${Math.round(fs.anteil * 100)}%;background:var(--sc-akzent)"></span></span>` : '') +
+            ((fs.zahlen || []).length ? `<span class="sc-sd-zahlen" style="display:grid">${fs.zahlen.map(([l, v]) => `<span>${esc(l)}</span><b>${esc(Number(v || 0).toLocaleString('de-DE'))}</b>`).join('')}</span>` : '') +
+            (alt != null ? `<span style="display:block;font-size:12px;color:#a6a6a6">Stand vor ${alt} s</span>` : '');
+        }
+        return true;
+      };
+      geraetPruefen();
+      {
+        const hol = async () => { try { await SC.F3.abgleichen(); } catch (e) { /* ohne HA */ } if (hg.isConnected) geraetPruefen(); };
+        hol();
+        const t = setInterval(() => { if (!hg.isConnected) { clearInterval(t); return; } if (SC.Scans.fremdesGeraet(o.pf)) hol(); }, 15000);
+      }
+      return { hg, schliessen: zu, knopf, setzeStand: (html) => { const p = box.querySelector('.sc-sd-stand'); if (p) { p.innerHTML = html; delete p.dataset.scFremd; geraetPruefen(); } } };
     }
     // 0.14.2: Fortschritt eines laufenden Scans im selben Aufbau: „In den Hintergrund“ und „Abbrechen“, am Ende die Statistik
     //  und „Schließen“. o = { pf, titel, icon, abbrechen() } → { text(t), anteil(0…1), fertig(statZeile, zusatz?), zeigen(), aktiv() }
     const laeufe = {};
+    const stand = {};   // pf → { text, anteil, zahlen, regung } des laufenden Scans (für andere Geräte, SC.Scans)
+    // regung = Zeit der letzten Änderung (Nutzer 14.12.: 2 Minuten ohne Änderung = hängt)
+    function setzeStand(pf, teil) {
+      const a = stand[pf] || (stand[pf] = {});
+      let neu = false;
+      for (const [k, v] of Object.entries(teil || {})) if (v !== undefined && JSON.stringify(a[k]) !== JSON.stringify(v)) { a[k] = v; neu = true; }
+      if (neu) a.regung = SC.now();
+    }
     function lauf(o) {
       stil();
       const alt = laeufe[o.pf];
@@ -5928,21 +6019,22 @@ const __scGM = (() => {
       knoepfe([{ text: 'In den Hintergrund', fn: verstecken, haupt: true }, { text: 'Abbrechen', fn: () => { $('text').textContent = 'Wird nach dem aktuellen Schritt abgebrochen …'; try { o.abbrechen && o.abbrechen(); } catch (e) { console.warn(e); } } }]);
       hg.addEventListener('click', (e) => { if (e.target === hg) { if (laeuft) verstecken(); else zu(); } });
       const h = {
-        text: (t) => { if (laeuft) $('text').textContent = t; },
-        anteil: (f) => { $('balken').style.width = `${Math.round(Math.max(0, Math.min(1, f || 0)) * 100)}%`; },
+        text: (t) => { if (laeuft) { $('text').textContent = t; setzeStand(o.pf, { text: t }); } },
+        anteil: (f) => { $('balken').style.width = `${Math.round(Math.max(0, Math.min(1, f || 0)) * 100)}%`; setzeStand(o.pf, { anteil: f || 0 }); },
         // 0.18: zweiter Balken mit Zeile darunter (Schritt innerhalb einer Quelle), Titel ändern, Anhang (Fehler, Listen)
         teil: (f, t) => { $('teilbox').style.display = ''; $('balken2').style.width = `${Math.round(Math.max(0, Math.min(1, f || 0)) * 100)}%`; if (t != null) $('teiltext').textContent = t; },
         titel: (t) => { $('titel').textContent = t; },
         anhang: (html) => { $('anhang').innerHTML = html || ''; },
         // 0.18 (Nutzer 14.12.): Zahlen wie bei Poppen (Zeilen [Bezeichnung, Wert]), siehe SC.Scans.zahlen
         zahlen: (zeilen) => {
+          setzeStand(o.pf, { zahlen: zeilen || [] });
           const z = $('zahlen'); if (!zeilen || !zeilen.length) { z.style.display = 'none'; return; }
           const html = zeilen.map(([l, v]) => `<span>${esc(l)}</span><b>${esc(Number(v || 0).toLocaleString('de-DE'))}</b>`).join('');
           if (z.innerHTML !== html) z.innerHTML = html;
           z.style.display = '';
         },
         fertig: (zeile, zusatz = '') => {
-          laeuft = false;
+          laeuft = false; delete stand[o.pf];
           $('text').textContent = zusatz || 'Fertig.';
           $('balken').style.width = '100%';
           const st = $('stat'); st.style.display = ''; st.textContent = zeile || '';
@@ -5957,7 +6049,11 @@ const __scGM = (() => {
       return h;
     }
     const laufVon = (pf) => laeufe[pf] || null;
-    return Object.freeze({ STIL, oeffnen, lauf, laufVon });
+    return Object.freeze({ STIL, oeffnen, lauf, laufVon, stand: (pf) => stand[pf] || null,
+      // Plattformen mit eigenem Fenster (JOYclub) melden ihren Stand hier; undefined-Felder bleiben, null leert
+      standSetzen: (pf, teil) => { if (teil === null) { delete stand[pf]; return; } setzeStand(pf, teil); },
+      // ein Lauf meldet „ich arbeite“ ohne neue Anzeige (z. B. jede gelesene Seite)
+      regt: (pf) => { if (pf) (stand[pf] || (stand[pf] = {})).regung = SC.now(); } });
   })();
 
   // =====================================================================
@@ -13375,6 +13471,12 @@ const __scGM = (() => {
           if (ov.querySelector('.jaf-bg-bar2wrap').style.display !== 'none') { lbl.style.display = ''; lbl.textContent = `${bgFracMap ? bgFracMap.title + ' · ' : ''}Gesamt: ${(f * 100).toFixed(1).replace('.', ',')} %`; }
         }
         if (stats != null) ov.querySelector('.jaf-bg-stats').textContent = stats;
+        // 0.18 (Nutzer 14.12.): Fortschritt auch für andere Geräte (SC.Scans schickt ihn mit dem Puls)
+        try {
+          const t = [ov.querySelector('.jaf-bg-party').textContent, ov.querySelector('.jaf-bg-step').textContent].filter(Boolean).join(' · ');
+          const zahlen = String(ov.querySelector('.jaf-bg-stats').textContent || '').split(/\n| · /).map((x) => x.match(/^(.+?):\s*([\d.]+)/)).filter(Boolean).map((m) => [m[1].trim(), Number(m[2].replace(/\./g, ''))]);
+          SC.ScanDialog.standSetzen('joyclub', { text: t, anteil: frac != null ? Math.max(0, Math.min(1, frac)) : undefined, zahlen });
+        } catch (e) { /* egal */ }
       }
       const beforeUnloadGuard = (e) => { e.preventDefault(); e.returnValue = opaT('Der Opa-Scan läuft noch.'); return e.returnValue; };
 
@@ -13415,6 +13517,7 @@ const __scGM = (() => {
         if (getOpa().running && !opaStale(getOpa())) return opaT('Der Gruppen-Opa-Scan läuft gerade. Bitte erst diesen beenden.');
         const other = lockedByOther();
         if (other) return lockNotice(other).replace(' – hier wird nur markiert.', opaT('. Der Opa-Scan kann erst danach gestartet werden.'));
+        { const f = SC.Scans.fremdesGeraet('joyclub'); if (f) return SC.Scans.fremdText(f, 'joyclub'); }   // 0.18: anderes Gerät
         return '';
       }
       // Klick auf „Opa-Scan starten“: Popup sofort öffnen, Partys sammeln, Start erst mit „Jetzt scannen …“
@@ -14214,7 +14317,7 @@ const __scGM = (() => {
             };
             const fracOf = (f) => { const k = akt(); bgBar2(f, `Altersklasse ${k.ageLbl} in ${k.a[0]} · Durchlauf ${ms.runs}`); return k.base + k.span * (ms.runs === 1 ? f : 1); };
             const naechster = () => { const k = akt(); wDone += w(k.x); bgUi(null, null, k.base + k.span, stats()); ms.si++; ms.runs = 0; gesehen = new Set(); };
-            await SC.Mitgliederscan.lauf({
+            await SC.Mitgliederscan.lauf({ pf: 'joyclub',
               lesen: () => (bgScan.stop ? null : ms),
               schreiben: () => {},
               schritt: () => {
@@ -22034,7 +22137,7 @@ const __scGM = (() => {
       let total = 0, n = 0;
       await SearchGuard.ensureState();
       try {
-        await SC.Mitgliederscan.lauf({
+        await SC.Mitgliederscan.lauf({ pf: 'poppen',
           lesen: () => (ctx.stop() ? null : st),
           schreiben: () => merken(),
           schritt: () => {
@@ -22077,10 +22180,11 @@ const __scGM = (() => {
             // Gruppe vollständig Jahr für Jahr durchsucht → ab jetzt genügen größere Spannen
             if (x && x.letzter && !ctx.stop()) { const v = G.get('suche_voll', {}) || {}; v[x.p.t] = Math.min(v[x.p.t] == null ? AGE_MAX + 1 : v[x.p.t], x.p.from); G.set('suche_voll', v); }
             st.si++; st.seite = 1;
+            if (!SC.Scans.uebernommen('poppen')) merken(true);   // 0.18: neue Stelle gleich für alle Geräte
           },
           seitenPause: () => Promise.resolve(),   // Poppens SearchGuard wartet selbst vor jeder Anfrage
         }).then((why) => {
-          if (why === 'fertig') SC.Fortsetzen.loeschen('poppen', 'suche'); else merken(true);
+          if (SC.Scans.uebernommen('poppen')) { /* ein anderes Gerät führt fort */ } else if (why === 'fertig') SC.Fortsetzen.loeschen('poppen', 'suche'); else merken(true);
           if (/^abgebrochen: /.test(why)) throw new Error(why.replace(/^abgebrochen: /, ''));
         });
       } finally { await SearchGuard.restore(); }
@@ -33895,6 +33999,8 @@ const __scGM = (() => {
       if (next && st.page < 200) { st.page++; st.url = next; return st; }
       st.page = 1; st.url = ''; st.si++;
       oscanSchritte(st);
+      // 0.18: neue Stelle gleich für alle Geräte (hängt dieses Gerät, setzt ein anderes hier fort)
+      if (st.sch && st.si < st.sch.length && !SC.Scans.uebernommen('xhamster')) SC.Fortsetzen.schreiben('xhamster', 'oscan', { sig: oscanSig(st), si: st.si, page: 1, url: '', at: now() });
       return st;
     }
     try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
@@ -33940,7 +34046,7 @@ const __scGM = (() => {
         if (!gm(K.oscan, null) || !lockMine()) return;
         const blockiert = () => new Set((gm(K.lists, {}) || {}).blocked || []);
         let blockSet = blockiert(), html = '';
-        const why = await SC.Mitgliederscan.lauf({
+        const why = await SC.Mitgliederscan.lauf({ pf: 'xhamster',
           lesen: () => gm(K.oscan, null),
           schreiben: (st) => { gs(K.oscan, st); gs('xh_oscan_lock', { tab: TAB_ID, at: now() }); },
           lebt: () => { if (!lockMine()) { uiStatus(`${OW()}-Scan läuft in einem anderen Tab.`); return false; } gs('xh_oscan_lock', { tab: TAB_ID, at: now() }); return true; },
@@ -34014,7 +34120,8 @@ const __scGM = (() => {
     }
     function oscanDone(st, why) {
       // 0.18: Stelle merken (siehe oscanStart); vollständig durch → wieder von vorn
-      if (why === 'fertig') { gs(K_OSCAN_RESUME, null); SC.Fortsetzen.loeschen('xhamster', 'oscan'); }
+      if (SC.Scans.uebernommen('xhamster')) { /* ein anderes Gerät führt fort – dessen Stelle nicht überschreiben */ }
+      else if (why === 'fertig') { gs(K_OSCAN_RESUME, null); SC.Fortsetzen.loeschen('xhamster', 'oscan'); }
       else if (st.sch && st.si < st.sch.length) { const w = { sig: oscanSig(st), si: st.si, page: st.page, url: st.url, at: now() }; gs(K_OSCAN_RESUME, null); SC.Fortsetzen.schreiben('xhamster', 'oscan', w); }
       if (st.man) {
         const stat = SC.Scans.manuell('xhamster', st.man).ende({ abgebrochen: why !== 'fertig' });
@@ -36717,7 +36824,7 @@ const __scGM = (() => {
         if (st.running && st.alle !== false && st.phase === 'alle') {
           let ign = {}, treffer = [], neuT = [];
           const was = () => `Opa-Scan (${st.modus === 'block' ? 'Blockieren' : 'Probelauf'})`;
-          const why = await SC.Mitgliederscan.lauf({
+          const why = await SC.Mitgliederscan.lauf({ pf: 'eronity',
             felder: { seen: 'gesehen', hits: 'treffer', mode: 'modus' },
             // angehalten (Knopf hier oder in einem anderen Tab, gespeicherter Stand gelöscht)? Erst prüfen, dann schreiben
             lesen: () => { const j = scanStand(); return !scanStopp && j && j.running ? st : null; },

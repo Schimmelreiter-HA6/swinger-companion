@@ -257,6 +257,41 @@ def check(unit: str, value: Any) -> Any:
             out["ende"] = int(value["ende"])
         if value.get("von"):
             out["von"] = _str(str(value["von"]), 60)
+        # 0.26.2: Sperre über alle Geräte – Gerät (Kennung der Installation) und Puls (ms, jede Minute während des Laufs)
+        if value.get("geraet"):
+            out["geraet"] = _str(str(value["geraet"]), 40)
+        if value.get("puls") is not None:
+            if not _ms(value["puls"]):
+                raise F3Error("puls: Zeitpunkt (ms)")
+            out["puls"] = int(value["puls"])
+        # 0.26.2: Fortschritt des laufenden Scans für andere Geräte (mit dem Puls, alle 15 s)
+        fs = value.get("fortschritt")
+        if fs is not None:
+            if not isinstance(fs, dict):
+                raise F3Error("fortschritt: {text?, anteil?, zahlen?, at?}")
+            fo: dict[str, Any] = {}
+            if fs.get("text"):
+                fo["text"] = _str(str(fs["text"]), 200)
+            if fs.get("anteil") is not None:
+                a = fs["anteil"]
+                if isinstance(a, bool) or not isinstance(a, (int, float)) or not 0 <= a <= 1:
+                    raise F3Error("fortschritt.anteil: 0…1")
+                fo["anteil"] = round(float(a), 4)
+            z = fs.get("zahlen")
+            if z is not None:
+                if not isinstance(z, list) or len(z) > 12:
+                    raise F3Error("fortschritt.zahlen: bis 12 [Bezeichnung, Zahl]")
+                fo["zahlen"] = []
+                for e in z:
+                    if not isinstance(e, list) or len(e) != 2 or isinstance(e[1], bool) or not isinstance(e[1], int) or not 0 <= e[1] <= 10_000_000:
+                        raise F3Error("fortschritt.zahlen: [Bezeichnung, Zahl]")
+                    fo["zahlen"].append([_str(str(e[0]), 40), e[1]])
+            for k in ("at", "regung"):   # regung: letzte Änderung des Fortschritts (2 Minuten ohne = hängt)
+                if fs.get(k) is not None:
+                    if not _ms(fs[k]):
+                        raise F3Error(f"fortschritt.{k}: Zeitpunkt (ms)")
+                    fo[k] = int(fs[k])
+            out["fortschritt"] = fo
         # 0.24.1: Ergebnis des Laufs (Statistik für den Scan-Dialog und die Push-Nachricht der App)
         stat = value.get("stat")
         if stat is not None:
@@ -335,6 +370,21 @@ def max_bytes(unit: str, default: int) -> int:
     if unit.startswith("f3/party/") and unit.endswith("/gaeste"):
         return GAESTE_MAX + 100
     return default
+
+
+def scan_uebernommen(unit: str, value: Any, cur: Any) -> str:
+    """0.26.2: Scan-Stand eines Geräts, dessen Lauf ein anderes Gerät inzwischen übernommen hat → Fehlertext, sonst ''.
+
+    Übernommen heißt: der gespeicherte Stand stammt von einem anderen Gerät und hat einen jüngeren Beginn.
+    """
+    if _kind(unit) != "scan" or not isinstance(value, dict) or not isinstance(cur, dict):
+        return ""
+    g_neu, g_alt = value.get("geraet"), cur.get("geraet")
+    if not g_neu or not g_alt or g_neu == g_alt:
+        return ""
+    if int(cur.get("beginn") or 0) > int(value.get("beginn") or 0):
+        return "Scan von einem anderen Gerät übernommen – hier abbrechen"
+    return ""
 
 
 # ---------- Lesen: Datensätze aus den Einheiten ----------

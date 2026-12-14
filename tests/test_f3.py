@@ -198,3 +198,30 @@ def test_fortsetzen() -> None:
         f3.check("f3/ich/i:w/fortsetzen/poppen/Suche1", w)
     v = f3.view({"f3/ich/i:w": {"v": True, "ts": 1}, "f3/ich/i:w/fortsetzen/xhamster/oscan": {"v": w, "ts": 2}})
     assert v["ich"]["i:w"]["fortsetzen"] == {"xhamster": {"oscan": w}}
+
+
+def test_scan_geraet_puls() -> None:
+    """0.26.2: Sperre über alle Geräte – Gerät und Puls im Scan-Stand."""
+    assert f3.check("f3/ich/i:w/scan/xhamster", {"beginn": 5, "von": "Browser", "geraet": "abc123", "puls": 9}) == {"beginn": 5, "von": "Browser", "geraet": "abc123", "puls": 9}
+    with pytest.raises(f3.F3Error):
+        f3.check("f3/ich/i:w/scan/xhamster", {"beginn": 5, "puls": "x"})
+
+
+def test_scan_fortschritt() -> None:
+    """0.26.2: Fortschritt des laufenden Scans für andere Geräte."""
+    fs = {"text": "Blockieren: male 64", "anteil": 0.25, "zahlen": [["Mitglieder gelesen", 120], ["Blockiert", 7]], "at": 9}
+    assert f3.check("f3/ich/i:w/scan/xhamster", {"beginn": 5, "fortschritt": fs})["fortschritt"] == fs
+    for bad in ({"anteil": 2}, {"zahlen": [["x", -1]]}, {"zahlen": [["x", 1]] * 13}, {"text": "y" * 201}):
+        with pytest.raises(f3.F3Error):
+            f3.check("f3/ich/i:w/scan/xhamster", {"beginn": 5, "fortschritt": bad})
+
+
+def test_scan_uebernommen() -> None:
+    """0.26.2: hat ein anderes Gerät den Scan übernommen (jüngerer Beginn), lehnt HA den Stand des alten Geräts ab."""
+    alt = {"beginn": 100, "geraet": "a", "puls": 200}
+    neu = {"beginn": 300, "geraet": "b", "puls": 300}
+    assert f3.scan_uebernommen("f3/ich/i:w/scan/xhamster", alt, neu)
+    assert not f3.scan_uebernommen("f3/ich/i:w/scan/xhamster", neu, alt)
+    assert not f3.scan_uebernommen("f3/ich/i:w/scan/xhamster", {"beginn": 100, "geraet": "b", "puls": 400}, neu)
+    assert not f3.scan_uebernommen("f3/ich/i:w/scan/xhamster", {"beginn": 100}, neu)
+    assert not f3.scan_uebernommen("f3/ich/i:w/fortsetzen/xhamster/oscan", alt, neu)

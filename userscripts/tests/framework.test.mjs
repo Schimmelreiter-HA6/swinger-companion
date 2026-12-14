@@ -390,6 +390,31 @@ test('SC.Fortsetzen: Stelle merken und leeren', async () => {
   assert.deepEqual(r, { a: { si: 4, page: 2 }, b: null, c: null });
 });
 
+// 0.18 (Nutzer 14.12.): Sperre über alle Geräte – läuft auf einem anderen Gerät ein Scan (Puls < 3 min), startet hier keiner;
+//  das Scan-Fenster zeigt dessen Fortschritt und sperrt „Start“
+test('Scan-Sperre über Geräte: fremdes Gerät sperrt, Fortschritt sichtbar, alter Puls nicht', async () => {
+  const r = await page.evaluate(() => {
+    const SC = window.__SC, S = SC.Scans, jetzt = Date.now();
+    const alt = SC.gm('sc_scans_stand', {});
+    const setz = (v) => SC.gs('sc_scans_stand', { xhamster: { '-': v } });
+    setz({ beginn: jetzt - 60000, von: 'Handy', geraet: 'anderes', puls: jetzt - 5000, fortschritt: { text: 'male 64', anteil: 0.5, zahlen: [['Blockiert', 7]], at: jetzt - 5000, regung: jetzt - 20000 } });
+    const f = S.fremdesGeraet('xhamster', null);
+    const d = SC.ScanDialog.oeffnen({ pf: 'xhamster', titel: 'Test', onStart: () => {} });
+    const gesperrt = d.knopf.disabled, text = d.hg.textContent;
+    d.schliessen();
+    setz({ beginn: jetzt - 600000, von: 'Handy', geraet: 'anderes', puls: jetzt - 3 * 60000 });
+    const alterPuls = S.fremdesGeraet('xhamster', null);
+    // Puls frisch, aber seit über 2 Minuten kein Fortschritt → hängt, darf übernommen werden
+    setz({ beginn: jetzt - 600000, von: 'Handy', geraet: 'anderes', puls: jetzt - 5000, fortschritt: { text: 'x', regung: jetzt - 150000, at: jetzt - 5000 } });
+    const haengt = S.fremdesGeraet('xhamster', null);
+    setz({ beginn: jetzt - 60000, von: 'hier', geraet: S.geraet(), puls: jetzt });
+    const eigenes = S.fremdesGeraet('xhamster', null);
+    SC.gs('sc_scans_stand', alt);
+    return { f: !!f, gesperrt, zeigt: /anderen Gerät/.test(text) && /male 64/.test(text) && /Blockiert/.test(text), alterPuls, haengt, eigenes };
+  });
+  assert.deepEqual(r, { f: true, gesperrt: true, zeigt: true, alterPuls: null, haengt: null, eigenes: null });
+});
+
 // 0.18 (Framework 20): verschlüsselte Datenbank im Kern (SC.Tresor) – bis 0.17 Poppens eigene. Einträge einzeln,
 // Schlüssel und Suchindex nur als HMAC, Inhalt nur als Chiffrat; Schlüssel im Tampermonkey-Speicher
 test('Framework 20: SC.Tresor – speichern, lesen, Suchindex, nichts im Klartext', async () => {

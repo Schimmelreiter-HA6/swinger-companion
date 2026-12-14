@@ -259,6 +259,11 @@ class SyncHub:
                         raise SyncError(f"größer als {limit // 1024} KB: ankündigen")
                     if unit.startswith(f3.F3_PREFIX):
                         value = f3.check(unit, c["value"])
+                        # 0.26.2: ein Scan, den ein anderes Gerät übernommen hat (jüngerer Beginn), darf den Stand nicht
+                        #  mehr überschreiben – das alte Gerät erfährt so, dass es abbrechen muss
+                        if (old := f3.scan_uebernommen(unit, value, cur.get("v") if cur is not None and not cur.get("del") else None)):
+                            res.update(accepted=False, error=old, **{k: v for k, v in self.item(p, unit, cur).items() if k not in ("person_id", "unit")})
+                            continue
                     else:
                         check = self.checks.get(unit.split("/", 1)[0])
                         has = cur is not None and not cur.get("del")
