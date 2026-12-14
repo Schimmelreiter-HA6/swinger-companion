@@ -182,3 +182,23 @@ test('Poppen Profilbesucher: ausgeblendet wird die ganze Rasterzelle', async () 
   assert.deepEqual(r, [{ nick: 'Opa_A', weg: true }, { nick: 'Frau_B', weg: false }]);
   await ctx.close();
 });
+
+// 0.18 test59: virtuelle Liste (Zellen mit data-index) – ausgeblendete Zelle darf nie Höhe 0 haben, sonst rendert Poppen nichts mehr
+test('Poppen Profilbesucher (virtuelle Liste): ausgeblendete Zelle bleibt unsichtbar stehen und rückt ans Ende', async () => {
+  const k = (i, nick, txt) => `<div class="ant-list-item" data-index="${i}" style="width:160px"><div class="ant-card" style="border-radius:8px"><div><img src="data:," style="width:150px;height:150px"></div><div><a href="/p/${nick.toLowerCase()}" title="${nick}">${nick}</a><div><span>${txt}</span></div></div></div></div>`;
+  const html = `<html><head></head><body><header><a href="/inbox">Post</a></header><main><div class="ant-list"><div class="ant-list-items" style="display:flex;flex-wrap:wrap">${k(0, 'Opa_A', 'Mann · 80 Jahre · 5km')}${k(1, 'Frau_B', 'Frau · 23 Jahre · 500 km')}</div></div></main></body></html>`;
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/connection/visitors', html, gm: POP_GM, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop && window.__pop.Owner.state === 'ok'));
+  await page.evaluate(async () => { const P = window.__pop; const s = P.S(); for (const g of Object.keys(s.groups)) s.groups[g].visual = true; P.saveSettings(s);
+    await P.Members.update('901', (x) => { x.uid = '901'; x.nick = 'Opa_A'; x.ages = [80]; x.g = ['m']; });
+    await P.Members.update('902', (x) => { x.uid = '902'; x.nick = 'Frau_B'; x.ages = [23]; x.g = ['f']; });
+    document.body.appendChild(document.createElement('i')); });
+  assert.ok(await waitFor(page, () => document.querySelector('[data-index="0"]').style.visibility === 'hidden'), 'unsichtbar');
+  const r = await page.evaluate(() => { const z = document.querySelector('[data-index="0"]'); const b = document.querySelector('[data-index="1"]'); return { h: z.getBoundingClientRect().height, disp: getComputedStyle(z).display, order: z.style.order, vorne: b.getBoundingClientRect().left < z.getBoundingClientRect().left, leiste: !!document.querySelector('.sc-ab-leiste') }; });
+  assert.ok(r.h > 0, 'Höhe > 0');
+  assert.notEqual(r.disp, 'none');
+  assert.equal(r.order, '9999');
+  assert.ok(r.vorne, 'sichtbare Karte rückt nach vorn');
+  assert.ok(r.leiste);
+  await ctx.close();
+});
