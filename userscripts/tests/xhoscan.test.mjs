@@ -59,8 +59,8 @@ test('xHamster: Seitenliste Desktop, mobil und nicht gefunden', async () => {
 // 0.18 (Nutzer 14.12.): Einstellungen in der gemeinsamen Reihenfolge des Kerns
 test('xHamster: Einstellungen in der gemeinsamen Reihenfolge', async () => {
   const r = await page.evaluate(() => { const d = document.createElement('div'); d.innerHTML = window.__xh.setPanelHtml(); return { alle: [...d.querySelectorAll('section > h3')].map((h) => h.textContent), ex: [...d.querySelectorAll('details.xs-exp section > h3')].map((h) => h.textContent), zu: !d.querySelector('details.xs-exp').open }; });
-  assert.deepEqual(r.alle, ['Moppel-Liebhaber', 'Ausblenden', 'Grenzen und Blockieren', 'Scans & Whitelist', 'Interaktionen', 'Blockierliste', 'Anzeige', 'Home Assistant', 'Sicherung', 'Kontobindung', 'Prüflauf']);
-  assert.deepEqual(r.ex, ['Kontobindung', 'Prüflauf'], 'unter „Experten-Einstellungen“');
+  assert.deepEqual(r.alle, ['Moppel-Liebhaber', 'Ausblenden', 'Grenzen und Blockieren', 'Scans & Whitelist', 'Interaktionen', 'Blockierliste', 'Anzeige', 'Sicherung', 'Home Assistant', 'Kontobindung']);
+  assert.deepEqual(r.ex, ['Home Assistant', 'Kontobindung'], 'unter „Experten-Einstellungen“ (Home Assistant zuoberst, Nutzer 14.12.)');
   assert.equal(r.zu, true, 'zugeklappt');
 });
 

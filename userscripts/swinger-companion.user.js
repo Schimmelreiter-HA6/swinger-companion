@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test99
+// @version      0.18.0-test100
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3538,7 +3538,8 @@ const __scGM = (() => {
       return out;
     }
     // 0.18 (Nutzer 14.12.): diese Abschnitte stehen auf allen Plattformen unter „Experten-Einstellungen“ (zugeklappt)
-    const EXPERTEN = new Set(['abgleich', 'kontobindung', 'pruef', 'betrieb', 'rekorder']);
+    // 0.18 (Nutzer 14.12. 19:01): „Home Assistant“ ist die oberste Experteneinstellung (in REIHENFOLGE direkt vor „Abgleich“)
+    const EXPERTEN = new Set(['ha', 'abgleich', 'kontobindung', 'pruef', 'betrieb', 'rekorder']);
     // fertige Abschnitte einer Seite nachträglich ordnen: teile = [{ k, knoten: [Elemente] }]; Unbekanntes bleibt hinten.
     //  experten = { schalter: Element, offen } → Experten-Abschnitte hinter den Schalter, zugeklappt unsichtbar
     function ordnen(wurzel, teile, rest = [], experten = null) {
@@ -3570,7 +3571,7 @@ const __scGM = (() => {
     // 0.18 (Nutzer 14.12.): Altersregler überall in den Markierungsfarben wie auf JOYclub
     //  vis = Stufe 1 / Stufe 2 / darüber, ign = bis zur Grenze / ab der Grenze
     const REGLER_FARBEN = Object.freeze({ vis: Object.freeze(['#43a047', '#ffb74d', '#e53935']), ign: Object.freeze(['rgba(127,127,127,.6)', '#e53935']) });
-    return Object.freeze({ REIHENFOLGE, EXPERTEN, ZUSAMMEN, haupt, titel, bauen, ordnen, sicherung, REGLER_FARBEN });
+    return Object.freeze({ REIHENFOLGE, EXPERTEN, ZUSAMMEN, haupt, titel, bauen, ordnen, sicherung, REGLER_FARBEN, istExperte: (k) => EXPERTEN.has(haupt(k)) });
   })();
 
   // 0.18 (Nutzer 14.12., „DoMemberScan“): ein Mitglieder-Scan für alle Plattformen. Der Kern blättert die Suchschritte,
@@ -3711,6 +3712,28 @@ const __scGM = (() => {
   //  Gästeliste laden, Veranstalter/VIPs, AWO, Gäste einstufen und Treffer behandeln.
   //  A = { pf, events: [...], start?, stop() → bool, ereignis(ev, i) → 'stop' | 'weiter' (übersprungen, ohne Pause) | …,
   //        nachher(i)?, pause()? } → 'fertig' | 'angehalten' | 'abgebrochen: …'. Fehler der Plattform laufen durch.
+  // 0.18 (Nutzer 14.12. 18:58): „Debug-Ausgaben“, „Testlauf“, „Prüflauf“ und „API-Rekorder“ stehen nicht mehr in den
+  //  Einstellungen, sondern nur im Tampermonkey-Menü – und nur in Debug-Versionen (SC_DEBUG). Schalter zeigen ihren Stand.
+  SC.DebugMenue = (() => {
+    const da = () => SC.DEBUG && window.top === window && typeof GM_registerMenuCommand === 'function';
+    const ids = new Map();
+    function eintrag(key, label, fn) {
+      if (!da()) return;
+      try { if (ids.has(key) && typeof GM_unregisterMenuCommand === 'function') GM_unregisterMenuCommand(ids.get(key)); } catch (e) { /* egal */ }
+      try { ids.set(key, GM_registerMenuCommand(label, fn)); } catch (e) { /* ältere Tampermonkey-Version */ }
+    }
+    function schalter(key, titel, get, set) {
+      const zeigen = () => eintrag(key, `${titel}: ${get() ? 'an' : 'aus'} (umschalten)`, () => { set(!get()); zeigen(); });
+      zeigen();
+    }
+    const knopf = (key, titel, fn) => eintrag(key, titel, fn);
+    // gemeinsam für alle Plattformen: Testlauf (expert.dryRun)
+    if (da()) {
+      schalter('testlauf', 'Testlauf', () => !!(SC.Regeln.load().expert || {}).dryRun, (v) => SC.Regeln.patch({ 'expert.dryRun': !!v }));
+    }
+    return Object.freeze({ aktiv: da, schalter, knopf });
+  })();
+
   SC.Eventscan = (() => {
     // A.fortsetzen = Name (z. B. 'party'): nach Abbruch oder Neuladen geht es nach dem letzten fertigen Event weiter,
     //  solange die Event-Liste dieselbe ist (A.schluessel(ev) → Kennung, sonst String(ev)); geräteübergreifend über SC.Fortsetzen
@@ -7623,6 +7646,7 @@ const __scGM = (() => {
         ignorierLimit: () => CONFIG.IGNORE_LIMIT,
         // 0.18 (Nutzer 14.12.): nur bei begrenzter Sperrliste gibt es „Rangfolge der Quellen“ und „Limit“ in den Einstellungen
         sperrlisteBegrenzt: true,
+        ersterScanMax: 1000,   // 0.18 (Nutzer 14.12.): fest von der Plattform vorgegeben (keine Einstellung mehr)
         whitelistAuto: (x) => {
           const w = getDynWhite(), k = norm(x.nick);
           const e = w[k] || (x.uid ? Object.values(w).find((d) => String(d.id || idOf(d.url)) === String(x.uid)) : null);
@@ -15115,7 +15139,7 @@ const __scGM = (() => {
         try {
           const parts = (FRAME_NAME || '').split('-'); // jaf-bg-mj-<src>-<YYYYMMDD|0>-<max>-<rnd>
           const stopDay = parts[4] && parts[4] !== '0' ? `${parts[4].slice(0, 4)}-${parts[4].slice(4, 6)}-${parts[4].slice(6, 8)}` : '';
-          const max = +parts[5] || CONFIG.MYJOY_FIRST_MAX;
+          const max = +parts[5] || (SC.Plattform.merkmal('joyclub', 'ersterScanMax') || 1000);
           const ok = await waitFor(() => (readMyJoyCards().length || document.querySelector('section.my-joy-visits-view, .cm-conversation-list') ? true : null), 30000);
           if (!ok) throw new Error('Seite lädt nicht');
           await waitFor(() => (readMyJoyCards().length ? true : null), 8000);
@@ -15163,7 +15187,7 @@ const __scGM = (() => {
         const last = (gmGet(K_MJ, {}) || {})[src];
         bgTitle(opaT(`Opa-Scan ${pg.label}`), false);
         bgUi(`„${pg.tab}“ scannen`, last ? `Letzter vollständiger Scan: ${deDay(last.lastDay)} – geprüft werden alle Einträge ab diesem Tag.`
-          : `Noch nie vollständig gescannt – geprüft werden höchstens die neuesten ${CONFIG.MYJOY_FIRST_MAX.toLocaleString('de-DE')} Einträge.`, null,
+          : `Noch nie vollständig gescannt – geprüft werden höchstens die neuesten ${(SC.Plattform.merkmal('joyclub', 'ersterScanMax') || 1000).toLocaleString('de-DE')} Einträge.`, null,
         (CONFIG.DRY_RUN ? 'Testmodus: es wird nichts ignoriert.\n' : '') +
           'Treffer (Opas, Sugar Daddys, Geronto-Paare) werden mit Notiz ignoriert. Die Liste wird im Hintergrund nachgeladen.\nDiese Seite muss während des Scans geöffnet bleiben.');
         bgButtons([
@@ -15197,7 +15221,7 @@ const __scGM = (() => {
           try { await syncIgnoreList(true); } catch (e) { if (e.fatal) throw e; }
           const last = (gmGet(K_MJ, {}) || {})[key];
           const stopDay = last && last.lastDay ? last.lastDay : '';
-          const max = stopDay ? 100000 : CONFIG.MYJOY_FIRST_MAX;
+          const max = stopDay ? 100000 : (SC.Plattform.merkmal('joyclub', 'ersterScanMax') || 1000);
           bgUi(null, 'Lade die Liste im Hintergrund …', 0.02, stats());
           const fname = `jaf-bg-mj-${key}-${stopDay ? stopDay.replace(/-/g, '') : '0'}-${max}-${Date.now().toString(36)}`;
           let data = null;
@@ -17381,7 +17405,6 @@ const __scGM = (() => {
             row2(tb2, z.titel, z.text, box);
           }
         }
-        row2(tb2, 'Prüflauf', 'Geht alle Funktionen durch und ändert nichts', txt((() => { const x = GM_getValue('jaf_selftest_last', null); return x ? `zuletzt ${fmtTs(x.at)}: ${x.err} Fehler, ${x.warn} Hinweise` : 'noch nie'; })(), 'jaf-val'), jb('Prüfen', () => { selfTest().then(() => renderSettingsSicher()).catch((e) => flToast('Prüflauf: ' + (e && e.message || e), 6000)); }));
         tb2 = section('Wer ignoriert mich?');
         row2(tb2, 'Ignorieren mich', 'Erkannt beim Besuch eines Profils', ignByControl(() => renderSettingsSicher()));
         // ---- Experten-Einstellungen ----
@@ -17432,15 +17455,8 @@ const __scGM = (() => {
             lim.appendChild(red);
             if (SC.Plattform.merkmal('joyclub', 'sperrlisteBegrenzt')) rowE(tb2, 'Limit', '', lim, '', { key: 'IGNORE_LIMIT' });
           }
-          tb2 = section('API-Rekorder');
-          rowE(tb2, 'API-Rekorder', 'Schneidet mit, welche Schnittstellen JOYclub benutzt.', apiRecControl(), 'Ab dem nächsten Seitenaufruf, je Adresse einige Beispiele, geschwärzt: E-Mail, Zugangsdaten, Nachrichten- und Profiltexte, Telefonnummern, Geodaten bis auf die Stadt. Der Export enthält auch die Diagnose-Daten (Fehlschläge, unbekannte Profiltypen …). Wirkt sofort, ohne „Speichern“.');
-          tb2 = section('Abgleich mit den anderen Seiten');
-          { const bs = document.createElement('div'); bs.className = 'jaf-bk-status'; bs.textContent = bkStatusText(); const rf = setInterval(() => { if (!bs.isConnected) { clearInterval(rf); return; } bs.textContent = bkStatusText(); }, 2000);
-            rowE(tb2, 'Gemeinsame Ablage', 'Gleicht Fickliste und Textvorlagen mit den anderen Seiten ab', bs, 'Im Tampermonkey-Speicher des Skripts, für keine Seite lesbar. Rückfragen erscheinen beim nächsten Öffnen der Fickliste bzw. der Textvorlagen.'); }
+          // 0.18 (Nutzer 14.12.): „Abgleich mit den anderen Seiten“ entfällt – die Anzeige braucht niemand
           tb2 = section('Betrieb');
-          rowE(tb2, 'Debug-Ausgaben', 'Meldungen in der Browser-Konsole', onOff('DEBUG'), 'Zusätzliche Meldungen in der Browser-Konsole; jedes Element wird vor dem Klick markiert.', { key: 'DEBUG' });
-          rowE(tb2, 'Testlauf', 'Spielt alles durch, ignoriert niemanden', onOff('DRY_RUN'), '', { key: 'DRY_RUN' });
-          rowE(tb2, 'Erster Scan', 'Höchstens so viele Einträge bei „Profilbesuche“ und „Mögen mich“', num('MYJOY_FIRST_MAX', 'Einträge', 10, 100000), '', { key: 'MYJOY_FIRST_MAX' });
           rowE(tb2, 'Lauf zurücksetzen', 'Bricht laufende Vorgänge ab und gibt die Tab-Sperre frei', jb('Zurücksetzen', () => {
             if (!confirm('Alle laufenden Vorgänge und die Tab-Sperre zurücksetzen? Listen bleiben erhalten.')) return;
             resetAll(); location.reload();
@@ -18877,14 +18893,12 @@ const __scGM = (() => {
         return res;
       }
 
-      // Tampermonkey-Menü: nur noch Rekorder (der Export enthält auch alle Diagnose-Daten)
-      try {
-        GM_registerMenuCommand('Swinger Companion: Rekorder exportieren', () => { apiRecDownload(); });
-        GM_registerMenuCommand('Swinger Companion: Rekorder leeren', () => { if (confirm('Alle Rekorder-Daten löschen (auch Fehlschläge und Typen-Info)?')) apiRecClear(); });
-        // 0.8.0: Prüflauf steht in den Einstellungen (Tampermonkey-Menü nur noch für Fehlersuche)
-        // 0.18 (test30): in der App stellt JOY+ die Einstellungen selbst – der Prüflauf braucht dort einen eigenen Weg
-        if (window.top === window) GM_registerMenuCommand('Swinger Companion: Prüflauf', () => { selfTest().catch((e) => console.warn('[Alter-Filter] Prüflauf', e)); });
-      } catch (e) { /* ältere Tampermonkey-Version */ }
+      // Tampermonkey-Menü (nur Debug-Versionen, Nutzer 14.12.): Debug-Ausgaben, API-Rekorder, Prüflauf
+      SC.DebugMenue.schalter('joy-debug', 'JOYclub: Debug-Ausgaben', () => !!CONFIG.DEBUG, (v) => { CONFIG.DEBUG = !!v; saveSettings({ DEBUG: !!v }); });
+      SC.DebugMenue.schalter('joy-rec', 'JOYclub: API-Rekorder', () => !!GM_getValue(K_API_REC, false), (v) => GM_setValue(K_API_REC, !!v));
+      SC.DebugMenue.knopf('joy-rec-ex', 'JOYclub: API-Rekorder exportieren', () => { apiRecDownload(); });
+      SC.DebugMenue.knopf('joy-rec-cl', 'JOYclub: API-Rekorder leeren', () => { if (confirm('Alle Rekorder-Daten löschen (auch Fehlschläge und Typen-Info)?')) apiRecClear(); });
+      SC.DebugMenue.knopf('joy-pruef', 'JOYclub: Prüflauf', () => { selfTest().catch((e) => console.warn('[Alter-Filter] Prüflauf', e)); });
 
       // Sperre erneuern, solange dieser Tab arbeitet; sonst freigeben
       setInterval(() => {
@@ -20968,7 +20982,7 @@ const __scGM = (() => {
       return '';
     }
     // 0.18 (Framework): Reihenfolge und Haushalt/Whitelist/Fickliste im Kern; der Adapter liefert die automatischen Gründe
-    SC.Plattform.setzen('poppen', { whitelistAuto: (x) => autoWhite(x.m || x) });
+    SC.Plattform.setzen('poppen', { whitelistAuto: (x) => autoWhite(x.m || x), ersterScanMax: 1000 });   // 0.18: erster Scan fest
     const whiteReason = (m, nick) => R.whitelistGrund({ nick: nick || (m && m.nick), uid: m && m.uid, m }, 'poppen', S());
     // 0.17: Favoriten & Freunde (mit Fickliste): alle auf der Whitelist
     // 0.18 (Nutzer 14.12.): Freundschaftsanfragen (/friends/requests/…) sind keine Freunde – dort keine weißen Ecken
@@ -21688,7 +21702,7 @@ const __scGM = (() => {
       const res = newRes();
       await SC.Quelle.lesen({
         stand: { get: () => G.get(key, { newest: 0, complete: false }), set: (x) => G.set(key, { ...x, at: now() }) },
-        ersterMax: S().expert.firstScanMax,
+        ersterMax: SC.Plattform.merkmal('poppen', 'ersterScanMax') || 1000,
         stop: () => ctx.stop(),
         holen: o.holen, marke: o.marke, person: o.person,
         verarbeite: async (users) => {
@@ -24823,7 +24837,6 @@ const __scGM = (() => {
             row(cs, z.titel, z.text, st, ...z.knoepfe.map((k) => btnS(k.text, k.fn)));
           }
         }
-        { const t0 = G.get('selftest_last', null); row(cs, 'Prüflauf', 'Geht alle Funktionen durch und ändert nichts', `<span class="vaf-mini">${t0 ? `zuletzt ${deDateTime(t0.at)}: ${t0.err} Fehler, ${t0.warn} Hinweise` : 'noch nie'}</span>`, btnS('Prüflauf starten', () => selfTest().then(() => rerender()))); }
         row(cs, 'Lauf zurücksetzen', 'Bricht laufende Vorgänge ab und gibt die Tab-Sperre frei; Listen bleiben', btnS('Zurücksetzen', async () => { const v = await ask('Lauf zurücksetzen', '<p>Alle laufenden Vorgänge und die Tab-Sperre zurücksetzen? Listen bleiben erhalten.</p>', [{ label: 'Zurücksetzen', value: 'yes', primary: true }, { label: 'Abbrechen', value: null, cancel: true }]); if (v === 'yes') resetRuns(); }));
 
         // ---- Experten ----
@@ -24832,7 +24845,7 @@ const __scGM = (() => {
         const ce = document.createElement('div'); ce.className = 'vaf-card'; ce.style.display = 'none'; body.appendChild(ce);
         exp.addEventListener('click', () => { const open = ce.style.display === 'none'; ce.style.display = open ? '' : 'none'; exp.textContent = (open ? '▾' : '▸') + ' Experten-Einstellungen'; });
         const x = draft.expert;
-        row(ce, lab('Gemeinsame Grenzen für alle Quellen', 'expert.sharedLimits'), 'an: eine Zeile „Global“ für alle Quellen · aus: Grenzen je Quelle', sw(x.sharedLimits, (v) => { x.sharedLimits = v; rerender(); touch(); }));
+        row(ce, lab('Gemeinsame Grenzen für alle Quellen', 'expert.sharedLimits'), '', sw(x.sharedLimits, (v) => { x.sharedLimits = v; rerender(); touch(); }));
         const rank = document.createElement('div'); rank.className = 'vaf-rank';
         rank.title = 'Bestimmt, welche Quelle in der Notiz steht und wer auf der Warteliste zuerst drankommt';
         const drawRank = () => {
@@ -24853,13 +24866,6 @@ const __scGM = (() => {
         //  unbegrenzt, also ohne diesen Block (gespeicherte Rangfolge bleibt unverändert)
         if (SC.Plattform.merkmal('poppen', 'sperrlisteBegrenzt')) row(ce, lab('Rangfolge der Quellen', 'expert.rank'), 'oben = wichtigste', rank);
 
-        const recSt = document.createElement('span'); recSt.className = 'vaf-mini';
-        Recorder.stats().then((r) => { recSt.textContent = `${r.total} Schnittstellen erfasst, davon ${r.fresh} neu`; });
-        const recEx = document.createElement('button'); recEx.type = 'button'; recEx.className = 'vaf-btn'; recEx.textContent = 'Exportieren';
-        recEx.addEventListener('click', async () => download(`poppen-api-rekorder-${stamp()}.json`, JSON.stringify(await Recorder.export(), null, 2)));
-        const recCl = document.createElement('button'); recCl.type = 'button'; recCl.className = 'vaf-btn'; recCl.textContent = 'Leeren';
-        recCl.addEventListener('click', async () => { if (W.confirm('Rekorder leeren?')) { await Recorder.clear(); recSt.textContent = '0 Schnittstellen erfasst'; } });
-        row(ce, lab('API-Rekorder', 'expert.recorder'), 'Schneidet mit, welche Schnittstellen poppen benutzt.', sw(x.recorder, (v) => { x.recorder = v; touch(); }), recSt, recEx, recCl);
         // Daten
         const btn = (t, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'vaf-btn'; b.textContent = t; b.addEventListener('click', fn); return b; };
         // Kontobindung: Daten bewusst an ein anderes Konto übergeben
@@ -24880,9 +24886,6 @@ const __scGM = (() => {
         if (Etappe.running && Etappe.manual) work.textContent = 'Anhalten';
         row(ce, 'Warteliste', 'Blockiert wird im Hintergrund; „Jetzt abarbeiten“ arbeitet die Warteliste auch bei ausgeschaltetem Schalter einmal ganz ab', btn('Anzeigen', showQueue), work, btn('Leeren', async () => { if (W.confirm('Warteliste leeren?')) { await Queue.clear(); updateCounts(); } }));
 
-        row(ce, lab('Debug-Ausgaben', 'expert.debug'), 'Meldungen in der Browser-Konsole', sw(x.debug, (v) => { x.debug = v; touch(); }));
-        row(ce, lab('Testlauf', 'expert.dryRun'), 'Spielt alles durch, blockiert niemanden', sw(x.dryRun, (v) => { x.dryRun = v; touch(); }));
-        row(ce, lab('Erster Scan', 'expert.firstScanMax'), 'Höchstens so viele Einträge bei „Profilbesucher“ und „Interaktionen“', numIn(x.firstScanMax, (v) => { x.firstScanMax = v; touch(); }, 10, 1000000));
 
         // ---- Fuß ----
         const foot = document.createElement('div'); foot.className = 'vaf-foot';
@@ -25255,7 +25258,10 @@ const __scGM = (() => {
     // =====================================================================================
     let recMenuIds = [];
     function updateRecorderMenu() {
-      if (typeof GM_registerMenuCommand !== 'function') return;
+      if (typeof GM_registerMenuCommand !== 'function' || !SC.DebugMenue.aktiv()) return;   // 0.18: nur Debug-Versionen
+      SC.DebugMenue.schalter('pop-debug', 'Poppen: Debug-Ausgaben', () => !!S().expert.debug, (v) => { const s = clone(S()); s.expert.debug = !!v; saveSettings(s); });
+      SC.DebugMenue.schalter('pop-rec', 'Poppen: API-Rekorder', () => !!S().expert.recorder, (v) => { const s = clone(S()); s.expert.recorder = !!v; saveSettings(s); });
+      SC.DebugMenue.knopf('pop-pruef', 'Poppen: Prüflauf', () => { selfTest().catch((e) => warn('Prüflauf', e)); });
       if (typeof GM_unregisterMenuCommand === 'function') { for (const id of recMenuIds) { try { GM_unregisterMenuCommand(id); } catch {} } }
       recMenuIds = [];
       let on = false; try { on = !!S().expert.recorder; } catch {}
@@ -33006,10 +33012,6 @@ const __scGM = (() => {
         // 0.18 (Nutzer 14.12.): Aufbau aus dem Kern (SC.Einstellungen.sicherung), gleich wie auf Poppen und JOYclub
         sicherung: () => `<div class="xs-grid">${SC.Einstellungen.sicherung({ alle: { sichern: 'bexp', wiederherstellen: 'bimp' } }).map((z) =>
           setRow(z.titel, (z.stand ? `<span style="opacity:.7">${esc(z.stand)}</span> ` : '') + `<span class="xs-btns" style="display:inline-flex;gap:8px;flex-wrap:wrap;margin:0">${z.knoepfe.map((k) => `<button type="button" class="xh-button black" data-a="${k.fn}">${esc(k.text)}</button>`).join('')}</span>`, z.text)).join('')}</div>`,
-        pruef: () => `<div class="xs-grid">
-        ${(() => { const t = gm('xh_selftest_last', null); return setRow('Letzter Prüflauf', t ? `${esc(new Date(t.at).toLocaleString('de-DE'))} (${esc(t.ver)}): ${t.bad} Fehler · ${t.warn} Hinweise` : '<span style="opacity:.6">noch keiner</span>', 'geht alle Funktionen durch und ändert nichts'); })()}
-        </div>
-        <div class="xs-btns"><button type="button" class="xh-button black" data-a="test">Prüflauf starten</button></div>`,
       };
       const html = [], ex = [];
       const secs = SC.Einstellungen.bauen('xhamster', { sektion: (t, k) => ({ t, k, h: [] }), teile: Object.fromEntries(Object.entries(teile).map(([k, f]) => [k, (x) => { x.h.push(f()); }])) });
@@ -33085,7 +33087,6 @@ const __scGM = (() => {
       bt('iblock', () => iscanStart('block'));
       bt('bexp', () => backupExport(true)); // 0.8.10: immer mit Bildern
       bt('bimp', backupImport);
-      bt('test', () => selfTest());
       const ms2 = q('#xhsc-set-mopsort'); if (ms2) ms2.onchange = (e) => gs('xh_mop_sort', !!e.target.checked);
       // 0.8.15: alle Regeln auch hier einstellbar (Paar-Regel, Sugar, Profiltypen, Warnalter) – nicht nur zum Nachsehen
       const sp = q('input[data-sep]'); if (sp) sp.onchange = () => {
@@ -34585,7 +34586,11 @@ const __scGM = (() => {
       { g: 'rec', icon: 'send', label: () => `Home-Assistant-Adresse (${haParse(SC.haUrl()) ? 'eingetragen' : 'noch nicht eingetragen'})`, fn: haSetup },
     ];
     // 0.8.0: im Tampermonkey-Menü nur noch die Rekorder-/Testeinträge (Fehlersuche); alles andere steht im Menü auf der Seite
-    for (const x of ACTIONS) if (x.g === 'rec' && x.gate && recGate() && x.tm !== false) try { GM_registerMenuCommand(x.label(), x.fn); } catch (e) { /* egal */ }
+    // 0.18 (Nutzer 14.12.): Rekorder und Prüflauf im Tampermonkey-Menü nur in Debug-Versionen
+    if (SC.DebugMenue.aktiv()) {
+      for (const x of ACTIONS) if (x.g === 'rec' && x.gate && recGate() && x.tm !== false) try { GM_registerMenuCommand(x.label(), x.fn); } catch (e) { /* egal */ }
+      SC.DebugMenue.knopf('xh-pruef', 'xHamster: Prüflauf', () => { selfTest(); });
+    }
     // Symbole (20 × 20, Stil wie die xHamster-Menüsymbole)
     // 0.3.2: Fickliste und Opa-/Oma-Schutz mit denselben Zeichnungen wie in den anderen Skripten
     const ICON_VB = { xxl: '0 0 64 64', fick: '-4 -4 264 217', figur: '0 0 640 1280', schutz: '0 0 1600 1600' };
@@ -38159,7 +38164,16 @@ const __scGM = (() => {
         },
       };
       // 0.18 (Nutzer 14.12.): in „Scan & Whitelist“ keine Erklärtexte (nur der Stand des Hintergrundscans bleibt)
-      s.append(...SC.Einstellungen.bauen('eronity', { sektion: (t, k) => { const x = sektion(t); if (k === 'scanwl') { const z = x.zeile; x.zeile = (l, d, ...r) => z(l, l === 'Hintergrundscan' ? d : '', ...r); } return x; }, teile }));
+      // 0.18 (Nutzer 14.12. 19:01): Experten-Einstellungen (Home Assistant zuoberst) zugeklappt wie auf den anderen Plattformen
+      const secs = SC.Einstellungen.bauen('eronity', { sektion: (t, k) => { const x = sektion(t); x.dataset.scK = k; if (k === 'scanwl') { const z = x.zeile; x.zeile = (l, d, ...r) => z(l, l === 'Hintergrundscan' ? d : '', ...r); } return x; }, teile });
+      const ex = secs.filter((x) => SC.Einstellungen.istExperte(x.dataset.scK));
+      s.append(...secs.filter((x) => !ex.includes(x)));
+      if (ex.length) {
+        const sch = el('a', { href: '#', class: 'ern-s-exp', text: '▸ Experten-Einstellungen', style: 'display:block;margin:14px 0 6px;font-weight:bold' });
+        sch.addEventListener('click', (e) => { e.preventDefault(); const auf = ex[0].style.display === 'none'; ex.forEach((x) => { x.style.display = auf ? '' : 'none'; }); sch.textContent = (auf ? '▾' : '▸') + ' Experten-Einstellungen'; });
+        ex.forEach((x) => { x.style.display = 'none'; x.dataset.scExperte = '1'; });
+        s.append(sch, ...ex);
+      }
       s.append(el('div', { class: 'ern-s-fuss' }, stand, speichernKn));
       window.onbeforeunload = () => (geaendert ? 'Nicht gespeichert' : undefined);
       return s;

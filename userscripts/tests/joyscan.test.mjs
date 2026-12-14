@@ -189,7 +189,7 @@ test('JOYclub: Einstellungen in der gemeinsamen Reihenfolge', async () => {
   const r = await page.evaluate(() => ({ titel: [...document.querySelectorAll('#c > .h2')].map((h) => (h.querySelector('h2') || h).textContent.trim()), R: window.__SC.Einstellungen.REIHENFOLGE.map(([, t]) => t) }));
   const haupt = r.titel.filter((t) => !['Männer', 'Frauen', 'Paare'].includes(t));
   const rang = (t) => r.R.indexOf(t === 'Ignorierliste' ? 'Ignorierliste / Blockierliste' : t);
-  const EX = ['Abgleich mit den anderen Seiten', 'Kontobindung', 'Prüflauf', 'Betrieb', 'API-Rekorder'];
+  const EX = ['Home Assistant', 'Abgleich mit den anderen Seiten', 'Kontobindung', 'Prüflauf', 'Betrieb', 'API-Rekorder'];
   const raenge = haupt.filter((t) => !EX.includes(t)).map(rang);
   const exR = haupt.filter((t) => EX.includes(t)).map(rang);
   assert.deepEqual(exR, [...exR].sort((a, b) => a - b), 'Experten unter sich geordnet');

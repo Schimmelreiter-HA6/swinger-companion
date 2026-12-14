@@ -319,7 +319,10 @@ test('eroNity 0.18: Einstellungsseite in der gemeinsamen Reihenfolge', async () 
   const { page, ctx } = await openPage(browser, { url: 'https://www.eronity.com/', init: 'window.__scEroTest = (x) => { window.__ero = x; };' });
   const t0 = Date.now();
   while (Date.now() - t0 < 8000 && !(await page.evaluate(() => !!window.__ero))) await wait(100);
-  const r = await page.evaluate(() => { const s = window.__ero.seiteOpaEcht(); return [...s.querySelectorAll(':scope > .ern-s-sec > .ern-s-kopf > span')].map((x) => x.textContent); });
-  assert.deepEqual(r, ['Moppel-Liebhaber', 'Ausblenden', 'Grenzen und Blockieren', 'Scans & Whitelist', 'Ignore-Liste', 'Home Assistant']);
+  const r = await page.evaluate(() => { const s = window.__ero.seiteOpaEcht(); const k = (x) => x.querySelector(':scope > .ern-s-kopf > span').textContent;
+    return { alle: [...s.querySelectorAll(':scope > .ern-s-sec')].map(k), ex: [...s.querySelectorAll(':scope > .ern-s-sec[data-sc-experte]')].map(k), schalter: !!s.querySelector('.ern-s-exp') }; });
+  assert.deepEqual(r.alle, ['Moppel-Liebhaber', 'Ausblenden', 'Grenzen und Blockieren', 'Scans & Whitelist', 'Ignore-Liste', 'Home Assistant']);
+  assert.deepEqual(r.ex, ['Home Assistant'], 'Home Assistant unter „Experten-Einstellungen“ (Nutzer 14.12.)');
+  assert.ok(r.schalter);
   await ctx.close();
 });

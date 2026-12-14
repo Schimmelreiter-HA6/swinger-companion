@@ -105,12 +105,13 @@ test('poppen: Einstellungen in der gemeinsamen Reihenfolge', async () => {
     return { titel, R, sw, ex, betrieb };
   });
   // Nutzer 14.12. 18:53: Experten wie auf JOYclub in Abschnitten
-  assert.deepEqual(r.ex, { 'Debug-Ausgaben': 'Betrieb', Testlauf: 'Betrieb', 'Erster Scan': 'Betrieb', 'Lauf zurücksetzen': 'Betrieb', 'API-Rekorder': 'API-Rekorder', 'Gemeinsame Grenzen für alle Quellen': 'Grenzen und Blockieren' });
-  assert.deepEqual(r.betrieb.filter((l) => ['Debug-Ausgaben', 'Testlauf', 'Erster Scan', 'Wartungsseite', 'Lauf zurücksetzen'].includes(l)), ['Debug-Ausgaben', 'Testlauf', 'Erster Scan', 'Wartungsseite', 'Lauf zurücksetzen']);
+  // Nutzer 14.12. 18:58/18:59: Debug-Ausgaben, Testlauf, Prüflauf, API-Rekorder und Erster Scan nicht mehr in den Einstellungen
+  assert.deepEqual(r.ex, { 'Debug-Ausgaben': null, Testlauf: null, 'Erster Scan': null, 'Lauf zurücksetzen': 'Betrieb', 'API-Rekorder': null, 'Gemeinsame Grenzen für alle Quellen': 'Grenzen und Blockieren' });
+  assert.ok(!r.titel.includes('Prüflauf') && !r.titel.includes('API-Rekorder'), r.titel.join(' | '));
   const rang = (t) => { const i = r.R.indexOf(t === 'Blockierliste' ? 'Ignorierliste / Blockierliste' : t); return i < 0 ? -1 : i; };
   const haupt = r.titel.filter((t) => !['Männer', 'Frauen', 'Paare'].includes(t));
   assert.equal(haupt[0], 'Moppel-Liebhaber', haupt.join(' | '));
-  const EX = ['Abgleich mit den anderen Seiten', 'Kontobindung', 'Prüflauf', 'Betrieb', 'API-Rekorder'];
+  const EX = ['Home Assistant', 'Abgleich mit den anderen Seiten', 'Kontobindung', 'Prüflauf', 'Betrieb', 'API-Rekorder'];
   const raenge = haupt.filter((t) => !EX.includes(t)).map(rang);
   const exR = haupt.filter((t) => EX.includes(t)).map(rang);
   assert.deepEqual(exR, [...exR].sort((a, b) => a - b), 'Experten unter sich geordnet');
