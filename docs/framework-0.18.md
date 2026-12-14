@@ -349,3 +349,9 @@ Alter als Stufe 3, EroNity lässt sie weg (offen für Nutzer: vereinheitlichen?)
 - Entschieden (Nutzer 14.12.): AWO – Gäste ohne Alter überall Stufe 3 (EroNity angepasst, test69). jaf_lock später mit PC-Test. Kosmetik am Schluss.
 
 - Befund Paaralter (14.12.): Poppens Listen und user/info liefern bei Paaren je Person ein Alter (age[i] ↔ user_trait.gender[i]); fehlt eins: 126 / Geburtsjahr 1900. Sugar-Erkennung funktioniert damit bei Paaren mit zwei Angaben. test70: Paar mit einer gültigen Angabe nutzt die Grenzen dieser Person (einzelWer). Offen: ob user/search ebenso zwei Alter liefert (Zähler im Debug-Protokoll).
+
+## Befund 14.12. 10:55: Poppen zeigt alte Sperren weiter in der Suche
+- SizeQueenAC-Suche Männer: zwei 57-Jährige standen auf Poppens Sperrliste (mit Opa-Notiz, gleichzeitig gesperrt, beide seit ~2 Monaten inaktiv) und erschienen trotzdem in der Suche.
+- Test mit Nutzers Freigabe über Poppens eigene Oberfläche: `POST /v2-api/ignore/delete {nickname}` → 200, dann Menü „Diesen Popster ignorieren“ → `POST /v2-api/ignore/add {uid, nickname}` → 200 (dieselbe Anfrage wie BL.add des Skripts), Notiz danach per `ignore/comment/add` wiederhergestellt.
+- Danach waren beide aus der Suche verschwunden. Frisch gesperrte (z. B. NEU-Profil) verschwinden sofort.
+- Placeholder-Alter „2011 Jahre“ auf einer Suchkarte gesehen – noch nicht abgefangen (126/1900 werden es).
