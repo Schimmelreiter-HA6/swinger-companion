@@ -358,3 +358,6 @@ Alter als Stufe 3, EroNity lässt sie weg (offen für Nutzer: vereinheitlichen?)
 
 ## Framework 48 (14.12.): JOYclub-Tab-Sperre über den Kern
 SC.Sperre kennt `ueberSeiten` (kein Freigeben beim Verlassen, kein Selbst-Erneuern) und `lesen/setzen/erneuern`. JOYclub nutzt SC.TAB_ID und SC.Sperre(jaf_lock); altes Format {owner,…} gilt als fremd bzw. läuft nach 30 s ab. Zwei-Tab-Test durch Nutzer am PC.
+
+## Vorgabe Nutzer 14.12. 11:59
+Umbau in größeren Schritten: mehrere Änderungen sammeln, einmal gemeinsam testen und ausliefern, statt je Klick eine Testfassung. Nutzer bekommt eine Fassung erst, wenn sich ein ganzer Block für ihn zu testen lohnt.
