@@ -208,3 +208,21 @@ test('poppen: Profilseite mobil – Kreis hinter dem Nick, Stufenwort, Alterspil
   assert.deepEqual(r, { ring: false, punkt: true, alter: true, mann: false });
   await ctx.close();
 });
+
+// test98 (Nutzer, Note10): echter mobiler Aufbau – Nick zweimal (klebende h1 und Block unter dem Foto), Infozeile mit Link
+test('poppen: Profilseite mobil, echter Aufbau – Stufenwort, Alterspille, Kreis im Block unter dem Foto', async () => {
+  const api = poppenApi({ 'user/session/info': () => sessionInfo('free') });
+  const kopf = '<div class="HTrYQK" style="position:sticky;top:0"><div class="SBQSmO"><div class="MVIYYF"><h1><div class="S9U2mZ"><span>Fremd_Opa</span><span class="l1a5kH"><span class="ant-badge"><span class="ant-badge-status-dot"></span></span><svg></svg></span><div class="wP3kQ4"><span class="ggpmlG">Mann · 44 Jahre · <a href="/ort">Ort</a>, 1 km</span></div></div></h1></div></div></div>';
+  const block = '<div class="qMAxt-"><div class="foto" style="border-radius:12px;overflow:hidden;width:375px;height:480px"><img alt="Fremd_Opa" src="data:," style="width:375px;height:480px"></div><div class="NiqsOP"><div class="ostdn0"><div class="f4OiQL"><div class="PlSW-x"><span class="FTOyWh"><span>Fremd_Opa</span>&nbsp;</span><span class="l1a5kH"><span class="ant-badge ant-badge-status ant-badge-not-a-wrapper ant-theme"><span class="ant-badge-status-dot ant-badge-status-error"></span></span><svg></svg></span></div></div><div class="wP3kQ4"><span class="ggpmlG">Mann · 44 Jahre · <a href="/ort" class="ant-typography ant-typography-link">Ort</a>, 1 km</span></div></div><br><div class="_8TJii3"><a href="/inbox/p/Fremd_Opa" class="df-link-inherit"><span data-type="icon"><svg></svg></span><span data-type="label">Nachricht</span></a></div></div></div>';
+  const html = `<html><head><meta charset="utf-8"></head><body><main>${kopf}${block}</main></body></html>`;
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/p/fremd_opa', html, gm: { ...POP_GM, vaf2_settings: { 'groups.m.visual': { v: true, src: false } } }, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop && !!window.__pop.profilDeko));
+  const r = await page.evaluate(() => {
+    const pi = window.__pop.profileHeaderInfo();
+    window.__pop.profilDeko(pi, null, '');
+    const b = document.querySelector('.NiqsOP');
+    return { nick: pi.nick, send: !!pi.send, punkt: !!b.querySelector('.l1a5kH > .sc-prof-punkt'), alter: !!b.querySelector('.ggpmlG .sc-alter-txt'), wort: !!b.querySelector('.ggpmlG .sc-wort'), diag: !!window.__scProfilDiag };
+  });
+  assert.deepEqual(r, { nick: 'Fremd_Opa', send: true, punkt: true, alter: true, wort: true, diag: true });
+  await ctx.close();
+});

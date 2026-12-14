@@ -429,14 +429,14 @@ test('Nutzer 14.12.: JOYclub-Fickliste im Raster von „Mein JOYclub“ (/my_joy
   const g = await page.evaluate(() => { const h = document.getElementById('sc-fl-liste').getBoundingClientRect(), k = document.querySelector('.my_joy_header').getBoundingClientRect(); return { breit: Math.round(h.width), hoch: h.height > 20, unterKopf: h.top >= k.bottom - 1, links: Math.round(h.left - k.left) }; });
   assert.deepEqual(g, { breit: 680, hoch: true, unterKopf: true, links: 0 });
   await ctx.close();
-  const cm = '<html><head></head><body data-session-user-id="9000"><div id="mfs_core"><div id="page"><div class="cm-portal" style="display:flex;width:900px"><div class="cm-portal__sidebar" style="width:400px">Liste</div>' +
+  const cm = '<html><head></head><body data-session-user-id="9000"><div id="mfs_core"><div id="page"><div class="cm-kopf">ClubMail <button>Opa-Scan starten</button></div><div class="cm-portal" style="display:flex;width:900px"><div class="cm-portal__sidebar" style="width:400px">Liste</div>' +
     '<div class="cm-portal__main" style="flex:1"><main class="cm-portal__content">Unterhaltung</main></div></div></div></div></body></html>';
   ({ page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/clubmail/', html: cm, gm: { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 } }, init: HOOK, api: () => null }));
   assert.ok(await waitFor(page, () => !!(window.__SC && window.__SC.FL)));
   await page.evaluate(() => window.__SC.FL.liste('joyclub'));
   await page.waitForTimeout(800);
-  const c = await page.evaluate(() => ({ eltern: document.getElementById('sc-fl-liste').parentElement.className, liste: getComputedStyle(document.querySelector('.cm-portal__sidebar')).display }));
-  assert.deepEqual(c, { eltern: 'cm-portal', liste: 'none' });
+  const c = await page.evaluate(() => ({ eltern: document.getElementById('sc-fl-liste').parentElement.id, cm: getComputedStyle(document.querySelector('.cm-kopf')).display, liste: getComputedStyle(document.querySelector('.cm-portal')).display }));
+  assert.deepEqual(c, { eltern: 'page', cm: 'none', liste: 'none' }, 'der ganze ClubMail-Teil verschwindet (Abnahme Nutzer)');
   await ctx.close();
 });
 

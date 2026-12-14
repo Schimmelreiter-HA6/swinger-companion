@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test101
+// @version      0.18.0-test102
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -17702,7 +17702,8 @@ const __scGM = (() => {
         // 0.14.12: am PC in die Seite (#page unter der Menüleiste) statt über alles – die meisten Seiten haben kein <main>,
         //  dann wurde der ganze body samt Menüleiste ersetzt. In der App und schmal bleibt es wie bisher.
         // 0.18 (Nutzer 14.12.): ClubMail – Liste und Unterhaltung stehen nebeneinander, die Fickliste ersetzt beide
-        listeZiel: () => document.querySelector('.cm-portal') || document.querySelector('main') || (!SC.host && innerWidth >= 768 && document.querySelector('#mfs_core #page')) || document.querySelector('#app'),
+        // 0.18 (Abnahme Nutzer 14.12.): in der ClubMail verschwindet der ganze ClubMail-Teil (Kopf, Opa-Scan-Knopf, Reiter) – Ziel ist die Seite
+        listeZiel: () => (/^\/clubmail(\/|$)/.test(location.pathname) && document.querySelector('#mfs_core #page')) || document.querySelector('.cm-portal') || document.querySelector('main') || (!SC.host && innerWidth >= 768 && document.querySelector('#mfs_core #page')) || document.querySelector('#app'),
         ich: () => { const id = sessionId() || ownProfileId(); return id ? { uid: String(id), nick: ownNick() } : null; },
         profil: () => {
           const pid = flPagePid();
@@ -25935,7 +25936,9 @@ const __scGM = (() => {
       // 0.18 (Nutzer 14.12.): ohne rundes Profilbild (mobil) ein Kreis in der Markierungsfarbe hinter dem Nick, neben Poppens
       //  Online-Punkt und Häkchen
       if (nameEl) {
-        const leiste = nameEl.nextElementSibling && nameEl.nextElementSibling.querySelector && nameEl.nextElementSibling.querySelector('.ant-badge') ? nameEl.nextElementSibling : null;
+        // Poppens Leiste mit Online-Punkt und Häkchen: Geschwister des Nicks oder seiner Hülle (mobil: span > span)
+        let leiste = null;
+        for (let x = nameEl, k = 0; x && k < 3 && !leiste; x = x.parentElement, k++) { const n = x.nextElementSibling; if (n && n.querySelector && n.querySelector('.ant-badge')) leiste = n; }
         const alt = (leiste || nameEl.parentElement).querySelector(':scope > .sc-prof-punkt'); if (alt) alt.remove();
         const fp = farb && (c.white ? '#fff' : farb.rahmen);
         if (!box && fp) {
@@ -25964,6 +25967,8 @@ const __scGM = (() => {
         SC.Karte.alterImText(zeile, farb, c.reason || c.label || '');
         SC.Karte.wortErsetzen(zeile, visual ? popStufenWort(c, s) : '');
       }
+      // 0.18 (test98): Diagnose für die Prüfung in der App – nur Ja/Nein und Zahlen, keine Nicks
+      try { W.__scProfilDiag = { at: Date.now(), gk: c.gk || '', stufe: c.stage || 0, sichtbar: visual, weiss: !!c.white, farbe: !!farb, ring: !!box, name: !!nameEl, nameKlebt: !!(nameEl && !kandidaten.length), zeile: !!zeile, wort: !!(zeile && zeile.querySelector('.sc-wort')), pille: !!(zeile && zeile.querySelector('.sc-alter-txt')), punkt: !!document.querySelector('.sc-prof-punkt') }; } catch (e) { /* egal */ }
     }
     // 0.17 (Plan Profilseite): Knopf „Fickliste“ mit Symbol dahinter nach „Speichern“ (sonst nach „Nachricht senden“),
     //  in der Farbe des Status; Klick öffnet die Auswahl
