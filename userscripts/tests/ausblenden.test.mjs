@@ -259,6 +259,22 @@ test('Leiste: dasselbe Element zweimal übergeben zählt einmal', async () => {
 });
 
 
+// test106 (Nutzer 21:30): xHamster-Benachrichtigungen mobil – die Liste steht in einer Flex-Zeile; die Leiste davor schob sie rechts hinaus
+test('Leiste: Liste in einer Flex-Zeile – Leiste kommt in die Liste, nicht daneben', async () => {
+  const { page, ctx } = await openPage(browser, { url: 'https://xhamster.com/', init: HOOK, gm: { sc_umst_visuell: 1, vaf2_settings: { 'groups.p.visual': { v: true, src: false } } } });
+  assert.ok(await waitFor(page, () => !!window.__SC));
+  const t = await page.evaluate(() => {
+    document.body.style.margin = '0';
+    document.body.innerHTML = '<div id="zeile" style="display:flex;flex-direction:row;width:375px"><div id="l" style="display:flex;flex-direction:column;width:375px"><div>a</div><div>b</div><div>c</div></div></div>';
+    const els = [...document.querySelectorAll('#l > div')];
+    window.__SC.Ausblenden.liste('xhamster', 'suche', els.map((el, i) => ({ el, gk: 'p', weg: i === 1 })), { ort: document.getElementById('l') });
+    const lb = document.getElementById('sc-ab-suche');
+    return { eltern: lb.parentElement.id, links: Math.round(document.getElementById('l').getBoundingClientRect().left), zeileBreit: document.getElementById('zeile').scrollWidth };
+  });
+  assert.deepEqual(t, { eltern: 'l', links: 0, zeileBreit: 375 });
+  await ctx.close();
+});
+
 // 0.18 (Nutzer 14.12.): Nachrichten nur bei „nur ausblenden“ ausblenden – bei Lesen/Löschen/Papierkorb räumt der Scan auf
 test('Nachrichten: nur „nur ausblenden“ blendet aus, Lesen+Papierkorb nicht', async () => {
   const { page, ctx } = await openPage(browser, { url: 'https://xhamster.com/', init: HOOK, gm: { sc_umst_visuell: 1, vaf2_settings: { 'groups.p.visual': { v: true, src: false } } } });

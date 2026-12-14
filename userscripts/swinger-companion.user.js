@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test106
+// @version      0.18.0-test107
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -6369,7 +6369,11 @@ const __scGM = (() => {
         l.innerHTML = '<span></span><button type="button"></button>';
         l.querySelector('button').addEventListener('click', () => { offen[k] = !offen[k]; liste(pf, kat, eintraege, { ort, markieren, schluessel }); });
       }
-      if (l.nextElementSibling !== ort) ort.before(l);
+      // test106 (Nutzer 21:30, xHamster-Benachrichtigungen mobil): steht die Liste in einer Flex-Zeile, wäre die Leiste davor eine
+      //  Spalte links und schöbe die Liste nach rechts hinaus – dann gehört sie an den Anfang der Liste selbst
+      const pp = ort.parentElement, pcs = pp && getComputedStyle(pp);
+      const inZeile = !!(pcs && /flex/.test(pcs.display) && !/column/.test(pcs.flexDirection) && !eintraege.some((e) => e.platzhalter));
+      if (inZeile) { if (ort.firstElementChild !== l) ort.prepend(l); } else if (l.nextElementSibling !== ort) ort.before(l);
       const je = {};
       for (const e of weg) je[e.gk || '?'] = (je[e.gk || '?'] || 0) + 1;
       const teile = Object.entries(je).map(([gk, n]) => `${n} ${n === 1 ? einzahl(gk) : plural(gk)}`).join(', ');
