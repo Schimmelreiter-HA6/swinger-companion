@@ -21975,7 +21975,7 @@ const __scGM = (() => {
             for (const u of users) await seen(u, 'Suche', { images: false });
             await sperreAuffrischen(users);
             // 0.18 (Auftrag Paaralter): zählen, ob die Suche bei Paaren zwei Alter liefert (nur Zahlen ins Debug-Protokoll)
-            if (p.gk === 'p') { const z = { zwei: 0, eins: 0 }; for (const u of users) { const a = Array.isArray(u.age) ? u.age.map(Number).filter((x) => x >= 18 && x <= 99) : []; if (a.length >= 2) z.zwei++; else if (a.length === 1) z.eins++; } try { SC.Dbg.add('poppen', 'Suche Paare Alter', z); } catch (e) { /* egal */ } }
+            if (p.gk === 'p') { const z = { zwei: 0, eins: 0 }; for (const u of users) { const a = Array.isArray(u.age) ? u.age.map(Number).filter((x) => x >= 18 && x <= 99) : []; if (a.length >= 2) z.zwei++; else if (a.length === 1) z.eins++; } try { SC.Dbg.add('poppen', 'Suche Paare Alter', z); const a = SC.gm('sc_paaralter', { zwei: 0, eins: 0, seiten: 0 }) || {}; SC.gs('sc_paaralter', { zwei: (a.zwei || 0) + z.zwei, eins: (a.eins || 0) + z.eins, seiten: (a.seiten || 0) + 1, at: Date.now() }); } catch (e) { /* egal */ } }   // 0.18: auch ohne Debug-Fassung (GM sc_paaralter)
             const r = await judge(users, 'Suche');
             addRes(res, r);
             n += users.length;
@@ -33599,6 +33599,9 @@ const __scGM = (() => {
       gs(K.oscan, st);
       if (!still) xhLauf();
       recEvent('Opa-Scan gestartet', { info: `${mode} · ${plan.map((x) => x.gender + '≥' + x.minAge).join(', ')} · ${st.countries.join(',') || 'alle'}` });
+      // 0.18 (test79): läuft schon ein Lauf (meist der Hintergrundscan, z. B. noch beim Abgleich der Blockierliste), übernimmt
+      //  er den neuen Stand – das Fenster sagt das, statt bei „Starte …“ stehen zu bleiben
+      if (oscanBusy && !still) xhLaufText('Wartet auf den laufenden Hintergrundscan (Abgleich der Blockierliste) – geht gleich weiter …');
       oscanRun();
     }
     // =====================================================================
@@ -33779,7 +33782,7 @@ const __scGM = (() => {
         const lockMine = () => { const l = gm('xh_oscan_lock', null); return !l || l.tab === TAB_ID || now() - l.at > 30000; };
         if (!lockMine()) { uiStatus(`${OW()}-Scan läuft in einem anderen Tab.`); return; }
         // 0.8.12: Blockierliste vorher abgleichen (älter als 1 h), sonst gelten von Hand Blockierte als Treffer
-        if (now() - (gm('xh_blocksync_at', 0) || 0) > 3600000) { uiStatus('Blockierliste wird abgeglichen …'); await blockSync(true, { schnell: true }).catch(() => null); }
+        if (now() - (gm('xh_blocksync_at', 0) || 0) > 3600000) { uiStatus('Blockierliste wird abgeglichen …'); xhLaufText('Blockierliste wird abgeglichen …'); await blockSync(true, { schnell: true }).catch(() => null); }
         for (;;) {
           let st = gm(K.oscan, null);
           if (!st) { uiStatus(`${OW()}-Scan angehalten.`); break; }
