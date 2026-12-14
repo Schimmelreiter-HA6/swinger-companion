@@ -11291,7 +11291,16 @@ const __scGM = (() => {
           }
           if (getState().running) return false;
           const other = lockedByOther();
-          if (other) { const p = panel(); p.innerHTML = opaT('<b>Opa-Scan Partys</b><br>'); log(lockNotice(other)); return true; }
+          if (other) {
+            const p = panel(); p.innerHTML = opaT('<b>Opa-Scan Partys</b><br>'); log(lockNotice(other));
+            // 0.18 (Nutzer 14.12., Zwei-Tab-Test): wird die Sperre frei (anderer Tab geschlossen), übernimmt dieser Tab den Lauf
+            if (!window.__jafEvWarte) window.__jafEvWarte = setInterval(() => {
+              if (lockedByOther()) return;
+              clearInterval(window.__jafEvWarte); window.__jafEvWarte = 0;
+              if (getEv().running) evInit().catch((e) => console.warn('[Alter-Filter] Partys übernehmen', e));
+            }, 5000);
+            return true;
+          }
           if (evStale(o) && o.phase !== 'ignore') {
             const p = panel();
             p.innerHTML = opaT(`<b>Opa-Scan Partys</b> – unterbrochen bei Party ${(o.ei || 0) + 1}/${(o.events || []).length}<br>`);
@@ -19633,7 +19642,7 @@ const __scGM = (() => {
             } },
         ],
       });
-      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ autoWhiteApply, getDynWhite, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
+      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ autoWhiteApply, getDynWhite, getEv, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __jafMain, { once: true });
       else __jafMain();

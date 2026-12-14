@@ -645,3 +645,17 @@ test('JOYclub: Tab-Sperre über den Kern – fremde Sperre (altes Format) blocki
   assert.deepEqual(r, { fremdWhat: 'Opa-Scan (alle)', blockiert: false, frei: true, meine: true, sichtWhat: 'Test', leer: null });
   await ctx.close();
 });
+
+// 0.18 (Nutzer 14.12., Zwei-Tab-Test): Party-Scan-Tab A geschlossen → Tab B übernimmt nach Ablauf der Sperre selbst
+test('JOYclub: Opa-Scan Partys – wartender Tab übernimmt, sobald die fremde Sperre abläuft', async () => {
+  const gm = { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 },
+    jaf_evscan: { running: true, phase: 'event', events: [], ei: 0, ts: Date.now(), ownerTab: 'andererTab', returnUrl: '/', stats: { events: 0, vip: 0, guests: 0, hits: 0 }, log: [] },
+    jaf_lock: { tab: 'andererTab', ts: Date.now(), info: 'Opa-Scan Partys' } };
+  const html = '<html><head><meta charset="utf-8"></head><body data-session-user-id="9000"><button class="button_past_events">x</button></body></html>';
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/dates_partys/events/registrations/', html, gm, api: () => null, init: HOOK_JOY + ' window.__scTest = (SC) => { window.__SC = SC; };' });
+  assert.ok(await waitFor(page, () => !!(window.__joy && window.__SC)), 'JOYclub-Modul gestartet');
+  assert.ok(await waitFor(page, () => /arbeitet gerade/.test(document.body.innerText), 15000), 'Hinweis auf den anderen Tab');
+  await page.evaluate(() => window.__SC.gs('jaf_lock', { tab: 'andererTab', ts: Date.now() - 60000, info: 'Opa-Scan Partys' }));
+  assert.ok(await waitFor(page, () => window.__joy.getEv().ownerTab === window.__SC.TAB_ID || window.__joy.getEv().running === false, 20000), 'Lauf übernommen');
+  await ctx.close();
+});
