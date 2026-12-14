@@ -24859,8 +24859,8 @@ const __scGM = (() => {
           };
           if (gk === 'p' && g.separate) { rowsFor('srcW', 'Frau'); rowsFor('srcM', 'Mann'); } else rowsFor('src', '');
           if (gk === 'p') {
-            dep(gRow(c, lab('Sugar Daddy', 'groups.p.sugarDaddy'), 'Mann deutlich älter als die Frau', sw(g.sugarDaddy.on, (v) => { g.sugarDaddy.on = v; touch(); }), 'Altersabstand ab', numIn(g.sugarDaddy.gap, (x) => { g.sugarDaddy.gap = x; touch(); }, 1, 60), 'Jahren'), 'vi');
-            dep(gRow(c, lab('Sugar Mom', 'groups.p.sugarMom'), 'Frau deutlich älter als der Mann', sw(g.sugarMom.on, (v) => { g.sugarMom.on = v; touch(); }), 'Altersabstand ab', numIn(g.sugarMom.gap, (x) => { g.sugarMom.gap = x; touch(); }, 1, 60), 'Jahren'), 'vi');
+            dep(gRow(c, lab('Sugar Daddy', 'groups.p.sugarDaddy'), '', sw(g.sugarDaddy.on, (v) => { g.sugarDaddy.on = v; touch(); }), 'ab', numIn(g.sugarDaddy.gap, (x) => { g.sugarDaddy.gap = x; touch(); }, 1, 60), 'Jahren Altersunterschied (Mann älter)'), 'vi');
+            dep(gRow(c, lab('Sugar Mom', 'groups.p.sugarMom'), '', sw(g.sugarMom.on, (v) => { g.sugarMom.on = v; touch(); }), 'ab', numIn(g.sugarMom.gap, (x) => { g.sugarMom.gap = x; touch(); }, 1, 60), 'Jahren Altersunterschied (Frau älter)'), 'vi');
           }
           const lbl = document.createElement('div'); lbl.className = 'vaf-lbls';
           [0, 2, 4, 1, 3, 5].forEach((i) => { const t = g.labels[i]; const inp = txtIn(t, (v) => { g.labels[i] = v.trim() || DEFAULTS.groups[gk].labels[i]; touch(); }, i % 2 ? 'Mehrzahl' : 'Einzahl'); inp.style.minWidth = '0'; lbl.appendChild(inp); });

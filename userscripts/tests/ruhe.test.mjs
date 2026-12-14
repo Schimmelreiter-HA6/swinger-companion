@@ -100,6 +100,30 @@ test('Poppen Profilbesucher mit Reiterleiste: Neuzeichnen der Seite bei Reiter-�
   assert.equal(r.markiert, true);
   await ctx.close();
 });
+// test106 (Nutzer 21:08): das Skript holte die Poppen-Reiterleiste jede Sekunde zum aktiven Reiter zurück, auch beim Wischen
+test('Poppen-Reiterleiste: einmal gewischt bleibt sie stehen (test106, Nutzer 21:08)', async () => {
+  const tab = (href, lab, aktiv) => `<div class="ant-tabs-tab${aktiv ? ' ant-tabs-tab-active' : ''}"><div class="ant-tabs-tab-btn" role="tab" aria-selected="${aktiv}"><a href="${href}"><span data-type="icon"></span><span data-type="label">${lab}</span></a></div></div>`;
+  const karte = `<div class="ant-card e7Ge9S" style="border-radius:8px;width:256px"><div class="ant-card-cover"><a class="ant-typography" href="/p/oma_e"><img src="/v2-static/client/image/avatar-woman.svg" style="width:256px;height:256px;display:block"></a></div><div class="ant-card-body"><div class="ant-card-meta"><div class="ant-card-meta-section"><div class="ant-card-meta-title"><a class="ant-typography" href="/p/oma_e">Oma_E</a></div><div class="ant-card-meta-description"><span class="ant-typography ant-typography-secondary">Frau · 48 Jahre · 30km</span></div></div></div></div></div>`;
+  const nav = `<div class="ant-tabs"><div class="ant-tabs-nav"><div class="ant-tabs-nav-wrap"><div class="ant-tabs-nav-list">${tab('/friends', 'Freunde', false)}${tab('/favourite', 'Favoriten', false)}${tab('/connection/visitors', 'Besucher', true)}<div class="ant-tabs-ink-bar" style="left:0px;width:10px"></div></div></div></div></div>`;
+  const html = `<html><head></head><body><header><a href="/inbox">Post</a></header><main>${nav}<div class="ant-list"><div class="ant-row"><div class="ant-list-item" id="k1">${karte}</div></div></div></main>
+    <script>window.__neu = 0; new MutationObserver((recs) => { if (recs.some((r) => r.type === 'attributes' && r.target.closest && r.target.closest('.ant-tabs'))) { window.__neu++; document.getElementById('k1').innerHTML = ${JSON.stringify(karte)}; } })
+      .observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['aria-selected', 'style', 'class'] });</script></body></html>`;
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/connection/visitors', html, gm: POP_GM, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop && window.__pop.Owner.state === 'ok'));
+  await page.evaluate(async () => { await window.__pop.Members.update('905', (x) => { x.uid = '905'; x.nick = 'Oma_E'; x.ages = [48]; x.g = ['w']; }); document.body.appendChild(document.createElement('i')); });
+  const da = await waitFor(page, () => !!document.querySelector('#k1 .sc-rahmen') && !!document.getElementById('vaf-fick-nav'));
+  if (!da) console.log(await page.evaluate(() => ({ html: [...document.querySelectorAll('#k1 [class*=sc-]')].map((e) => e.className).join(' '), rahmen: !!document.querySelector('#k1 .sc-rahmen'), nav: !!document.getElementById('vaf-fick-nav'), neu: window.__neu })));
+  assert.ok(da, 'markiert, Reiter Fickliste da');
+  await wait(5000);   // nach den ersten 4 s gehört die Leiste dem Wischenden
+  const r = await page.evaluate(async () => {
+    const l = document.querySelector('.ant-tabs-nav-list'); l.style.transform = 'translate(-120px, 0px)';
+    await new Promise((x) => setTimeout(x, 2500));
+    return l.style.transform;
+  });
+  assert.equal(r, 'translate(-120px, 0px)');
+  await ctx.close();
+});
+
 
 // 0.18 (test40): Karte ohne Foto (Poppens Platzhalter, keine ID) und ohne Gedächtnis-Eintrag – das Geschlecht steht nur im
 //  Text („Frau“). Nach dem Aufbau stand dort „Fotze“; der nächste Durchlauf fand kein Geschlecht mehr, baute zurück,
