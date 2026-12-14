@@ -16663,7 +16663,7 @@ const __scGM = (() => {
           if (nA) btns.push({ label: 'Änderungen speichern und Mitglieder sperren', fn: go('block'), hint: `Speichert und sperrt ${nA} neue Treffer (bei vollem Limit verdrängen sie weniger wichtige). Niemand wird entsperrt.` });
           btns.push({ label: 'Änderungen nur speichern', fn: go(null), hint: 'Die Ignorierliste bleibt, wie sie ist; die neuen Regeln gelten ab dem nächsten Scan.' });
           btns.push({ label: 'Änderungen verwerfen', focus: true, hint: 'Alle Änderungen auf dieser Seite werden verworfen.',
-            fn: () => { closeBgPopup(); settingsDraft = null; settingsDirty = false; renderSettingsPage(); } });
+            fn: () => { closeBgPopup(); settingsDraft = null; settingsDirty = false; renderSettingsSicher(); } });
           bgBody(lab);
           bgButtons(btns);
           const bx = bgPopup().querySelector('.jaf-bg-btns'); bx.after(lab); // Haken unter den Buttons
@@ -16956,6 +16956,15 @@ const __scGM = (() => {
         if (neu.scanwl) for (const tr of neu.scanwl.tb.children) if (!/^Hintergrundscan/.test(label(tr))) tr.querySelectorAll('.jaf-desc').forEach((x) => x.remove());
         SC.Einstellungen.ordnen(c, teile, rest, exp ? { schalter: exp, offen: expOpen } : null);
       }
+      let jafExpOffen = false;
+      // 0.18 (Nutzer 14.12.): ein Fehler beim Neuzeichnen darf nicht still bleiben (Häkchen/Experten „taten nichts“)
+      function renderSettingsSicher() {
+        try { return renderSettingsPage(); } catch (e) {
+          console.error('[Swinger Companion] JOYclub-Einstellungen neu zeichnen', e);
+          try { flToast('Einstellungen: ' + ((e && e.message) || e), 8000); } catch (e2) { /* egal */ }
+          return false;
+        }
+      }
       function renderSettingsPage() {
         if (!isSettingsPage()) return false;
         const c = document.getElementById('c');
@@ -16975,7 +16984,7 @@ const __scGM = (() => {
           window.addEventListener('beforeunload', settingsBeforeUnload);
         }
         const d = settingsDraft;
-        const expOpen = !!c.__jafExp;
+        const expOpen = !!jafExpOffen;   // 0.18: im Modul gemerkt (nicht am Element – das kann ersetzt werden)
         c.innerHTML = '';
         c.className = c.className || 'col-lg-6 col-md-8 sp_bb clearfix';
         const h1 = document.createElement('h1'); h1.className = 'hide_for_mobile sp_bs'; h1.textContent = SC.pfPlus('joyclub') + '-Einstellungen'; c.appendChild(h1);
@@ -17001,7 +17010,7 @@ const __scGM = (() => {
           ok.textContent = 'Einstellungen gespeichert.';
           c.appendChild(ok);
         }
-        const changed = () => { settingsDirty = true; renderSettingsPage(); };
+        const changed = () => { settingsDirty = true; renderSettingsSicher(); };
         ensureSetCss();
         const refreshInfo = renderSetInfo(c, d);
         // ---- 0.8.0: eigene Grenzen für JOYclub oder globale Werte ----
@@ -17041,9 +17050,9 @@ const __scGM = (() => {
             mkToggle((d.WARN || {}).watch !== false, 'vormerken', (on) => { d.WARN = Object.assign({}, d.WARN, { watch: on }); changed(); }));
           // global, sofort wirksam (ohne „Speichern“)
           const gl = SC.Regeln.load();
-          r(opaT('Opa-Schutz aktiv'), 'aus = nichts wird automatisch gesperrt', mkToggle(gl.on !== false, gl.on !== false ? 'an' : 'aus', (on) => { SC.Regeln.setOn(on); CONFIG.ON = on; renderSettingsPage(); }));
+          r(opaT('Opa-Schutz aktiv'), 'aus = nichts wird automatisch gesperrt', mkToggle(gl.on !== false, gl.on !== false ? 'an' : 'aus', (on) => { SC.Regeln.setOn(on); CONFIG.ON = on; renderSettingsSicher(); }));
           const au = gl.auto || {};
-          const at = (k, lab) => mkToggle(!!au[k], lab, (on) => { SC.Regeln.patch({ ['auto.' + k]: on }); renderSettingsPage(); });
+          const at = (k, lab) => mkToggle(!!au[k], lab, (on) => { SC.Regeln.patch({ ['auto.' + k]: on }); renderSettingsSicher(); });
           r('Automatik', 'beim Öffnen der Liste prüfen und Treffer auf die Warteliste', at('besucher', 'Profilbesuche'), at('interaktionen', '„Mögen mich“ und ClubMail'), at('suche', 'Mitgliedersuche'), at('party', 'Partygäste'));
           const btn = (t, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-default btn-xs'; b.style.cssText = 'border-radius:14px;padding:3px 12px;margin-right:6px'; b.textContent = t; b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fn(); }); return b; };
           {
@@ -17076,12 +17085,12 @@ const __scGM = (() => {
             for (const k of [0, 1]) for (let i = 0; i < 3; i++) box.appendChild(mk(lb[i * 2 + k], (v) => { lb[i * 2 + k] = v.trim().slice(0, 30) || lb[i * 2 + k]; }, `Stufe ${i + 1}, ${k ? 'Mehrzahl' : 'Einzahl'}`));
             // 0.8.15: Stufen nur bei eingeschaltetem Moppel-Liebhaber
             const moAn = mo.on === true;
-            r('Moppel-Liebhaber', '', mkToggle(moAn, moAn ? 'an' : 'aus', (on) => { SC.Regeln.patch({ 'moppel.on': on }); renderSettingsPage(); }), ...(moAn ? [box] : []));
+            r('Moppel-Liebhaber', '', mkToggle(moAn, moAn ? 'an' : 'aus', (on) => { SC.Regeln.patch({ 'moppel.on': on }); renderSettingsSicher(); }), ...(moAn ? [box] : []));
           }
           const qn = document.createElement('span'); qn.textContent = `${Queue.all().length} Mitglieder`;
           r('Warteliste', 'wird im Hintergrund abgearbeitet (Notiz + Ignorieren)', qn, btn('Anzeigen', queuePopup),
-            btn(qBusy ? 'Anhalten' : 'Jetzt abarbeiten', () => { if (qBusy) { qStop = true; } else queueRun(true).then(() => renderSettingsPage()); }),
-            btn('Leeren', () => { Queue.clear(); renderSettingsPage(); }));
+            btn(qBusy ? 'Anhalten' : 'Jetzt abarbeiten', () => { if (qBusy) { qStop = true; } else queueRun(true).then(() => renderSettingsSicher()); }),
+            btn('Leeren', () => { Queue.clear(); renderSettingsSicher(); }));
         }
         const deviates = (k) => JSON.stringify(d[k]) !== JSON.stringify(SOURCE_DEFAULTS[k]);
         const section = (title, extraBtn) => {
@@ -17166,16 +17175,16 @@ const __scGM = (() => {
           sel.className = 'form-control jaf-scan-int';
           sel.style.cssText = 'width:auto;min-width:180px';
           for (const [h, t] of SC.Scans.INTERVALLE) { const o = document.createElement('option'); o.value = String(h); o.textContent = t; o.selected = h === cfg.intervall; sel.appendChild(o); }
-          sel.addEventListener('change', () => { SC.Scans.setzen('joyclub', { intervall: Number(sel.value) }); renderSettingsPage(); });
+          sel.addEventListener('change', () => { SC.Scans.setzen('joyclub', { intervall: Number(sel.value) }); renderSettingsSicher(); });
           row2(tbS, 'Hintergrundscan', SC.Scans.standText('joyclub', SC.FL.ichFuer('joyclub')), sel);
           row2(tbS, 'Tiefenscans auch sichtbar', cfg.sichtbar ? 'Profile werden aufgerufen, auch wenn Du sichtbar bist' : 'Profilaufrufe werden gebündelt und laufen unsichtbar',
-            mkToggle(cfg.sichtbar, cfg.sichtbar ? 'ja' : 'nein', (on) => { SC.Scans.setzen('joyclub', { sichtbar: on }); renderSettingsPage(); }));
+            mkToggle(cfg.sichtbar, cfg.sichtbar ? 'ja' : 'nein', (on) => { SC.Scans.setzen('joyclub', { sichtbar: on }); renderSettingsSicher(); }));
         }
         // ---- 0.14.1: Ausblenden (SC.Ausblenden) ----
         {
           const tbA = section('Ausblenden');
           // 0.14.2: Zeilen, Schalter und Klapplisten wie im übrigen JOYclub+-Einstellungsbereich
-          const joySchalter = (an, fn) => mkToggle(an, an ? 'an' : 'aus', (v) => { fn(v); renderSettingsPage(); });
+          const joySchalter = (an, fn) => mkToggle(an, an ? 'an' : 'aus', (v) => { fn(v); renderSettingsSicher(); });
           const joyAuswahl = (opts, wert, fn) => {
             const sel = document.createElement('select');
             sel.className = 'form-control'; sel.style.cssText = 'width:auto;min-width:200px';
@@ -17249,7 +17258,7 @@ const __scGM = (() => {
         }));
         row2(tb2, 'Wiederherstellen', 'Ersetzt alle Daten durch die Sicherung', txt('Eigene Sicherung', 'jaf-val'), jb('Datei wählen …', () => restoreBackup()));
         row2(tb2, 'Fremde Datensicherung importieren', 'Ergänzt das Wissen über andere Mitglieder', txt('Sicherung eines anderen Kontos', 'jaf-val'), jb('Datei wählen …', () => importForeignBackup()));
-        row2(tb2, 'Prüflauf', 'Geht alle Funktionen durch und ändert nichts', txt((() => { const x = GM_getValue('jaf_selftest_last', null); return x ? `zuletzt ${fmtTs(x.at)}: ${x.err} Fehler, ${x.warn} Hinweise` : 'noch nie'; })(), 'jaf-val'), jb('Prüfen', () => { selfTest().then(() => renderSettingsPage()).catch((e) => flToast('Prüflauf: ' + (e && e.message || e), 6000)); }));
+        row2(tb2, 'Prüflauf', 'Geht alle Funktionen durch und ändert nichts', txt((() => { const x = GM_getValue('jaf_selftest_last', null); return x ? `zuletzt ${fmtTs(x.at)}: ${x.err} Fehler, ${x.warn} Hinweise` : 'noch nie'; })(), 'jaf-val'), jb('Prüfen', () => { selfTest().then(() => renderSettingsSicher()).catch((e) => flToast('Prüflauf: ' + (e && e.message || e), 6000)); }));
         if (MEM.mode === 'idb') {
           const ms = memStatus();
           const nf = (n) => Number(n || 0).toLocaleString('de-DE');
@@ -17260,23 +17269,23 @@ const __scGM = (() => {
           const a = ms.anc;
           const ancTxt = txt(a ? `Stand ${fmtTs(a.ts)} · ${nf(a.total)} Einträge · ${a.size >= 1048576 ? (a.size / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(a.size / 1024)) + ' KB'}` : 'noch keiner angelegt', 'jaf-val');
           row2(tb2, 'Rettungsanker', 'Gepackte Kopie im Tampermonkey-Speicher', ancTxt,
-            jb('Aktualisieren', async () => { ancTxt.textContent = 'wird angelegt …'; try { await memAnchor(true); } catch (e) { /* egal */ } renderSettingsPage(); }),
+            jb('Aktualisieren', async () => { ancTxt.textContent = 'wird angelegt …'; try { await memAnchor(true); } catch (e) { /* egal */ } renderSettingsSicher(); }),
             jb('Wiederherstellen', async () => {
               if (!a) { alert('Es gibt noch keinen Rettungsanker.'); return; }
               if (!confirm(`Aus dem Rettungsanker vom ${fmtTs(a.ts)} wiederherstellen?\n\nFehlende Einträge werden ergänzt, vorhandene bleiben.`)) return;
               ancTxt.textContent = 'wird wiederhergestellt …';
               try { const n = await memAnchorRestore(); alert(`${nf(n)} Einträge wiederhergestellt.`); } catch (e) { alert(`Wiederherstellen fehlgeschlagen: ${e.message || e}`); }
-              renderSettingsPage();
+              renderSettingsSicher();
             }));
         }
         tb2 = section('Wer ignoriert mich?');
-        row2(tb2, 'Ignorieren mich', 'Erkannt beim Besuch eines Profils', ignByControl(() => renderSettingsPage()));
+        row2(tb2, 'Ignorieren mich', 'Erkannt beim Besuch eines Profils', ignByControl(() => renderSettingsSicher()));
         // ---- Experten-Einstellungen ----
         const exp = document.createElement('div');
         exp.className = 'jaf-exp-toggle';
         exp.style.cssText = 'margin:22px 0 4px;padding:10px 12px;border-radius:8px;background:rgba(127,127,127,.15);font-weight:bold;cursor:pointer;user-select:none';
         exp.textContent = `${expOpen ? '▾' : '▸'} Experten-Einstellungen`;
-        exp.addEventListener('click', () => { c.__jafExp = !c.__jafExp; renderSettingsPage(); });
+        exp.addEventListener('click', () => { jafExpOffen = !jafExpOffen; renderSettingsSicher(); });
         c.appendChild(exp);
         {   // 0.18 (Nutzer 14.12.): alle Abschnitte bauen; nur Prüflauf, Betrieb und API-Rekorder klappen unter den Schalter
           // Experten: Name + kurze graue Beschreibung, langer Text als Tooltip
@@ -17335,12 +17344,12 @@ const __scGM = (() => {
             rowE(tb2, 'Daten gehören zu', 'Nur dieses Konto nutzt die Daten in diesem Browser-Profil', info, 'Ist ein anderes Konto angemeldet, bleibt das Skript komplett aus und zeigt nur einen Hinweis.');
             if (o && o.handover && Date.now() - o.handover < OWNER_HANDOVER_MS) {
               const w = document.createElement('span'); w.style.cssText = 'display:inline-flex;gap:10px;align-items:center;flex-wrap:wrap';
-              w.append(`Übergabe läuft bis ${fmtTs(o.handover + OWNER_HANDOVER_MS)}`, jb('Zurücknehmen', () => { ownerHandover(false); renderSettingsPage(); }));
+              w.append(`Übergabe läuft bis ${fmtTs(o.handover + OWNER_HANDOVER_MS)}`, jb('Zurücknehmen', () => { ownerHandover(false); renderSettingsSicher(); }));
               rowE(tb2, 'Übergabe', 'Das nächste andere Konto wird gefragt, ob es übernimmt', w, '');
             } else if (o) {
               rowE(tb2, 'Daten an anderes Konto übergeben', 'Innerhalb von 7 Tagen fragt das nächste andere angemeldete Konto, ob es übernimmt', jb('Übergeben …', () => {
                 if (!confirm('Daten zur Übergabe an ein anderes Konto freigeben? Das nächste andere angemeldete Konto wird innerhalb von 7 Tagen gefragt. Bis dahin lässt sich das zurücknehmen.')) return;
-                ownerHandover(true); renderSettingsPage();
+                ownerHandover(true); renderSettingsSicher();
               }), '');
             }
           }
@@ -17370,7 +17379,7 @@ const __scGM = (() => {
         return true;
       }
       window.addEventListener('hashchange', () => {
-        if (isSettingsPage()) { settingsDraft = null; renderSettingsPage(); }
+        if (isSettingsPage()) { settingsDraft = null; renderSettingsSicher(); }
         else if (cleanPath(location.pathname) === cleanPath(SETTINGS_PATH) && document.querySelector('#c h1') && document.querySelector('#c h1').firstChild && document.querySelector('#c h1').firstChild.nodeValue === SC.pfPlus('joyclub') + '-Einstellungen') location.reload();
       });
 
@@ -17500,7 +17509,7 @@ const __scGM = (() => {
             const o = {};
             for (const g of sortDe(Object.keys(groups))) o[g] = sortDe(groups[g]);
             d.WHITELIST = o; d.autoDel = autoDel;
-            settingsDirty = true; close(); renderSettingsPage();
+            settingsDirty = true; close(); renderSettingsSicher();
           }));
           const cancel = popupButton('Abbrechen', close);
           bs.appendChild(cancel);
@@ -18575,7 +18584,7 @@ const __scGM = (() => {
         cfgHaInit();
         autoWhiteInit();
         try { ignByCheck(); } catch (e) { console.warn('[Alter-Filter] Wer ignoriert mich', e); }
-        if (isSettingsPage()) { await waitFor(() => document.getElementById('c'), 10000); renderSettingsPage(); }
+        if (isSettingsPage()) { await waitFor(() => document.getElementById('c'), 10000); renderSettingsSicher(); }
         await peekInit();
         if (await noteJobInit()) return;
         if (await opaInit()) return;

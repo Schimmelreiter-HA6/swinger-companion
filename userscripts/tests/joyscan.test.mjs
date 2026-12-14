@@ -231,3 +231,21 @@ test('JOYclub: Profiltypen-Häkchen lassen sich umschalten', async () => {
   assert.deepEqual(fehler, [], 'nicht umschaltbar');
   await ctx.close();
 });
+
+// Nutzer 14.12.: „Experten-Einstellungen“ klappen auf JOYclub nicht auf
+test('JOYclub: Experten-Einstellungen klappen auf und zu', async () => {
+  const html = '<html><head><meta charset="utf-8"></head><body data-session-user-id="9000"><div class="navigation_title_bar_title"></div><div id="c"></div></body></html>';
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/edit/account/#opa-schutz', html, gm: { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 } }, api: () => null });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 15000 && !(await page.evaluate(() => !!document.querySelector('.jaf-exp-toggle')))) await wait(200);
+  const sichtbar = () => page.evaluate(() => [...document.querySelectorAll('#c > [data-sc-experte]')].filter((n) => n.style.display !== 'none' && n.classList.contains('h2')).map((n) => n.textContent.trim()));
+  const zu = await sichtbar();
+  await page.evaluate(() => document.querySelector('.jaf-exp-toggle').click());
+  await wait(800);
+  const auf = await sichtbar();
+  const pfeil = await page.evaluate(() => document.querySelector('.jaf-exp-toggle').textContent.trim()[0]);
+  assert.deepEqual(zu, []);
+  assert.ok(auf.length >= 3, 'aufgeklappt: ' + JSON.stringify(auf));
+  assert.equal(pfeil, '▾');
+  await ctx.close();
+});
