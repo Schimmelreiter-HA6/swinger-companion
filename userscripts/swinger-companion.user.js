@@ -5588,7 +5588,7 @@ const __scGM = (() => {
       if (!o.probe && o.blockiert != null) z.push(['Blockiert', o.blockiert]);
       if (o.weiss != null) z.push(['Whitelist', o.weiss]);
       if (o.vorgemerkt != null) z.push(['Vorgemerkt (knapp unter der Grenze)', o.vorgemerkt]);
-      return z;
+      return z.concat(o.extra || []);   // was nur eine Plattform kennt, steht hinten
     }
 
     return Object.freeze({ zeile, zahlen, bedarf, PFS, get NAME() { return Object.fromEntries(PFS.map((p) => [p, SC.pfPlus(p)])); }, name, INTERVALLE, WARTEN, FAKT_TAGE, MOPPEL_KM, einstellung, setzen, plan, juenger, letzter, zuletztIch, merken, gesperrt, sperre, beiSperre,
@@ -5618,10 +5618,11 @@ const __scGM = (() => {
   // =====================================================================
   SC.ScanDialog = (() => {
     const STIL = {
-      joyclub: { akzent: '#c71b1b', text: '#fff', rund: '22px', font: 'system-ui, sans-serif' },
-      poppen: { akzent: '#fbc02d', text: '#111', rund: '24px', font: 'system-ui, sans-serif' },
+      // 0.18 (Designvorgabe): Schrift der Bedienelemente der Plattform (14.12. auf den Seiten gemessen)
+      joyclub: { akzent: '#c71b1b', text: '#fff', rund: '22px', font: "JC-ProximaNovaSoft, Verdana, Arial, Helvetica, sans-serif" },
+      poppen: { akzent: '#fbc02d', text: '#111', rund: '24px', font: "'Source Sans 3', Roboto, 'Helvetica Neue', Helvetica, Arial, sans-serif" },
       eronity: { akzent: '#faa900', text: '#111', rund: '12px', font: 'Roboto, Arial, sans-serif' },
-      xhamster: { akzent: '#5c5c5c', text: '#fff', rund: '6px', font: 'system-ui, sans-serif' },
+      xhamster: { akzent: '#5c5c5c', text: '#fff', rund: '6px', font: "xh-arabic, Roboto, 'Helvetica Neue', -apple-system, Arial, sans-serif" },
     };
     const CSS = `
       .sc-sd-hg { position: fixed; inset: 0; z-index: 2147483640; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; }
@@ -5715,10 +5716,13 @@ const __scGM = (() => {
       const hg = document.createElement('div');
       hg.className = 'sc-sd-hg';
       hg.innerHTML = `<div class="sc-sd" role="dialog" aria-modal="true" style="--sc-akzent:${s.akzent};--sc-text:${s.text};--sc-rund:${s.rund};--sc-font:${s.font}">
-        <header>${o.icon || ''}<span>${esc(o.titel)}</span></header>
+        <header>${o.icon || ''}<span data-r="titel">${esc(o.titel)}</span></header>
         <section><p class="sc-sd-stand" data-r="text">Starte …</p>
           <div class="sc-sd-bahn" style="height:8px;border-radius:4px;background:#3a3b3e;overflow:hidden;margin:0 0 12px"><div data-r="balken" style="height:100%;width:0;background:var(--sc-akzent);transition:width .3s"></div></div>
+          <div data-r="teilbox" style="display:none"><div class="sc-sd-bahn" style="height:8px;border-radius:4px;background:#3a3b3e;overflow:hidden;margin:-4px 0 8px"><div data-r="balken2" style="height:100%;width:0;background:var(--sc-akzent);transition:width .3s"></div></div>
+            <p class="sc-sd-stand" data-r="teiltext"></p></div>
           <div class="sc-sd-zahlen" data-r="zahlen" style="display:none"></div>
+          <div data-r="anhang"></div>
           <p class="sc-sd-hinweis" data-r="stat" style="display:none"></p></section>
         <footer data-r="knoepfe"></footer></div>`;
       const box = hg.querySelector('.sc-sd'), $ = (r) => box.querySelector(`[data-r="${r}"]`);
@@ -5738,6 +5742,10 @@ const __scGM = (() => {
       const h = {
         text: (t) => { if (laeuft) $('text').textContent = t; },
         anteil: (f) => { $('balken').style.width = `${Math.round(Math.max(0, Math.min(1, f || 0)) * 100)}%`; },
+        // 0.18: zweiter Balken mit Zeile darunter (Schritt innerhalb einer Quelle), Titel ändern, Anhang (Fehler, Listen)
+        teil: (f, t) => { $('teilbox').style.display = ''; $('balken2').style.width = `${Math.round(Math.max(0, Math.min(1, f || 0)) * 100)}%`; if (t != null) $('teiltext').textContent = t; },
+        titel: (t) => { $('titel').textContent = t; },
+        anhang: (html) => { $('anhang').innerHTML = html || ''; },
         // 0.18 (Nutzer 14.12.): Zahlen wie bei Poppen (Zeilen [Bezeichnung, Wert]), siehe SC.Scans.zahlen
         zahlen: (zeilen) => {
           const z = $('zahlen'); if (!zeilen || !zeilen.length) { z.style.display = 'none'; return; }
@@ -23392,37 +23400,46 @@ const __scGM = (() => {
     }
 
     // ---------- Fortschrittsanzeige Scan (liest den gemeinsamen Zustand, läuft im Hintergrund weiter) ----------
-    function openScanProgress(m) {
-      m = m || modal({ title: SC.pfPlus('poppen') + '-Scan läuft', sub: '' });
-      m.body.innerHTML = `<div class="vaf-cur" data-r="phase"></div>
-        <div class="vaf-bar"><div data-r="b1"></div></div><div class="vaf-bar"><div data-r="b2"></div></div>
-        <div class="vaf-cur" data-r="cur"></div><div class="vaf-stats" data-r="stats"></div><div data-r="extra"></div>`;
-      const $ = (r) => m.body.querySelector(`[data-r=${r}]`);
-      let timer = null, lastDone = false;
+    // 0.18 (Designvorgabe 14.12.): gemeinsames Scan-Fenster des Kerns (Stil Poppen), Zahlen in derselben Tabelle wie
+    //  xHamster und EroNity; was nur Poppen zählt (Warteliste, Gruppen, Plus-Size), steht unten in der Tabelle
+    function scanZahlen(t) {
+      const x = [['Neu auf der Warteliste', t.queued], ['Schon auf der Warteliste', t.inQueue || 0]];
+      if (t.notQueued) x.push(['Nicht eingereiht (nur einfärben)', t.notQueued]);
+      if (t.unclear) x.push(['Unklar (Alter unbekannt)', t.unclear]);
+      if (t.whitelisted || t.unblocked) { x.push(['Gruppen-Whitelist neu', t.whitelisted || 0]); x.push(['Gruppen-Whitelist entsperrt', t.unblocked || 0]); }
+      if (t.kicked) x.push(['Besonders böse entfernt', t.kicked]);
+      if (mopOn() && (t.xxlFound || t.xxlKnown || t.xxlNew)) {
+        x.push(['Plus-Size gefunden', t.xxlFound || 0], ['Bereits vermessen', t.xxlKnown || 0], ['Neu vermessen', t.xxlNew || 0]);
+        for (const k of [1, 2, 3]) x.push([`Neue ${mopLabel(k, true)}`, t['xxlNew' + k] || 0]);
+      }
+      return SC.Scans.zahlen({ gesehen: t.total, treffer: t.hits, schon: t.known, weiss: t.white, vorgemerkt: t.near, extra: x });
+    }
+    let scanFenster = null;
+    function openScanProgress() {
+      const alt = SC.ScanDialog.laufVon('poppen');
+      if (alt && alt.aktiv()) { alt.zeigen(); return; }
+      const l = SC.ScanDialog.lauf({ pf: 'poppen', titel: SC.pfPlus('poppen') + '-Scan läuft', icon: SC.scanSymbol('poppen', 28),
+        abbrechen: () => { Scan.stop(); if (Etappe.running) Etappe.stop(); } });
+      if (scanFenster) scanFenster();
+      let timer = null, lastDone = false, off = null;
+      const ende = () => { clearInterval(timer); if (off) off(); scanFenster = null; };
       const render = () => {
-        const s = Scan.live(); if (!s) { m.close(); return; }
-        $('phase').textContent = s.done ? (s.stopped ? 'Abgebrochen' : 'Fertig') + ((s.hinweise || []).length ? ' – ' + s.hinweise.join('; ') : '') + '.' + (s.statText ? ' ' + s.statText : '') : (s.phase || s.title || 'Scan …');
-        $('b1').style.width = (s.b1 || 0) + '%';
-        $('b2').style.width = (s.b2 || 0) + '%';
-        $('cur').textContent = s.cur || '';
-        $('stats').innerHTML = statsHtml({ ...newRes(), ...(s.stats || {}) });
-        if (s.done && !lastDone) {
-          lastDone = true;
-          clearInterval(timer);
-          // 0.18 (test1 H1): Titel nach dem Ende umstellen
-          { const h = m.body.parentElement && m.body.parentElement.querySelector('h2'); if (h) h.textContent = SC.pfPlus('poppen') + (s.stopped ? '-Scan abgebrochen' : '-Scan fertig'); }
-          const ex = $('extra');
-          ex.innerHTML = (s.errors && s.errors.length ? `<div class="vaf-err">${s.errors.map(esc).join('<br>')}</div>` : '') +
-            (s.notes && s.notes.length ? `<h3>Gruppen-Whitelist</h3><div class="vaf-list">${s.notes.map((n) => `<div>${esc(n)}</div>`).join('')}</div>` : '');
-          m.buttons([{ label: 'Schließen', focus: true, primary: true, fn: () => m.close() }]);
-        }
+        const s = Scan.live(); if (!s) { ende(); return; }
+        l.anteil((s.b1 || 0) / 100);
+        l.teil((s.b2 || 0) / 100, s.cur || '');
+        l.zahlen(scanZahlen({ ...newRes(), ...(s.stats || {}) }));
+        if (!s.done) { l.text(s.phase || s.title || 'Scan …'); return; }
+        if (lastDone) return;
+        lastDone = true; ende();
+        l.titel(SC.pfPlus('poppen') + (s.stopped ? '-Scan abgebrochen' : '-Scan fertig'));   // 0.18 (test1 H1)
+        l.anhang((s.errors && s.errors.length ? `<p class="sc-sd-hinweis" style="color:#ff8a80">${s.errors.map(esc).join('<br>')}</p>` : '') +
+          (s.notes && s.notes.length ? `<p class="sc-sd-stand"><b>Gruppen-Whitelist</b><br>${s.notes.map(esc).join('<br>')}</p>` : ''));
+        l.fertig('', (s.stopped ? 'Abgebrochen' : 'Fertig') + ((s.hinweise || []).length ? ' – ' + s.hinweise.join('; ') : '') + '.' + (s.statText ? ' ' + s.statText : ''));
       };
-      m.buttons([{ label: 'In den Hintergrund', primary: true, fn: () => m.close() }, { label: 'Abbrechen', fn: () => { Scan.stop(); if (Etappe.running) Etappe.stop(); } }]);
       render();
       timer = setInterval(render, 600);
-      const off = Bus.on('scan', render);
-      const origClose = m.close;
-      m.close = () => { clearInterval(timer); if (off) off(); origClose.call(m); };
+      off = Bus.on('scan', render);
+      scanFenster = ende;
     }
 
     // ---------- Fortschrittsanzeige Warteliste (Blockieren) ----------
@@ -30383,7 +30400,7 @@ const __scGM = (() => {
             zurueck: async (p, info) => { if (info && info.mod) { await apiPost('group/moderator/promote', { cms_id: PRUEF_GRUPPE(), nickname: p.nick }, { _version: 2 }); return 'wieder Moderator'; } return 'nichts zu tun'; } },
         ],
       });
-      if (typeof W.__scPopTest === 'function') W.__scPopTest({ classify, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen });   // nur für die Tests
+      if (typeof W.__scPopTest === 'function') W.__scPopTest({ classify, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen });   // nur für die Tests
       if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits: R.shift, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
       log(`Version ${VERSION} bereit.`);
     }
