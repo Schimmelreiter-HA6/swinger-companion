@@ -206,3 +206,28 @@ test('JOYclub: Einstellungen in der gemeinsamen Reihenfolge', async () => {
   assert.ok(sw.every((x) => x.l === 'Hintergrundscan' || !x.d), JSON.stringify(sw));
   await ctx.close();
 });
+
+// Nutzer 14.12.: die Häkchen „Profiltypen“ einer Gruppe ließen sich nicht ändern
+test('JOYclub: Profiltypen-Häkchen lassen sich umschalten', async () => {
+  const html = '<html><head><meta charset="utf-8"></head><body data-session-user-id="9000"><div class="navigation_title_bar_title"></div><div id="c"></div></body></html>';
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/edit/account/#opa-schutz', html, gm: { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 } }, api: () => null });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 15000 && !(await page.evaluate(() => document.querySelectorAll('#c > .h2').length > 3))) await wait(200);
+  // jedes Häkchen jeder Gruppe (Männer, Frauen, Paare): Klick schaltet um, zweiter Klick zurück
+  const alle = await page.evaluate(() => [...document.querySelectorAll('label.jaf-cb')].filter((l) => !l.querySelector('input').disabled && /Paar|Trans|Non-binary|Mehrere/.test(l.textContent)).length);
+  assert.ok(alle >= 6, 'Häkchen gefunden: ' + alle);
+  const fehler = [];
+  for (let i = 0; i < alle; i++) {
+    const r = await page.evaluate(async (i) => {
+      const l = () => [...document.querySelectorAll('label.jaf-cb')].filter((x) => !x.querySelector('input').disabled && /Paar|Trans|Non-binary|Mehrere/.test(x.textContent))[i];
+      const name = l().textContent.trim(), grp = (l().closest('table') && l().closest('table').previousElementSibling ? l().closest('table').previousElementSibling.textContent.trim() : '?');
+      const vor = l().querySelector('input').checked;
+      l().click(); await new Promise((r) => setTimeout(r, 300));
+      const nach = l().querySelector('input').checked;
+      return { name, grp, vor, nach };
+    }, i);
+    if (r.nach === r.vor) fehler.push(`${r.grp}/${r.name}`);
+  }
+  assert.deepEqual(fehler, [], 'nicht umschaltbar');
+  await ctx.close();
+});
