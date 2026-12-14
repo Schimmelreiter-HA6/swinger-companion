@@ -344,7 +344,9 @@ const __scGM = (() => {
       try { return f(...args); } catch (e) { try { SC.Dbg && SC.Dbg.add(pf, 'Fehler', { msg: 'Adapter ' + methode + ': ' + String(e && e.message || e) }); } catch (e2) { /* egal */ } return undefined; }
     }
     const liste = () => Object.keys(A);
-    return Object.freeze({ setzen, holen, kann, rufe, liste });
+    // Merkmal der Plattform (Wert oder Funktion), z. B. sperrlisteBegrenzt – fehlt es, gilt false
+    const merkmal = (pf, name) => { const v = holen(pf)[name]; try { return !!(typeof v === 'function' ? v() : v); } catch (e) { return false; } };
+    return Object.freeze({ setzen, holen, kann, rufe, liste, merkmal });
   })();
 
   SC.Regeln = (() => {
@@ -7375,6 +7377,8 @@ const __scGM = (() => {
         kann: { vermessen: true },   // 0.18 (Schritt 33): Größe und Gewicht im Steckbrief
         // 0.18: JOYclub behält nur eine begrenzte Zahl Sperren; darüber verdrängt das Skript (SC.Blockieren.opfer)
         ignorierLimit: () => CONFIG.IGNORE_LIMIT,
+        // 0.18 (Nutzer 14.12.): nur bei begrenzter Sperrliste gibt es „Rangfolge der Quellen“ und „Limit“ in den Einstellungen
+        sperrlisteBegrenzt: true,
         whitelistAuto: (x) => {
           const w = getDynWhite(), k = norm(x.nick);
           const e = w[k] || (x.uid ? Object.values(w).find((d) => String(d.id || idOf(d.url)) === String(x.uid)) : null);
@@ -17117,14 +17121,14 @@ const __scGM = (() => {
             if (i === d.SOURCE_RANK.length - 1) li.querySelector('.jaf-dn').style.visibility = 'hidden';
             rk.appendChild(li);
           });
-          rowE(tb2, 'Rangfolge der Quellen', 'Eine niedrigere Quelle verdrängt nie eine höhere', rk, 'Gilt ab dem Speichern für alle künftigen Entscheidungen; bestehende Sperren bleiben unverändert. Maus über eine Quelle zeigt die Erklärung.', { key: 'SOURCE_RANK' });
+          if (SC.Plattform.merkmal('joyclub', 'sperrlisteBegrenzt')) rowE(tb2, 'Rangfolge der Quellen', 'Eine niedrigere Quelle verdrängt nie eine höhere', rk, 'Gilt ab dem Speichern für alle künftigen Entscheidungen; bestehende Sperren bleiben unverändert. Maus über eine Quelle zeigt die Erklärung.', { key: 'SOURCE_RANK' });
           {
             const lim = num('IGNORE_LIMIT', 'Einträge', 10, 100000);
             const red = document.createElement('span');
             red.className = 'jaf-lim-hint';
             red.textContent = `(JOYclub behält nur die letzten ${Number(d.IGNORE_LIMIT).toLocaleString('de-DE')} Sperren)`;
             lim.appendChild(red);
-            rowE(tb2, 'Limit', '', lim, '', { key: 'IGNORE_LIMIT' });
+            if (SC.Plattform.merkmal('joyclub', 'sperrlisteBegrenzt')) rowE(tb2, 'Limit', '', lim, '', { key: 'IGNORE_LIMIT' });
           }
           tb2 = section('API-Rekorder');
           rowE(tb2, 'API-Rekorder', 'Schneidet mit, welche Schnittstellen JOYclub benutzt.', apiRecControl(), 'Ab dem nächsten Seitenaufruf, je Adresse einige Beispiele, geschwärzt: E-Mail, Zugangsdaten, Nachrichten- und Profiltexte, Telefonnummern, Geodaten bis auf die Stadt. Der Export enthält auch die Diagnose-Daten (Fehlschläge, unbekannte Profiltypen …). Wirkt sofort, ohne „Speichern“.');
@@ -24490,7 +24494,9 @@ const __scGM = (() => {
           });
         };
         drawRank();
-        row(ce, lab('Rangfolge der Quellen', 'expert.rank'), 'oben = wichtigste', rank);
+        // 0.18 (Nutzer 14.12.): Rangfolge und Limit gibt es nur, wo die Sperrliste begrenzt ist (JOYclub) – Poppens Liste ist
+        //  unbegrenzt, also ohne diesen Block (gespeicherte Rangfolge bleibt unverändert)
+        if (SC.Plattform.merkmal('poppen', 'sperrlisteBegrenzt')) row(ce, lab('Rangfolge der Quellen', 'expert.rank'), 'oben = wichtigste', rank);
 
         const recSt = document.createElement('span'); recSt.className = 'vaf-mini';
         Recorder.stats().then((r) => { recSt.textContent = `${r.total} Schnittstellen erfasst, davon ${r.fresh} neu`; });
