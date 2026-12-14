@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test97
+// @version      0.18.0-test98
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -25872,14 +25872,31 @@ const __scGM = (() => {
       //  dann zuerst nach alt suchen; ein breites Titelbild (nicht annähernd quadratisch) bekommt nie den Ring
       const nickBild = [...main.querySelectorAll('img')].find((i) => !inKopfzeile0(i) && norm(i.getAttribute('alt') || '') === norm(pi.nick));
       const quadr = (i) => { const b = i.getBoundingClientRect(); return b.width && b.height && Math.max(b.width, b.height) / Math.min(b.width, b.height) < 1.5; };
-      const img = nickBild || bilder.find(rund) || bilder.find(quadr) || null;
-      const box = rundBild(img);
+      // nur ein rundes Profilbild bekommt den Ring (mobil ist das Profilbild ein großes Rechteck → Punkt hinter dem Nick)
+      const img = [nickBild, ...bilder].filter(Boolean).find(rund) || null;
+      void quadr;
+      const box = img ? rundBild(img) : null;
       if (box) SC.Karte.ring(box, farb && (c.white ? farb.alter : farb.rahmen), { weiss: !!c.white, z: POP_Z.pillen });
       // 0.17 (test2): Name und Infozeile gibt es zweimal – in der eingeklappten Kopfzeile (sticky, erscheint beim Scrollen) und
       //  im sichtbaren Namensblock; genommen wird der Block außerhalb klebender/absoluter Kopfzeilen
       const inKopfzeile = (e) => { for (let x = e; x && x !== main; x = x.parentElement) { const p = getComputedStyle(x).position; if (p === 'sticky' || p === 'fixed') return true; } return false; };
       const kandidaten = [...main.querySelectorAll('span, div, h1, h2')].filter((e) => !e.children.length && norm(e.textContent) === norm(pi.nick) && !inKopfzeile(e));
-      const nameEl = kandidaten[0] || null;
+      // 0.18 (Nutzer 14.12., mobil): dort steht der Nick nur in der klebenden Kopfzeile (main h1) – dann diese nehmen
+      const h1Nick = !kandidaten.length && [...main.querySelectorAll('h1 span')].find((e) => !e.children.length && norm(e.textContent) === norm(pi.nick));
+      const nameEl = kandidaten[0] || h1Nick || null;
+      // 0.18 (Nutzer 14.12.): ohne rundes Profilbild (mobil) ein Kreis in der Markierungsfarbe hinter dem Nick, neben Poppens
+      //  Online-Punkt und Häkchen
+      if (nameEl) {
+        const leiste = nameEl.nextElementSibling && nameEl.nextElementSibling.querySelector && nameEl.nextElementSibling.querySelector('.ant-badge') ? nameEl.nextElementSibling : null;
+        const alt = (leiste || nameEl.parentElement).querySelector(':scope > .sc-prof-punkt'); if (alt) alt.remove();
+        const fp = farb && (c.white ? '#fff' : farb.rahmen);
+        if (!box && fp) {
+          const k = document.createElement('span'); k.className = 'sc-prof-punkt';
+          k.title = c.white ? 'Whitelist' : (c.label || '');
+          k.style.cssText = `display:inline-block;width:.5em;height:.5em;border-radius:50%;background:${fp};margin:0 .25em;vertical-align:middle;flex:none`;
+          if (leiste) leiste.prepend(k); else nameEl.after(k);
+        }
+      }
       if (nameEl) {
         nameEl.parentElement.querySelector(':scope > .sc-prof-pillen')?.remove();
         const pl = [SC.Karte.moppelPille(w.moppel), SC.Karte.fickPille(w.fick), c.white ? SC.Karte.pille('Whitelist', '#fff', '#000', c.white) : null].filter(Boolean);

@@ -181,3 +181,23 @@ test('poppen: Profilseite – Ring am runden Profilbild, nicht am Titelbild', as
   assert.deepEqual(r, { banner: false, av: true, banner2: false });
   await ctx.close();
 });
+
+// 0.18 (Nutzer 14.12., mobil): Nick nur in der klebenden Kopfzeile, Profilbild ein großes Rechteck → kein Ring, Kreis hinter
+//  dem Nick (neben Poppens Online-Punkt), Stufenwort und Alterspille in der Infozeile
+test('poppen: Profilseite mobil – Kreis hinter dem Nick, Stufenwort, Alterspille', async () => {
+  const api = poppenApi({ 'user/session/info': () => sessionInfo('free') });
+  const html = `<html><head><meta charset="utf-8"></head><body><main>
+    <div class="kopf" style="position:sticky;top:0"><h1><div class="S9U2mZ"><span>Fremd_Opa</span><span class="l1a5kH"><span class="ant-badge"><span class="ant-badge-status-dot"></span></span><svg></svg></span>
+      <div class="wP3kQ4"><span class="ggpmlG">Mann &middot; 61 Jahre &middot; <a>Ort</a></span></div></div></h1></div>
+    <div class="foto" style="border-radius:12px;overflow:hidden;width:375px;height:480px"><img alt="Fremd_Opa" src="data:," style="width:375px;height:480px"></div></main></body></html>`;
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/p/fremd_opa', html, gm: { ...POP_GM, vaf2_settings: { 'groups.m.visual': { v: true, src: false } } }, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop && !!window.__pop.profilDeko));
+  const r = await page.evaluate(() => {
+    window.__pop.profilDeko({ nick: 'Fremd_Opa', desc: 'Mann · 61 Jahre · Ort' }, null, '');
+    const f = document.querySelector('.foto');
+    return { ring: !!(f.style.outline || f.style.boxShadow || f.querySelector('.sc-ring, .sc-ring2')), punkt: !!document.querySelector('.l1a5kH > .sc-prof-punkt'),
+      alter: !!document.querySelector('.ggpmlG .sc-alter-txt'), mann: /\bMann\b/.test(document.querySelector('.ggpmlG').textContent) };
+  });
+  assert.deepEqual(r, { ring: false, punkt: true, alter: true, mann: false });
+  await ctx.close();
+});
