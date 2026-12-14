@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test65
+// @version      0.18.0-test66
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -9862,12 +9862,19 @@ const __scGM = (() => {
         let items;
         // 0.10.3: für die Reiter die fertigen Karten der Seite (mit Bild) über guests_scroll_data; nur wenn das scheitert,
         // die Schnittstelle (ohne Bild)
-        try { items = htmlToItems(await scrollGuests(eventIdOf(location.pathname))); } catch (e) { items = null; console.warn('[Alter-Filter] Gästeliste mit Bildern nicht ladbar, nehme die Schnittstelle', e); }
-        if (!items || !items.length) try { items = htmlToItems(await bgLoadGuests('alle')); } catch (e) {
+        // 0.18 (test65: „AWO …“ blieb auf manchen Partys für immer stehen): Laden mit Zeitgrenze, danach der Ersatzweg bzw. „AWO ?“
+        const mitFrist = (p, ms) => Promise.race([p, new Promise((_, nein) => setTimeout(() => nein(new Error('Zeitgrenze')), ms))]);
+        try { items = htmlToItems(await mitFrist(scrollGuests(eventIdOf(location.pathname)), 60000)); } catch (e) { items = null; console.warn('[Alter-Filter] Gästeliste mit Bildern nicht ladbar, nehme die Schnittstelle', e); }
+        if (!items || !items.length) try { items = htmlToItems(await mitFrist(bgLoadGuests('alle'), 60000)); } catch (e) {
           console.warn('[Alter-Filter] Gästeliste im Hintergrund nicht ladbar – Original-Reiter bleiben.', e);
           guestAll = false; window.__jafSplits = 'done'; renderAwo(); return;
         }
         guestAll = items.map(parseGuest);
+        try { splitsAufbauen(items, joyCounts); } catch (e) { console.warn('[Alter-Filter] Gäste-Reiter', e); }   // 0.18: Fehler darf „AWO …“ nicht festhalten
+        window.__jafSplits = 'done';
+        renderAwo();
+      }
+      function splitsAufbauen(items, joyCounts) {
         // Herkunft (Original-Reiter von JOYclub) und Ziel jeder Anmeldung
         const allLink = document.querySelector('#guest_list a[href="#guest_alle"]');
         const contentOf = () => (document.getElementById('guest_alle') || document.querySelector('#guest_list .tab-pane') || {}).parentElement;
@@ -10032,8 +10039,6 @@ const __scGM = (() => {
           }
           decorateGuests();
         }
-        window.__jafSplits = 'done';
-        renderAwo();
       }
 
       // ---- AWO-Faktor ----
