@@ -162,8 +162,15 @@ test('poppen: Profilseite – Ring am runden Profilbild, nicht am Titelbild', as
   const r = await page.evaluate(() => {
     window.__pop.profilDeko({ nick: 'Fremd_Opa', desc: 'Mann · 61 Jahre · 31 km' }, null, '');
     const m = (sel) => { const e = document.querySelector(sel); return !!(e.classList.contains('sc-ring') || e.querySelector('.sc-ring, .sc-ring2') || e.style.outline || e.style.boxShadow); };
-    return { banner: m('.banner'), av: m('.av') };
+    const r1 = m('.av'); if (m('.banner')) return { banner: true, av: r1, banner2: true };
+    // Profilbild noch nicht geladen (0 px, nur alt = Nick): Titelbild darf trotzdem keinen Ring bekommen
+    const av2 = document.createElement('div'); av2.className = 'av2'; av2.style.cssText = 'border-radius:50%;overflow:hidden';
+    const im = document.createElement('img'); im.alt = 'Fremd_Opa2'; im.style.cssText = 'width:0;height:0'; av2.appendChild(im);
+    document.querySelector('.av').replaceWith(av2);
+    document.querySelectorAll('.sc-ring, .sc-ring2').forEach((x) => x.remove()); const bn = document.querySelector('.banner'); bn.style.outline = ''; bn.style.boxShadow = ''; bn.classList.remove('sc-ring');
+    window.__pop.profilDeko({ nick: 'Fremd_Opa2', desc: 'Mann · 61 Jahre · 31 km' }, null, '');
+    return { banner: m('.banner'), av: r1, banner2: m('.banner') };
   });
-  assert.deepEqual(r, { banner: false, av: true });
+  assert.deepEqual(r, { banner: false, av: true, banner2: false });
   await ctx.close();
 });

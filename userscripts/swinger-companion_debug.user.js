@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test93
+// @version      0.18.0-test94
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -20960,7 +20960,8 @@ const __scGM = (() => {
     SC.Plattform.setzen('poppen', { whitelistAuto: (x) => autoWhite(x.m || x) });
     const whiteReason = (m, nick) => R.whitelistGrund({ nick: nick || (m && m.nick), uid: m && m.uid, m }, 'poppen', S());
     // 0.17: Favoriten & Freunde (mit Fickliste): alle auf der Whitelist
-    SC.Karte.alleWhitelistSetzen(() => /^\/(favourite|friends)(\/|$)/.test(location.pathname) && !/(^|\.)(joyclub|xhamster|eronity)\./.test(location.hostname));
+    // 0.18 (Nutzer 14.12.): Freundschaftsanfragen (/friends/requests/…) sind keine Freunde – dort keine weißen Ecken
+    SC.Karte.alleWhitelistSetzen(() => /^\/(favourite|friends)(\/|$)/.test(location.pathname) && !/^\/friends\/requests(\/|$)/.test(location.pathname) && !/(^|\.)(joyclub|xhamster|eronity)\./.test(location.hostname));
 
     // ---------- Einstufung ----------
     // x = { uid, nick, g, ages, pay, auto } (Mitglied oder Treffer), src = Quelle
@@ -22379,7 +22380,8 @@ const __scGM = (() => {
       // Profil-Angaben (user/info/<nick>): genaue Größe und Gewicht ins Gedächtnis (Figur-Badges)
       onApi(/^user\/info\/[^/]+$/, async (d) => { try { await ingestUserInfo(d); } catch (e) { warn('user/info', e); } });
       // eigene Freunde/Favoriten (ohne uid im Body; mit uid sind es die Freunde eines anderen Mitglieds)
-      onApi(/^friends\/list$/, (d, info) => { if (info.body && info.body.uid) return; return markFF('friend', ((d && d.users) || []).filter(validUid)); });
+      // 0.18 (Nutzer 14.12.): nur die eigene Freundesliste – keine fremde (uid) und keine Anfragen-Listen (weitere Filter im Aufruf)
+      onApi(/^friends\/list$/, (d, info) => { const b = info.body || {}; if (b.uid || Object.keys(b).some((k) => !['sort', 'page', 'limit', 'offset', 'per_page'].includes(k))) return; return markFF('friend', ((d && d.users) || []).filter(validUid)); });
       onApi(/^favourite\/list$/, (d, info) => { if (info.body && info.body.uid) return; return markFF('fav', ((d && d.users) || []).filter(validUid)); });
     }
 
@@ -25853,7 +25855,11 @@ const __scGM = (() => {
       // 0.18 (Nutzer 14.12.): Profile mit Titelbild – der Ring gehört ans runde Profilbild, nicht ans (größere) Titelbild
       const rund = (i) => { for (let x = i, k = 0; x && x !== main && k < 4; x = x.parentElement, k++) { const r = getComputedStyle(x).borderRadius; const b = x.getBoundingClientRect(); if (/%/.test(r) ? parseFloat(r) >= 40 : parseFloat(r) >= Math.min(b.width, b.height) / 2 - 1) return true; } return false; };
       const bilder = [...main.querySelectorAll('img')].filter((i) => !inKopfzeile0(i) && i.getBoundingClientRect().width >= 60).sort((x, y) => y.getBoundingClientRect().width - x.getBoundingClientRect().width);
-      const img = bilder.find(rund) || bilder[0];
+      // 0.18 (Nutzer 14.12., test93): das Profilbild trägt den Nick als alt-Text und ist beim ersten Aufbau oft noch 0 px breit –
+      //  dann zuerst nach alt suchen; ein breites Titelbild (nicht annähernd quadratisch) bekommt nie den Ring
+      const nickBild = [...main.querySelectorAll('img')].find((i) => !inKopfzeile0(i) && norm(i.getAttribute('alt') || '') === norm(pi.nick));
+      const quadr = (i) => { const b = i.getBoundingClientRect(); return b.width && b.height && Math.max(b.width, b.height) / Math.min(b.width, b.height) < 1.5; };
+      const img = nickBild || bilder.find(rund) || bilder.find(quadr) || null;
       const box = rundBild(img);
       if (box) SC.Karte.ring(box, farb && (c.white ? farb.alter : farb.rahmen), { weiss: !!c.white, z: POP_Z.pillen });
       // 0.17 (test2): Name und Infozeile gibt es zweimal – in der eingeklappten Kopfzeile (sticky, erscheint beim Scrollen) und
@@ -36535,7 +36541,9 @@ const __scGM = (() => {
         const d = new DOMParser().parseFromString(await fetch('mycontacts.php' + (start ? '?start=' + start : ''), { credentials: 'same-origin' }).then((r) => r.text()), 'text/html');
         // 0.16: EroNity merkt sich Filter (Geschlecht, Status) – dann fehlen Kontakte; die bekannten bleiben geschützt
         if (!i && [...d.querySelectorAll('input[name^="filter_"]')].some((x) => x.checked)) gefiltert = true;
-        const neu = [...d.querySelectorAll('.content_box .UniversialBox_type_user .UniversialBox_title a[href^="profil.php"]')].map((a) => nk(a.textContent)).filter((n) => n && !m[n]);
+        // 0.18 (Nutzer 14.12.): Kästen mit „Annehmen/Ablehnen“ sind offene Freundschaftsanfragen, keine Kontakte (nicht schützen)
+        const neu = [...d.querySelectorAll('.content_box .UniversialBox_type_user')].filter((b) => !b.querySelector('a[href*="job=friend_"]'))
+          .map((b) => b.querySelector('.UniversialBox_title a[href^="profil.php"]')).filter(Boolean).map((a) => nk(a.textContent)).filter((n) => n && !m[n]);
         neu.forEach((n) => { m[n] = 1; });
         if (!neu.length || !d.querySelector('.content_box a[href*="mycontacts.php"][href*="start="]')) break;
         await SC.sleep(800);
@@ -36702,7 +36710,8 @@ const __scGM = (() => {
     // GESCHLECHT → Bezeichnung der Stufe, ALTER → Pille in der Stufenfarbe, Rahmen um den Kasten
     function ernKasten(it, sch, wk) {
       const farb = sch ? ernFarben(sch) : null;
-      const al = SC.Karte.alleWhitelist() && farb && !farb.rot && farb.stufe;   // 0.17: Kontakte – Altersfarbe mit weißen Ecken
+      // 0.17: Kontakte – Altersfarbe mit weißen Ecken; 0.18 (Nutzer 14.12.): offene Freundschaftsanfragen sind keine Kontakte
+      const al = SC.Karte.alleWhitelist() && !it.querySelector('a[href*="job=friend_"]') && farb && !farb.rot && farb.stufe;
       const rEl = SC.Karte.rahmen(it, farb && (al ? farb.alter : farb.rahmen), { radius: getComputedStyle(it).borderRadius || '6px', ecken: al ? SC.Karte.WEISS : '', z: 30 });   // 0.17 (test11b): über dem Titel
       // 0.16: Titel ist der Teil mit dem Profil-Link direkt unter dem Kasten (falls die Seite ihn anders nennt)
       const lk = it.querySelector('a[href^="profil.php?n="]');
