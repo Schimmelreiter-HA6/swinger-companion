@@ -119,6 +119,11 @@ test('poppen: Einstellungen in der gemeinsamen Reihenfolge', async () => {
     assert.ok(wi === 0 && wa > wi && hs > wa, JSON.stringify(L)); }
   assert.ok(r.sw.some((x) => /^Automatische Whitelist/.test(x.l)), JSON.stringify(r.sw));
   assert.ok(r.sw.every((x) => /^Hintergrundscan/.test(x.l) || !x.d), JSON.stringify(r.sw));
+  // test93 (Handy): in „Sicherung“ ragt bei 360 px nichts über den Rand
+  await page.setViewportSize({ width: 360, height: 800 });
+  const raus = await page.evaluate(() => { const h = [...document.querySelectorAll('#vaf-set-body > h2')].find((x) => x.textContent.trim() === 'Sicherung'); const c = h.nextElementSibling, cr = c.getBoundingClientRect();
+    return [...c.querySelectorAll('button, .vaf-mini')].filter((b) => b.getBoundingClientRect().right > cr.right + 1).map((b) => b.textContent.trim()); });
+  assert.deepEqual(raus, []);
   await ctx.close();
 });
 

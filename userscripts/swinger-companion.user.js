@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test94
+// @version      0.18.0-test95
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -2865,7 +2865,9 @@ const __scGM = (() => {
         window.addEventListener('popstate', zurueck);
       }
       listeOffen = zu;
-      const an = new Set(ORDER);   // Status-Schalter: anfangs alle an
+      // 0.18 (Nutzer 14.12.): Status-Schalter – letzte Auswahl über alle Plattformen gemerkt; Werkseinstellung „Will ich“ und „Gefickt“ an
+      const K_PILLEN = 'sc_fl_pillen', PILLEN_WERK = ['want', 'done'];
+      const an = new Set((() => { const g = SC.gm(K_PILLEN, null); return Array.isArray(g) ? g.filter((k) => ORDER.includes(k)) : PILLEN_WERK; })());
       let q = '';
       const ichWahl = el('select', {});
       const such = el('input', { placeholder: 'Suchen …', type: 'search' });
@@ -2911,7 +2913,7 @@ const __scGM = (() => {
         const n = Object.fromEntries(ORDER.map((k) => [k, alle.filter((e) => e.status === k).length]));
         // 0.14.13: ohne „Alle“-Pille – die Status-Pillen schalten einzeln
         chips.replaceChildren(
-          ...ORDER.map((k) => el('button', { style: `--st:${(SC.Karte.FICK[k] || ['#888'])[0]};--st-t:${(SC.Karte.FICK[k] || ['', '#fff'])[1]}`, class: an.has(k) ? 'an' : '', title: an.has(k) ? 'Ausblenden' : 'Einblenden', html: `${statusIcon(k, { size: 16, shadow: false })} ${esc(ST[k].label)} (${n[k]})`, onclick: () => { if (an.has(k)) an.delete(k); else an.add(k); malen(); } })));
+          ...ORDER.map((k) => el('button', { style: `--st:${(SC.Karte.FICK[k] || ['#888'])[0]};--st-t:${(SC.Karte.FICK[k] || ['', '#fff'])[1]}`, class: an.has(k) ? 'an' : '', title: an.has(k) ? 'Ausblenden' : 'Einblenden', html: `${statusIcon(k, { size: 16, shadow: false })} ${esc(ST[k].label)} (${n[k]})`, onclick: () => { if (an.has(k)) an.delete(k); else an.add(k); SC.gs(K_PILLEN, ORDER.filter((x) => an.has(x))); malen(); } })));
         if (karten) { chips.append(el('span', { class: 'punkt', text: '•' }), sortBox); requestAnimationFrame(punktPruefen); }
         const ql = q.toLowerCase();
         const l2 = alle.filter((e) => an.has(e.status)).map((e) => {
@@ -24071,6 +24073,8 @@ const __scGM = (() => {
     #vaf-set .vaf-lab{flex:0 0 230px}
     #vaf-set .vaf-lab .vaf-d{color:#8c8c8c;font-size:12px}
     #vaf-set .vaf-ctl{flex:1;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+    #vaf-set .vaf-ctl{min-width:0}#vaf-set .vaf-ctl .vaf-btn{max-width:100%;white-space:normal}
+    @media (max-width:600px){#vaf-set .vaf-r{flex-wrap:wrap}#vaf-set .vaf-lab{flex:1 1 100%}#vaf-set .vaf-ctl{flex:1 1 100%}}
     #vaf-set .vaf-num{width:70px;background:#141414;border:1px solid #444;border-radius:6px;color:#fff;padding:4px 8px}
     #vaf-set .vaf-txt{flex:1;min-width:240px;background:#141414;border:1px solid #444;border-radius:6px;color:#fff;padding:5px 8px}
     #vaf-set select{background:#141414;border:1px solid #444;border-radius:6px;padding:4px 10px;color:#fff}

@@ -125,11 +125,11 @@ test('Profil-Links: aktuelle Plattform als Hauptlink, dann JOYclub, poppen, eroN
   assert.deepEqual(r.url, ['https://www.poppen.de/p/Xpop', 'https://www.eronity.com/profil.php?n=Xero', 'https://www.joyclub.de/profile/10.html']);
 });
 
-test('Fickliste in der Seite: alle Status an, Schalter blenden einzeln aus, Stift öffnet den Eintrag, Schließen stellt die Seite wieder her', async () => {
+test('Fickliste in der Seite: Werkseinstellung „Will ich“ und „Gefickt“ an, Auswahl gemerkt, Schalter blenden einzeln aus, Stift öffnet den Eintrag, Schließen stellt die Seite wieder her', async () => {
   const r = await page.evaluate(async () => {
     const FL = window.__SC.FL;
     const main = document.querySelector('main'); main.append(Object.assign(document.createElement('p'), { id: 'orig', textContent: 'Seite' }));
-    window.__SC.gs('sc_fl_ich', 'i:anna');
+    window.__SC.gs('sc_fl_ich', 'i:anna'); window.__SC.gs('sc_fl_pillen', null);
     const zu = FL.liste('xhamster');
     const sr = document.querySelector('#sc-fl-liste').shadowRoot;
     const zeilen = () => [...sr.querySelectorAll('.zeile .name span')].map((x) => x.textContent);
@@ -137,6 +137,7 @@ test('Fickliste in der Seite: alle Status an, Schalter blenden einzeln aus, Stif
     const a = { namen, zeilen: zeilen(), chips: [...sr.querySelectorAll('.chips button')].map((b) => [b.textContent.trim(), b.classList.contains('an')]), versteckt: document.getElementById('orig').style.display, hash: location.hash };
     [...sr.querySelectorAll('.chips button')].find((b) => /Gefickt/.test(b.textContent)).click();
     const b = { zeilen: zeilen() };
+    b.gemerkt = window.__SC.gm('sc_fl_pillen', null);
     [...sr.querySelectorAll('.chips button')].find((b2) => /Gefickt/.test(b2.textContent)).click();
     const links = [...sr.querySelectorAll('.zeile')].map((z) => [z.querySelector('.name span').textContent, [...z.querySelectorAll('.links [title]')].map((x) => x.getAttribute('title'))]);
     sr.querySelector('.stift').click();
@@ -146,7 +147,8 @@ test('Fickliste in der Seite: alle Status an, Schalter blenden einzeln aus, Stif
     return { a, b, links, dialog, nachher: document.getElementById('orig').style.display, weg: !document.querySelector('#sc-fl-liste') };
   });
   assert.deepEqual(r.a.zeilen.sort(), [r.a.namen.x, r.a.namen.y].sort());
-  assert.ok(r.a.chips.every(([, an]) => an), 'alle Schalter an');
+  assert.deepEqual(r.a.chips.map(([t, an]) => [t.replace(/ \(.*/, ''), an]), [['Will ich', true], ['Gefickt', true], ['Nie wieder!', false], ['Nein, danke!', false]]);
+  assert.deepEqual(r.b.gemerkt, ['want'], 'Auswahl gemerkt (für alle Plattformen)');
   assert.equal(r.a.versteckt, 'none'); assert.equal(r.a.hash, '#sc-fickliste');
   assert.deepEqual(r.b.zeilen, [r.a.namen.y], 'Gefickt (p:x) ausgeblendet, „Will ich“ (p:y) bleibt');
   const x = r.links.find(([n]) => n === r.a.namen.x)[1];
