@@ -344,7 +344,9 @@ const __scGM = (() => {
       try { return f(...args); } catch (e) { try { SC.Dbg && SC.Dbg.add(pf, 'Fehler', { msg: 'Adapter ' + methode + ': ' + String(e && e.message || e) }); } catch (e2) { /* egal */ } return undefined; }
     }
     const liste = () => Object.keys(A);
-    return Object.freeze({ setzen, holen, kann, rufe, liste });
+    // Merkmal der Plattform (Wert oder Funktion), z. B. sperrlisteBegrenzt – fehlt es, gilt false
+    const merkmal = (pf, name) => { const v = holen(pf)[name]; try { return !!(typeof v === 'function' ? v() : v); } catch (e) { return false; } };
+    return Object.freeze({ setzen, holen, kann, rufe, liste, merkmal });
   })();
 
   SC.Regeln = (() => {
@@ -3541,6 +3543,24 @@ const __scGM = (() => {
   //  Zweite Art (Poppen, JOYclub): sichten(liste, st) bewertet eine ganze Seite selbst (SC.Blockieren.sichten: Warteliste,
   //  Vormerken) und liefert { hits, known } zurück; der Kern zählt dann nur mit und blättert. seitenPause() ersetzt die
   //  Pause zwischen zwei Seiten (z. B. eigene Wartezeiten der Plattform).
+  // 0.18 (Nutzer 14.12.): ein laufender Scan zeigt sich auf allen Plattformen als rote Lupe am Fuß des Opa-Symbols in der
+  //  Kopfleiste (wie bisher auf Poppen). SC.ScanLupe(el, an, tipp) – el: das Element um das Symbol; schreibt nur Änderungen
+  SC.ScanLupe = (el, an, tipp = '') => {
+    if (!el) return;
+    let l = el.querySelector(':scope > .sc-scan-lupe');
+    if (!an) { if (l) l.remove(); return; }
+    if (getComputedStyle(el).position === 'static') el.style.setProperty('position', 'relative', 'important');
+    if (!l) {
+      l = document.createElement('span');
+      l.className = 'sc-scan-lupe';
+      l.setAttribute('aria-hidden', 'true');
+      l.style.cssText = 'position:absolute!important;right:-4px!important;bottom:-3px!important;width:15px!important;height:15px!important;border-radius:50%!important;background:#e53935!important;color:#fff!important;display:flex!important;align-items:center!important;justify-content:center!important;box-shadow:0 0 0 2px rgba(0,0,0,.55)!important;pointer-events:none!important;z-index:2!important;line-height:0!important';
+      l.innerHTML = '<svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="3" style="width:10px!important;height:10px!important;fill:none!important"><circle cx="10" cy="10" r="6"/><line x1="15" y1="15" x2="21" y2="21" stroke-linecap="round"/></svg>';
+      el.appendChild(l);
+    }
+    if (tipp && l.title !== tipp) l.title = tipp;
+  };
+
   SC.Mitgliederscan = (() => {
     const zaehl = (st, grund) => { st.skip = st.skip || {}; st.skip[grund] = (st.skip[grund] || 0) + 1; };
     async function lauf(A) {
@@ -5570,6 +5590,8 @@ const __scGM = (() => {
     const sperren = {};
     const tabSperre = (pf) => sperren[pf] || (sperren[pf] = SC.Sperre(K_LOCK + ':' + pf, { ttl: 90000 }));
     const lockFrei = (pf) => !tabSperre(pf).fremd();
+    // 0.18: läuft gerade ein Hintergrundscan dieser Plattform – in irgendeinem Tab?
+    const laeuftIrgendwo = (pf) => { const l = tabSperre(pf).lesen(); return !!(l && SC.now() - ((l.ts || l.at || 0)) < 90000); };
     const erlaubt = () => !(SC.host && SC.host.hintergrundScans === false);
     async function pruefen(pf) {
       const a = A[pf];
@@ -5734,7 +5756,7 @@ const __scGM = (() => {
 
     return Object.freeze({ zeile, zahlen, bedarf, PFS, get NAME() { return Object.fromEntries(PFS.map((p) => [p, SC.pfPlus(p)])); }, name, INTERVALLE, WARTEN, FAKT_TAGE, MOPPEL_KM, einstellung, setzen, plan, juenger, letzter, zuletztIch, merken, gesperrt, sperre, beiSperre,
       unsichtbar, tief, moppelZiele, moppelStufe, moppelVon, vermessenMerken, bmiAus, fakt, faktMerken, einstufungMerken, pufferAn, pufferLeeren, einstufungen, plattform, pruefen, standText, abschnitt, exemplar,
-      zaehlen, schnappschuss, statistik, statZeile, statText, melden, manuell, starten,
+      zaehlen, schnappschuss, statistik, statZeile, statText, melden, manuell, starten, laeuftIrgendwo,
       // 0.14.14: Tiefenscan auch für den sichtbaren Scan (gleiche Sichtbarkeits-Regeln wie im Hintergrund)
       tiefManuell: (pf, liste, schritt, o) => (A[pf] ? tief(pf, A[pf], liste, schritt, o) : Promise.resolve(0)) });
   })();
@@ -7355,6 +7377,8 @@ const __scGM = (() => {
         kann: { vermessen: true },   // 0.18 (Schritt 33): Größe und Gewicht im Steckbrief
         // 0.18: JOYclub behält nur eine begrenzte Zahl Sperren; darüber verdrängt das Skript (SC.Blockieren.opfer)
         ignorierLimit: () => CONFIG.IGNORE_LIMIT,
+        // 0.18 (Nutzer 14.12.): nur bei begrenzter Sperrliste gibt es „Rangfolge der Quellen“ und „Limit“ in den Einstellungen
+        sperrlisteBegrenzt: true,
         whitelistAuto: (x) => {
           const w = getDynWhite(), k = norm(x.nick);
           const e = w[k] || (x.uid ? Object.values(w).find((d) => String(d.id || idOf(d.url)) === String(x.uid)) : null);
@@ -15859,6 +15883,8 @@ const __scGM = (() => {
         { const op = an ? '' : '0.5'; if (li.style.opacity !== op) li.style.opacity = op; }
         const tip = opaT(`Opa-Schutz ${an ? 'aktiv' : 'aus'} – Klick schaltet ${an ? 'aus' : 'ein'}`);
         if (li.title !== tip) li.title = tip;
+        // 0.18 (Nutzer 14.12.): laufender Scan → rote Lupe am Fuß des Opas
+        SC.ScanLupe(li.querySelector('.nav_link_icon'), scanActive() || lockedByOther() || SC.Scans.laeuftIrgendwo('joyclub'), 'Scan läuft');
       }
       setInterval(() => { try { insertMenuEntries(); updateTopButton(); invisiblePageGuard(); ruhrifyUi(); } catch (e) { /* weiter */ } }, 1500);
       // 0.8.15: Bilder speicherbar (ersetzt das Skript „JOYclub-Gallery-Fix“). Über jedem Bild liegt ein durchsichtiges
@@ -17095,14 +17121,14 @@ const __scGM = (() => {
             if (i === d.SOURCE_RANK.length - 1) li.querySelector('.jaf-dn').style.visibility = 'hidden';
             rk.appendChild(li);
           });
-          rowE(tb2, 'Rangfolge der Quellen', 'Eine niedrigere Quelle verdrängt nie eine höhere', rk, 'Gilt ab dem Speichern für alle künftigen Entscheidungen; bestehende Sperren bleiben unverändert. Maus über eine Quelle zeigt die Erklärung.', { key: 'SOURCE_RANK' });
+          if (SC.Plattform.merkmal('joyclub', 'sperrlisteBegrenzt')) rowE(tb2, 'Rangfolge der Quellen', 'Eine niedrigere Quelle verdrängt nie eine höhere', rk, 'Gilt ab dem Speichern für alle künftigen Entscheidungen; bestehende Sperren bleiben unverändert. Maus über eine Quelle zeigt die Erklärung.', { key: 'SOURCE_RANK' });
           {
             const lim = num('IGNORE_LIMIT', 'Einträge', 10, 100000);
             const red = document.createElement('span');
             red.className = 'jaf-lim-hint';
             red.textContent = `(JOYclub behält nur die letzten ${Number(d.IGNORE_LIMIT).toLocaleString('de-DE')} Sperren)`;
             lim.appendChild(red);
-            rowE(tb2, 'Limit', '', lim, '', { key: 'IGNORE_LIMIT' });
+            if (SC.Plattform.merkmal('joyclub', 'sperrlisteBegrenzt')) rowE(tb2, 'Limit', '', lim, '', { key: 'IGNORE_LIMIT' });
           }
           tb2 = section('API-Rekorder');
           rowE(tb2, 'API-Rekorder', 'Schneidet mit, welche Schnittstellen JOYclub benutzt.', apiRecControl(), 'Ab dem nächsten Seitenaufruf, je Adresse einige Beispiele, geschwärzt: E-Mail, Zugangsdaten, Nachrichten- und Profiltexte, Telefonnummern, Geodaten bis auf die Stadt. Der Export enthält auch die Diagnose-Daten (Fehlschläge, unbekannte Profiltypen …). Wirkt sofort, ohne „Speichern“.');
@@ -24468,7 +24494,9 @@ const __scGM = (() => {
           });
         };
         drawRank();
-        row(ce, lab('Rangfolge der Quellen', 'expert.rank'), 'oben = wichtigste', rank);
+        // 0.18 (Nutzer 14.12.): Rangfolge und Limit gibt es nur, wo die Sperrliste begrenzt ist (JOYclub) – Poppens Liste ist
+        //  unbegrenzt, also ohne diesen Block (gespeicherte Rangfolge bleibt unverändert)
+        if (SC.Plattform.merkmal('poppen', 'sperrlisteBegrenzt')) row(ce, lab('Rangfolge der Quellen', 'expert.rank'), 'oben = wichtigste', rank);
 
         const recSt = document.createElement('span'); recSt.className = 'vaf-mini';
         Recorder.stats().then((r) => { recSt.textContent = `${r.total} Schnittstellen erfasst, davon ${r.fresh} neu`; });
@@ -33372,7 +33400,8 @@ const __scGM = (() => {
       if (!ps) return;
       const n = ((gm(K.lists, {}) || {}).blocked || []).length;
       let d = menu.querySelector('.xhsc-hdr');
-      const sig = `${n}|${OW()}`;
+      const lupe = running() || SC.Scans.laeuftIrgendwo('xhamster');   // 0.18 (Nutzer 14.12.): laufender Scan → rote Lupe
+      const sig = `${n}|${OW()}|${lupe ? 1 : 0}`;
       if (d && d.dataset.sig === sig) return;
       if (d) d.remove();
       const a0 = ps.querySelector('a');
@@ -33386,6 +33415,7 @@ const __scGM = (() => {
       d.querySelector('a > div').textContent = '';   // 0.14.2: ohne Zahl (der Platz reicht nicht); die Zahl steht im Tooltip
       d.querySelector('a').addEventListener('click', (e) => { e.preventDefault(); setOpen(); });
       ps.after(d);
+      { const ic = d.querySelector('a > span') || d.querySelector('a'); SC.ScanLupe(ic, lupe, 'Scan läuft'); }
     }
 
     // ---------- Kontobindung: Skript gehört zu genau einem xHamster-Konto ----------
@@ -35814,6 +35844,7 @@ const __scGM = (() => {
         z.title = omaT(`${an ? 'Opa-Schutz aktiv' : 'Opa-Schutz aus'} · ${n} blockiert – Klick schaltet ${an ? 'aus' : 'ein'}`);
       };
       malen();
+      { const b = z.querySelector('b'); let weg = 0; const lp = () => { if (!z.isConnected) { if (++weg > 3) clearInterval(lt); return; } weg = 0; SC.ScanLupe(b, ernScanLaeuft(), 'Scan läuft'); }; const lt = setInterval(lp, 2000); setTimeout(lp, 0); }
       z.addEventListener('click', (e) => { e.preventDefault(); R.setOn(!R.isOn()); malen(); toastErn(omaT(R.isOn() ? 'Opa-Schutz aktiv' : 'Opa-Schutz aus – nichts wird automatisch gesperrt')); setTimeout(() => location.reload(), 900); });
       me.prepend(z);
       // 2. Menue am Avatar: Opa-Schutz an/aus, Einstellungen, Opa-Scan
@@ -36554,6 +36585,10 @@ const __scGM = (() => {
     // 0.15.2: ein Lauf ohne Puls seit 6 Stunden gilt als unterbrochen (Tab oder App ohne Abmeldung beendet) – sonst
     //  setzte ein Hintergrundlauf ihn Tage später fort; „Alle Mitglieder“ setzt danach trotzdem an der alten Seite fort
     const LAUF_ALT = 6 * 3600000;
+    // 0.18 (Nutzer 14.12.): läuft ein Scan (dieser Tab, ein anderer, Hintergrund)? → rote Lupe am Opa in der Kopfleiste
+    function ernScanLaeuft() {
+      try { const x = SC.gm(K_SCAN, null); return scanLaeuft || !!(x && x.running && Date.now() - (x.puls || 0) < 30000) || SC.Scans.laeuftIrgendwo('eronity'); } catch (e) { return false; }
+    }
     function scanStand() {
       const st = SC.gm(K_SCAN, null);
       if (st && st.running && Date.now() - (st.puls || st.at || 0) > LAUF_ALT) {
