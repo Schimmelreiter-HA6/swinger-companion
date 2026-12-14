@@ -133,6 +133,10 @@ test('poppen: Einstellungen in der gemeinsamen Reihenfolge', async () => {
     return { raus: [...c.querySelectorAll('button, .vaf-mini')].filter((b) => b.getBoundingClientRect().right > cr.right + 1).map((b) => b.textContent.trim()), lab: Math.round(lab * 100) }; });
   assert.deepEqual(raus.raus, []);
   assert.ok(raus.lab >= 25 && raus.lab <= 36, 'Beschriftung etwa 1/3: ' + raus.lab + ' %');
+  // test104 (Note10): AWO-Raster und Gewichtung ragten rechts über den Rand
+  const awo = await page.evaluate(() => { const h = [...document.querySelectorAll('#vaf-set-body > h2')].find((x) => x.textContent.trim() === 'AWO-Faktor'); const c = h.nextElementSibling, cr = c.getBoundingClientRect();
+    return [...c.querySelectorAll('input, b, span')].filter((b) => b.getBoundingClientRect().width && b.getBoundingClientRect().right > cr.right + 1).map((b) => b.textContent.trim() || b.tagName); });
+  assert.deepEqual(awo, []);
   await ctx.close();
 });
 

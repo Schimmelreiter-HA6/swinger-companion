@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test104
+// @version      0.18.0-test105
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -24653,12 +24653,9 @@ const __scGM = (() => {
           const st0 = SC.Einstellungen.sperrStand('poppen', d);
           const zellen = st0.zeilen.map(([l, t]) => { const x = document.createElement('span'); x.textContent = t; row(sp, esc(l), '', x); return x; });
           { const b = document.createElement('button'); b.type = 'button'; b.className = 'vaf-btn'; b.textContent = st0.knopf; b.addEventListener('click', () => syncDialog()); row(sp, '', '', b); }
-          (async () => {
-            let skript = 0; await Members.each((m) => { if (m.blk && m.blk.opa && !m.unblk) skript++; });
-            const w = await KV.get('watch', {});
-            const st = SC.Einstellungen.sperrStand('poppen', { ...d, vomSkript: skript, vorgemerkt: Object.keys(w || {}).length });
-            st.zeilen.forEach(([, t], i) => { zellen[i].textContent = t; });
-          })().catch(() => {});
+          const fuell = () => { const st = SC.Einstellungen.sperrStand('poppen', d); st.zeilen.forEach(([, t], i) => { zellen[i].textContent = t; }); };
+          KV.get('watch', {}).then((w) => { d.vorgemerkt = Object.keys(w || {}).length; fuell(); }).catch(() => {});
+          (async () => { let skript = 0; await Members.each((m) => { if (m.blk && m.blk.opa && !m.unblk) skript++; }); d.vomSkript = skript; fuell(); })().catch(() => {});
         }
         SC.Einstellungen.ordnen(body, teile, rest, exp ? { schalter: exp, offen, dazu: ceRest ? [ceRest] : [] } : null);
         { const f = body.querySelector(':scope > .vaf-foot'); if (f) body.appendChild(f); }   // 0.18 (Nutzer 14.12.): Speichern/Abbrechen ganz unten
@@ -24901,17 +24898,17 @@ const __scGM = (() => {
           const ca = card(body, 'AWO-Faktor');
           const names = { m: 'Männer', w: 'Frauen', p: 'Paare' };
           // 0.18 (Nutzer 14.12.): wie auf JOYclub – ein Raster Männer/Frauen/Paare × Stufe 1–3
-          const grid = document.createElement('div'); grid.style.cssText = 'display:grid;grid-template-columns:auto repeat(3,minmax(64px,auto));gap:4px 10px;align-items:center';
+          const grid = document.createElement('div'); grid.style.cssText = 'display:grid;grid-template-columns:auto repeat(3,minmax(0,1fr));gap:4px 8px;align-items:center;width:100%;min-width:0;max-width:420px';
           const zelle = (t, b) => { const x = document.createElement(b ? 'b' : 'span'); x.textContent = t; return x; };
           grid.append(zelle(''), zelle('Stufe 1', 1), zelle('Stufe 2', 1), zelle('Stufe 3', 1));
           for (const gk of ['m', 'w', 'p']) {
             grid.append(zelle(names[gk]));
-            [0, 1, 2].forEach((i) => { const c = document.createElement('span'); c.style.cssText = 'display:flex;align-items:center;gap:4px'; c.append(numIn(aw.quota[gk][i], (x) => { aw.quota[gk] = [...aw.quota[gk]]; aw.quota[gk][i] = x; touch(); }, 0, 100), document.createTextNode('%')); grid.append(c); });
+            [0, 1, 2].forEach((i) => { const c = document.createElement('span'); c.style.cssText = 'display:flex;align-items:center;gap:3px;min-width:0'; const ni = numIn(aw.quota[gk][i], (x) => { aw.quota[gk] = [...aw.quota[gk]]; aw.quota[gk][i] = x; touch(); }, 0, 100); ni.style.cssText += ';width:100%;min-width:0;max-width:64px;box-sizing:border-box'; c.append(ni, document.createTextNode('%')); grid.append(c); });
           }
           row(ca, 'Anwesenheitsquote', 'Anteil der Angemeldeten, die erfahrungsgemäß erscheinen', grid);
           const AWC = ['#5c8dd6', '#b06ad6', '#e0a33c'];
-          const wrap = document.createElement('div'); wrap.style.cssText = 'width:100%;min-width:260px';
-          const legend = document.createElement('div'); legend.style.cssText = 'display:flex;justify-content:space-around;font-weight:600;margin-bottom:2px';
+          const wrap = document.createElement('div'); wrap.style.cssText = 'width:100%;min-width:0';
+          const legend = document.createElement('div'); legend.style.cssText = 'display:flex;justify-content:space-around;flex-wrap:wrap;gap:0 8px;font-weight:600;margin-bottom:2px';
           const paint = () => { legend.innerHTML = ['Männer', 'Frauen', 'Paare'].map((n, i) => `<span style="color:${AWC[i]}">${n} ${aw.weight[i]} %</span>`).join(''); };
           paint();
           const cuts = [aw.weight[0], aw.weight[0] + aw.weight[1]];
@@ -38231,17 +38228,17 @@ const __scGM = (() => {
         awo: (a) => {
           d.awo = d.awo || { quota: { m: [33, 66, 95], w: [95, 95, 95], p: [90, 90, 90] }, weight: [67, 0, 33] };
           const aw = d.awo;
-          const grid = el('div', { style: 'display:grid;grid-template-columns:auto repeat(3,minmax(64px,auto));gap:4px 10px;align-items:center' });
+          const grid = el('div', { style: 'display:grid;grid-template-columns:auto repeat(3,minmax(0,1fr));gap:4px 8px;align-items:center;width:100%;min-width:0;max-width:420px' });
           grid.append(el('span'), ...['Stufe 1', 'Stufe 2', 'Stufe 3'].map((t) => el('b', { text: t })));
           for (const [gk, n] of [['m', 'Männer'], ['w', 'Frauen'], ['p', 'Paare']]) {
             grid.append(el('span', { text: n }));
-            for (let i = 0; i < 3; i++) grid.append(el('span', { style: 'display:flex;align-items:center;gap:4px' }, zahlE((aw.quota[gk] || [])[i] ?? 0, (v) => { aw.quota[gk] = [...(aw.quota[gk] || [0, 0, 0])]; aw.quota[gk][i] = Math.max(0, Math.min(100, Math.round(+v) || 0)); neu(); }), el('span', { text: '%' })));
+            for (let i = 0; i < 3; i++) grid.append(el('span', { style: 'display:flex;align-items:center;gap:3px;min-width:0' }, zahlE((aw.quota[gk] || [])[i] ?? 0, (v) => { aw.quota[gk] = [...(aw.quota[gk] || [0, 0, 0])]; aw.quota[gk][i] = Math.max(0, Math.min(100, Math.round(+v) || 0)); neu(); }), el('span', { text: '%' })));
           }
           a.zeile('Anwesenheitsquote', 'Anteil der Angemeldeten, die erfahrungsgemäß erscheinen', [grid]);
           // Gewichtung: zwei Griffe auf 0–100 %, Farben wie auf Poppen
           const AWC = ['#5c8dd6', '#b06ad6', '#e0a33c'];
           const cut = [aw.weight[0], aw.weight[0] + aw.weight[1]];
-          const leg = el('div', { style: 'display:flex;justify-content:space-around;font-weight:600;margin-bottom:4px' });
+          const leg = el('div', { style: 'display:flex;justify-content:space-around;flex-wrap:wrap;gap:0 8px;font-weight:600;margin-bottom:4px' });
           const sl = el('div', { class: 'ern-sl', style: 'cursor:pointer;touch-action:none' });
           const bahn = el('div', { class: 'ern-sl-bahn' }); sl.append(bahn);
           const kn = [0, 1].map(() => { const k = el('span', { class: 'ern-sl-k' }); sl.append(k); return k; });
@@ -38258,7 +38255,7 @@ const __scGM = (() => {
           sl.addEventListener('pointermove', zieh);
           sl.addEventListener('pointerup', () => { k = -1; });
           male();
-          a.zeile('Gewichtung', 'Männer / Frauen / Paare', [el('div', { style: 'flex:1 1 260px;min-width:220px' }, leg, sl)]);
+          a.zeile('Gewichtung', 'Männer / Frauen / Paare', [el('div', { style: 'flex:1 1 260px;min-width:0' }, leg, sl)]);
         },
         // 0.14.1: Ausblenden (mit „Speichern“); 0.14.2: Zeilen, Schalter und Klapplisten wie im übrigen Bereich
         ausblenden: (gA) => {
