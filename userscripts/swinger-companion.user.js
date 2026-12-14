@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test102
+// @version      0.18.0-test103
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -2827,6 +2827,8 @@ const __scGM = (() => {
       // 0.18 (Abnahme A1): Kopfbereiche der Plattform (Reiterleiste) bleiben stehen, die Liste kommt darunter
       const behalten = (!fest && PF[pf] && PF[pf].listeBehalten) || '';
       if (!fest) for (const c of [...ziel.children]) if (c !== host && !(behalten && c.matches(behalten)) && c.id !== 'sc-fl-host' && c.tagName !== 'SCRIPT' && c.tagName !== 'STYLE' && !/growl/i.test(c.id || '') && c.style.display !== 'none') { versteckt.push([c, c.style.display]); c.style.display = 'none'; }
+      // 0.18 (Abnahme Nutzer 14.12.): weitere Teile der Plattform, die außerhalb des Ziels liegen (JOYclub mobil: ClubMail-Kopf in der Navigation)
+      if (!fest && PF[pf] && PF[pf].listeAuchVerstecken) { try { for (const c of PF[pf].listeAuchVerstecken() || []) if (c && c.style.display !== 'none') { versteckt.push([c, c.style.display]); c.style.display = 'none'; } } catch (e) { /* egal */ } }
       const kopfBehalten = behalten ? [...ziel.children].filter((c) => c.matches(behalten)).pop() : null;
       // 0.18 (Nutzer 14.12., JOYclub /my_joy/feed/…): ist das Ziel ein Raster mit benannten Bereichen, nimmt die Liste den Bereich
       //  des ausgeblendeten Hauptinhalts ein (sonst landet sie in einer leeren Zusatzzeile)
@@ -3568,7 +3570,7 @@ const __scGM = (() => {
         { titel: 'Rettungsanker', text: 'gepackte Kopie im Tampermonkey-Speicher – übersteht das Löschen von Website-Daten', stand: r.stand || '',
           knoepfe: [k('Jetzt aktualisieren', r.aktualisieren), k('Aus Rettungsanker wiederherstellen', r.wiederherstellen)] },
         { titel: 'Gedächtnis', text: 'Wissen über andere Mitglieder, Fickliste & Textvorlagen', stand: g.stand || '',
-          knoepfe: [k('Gedächtnis exportieren', g.exportieren), k('Importieren (mischen)', g.importieren), ...(g.mehr || []).map((x) => k(x.text, x.fn))] },
+          knoepfe: [k('Gedächtnis exportieren', g.exportieren), k('Importieren (mischen)', g.importieren), k('Fickliste-Bilder einlesen', g.bilder), ...(g.mehr || []).map((x) => k(x.text, x.fn))] },   // 0.18 (Nutzer 14.12.): Bilder-Knopf überall
       ];
     }
     // 0.18 (Nutzer 14.12.): Altersregler überall in den Markierungsfarben wie auf JOYclub
@@ -4811,7 +4813,19 @@ const __scGM = (() => {
       return { list: out, bad };
     }
     const alle = (text) => String(text || '').split(/\r?\n/).map((l) => (l.trim() ? zeile(l) : null)).filter(Boolean);
-    return { zeile, kommende, alle, linkNorm };
+    // 0.18 (Nutzer 14.12.): Party-Termine auf allen Plattformen – Datei wählen, Text in die gemeinsame Ablage (wie JOYclub)
+    async function dateiWaehlen(pf) {
+      const [h] = await SC.Datei.waehlenDauerhaft({ types: [{ description: 'Textdatei', accept: { 'text/plain': ['.txt', '.csv', '.md'] } }], multiple: false });
+      if (!h) return null;
+      const f = await h.getFile(), text = await f.text();
+      await SC.SH.call('put', { s: 'meta', v: { k: 'termine_file', name: f.name, size: f.size || 0, lastModified: f.lastModified || 0, text: String(text).slice(0, 200000), at: Date.now(), by: { pf, ver: SC.VER } } });
+      return { name: f.name, anzahl: kommende(text).list.length };
+    }
+    async function stand() {
+      try { const r = await SC.SH.call('get', { s: 'meta', k: 'termine_file' }, 4000); return r && r.name ? { name: r.name, anzahl: kommende(r.text || '').list.length, text: r.text || '' } : null; } catch (e) { return null; }
+    }
+    const ZEILE = Object.freeze(['Party-Termine', 'Werden in Textvorlage umgewandelt']);
+    return { zeile, kommende, alle, linkNorm, dateiWaehlen, stand, ZEILE };
   })();
 
   // 0.18 Framework 31: gemeinsame Zeilen des Prüflaufs im Kern (Konto, Kontobindung, Ablage, Fickliste, Textvorlagen,
@@ -13291,7 +13305,7 @@ const __scGM = (() => {
           box.appendChild(h);
           const body = document.createElement('div');
           body.className = 'jaf-ask-body';
-          for (const l of lines) { const p = document.createElement('p'); p.style.cssText = 'margin:0 0 8px'; p.textContent = l; body.appendChild(p); }
+          for (const l of lines) { if (l && l.nodeType === 1) { body.appendChild(l); continue; } const p = document.createElement('p'); p.style.cssText = 'margin:0 0 8px'; p.textContent = l; body.appendChild(p); }   // 0.18: auch fertige Elemente
           box.appendChild(body);
           const bs = document.createElement('div');
           bs.className = 'jaf-ask-btns';
@@ -16092,6 +16106,16 @@ const __scGM = (() => {
             if (pv) pv.closest('li').before(li);
             else { const t = menu.querySelector('li.menu_title'); if (t) t.after(li); else menu.prepend(li); }
           }
+          if (!menu.querySelector('.jaf-menu-ignby')) {
+            // 0.18 (Nutzer 14.12.): „Wer ignoriert mich?“ als Menüeintrag wie auf Poppen – öffnet die Liste, kein Scan
+            const li = menuLi('jaf-menu-ignby', opaIconSvg(18), 'Wer ignoriert mich?', '#', () => { closeMainMenu();
+              const box = document.createElement('div'); const zeig = () => box.replaceChildren(ignByControl(zeig)); zeig();
+              const det = box.querySelector('details'); if (det) det.open = true;
+              askPopup({ title: 'Wer ignoriert mich?', lines: [box], buttons: [{ label: 'Schließen', value: 'ok', focus: true }] });
+            });
+            const scan0 = menu.querySelector('.jaf-menu-scan');
+            if (scan0) scan0.after(li); else { const t = menu.querySelector('li.menu_title'); if (t) t.after(li); else menu.prepend(li); }
+          }
           if (!menu.querySelector('.jaf-menu-fl')) {
             // 0.16: Symbol weiß (Schriftfarbe des Menüs) wie die übrigen Einträge
             const li = menuLi('jaf-menu-fl', `<svg viewBox="-4 -4 264 217" width="20" height="17" fill="currentColor" aria-hidden="true"><path d="${SC.Gfx.FL_D}"/></svg>`, 'Fickliste', '#', () => { closeMainMenu(); SC.FL.liste('joyclub'); });
@@ -17333,7 +17357,7 @@ const __scGM = (() => {
             return sel;
           };
           const ab = SC.Ausblenden.abschnitt('joyclub', { titel: '', einleitung: false, schalter: joySchalter, auswahl: joyAuswahl, zeile: (l, ctl, h) => row2(tbA, l, h, ctl) });
-          row2(tbA, 'Höchste Altersstufe ausblenden', SC.Ausblenden.EINLEITUNG, ab);
+          void ab;   // 0.18 (Nutzer 14.12.): Zeile „Höchste Altersstufe ausblenden“ entfällt überall
           tbA.insertBefore(tbA.lastElementChild, tbA.firstElementChild);
           // 0.18: die Stelle bestimmt jetzt die gemeinsame Reihenfolge (ordnenJoy)
         }
@@ -17382,7 +17406,7 @@ const __scGM = (() => {
           const standEl = document.createElement('div'); standEl.style.cssText = 'display:flex;flex-direction:column;gap:2px';
           const standF = () => { standEl.replaceChildren(...SC.Einstellungen.haStand('joyclub').map((x) => { const d = document.createElement('span'); d.textContent = `${x.titel}: ${x.text}`; if (x.art === 'err') d.style.color = '#ff6b6b'; return d; })); };
           standF(); const standT = setInterval(() => { if (!standEl.isConnected) { clearInterval(standT); return; } standF(); }, 30000);
-          row2(tb2, SC.Einstellungen.HA.adresse[0], SC.Einstellungen.HA.adresse[1], inp, jb('Speichern und senden', async () => { await save(); standF(); }), st);
+          row2(tb2, SC.Einstellungen.HA.adresse[0], SC.Einstellungen.HA.adresse[1], inp, jb('Speichern', async () => { await save(); standF(); if (st.textContent && !/^Gleiche ab/.test(st.textContent) && /keine vollständige/.test(st.textContent)) flToast(st.textContent, 6000); }));   // 0.18: wie EroNity
           row2(tb2, SC.Einstellungen.HA.stand[0], SC.Einstellungen.HA.stand[1], standEl);
         }
         // ---- AWO-Faktor ----
@@ -17414,8 +17438,7 @@ const __scGM = (() => {
                 try { const n = await memAnchorRestore(); alert(`${nf(n)} Einträge wiederhergestellt.`); } catch (e) { alert(`Wiederherstellen fehlgeschlagen: ${e.message || e}`); }
                 renderSettingsSicher();
               } } : null,
-            gedaechtnis: { stand: memTxt, exportieren: () => downloadMemory(true), importieren: () => importForeignBackup(),
-              mehr: [{ text: 'Fickliste-Bilder einlesen', fn: bilder }] },
+            gedaechtnis: { stand: memTxt, exportieren: () => downloadMemory(true), importieren: () => importForeignBackup(), bilder },
           });
           for (const z of zeilen) {
             const knoepfe = z.knoepfe.map((k) => { const b = jb(k.text, k.fn || (() => {})); if (k.aus) { b.setAttribute('disabled', ''); b.title = 'auf JOYclub noch nicht verfügbar'; } return b; });
@@ -17425,8 +17448,7 @@ const __scGM = (() => {
             row2(tb2, z.titel, z.text, box);
           }
         }
-        tb2 = section('Wer ignoriert mich?');
-        row2(tb2, 'Ignorieren mich', 'Erkannt beim Besuch eines Profils', ignByControl(() => renderSettingsSicher()));
+        // 0.18 (Nutzer 14.12.): „Wer ignoriert mich?“ steht im Menü (Liste, kein Scan), nicht mehr in den Einstellungen
         // ---- Experten-Einstellungen ----
         const exp = document.createElement('div');
         exp.className = 'jaf-exp-toggle';
@@ -17703,6 +17725,7 @@ const __scGM = (() => {
         //  dann wurde der ganze body samt Menüleiste ersetzt. In der App und schmal bleibt es wie bisher.
         // 0.18 (Nutzer 14.12.): ClubMail – Liste und Unterhaltung stehen nebeneinander, die Fickliste ersetzt beide
         // 0.18 (Abnahme Nutzer 14.12.): in der ClubMail verschwindet der ganze ClubMail-Teil (Kopf, Opa-Scan-Knopf, Reiter) – Ziel ist die Seite
+        listeAuchVerstecken: () => (/^\/clubmail(\/|$)/.test(location.pathname) ? [...document.querySelectorAll('.cm-sidebar__header-container, .cm-sidebar__header')] : []),
         listeZiel: () => (/^\/clubmail(\/|$)/.test(location.pathname) && document.querySelector('#mfs_core #page')) || document.querySelector('.cm-portal') || document.querySelector('main') || (!SC.host && innerWidth >= 768 && document.querySelector('#mfs_core #page')) || document.querySelector('#app'),
         ich: () => { const id = sessionId() || ownProfileId(); return id ? { uid: String(id), nick: ownNick() } : null; },
         profil: () => {
@@ -21003,7 +21026,7 @@ const __scGM = (() => {
       return '';
     }
     // 0.18 (Framework): Reihenfolge und Haushalt/Whitelist/Fickliste im Kern; der Adapter liefert die automatischen Gründe
-    SC.Plattform.setzen('poppen', { whitelistAuto: (x) => autoWhite(x.m || x), ersterScanMax: 1000, haMeldungen: { msg: 'Nachrichten-Zähler', cal: 'Events' } });   // 0.18: erster Scan fest
+    SC.Plattform.setzen('poppen', { whitelistAuto: (x) => autoWhite(x.m || x), ersterScanMax: 1000, wartungMin: 15, haMeldungen: { msg: 'Nachrichten-Zähler', cal: 'Events' } });   // 0.18: erster Scan fest
     const whiteReason = (m, nick) => R.whitelistGrund({ nick: nick || (m && m.nick), uid: m && m.uid, m }, 'poppen', S());
     // 0.17: Favoriten & Freunde (mit Fickliste): alle auf der Whitelist
     // 0.18 (Nutzer 14.12.): Freundschaftsanfragen (/friends/requests/…) sind keine Freunde – dort keine weißen Ecken
@@ -24573,6 +24596,7 @@ const __scGM = (() => {
           if (!ce.children.length) { ce.remove(); ceRest = null; }
         }
         SC.Einstellungen.ordnen(body, teile, rest, exp ? { schalter: exp, offen, dazu: ceRest ? [ceRest] : [] } : null);
+        { const f = body.querySelector(':scope > .vaf-foot'); if (f) body.appendChild(f); }   // 0.18 (Nutzer 14.12.): Speichern/Abbrechen ganz unten
         if (exp && !exp.__scEx) { exp.__scEx = true; exp.addEventListener('click', () => { const auf = ce && ce.style.display !== 'none'; for (const n of body.querySelectorAll('[data-sc-experte]')) n.style.display = auf ? '' : 'none'; }); }
       }
       // 0.8.0: „Quelltext-Wert“ an jeder Einstellung, die vom Werkswert abweicht (wie auf JOYclub)
@@ -24747,7 +24771,7 @@ const __scGM = (() => {
         // 0.18 (Nutzer 14.12.): die Automatik läuft immer – keine Schalter mehr; die Wartungsseite gehört zu „Betrieb“
         const cu = card(body, 'Automatik');
         // 0.8.0: „Automatisch anmelden“ ist fest an (wie JOYclub), höchstens alle 30 Minuten
-        row(cu, lab('Wartungsseite', 'maintenanceMin'), '', 'neuer Versuch nach', numIn(draft.maintenanceMin, (x) => { draft.maintenanceMin = x; touch(); }, 1, 1440), 'Min.');
+        void cu;   // 0.18 (Nutzer 14.12.): „Wartungsseite“ ist keine Einstellung mehr – fester Wert der Plattform (PAL wartungMin)
 
         // ---- Moppel-Liebhaber ----
         {
@@ -24843,7 +24867,7 @@ const __scGM = (() => {
           // 0.18 (Nutzer 14.12.): zwei Zeilen – Adresse, Stand der Meldungen (Kern)
           const pStand = () => SC.Einstellungen.haStand('poppen').map((x) => `<span class="vaf-mini" style="display:block${x.art === 'err' ? ';color:#ff6b6b' : ''}">${esc(x.titel)}: ${esc(x.text)}</span>`).join('');
           void hst;
-          row(cs, SC.Einstellungen.HA.adresse[0], SC.Einstellungen.HA.adresse[1], inp);
+          row(cs, SC.Einstellungen.HA.adresse[0], SC.Einstellungen.HA.adresse[1], inp, btnS('Speichern', () => inp.dispatchEvent(new Event('change'))));   // 0.18: wie EroNity
           const zs = row(cs, SC.Einstellungen.HA.stand[0], SC.Einstellungen.HA.stand[1], `<span class="sc-ha-stand" style="display:flex;flex-direction:column;gap:2px">${pStand()}</span>`);
           inp.addEventListener('change', () => setTimeout(() => { const e2 = zs.querySelector('.sc-ha-stand'); if (e2) e2.innerHTML = pStand(); }, 1500));
         }
@@ -26571,7 +26595,7 @@ const __scGM = (() => {
       }
 
       if (kind === 'wartung') {
-        const min = S().maintenanceMin;
+        const min = SC.Plattform.merkmal('poppen', 'wartungMin') || 15;
         const at = new Date(Date.now() + min * 60000);
         const hhmm = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
         specialPanel('Wartung', `Poppen wird gerade gewartet – alles angehalten.<br>Neuer Versuch um ${hhmm} Uhr.`);
@@ -32994,7 +33018,9 @@ const __scGM = (() => {
       const ha = haParse(SC.haUrl());
       // 0.18 (Nutzer 14.12.): Abschnitte in der gemeinsamen Reihenfolge des Kerns (SC.Einstellungen); der Opa-Scan steht bei „Scans“
       const teile = {
-        ausblenden: () => `<div data-k="ausbl"></div>`,
+        ausblenden: () => `<div class="xs-grid">
+        ${setRow(`${OWs()} in der Dating-Suche ausblenden`, sw('xhsc-set-hide', o.hide), '')}
+        </div><div data-k="ausbl"></div>`,   // 0.18 (Nutzer 14.12.): aus „Anzeige“ hierher
         moppel: () => `<div class="xs-grid">
         ${setRow('Moppel-Liebhaber', sw('xhsc-set-mop', !!s.moppel.on), s.moppel.on ? `Eintrag „${esc(SC.Karte.quallenName(s))}-Liste“ im Konto-Menü` : '')}
         ${s.moppel.on ? setRow('', `<div class="xs-mop">${[0, 1, 2].map((i) => `<label class="xs-mop-bmi"><span>ab BMI</span><input class="xs-in" type="number" min="20" max="80" data-mopbmi="${i}" value="${esc((s.moppel.bmi || [])[i] ?? '')}"></label>`).join('')}${[0, 2, 4, 1, 3, 5].map((i) => `<input class="xs-in" data-moplab="${i}" value="${esc((s.moppel.labels || [])[i] || '')}" aria-label="Stufe ${(i >> 1) + 1}, ${i % 2 ? 'Mehrzahl' : 'Einzahl'}">`).join('')}</div>`) : ''}
@@ -33021,20 +33047,18 @@ const __scGM = (() => {
         ${setRow('Letzter Lauf', lastTxt)}
         </div>
         <div class="xs-btns"><button type="button" class="xh-button red" data-a="block">${OWs()} blockieren</button></div>`,
-        interaktionen: () => `<div class="xs-grid">
-        ${(() => { const il = gm('xh_iscan_last', null); return setRow('Interaktionen', il ? `${il.mode === 'dry' ? 'Probelauf' : 'Blockieren'} am ${esc(new Date(il.at).toLocaleString('de-DE'))}: ${il.seen} Absender · ${il.hits} über der Grenze · ${il.done} blockiert` : '<span style="opacity:.6">noch nicht geprüft</span>', 'Absender aus den Benachrichtigungen (Kommentare, Gifts, Freundschaften)'); })()}
-        </div>
-        <div class="xs-btns"><button type="button" class="xh-button black" data-a="idry">Interaktionen: Probelauf</button><button type="button" class="xh-button red" data-a="iblock">Interaktionen: blockieren</button></div>`,
+        // 0.18 (Nutzer 14.12.): kein eigener Abschnitt „Interaktionen“ – sie laufen im xHamster+-Scan mit
         sperrliste: () => `<div class="xs-grid">
         ${setRow('Blockiert', `${((gm(K.lists, {}) || {}).blocked || []).length} · davon ${Object.keys(gm(BYME_K, {}) || {}).length} vom Skript · abgeglichen ${gm('xh_blocksync_at', 0) ? esc(new Date(gm('xh_blocksync_at', 0)).toLocaleString('de-DE')) : 'noch nie'}`, 'Abgleichen liest alle Seiten von „Blocked users“; danach Rückfrage, falls nach den Regeln jemand entsperrt werden kann')}
         ${setRow('Vorgemerkt', `${Object.keys(gm(VORM_K, {}) || {}).length} kurz vor der Grenze · ${vmDue().length} inzwischen drüber`, `werden beim nächsten „${OWs()} blockieren“ zuerst gesperrt`)}
         </div>
         <div class="xs-btns"><button type="button" class="xh-button black" data-a="bsync">Blockierliste abgleichen</button></div>`,
+        // 0.18 (Nutzer 14.12.): Party-Termine wie auf JOYclub (zum Anhängen an Nachrichten)
         anzeige: () => `<div class="xs-grid">
-        ${setRow(`${OWs()} in der Dating-Suche ausblenden`, sw('xhsc-set-hide', o.hide), 'aus = nur abdunkeln')}
+        ${setRow(SC.Termine.ZEILE[0], `<span style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span>Textdatei mit Terminen</span><button type="button" class="xh-button black" data-a="termin">Datei wählen …</button><span class="xs-term" style="opacity:.7"></span></span>`, SC.Termine.ZEILE[1])}
         </div>`,
         ha: () => `<div class="xs-grid">
-        ${setRow('Adresse', `${ha ? '<span>eingetragen</span> ' : '<span class="xs-warn">nicht eingetragen</span> '}<input class="xs-in" data-k="ha" type="password" autocomplete="off" placeholder="neue Adresse einfügen" style="max-width:360px;margin-top:6px">`, 'aus Home Assistant: Swinger Companion › Konfigurieren (gleiche Adresse wie beim JOYclub-Skript)')}
+        ${setRow(SC.Einstellungen.HA.adresse[0], `<span style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input class="xs-in" data-k="ha" type="password" autocomplete="off" placeholder="${ha ? '(eingetragen)' : 'https://…/api/webhook/…#Schlüssel'}" style="max-width:360px;flex:1"><button type="button" class="xh-button black" data-a="hasave">Speichern</button></span>`, SC.Einstellungen.HA.adresse[1])}
         ${setRow(SC.Einstellungen.HA.stand[0], SC.Einstellungen.haStand('xhamster').map((x) => `${esc(x.titel)}: <span class="${x.art === 'err' ? 'xs-warn' : ''}">${esc(x.text)}</span>`).join('<br>'), SC.Einstellungen.HA.stand[1])}
         </div>`,
         // 0.18 (Nutzer 14.12.): wie auf JOYclub – „Daten gehören zu“ und „Daten an anderes Konto übergeben“, ohne Erklärtexte
@@ -33081,6 +33105,8 @@ const __scGM = (() => {
       q('#xhsc-set-scansicht').onchange = (e) => SC.Scans.setzen('xhamster', { sichtbar: !!e.target.checked });
       q('[data-k=max]').onchange = (e) => gs('xh_oscan_max', Math.max(1, parseInt(e.target.value, 10) || 200));
       const mc = q('[data-k=mopcty]'); if (mc) mc.onchange = (e) => gs('xh_mop_cty', e.target.value.trim());
+      // 0.18 (Nutzer 14.12.): gespeichert wird mit dem Knopf „Speichern“ (wie EroNity)
+      bt('hasave', () => { const i = q('[data-k=ha]'); if (i) { i.onchange({ target: i }); } });
       q('[data-k=ha]').onchange = (e) => { const v = e.target.value.trim(); if (!v) return; if (!haParse(v)) { uiToast('Das ist keine gültige Adresse.'); return; } SC.haUrlSet(v); setFill(box); uiToast('Home-Assistant-Adresse gespeichert.'); };
       // Start mit den Werten dieser Seite (ohne Rückfragen nach Land und Höchstzahl)
       q('[data-a=block]').onclick = () => oscanStart('block', true);
@@ -33116,8 +33142,9 @@ const __scGM = (() => {
       for (const t of box.querySelectorAll('textarea[data-white]')) t.onchange = () => { const w = ownWhite(); const old = new Set(w[t.dataset.white] || []); w[t.dataset.white] = t.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).slice(0, 2000); w.notes = w.notes || {}; for (const n of w[t.dataset.white]) if (!old.has(n) && !w.notes[n]) w.notes[n] = `Whitelist: von Hand am ${new Date().toLocaleDateString('de-DE')}`.slice(0, 500); gs(WHITE_K, w); rulesCache = null; relaxCheck(); };
       const bt = (a, f) => { const e = q(`[data-a=${a}]`); if (e) e.onclick = f; };
       bt('bsync', async () => { try { await blockSync(); setFill(box); relaxCheck(); } catch (e) { uiToast(esc(e.message)); } });
-      bt('idry', () => iscanStart('dry'));
-      bt('iblock', () => iscanStart('block'));
+      bt('termin', async () => { try { const r = await SC.Termine.dateiWaehlen('xhamster'); if (r) uiToast(`Termin-Datei „${esc(r.name)}“ übernommen (${r.anzahl} kommende Termine).`); termStand(); } catch (e) { if (!e || e.name !== 'AbortError') uiToast('Datei ließ sich nicht öffnen: ' + esc((e && e.message) || String(e))); } });
+      const termStand = () => SC.Termine.stand().then((r) => { const e2 = q('.xs-term'); if (e2) e2.textContent = r ? `${r.name} · ${r.anzahl} kommende` : 'keine Datei gewählt · Format: Wann - Wo - Was - Link'; });
+      termStand();
       bt('bexp', () => backupExport(true)); // 0.8.10: immer mit Bildern
       bt('bimp', backupImport);
       bt('owueb', () => { if (!confirm('Daten zur Übergabe an ein anderes Konto freigeben? Das nächste andere angemeldete Konto wird innerhalb von 7 Tagen gefragt. Bis dahin lässt sich das zurücknehmen.')) return; const o = gm(OWNER_K, null); if (o) { gs(OWNER_K, Object.assign({}, o, { handover: now() })); setFill(box); } });
@@ -38215,6 +38242,16 @@ const __scGM = (() => {
           sel.addEventListener('change', () => { sc.intervall = Number(sel.value); });
           gS.zeile('Hintergrundscan', SC.Scans.standText('eronity', SC.FL.ichFuer('eronity')), sel);
           gS.zeile('Tiefenscans auch sichtbar', 'EroNity hat keinen Unsichtbar-Modus: Profile werden immer sichtbar aufgerufen', schalter(!!sc.sichtbar, 'ja', (v) => { sc.sichtbar = v; }));
+        },
+        // 0.18 (Nutzer 14.12.): Party-Termine wie auf JOYclub
+        anzeige: (an) => {
+          const st = grau('');
+          const zeig = () => SC.Termine.stand().then((r) => { st.textContent = r ? `${r.name} · ${r.anzahl} kommende` : 'keine Datei gewählt · Format: Wann - Wo - Was - Link'; });
+          an.zeile(SC.Termine.ZEILE[0], SC.Termine.ZEILE[1], [el('span', { text: 'Textdatei mit Terminen' }), knopf('Datei wählen …', { tun: async (e) => { e.preventDefault();
+            try { const r = await SC.Termine.dateiWaehlen('eronity'); if (r) toastErn(`Termin-Datei „${r.name}“ übernommen (${r.anzahl} kommende Termine)`); zeig(); }
+            catch (x) { if (!x || x.name !== 'AbortError') toastErn('Datei ließ sich nicht öffnen: ' + ((x && x.message) || x)); }
+          } }), st]);
+          zeig();
         },
         // 0.18 (Nutzer 14.12. 19:29): Sicherung wie überall – EroNity kann das noch nicht, daher gesperrte Knöpfe
         sicherung: (sc) => {
