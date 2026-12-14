@@ -23056,8 +23056,11 @@ const __scGM = (() => {
       const wpx = img.getBoundingClientRect().width;
       if (wpx < 32) return;
       const slug = slugOf(a.getAttribute('href'));
+      // 0.18 (Nutzer 14.12.): das eigene Bild (z. B. neben „Was denkst du gerade?“) bleibt unmarkiert
+      { const ich = Me.get() || {}; if (slug && ((ich.nick && norm(slug) === norm(ich.nick)) || (ich.slug && norm(slug) === norm(ich.slug)))) return; }
       const m = slug ? await Members.byNick(slug) : null;
       if (!m || !(m.ages || []).length) return;
+      { const ich = Me.get() || {}; if (ich.uid && String(m.uid) === String(ich.uid)) return; }
       const c = classify({ ...m, nick: m.nick || slug }, 'Gruppen', s);
       const visual = !!(c.gk && s.on !== false && s.groups[c.gk].visual);
       if (!visual && !c.white) return;
