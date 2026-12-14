@@ -1030,8 +1030,22 @@ const __scGM = (() => {
     // 0.17: Ring um ein (rundes) Bild, wo es keinen äußeren Rahmen gibt. Whitelist: zweifarbig – vier Viertel, um 45° gedreht,
     //  Stufenfarbe und Weiß im Wechsel. Einfarbig als outline am Element (bleibt sichtbar, auch wenn es overflow:hidden hat);
     //  zweifarbig als Auflage im Elternelement über dem Element (conic-gradient mit Maske). farbe = null stellt zurück.
-    function ring(elm, farbe, { weiss = false, dicke = 3, abstand = 1, z = 2 } = {}) {
+    // innen: Ring innerhalb des Bildes statt darum – 'auto' (0.18, Nutzer 14.12.): nur wenn ein Vorfahr mit overflow ihn
+    //  sonst anschneiden würde (Poppen-Startseite: Zeile genau so hoch wie das Bild)
+    function wirdAngeschnitten(elm, rand) {
+      const r = elm.getBoundingClientRect();
+      for (let e = elm.parentElement, k = 0; e && k < 4; e = e.parentElement, k++) {
+        const cs = getComputedStyle(e);
+        if (cs.overflow === 'visible' && cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
+        const p = e.getBoundingClientRect();
+        if (r.left - rand < p.left || r.top - rand < p.top || r.right + rand > p.right || r.bottom + rand > p.bottom) return true;
+      }
+      return false;
+    }
+    function ring(elm, farbe, { weiss = false, dicke = 3, abstand = 1, z = 2, innen = false } = {}) {
       if (!elm) return null;
+      if (innen === 'auto') innen = !!farbe && wirdAngeschnitten(elm, dicke + abstand);
+      if (innen) abstand = -dicke;
       const par = elm.parentElement;
       let r = par && [...par.children].find((k) => k.classList && k.classList.contains('sc-ring2') && k.__scFuer === elm);
       if (!farbe) { elm.style.removeProperty('outline'); elm.style.removeProperty('outline-offset'); elm.classList.remove('sc-ring'); if (r) r.remove(); return null; }
@@ -22701,7 +22715,7 @@ const __scGM = (() => {
         if (a.closest('header, .vaf-ov, #vaf-fick-sec, [data-vaf-skip], .ant-drawer, .ant-collapse')) continue;
         const card = a.closest('.ant-list-item, [data-item-id], .ant-card, [data-index]');
         if (!card || out.has(card)) continue;
-        if (/^\/groups\/feed/.test(location.pathname) && card.matches('[data-index]')) continue;   // 0.18: Beiträge macht feedMark (sonst zwei Rahmen)
+        if ((/^\/groups\/feed/.test(location.pathname) || location.pathname === '/') && card.matches('[data-index]')) continue;   // 0.18: Beiträge macht feedMark (sonst zwei Rahmen)
         const nick = (a.getAttribute('title') || a.textContent || '').trim() || slugOf(a.getAttribute('href'));
         // 0.17: die Alterspille kann „xx J.“ zeigen – dann gilt ihr Originaltext (data-lang)
         const txtVon = (e) => (e.classList && e.classList.contains('sc-alter-txt') && e.dataset.lang) || e.textContent || '';
@@ -22962,7 +22976,12 @@ const __scGM = (() => {
     //  Geschlechtswort → Stufenbezeichnung, darunter eine Zeile mit Moppel/Fickliste; unter „Aktionen“ nach „Hervorheben“
     //  ein Eintrag „Fickliste“ (Symbol, Status-Pille rechts), Klick öffnet die Auswahl. Nachrichten bleiben unverändert.
     const chatSlug = () => { try { return decodeURIComponent((/^\/inbox\/p\/([^/?#]+)/.exec(location.pathname) || [])[1] || ''); } catch (e) { return ''; } };
-    const leafText = (root, re) => [...root.querySelectorAll('*')].find((e) => !e.children.length && re.test((e.textContent || '').trim()));
+    // Blatt mit passendem Text; 0.18 (Nutzer 14.12.): sonst ein Element, dessen eigener Text passt (Startseite: „<span>vor 4
+    //  Minuten</span> · Mann · 41 Jahre · 38 km“ – das Geschlecht steht dort neben einem Kind-Element)
+    const META_RE = /(Mann|Frau|Paar|Trans\w*|Nicht[- ]binär)\s*·\s*\d+(\s*[/+&]\s*\d+)?\s*Jahre/;
+    const eigenText = (e) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join(' ');
+    const leafText = (root, re) => [...root.querySelectorAll('*')].find((e) => !e.children.length && re.test((e.textContent || '').trim()))
+      || [...root.querySelectorAll('*')].find((e) => e.children.length && re.test(eigenText(e)));
     async function chatSpalte() {
       const mm = /^\/inbox\/p\/([^/?#]+)/.exec(location.pathname);
       if (!mm) return;
@@ -23066,7 +23085,7 @@ const __scGM = (() => {
       if (!visual && !c.white) return;
       const farb = SC.Karte.farben(c.stage || 0, { weiss: !!c.white, rot: !c.white && !!(c.ignore || (m.blk && !m.unblk)) });
       const box = rundBild(img);
-      SC.Karte.ring(box, c.white ? farb.alter : farb.rahmen, { weiss: !!c.white, z: POP_Z.pillen });
+      SC.Karte.ring(box, c.white ? farb.alter : farb.rahmen, { weiss: !!c.white, z: POP_Z.pillen, innen: 'auto' });
       const w = SC.Karte.wissen('poppen', m.uid);
       const p = SC.Karte.fickPille(w.fick) || SC.Karte.moppelPille(w.moppel);
       if (p) { p.style.setProperty('height', '16px'); p.style.setProperty('padding', '0 6px'); p.style.setProperty('font-size', '11px', 'important'); }
@@ -23086,21 +23105,25 @@ const __scGM = (() => {
         let row = a.parentElement;
         for (let k = 0; k < 5 && row && !row.querySelector('img'); k++) row = row.parentElement;
         if (!row) continue;
-        const meta = leafText(row, /(Mann|Frau|Paar|Trans\w*|Nicht[- ]binär)\s*·\s*\d+(\s*[/+&]\s*\d+)?\s*Jahre/);
+        const meta = leafText(row, META_RE);
         const m = await Members.byNick(nick);
-        const ages = m && m.ages && m.ages.length ? m.ages : meta ? agesFromText(meta.textContent) : [];
+        // nur der passende Teil („Mann · 41 Jahre“) – davor kann „vor 4 Minuten ·“ stehen
+        const mt = meta ? (META_RE.exec(meta.children.length ? eigenText(meta) : meta.textContent) || [''])[0] : '';
+        const ages = m && m.ages && m.ages.length ? m.ages : mt ? agesFromText(mt) : [];
         if (!ages.length) continue;
-        const x = { ...(m || {}), nick, ages, g: (m && m.g && m.g.length ? m.g : meta ? genderFromText(meta.textContent) : []) };
+        const x = { ...(m || {}), nick, ages, g: (m && m.g && m.g.length ? m.g : mt ? genderFromText(mt) : []) };
+        a.dataset.scAlter = ages.join('/'); a.dataset.scG = (x.g || []).join(',');   // für den Rahmen um den Beitrag (feedMark)
         const c = classify(x, 'Gruppen', s);
         const visual = !!(c.gk && s.on !== false && s.groups[c.gk].visual);
         if (!visual && !c.white) continue;
         const farb = SC.Karte.farben(c.stage || 0, { weiss: !!c.white, rot: !c.white && !!(c.ignore || (m && m.blk && !m.unblk)) });
         const img = [...row.querySelectorAll('img')].find((i) => { const w = i.getBoundingClientRect().width; return w > 16 && w < 90; });
         const box = rundBild(img);
-        if (box) SC.Karte.ring(box, c.white ? farb.alter : farb.rahmen, { weiss: !!c.white, z: POP_Z.pillen });
+        if (box) SC.Karte.ring(box, c.white ? farb.alter : farb.rahmen, { weiss: !!c.white, z: POP_Z.pillen, innen: 'auto' });
         const w = SC.Karte.wissen('poppen', x.uid);
         const pl = [];
-        if (meta && row.contains(meta)) { SC.Karte.alterImText(meta.parentElement, farb, c.reason || c.label || ''); if (visual) SC.Karte.wortErsetzen(meta.parentElement, popStufenWort(c, s)); }
+        const metaRoot = meta && (meta.children.length ? meta : meta.parentElement);
+        if (meta && row.contains(meta)) { SC.Karte.alterImText(metaRoot, farb, c.reason || c.label || ''); if (visual) SC.Karte.wortErsetzen(metaRoot, popStufenWort(c, s)); }
         else pl.push(SC.Karte.pille(ages.join('/') + ' J.', farb.alter, farb.alterText, c.reason || c.label || ''));
         pl.push(SC.Karte.moppelPille(w.moppel), SC.Karte.fickPille(w.fick));
         const l = pl.filter(Boolean);
@@ -30598,12 +30621,16 @@ const __scGM = (() => {
 
     let feedBusy = false;
     async function feedMark() {
-      if (feedBusy || !/^\/groups\/feed/.test(location.pathname)) return;
+      // 0.18 (Nutzer 14.12.): auch die Startseite (gleiche Beiträge wie im Gruppen-Newsfeed, dazu „hat eine Kontaktanzeige
+      //  erstellt“ u. Ä.) – Rahmen um den ganzen Beitrag
+      if (feedBusy || !(/^\/groups\/feed/.test(location.pathname) || location.pathname === '/')) return;
       feedBusy = true;
       try {
         for (const it of document.querySelectorAll('main [data-index]')) {
           const sub = [...it.querySelectorAll('span.ant-typography-secondary')].find((s) => s.querySelector(':scope > a[href^="/p/"]') && s.querySelector('a[href^="/groups/"]'));
-          if (!sub) continue;
+          // ohne Gruppen-Zeile (Startseite): der erste Namens-Link oben im Beitrag ist der Urheber
+          const kopfName = !sub && location.pathname === '/' ? [...it.querySelectorAll('a[href^="/p/"]')].find((x) => !x.querySelector('img') && (x.textContent || '').trim()) : null;
+          if (!sub && !kopfName) continue;
           it.setAttribute('data-vaf-skip', '1');                       // nicht von der allgemeinen Listen-Markierung erfassen
           it.setAttribute('data-vaf-feed', '1');                       // 0.18: Pillen und Ringe setzt popFeed (wie Startseite/Gruppen)
           for (const old of it.querySelectorAll(':scope > .vaf-mark')) old.remove();
@@ -30611,17 +30638,22 @@ const __scGM = (() => {
           for (const old of it.querySelectorAll(':scope > .sc-rahmen, :scope > .sc-stapel')) old.remove();   // falls die allgemeine Kartenmarkierung schneller war
           it.__scSig = undefined;   // 0.18 (Nutzer 13.12.): Alter stand doppelt („Fotze · 35“ und „35 J.“)
           const box = [...it.children].find((c) => !c.classList.contains('vaf-mark')) || it;
-          const a = sub.querySelector(':scope > a[href^="/p/"]');
+          const a = sub ? sub.querySelector(':scope > a[href^="/p/"]') : kopfName;
           const nick = (a.textContent || '').trim();
+          if (norm(nick) === norm((Me.get() || {}).nick || '')) continue;   // eigene Beiträge ohne Rahmen
           const m = nick ? await Members.byNick(nick) : null;
           // 0.18 (Nutzer 13.12.): ein Rahmen als Auflage (über dem Foto, Form des Kastens) statt outline – der wurde vom Foto
           //  unterbrochen bzw. lag doppelt (rund und eckig)
           box.style.outline = '';
           let farbe = '';
-          if (m && (m.ages || []).length) {
-            const s = S(), c = classify({ ...m, nick }, 'Gruppen', s);
+          // ohne Eintrag im Gedächtnis: Alter und Geschlecht aus der Kopfzeile („Mann · 41 Jahre“)
+          let x = m && (m.ages || []).length ? { ...m, nick } : null;
+          if (!x && a.dataset.scAlter) x = { ...(m || {}), nick, ages: a.dataset.scAlter.split('/').map(Number), g: (a.dataset.scG || '').split(',').filter(Boolean) };
+          if (!x) { const meta = leafText(it, META_RE); const t = meta ? (META_RE.exec(meta.children.length ? eigenText(meta) : meta.textContent) || [''])[0] : ''; if (t) x = { ...(m || {}), nick, ages: agesFromText(t), g: genderFromText(t) }; }
+          if (x && x.ages.length) {
+            const s = S(), c = classify(x, 'Gruppen', s);
             const visual = !!(c.gk && s.on !== false && s.groups[c.gk].visual);
-            if (visual || c.white) farbe = SC.Karte.farben(c.stage || 0, { weiss: !!c.white, rot: !c.white && !!(c.ignore || (m.blk && !m.unblk)) }).rahmen;
+            if (visual || c.white) farbe = SC.Karte.farben(c.stage || 0, { weiss: !!c.white, rot: !c.white && !!(c.ignore || (m && m.blk && !m.unblk)) }).rahmen;
           }
           if (!box.style.borderRadius && farbe) box.style.borderRadius = '16px';
           SC.Karte.rahmen(box, farbe, { radius: 'inherit', z: POP_Z.rahmen });
@@ -30861,7 +30893,7 @@ const __scGM = (() => {
             zurueck: async (p, info) => { if (info && info.mod) { await apiPost('group/moderator/promote', { cms_id: PRUEF_GRUPPE(), nickname: p.nick }, { _version: 2 }); return 'wieder Moderator'; } return 'nichts zu tun'; } },
         ],
       });
-      if (typeof W.__scPopTest === 'function') W.__scPopTest({ classify, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue, renderSettings });   // nur für die Tests
+      if (typeof W.__scPopTest === 'function') W.__scPopTest({ classify, popFeed, feedMark, leafText, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue, renderSettings });   // nur für die Tests
       if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits: R.shift, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
       log(`Version ${VERSION} bereit.`);
     }

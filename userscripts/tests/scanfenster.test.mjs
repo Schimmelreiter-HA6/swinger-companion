@@ -119,3 +119,31 @@ test('poppen: Einstellungen in der gemeinsamen Reihenfolge', async () => {
   assert.ok(r.sw.every((x) => /^Hintergrundscan/.test(x.l) || !x.d), JSON.stringify(r.sw));
   await ctx.close();
 });
+
+// 0.18 (Nutzer 14.12.): Poppen-Startseite – Beitrag gerahmt, Ring nicht angeschnitten (innen, wenn die Zeile ihn abschneidet),
+//  Alter aus „<span>vor 4 Minuten</span> · Mann · 61 Jahre“ wird Pille, eigenes Bild bleibt unmarkiert
+test('poppen: Startseite – Rahmen, Ring innen, Alter aus der Kopfzeile, eigenes Bild ohne Ring', async () => {
+  const api = poppenApi({ 'user/session/info': () => sessionInfo('free') });
+  const html = `<html><head><meta charset="utf-8"></head><body><header><a href="/inbox">Post</a></header><main>
+    <div class="eigen"><a href="/p/testnick"><img src="data:," style="width:56px;height:56px;border-radius:50%"></a></div>
+    <div data-index="0"><div class="post" style="border-radius:16px;position:relative;padding:16px 0">
+      <div class="zeile" style="display:flex;height:40px;overflow:hidden">
+        <div class="av" style="width:40px;height:40px;overflow:hidden;border-radius:50%"><a href="/p/kontakt_opa"><img src="data:," style="width:40px;height:40px"></a></div>
+        <div><a href="/p/kontakt_opa">Kontakt_Opa</a> hat eine Kontaktanzeige erstellt
+          <span class="ant-typography ant-typography-secondary"><span title="15:09">vor 4 Minuten</span> &middot; Mann &middot; 61 Jahre &middot; 38 km</span></div>
+      </div></div></div></main></body></html>`;
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/', html, gm: { ...POP_GM, vaf2_settings: { 'groups.m.visual': { v: true, src: false } } }, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop && window.__pop.Owner.state === 'ok'));
+  await page.evaluate(() => document.body.appendChild(document.createElement('i')));
+  assert.ok(await waitFor(page, () => !!document.querySelector('.post > .sc-rahmen') && !!document.querySelector('.sc-alter-txt')), 'Rahmen und Alterspille');
+  const r = await page.evaluate(() => {
+    const av = document.querySelector('.av');
+    return { offset: av.style.outlineOffset, eigen: document.querySelector('.eigen img').closest('.sc-ring') || document.querySelector('.eigen .sc-ring, .eigen .sc-ring2') ? 'markiert' : 'frei',
+      alter: document.querySelector('.sc-alter-txt').textContent, wort: document.querySelector('.ant-typography-secondary').textContent };
+  });
+  assert.equal(r.offset, '-3px', 'Ring innen (Zeile schneidet sonst ab)');
+  assert.equal(r.eigen, 'frei');
+  assert.match(r.alter, /61/);
+  assert.doesNotMatch(r.wort, /\bMann\b/, 'Geschlechtswort durch Stufenwort ersetzt');
+  await ctx.close();
+});
