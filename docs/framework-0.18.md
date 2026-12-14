@@ -361,3 +361,19 @@ SC.Sperre kennt `ueberSeiten` (kein Freigeben beim Verlassen, kein Selbst-Erneue
 
 ## Vorgabe Nutzer 14.12. 11:59
 Umbau in größeren Schritten: mehrere Änderungen sammeln, einmal gemeinsam testen und ausliefern, statt je Klick eine Testfassung. Nutzer bekommt eine Fassung erst, wenn sich ein ganzer Block für ihn zu testen lohnt.
+
+## Mitglieder-Scan im Kern (Vorstellung Nutzer 14.12. 12:46)
+
+Nutzer: PAL-Funktion „getPlatformFeatures“ (was die Plattform kann: Alter ohne Profilbesuch, Ignorierte in Suchen …),
+Kern-Funktion „DoMemberScan“, die über PAL „ListMembers“ (nach Alter, Körperbau …) Mitglieder holt, bewertet und über
+„GetMemberBMI“ vermisst bzw. „DoMemberBlock“ blockiert. Grob, darf sinnvoll abgewandelt werden.
+
+Umsetzung (Namen wie im übrigen Kern):
+- getPlatformFeatures = `SC.Plattform.kann(pf, …)` (gibt es schon) mit den Angaben `suche.zeigtIgnorierte`,
+  `suche.trefferMax`, `suche.schritte`, `alter.ohneBesuch`, `vermessen`, `blockieren.notiz`.
+- DoMemberScan = `SC.Mitgliederscan.lauf(pf, ctx)`: plant die Schritte (`SC.Suche.schritte`), blättert, bewertet
+  (`SC.Regeln.einstufen`, Whitelist, Haushalt, schon gesperrt), zählt (`SC.Scans.zahlen`), blockiert bzw. reiht ein.
+- Adapter-Methoden (alle optional): `mitglieder({ schritt, seite })` → `{ liste: [{ id, nick, g, ages, land, gk }], weiter }`
+  (ListMembers), `gesperrt(m)`, `blockieren(m, notiz)` (DoMemberBlock), `vermessen(m)` (GetMemberBMI), `merken(m)`.
+- Reihenfolge der Umstellung: xHamster → EroNity → Poppen → JOYclub (vom einfachsten zum umfangreichsten);
+  Stand und Fortsetzen über Seitenwechsel übernimmt der Kern.
