@@ -379,7 +379,31 @@ test('eroNity 0.18: Textvorlage im Nachrichtenfeld einfügen', async () => {
   });
   assert.equal(r.titel.length, 2, JSON.stringify(r));
   assert.equal(r.titel[1], 'Hallo');
-  assert.deepEqual(r.eingefuegt[0], 'Hallo du *g*');
+  assert.deepEqual(r.eingefuegt[0], 'Hallo du', 'Nutzer 15.12.: ohne Smileys');
   assert.match(r.eingefuegt[1] || '', /Silvester/);
+  await ctx.close();
+});
+
+// 0.18 (Nutzer 15.12.): Gruppen-Scan auf EroNity – Mitglieder der Gruppen aus dem Gedächtnis einstufen, keine Profilaufrufe
+test('eroNity 0.18: Gruppen als Scan-Quelle (nur Gedächtnis)', async () => {
+  const mitgl = (leute) => `<html><body><div class="content_box"><h6>0 Moderatoren</h6><div class="h6box"></div><h6>${leute.length} Mitglieder der Gruppe</h6><div class="h6box">${leute.map((n) => `<a href="profil.php?n=${n}" class="mann">${n}</a>`).join('')}</div></div></body></html>`;
+  const { page, ctx, calls } = await openPage(browser, {
+    url: 'https://www.eronity.com/start.php',
+    init: 'window.__scEroTest = (x) => { window.__ero = x; }; window.__scTest = (SC) => { window.__SC = SC; };',
+    api: (path, { query }) => (path === '/groupmember.php' ? { contentType: 'text/html', body: query.start ? mitgl([]) : mitgl(['Opa80', 'Jung25', 'Unbekannt']) } : (path === '/profil.php' ? { contentType: 'text/html', body: '<html></html>' } : null)),
+  });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 8000 && !(await page.evaluate(() => !!window.__ero && !!window.__SC))) await wait(100);
+  const r = await page.evaluate(async () => {
+    window.__SC.Regeln.patch({ 'groups.m.ignore': true });
+    window.__ero.merken('Opa80', 'm', '80'); window.__ero.merken('Jung25', 'm', '25');
+    GM_setValue('ern_gruppen', { 7: { name: 'G7', besitzer: 'x', mods: [], ich: '' } });
+    await window.__ero.opaScanStarten('dry', { alle: false, gruppen: true }, true);
+    for (let i = 0; i < 100 && (window.__ero.scanStand() || {}).running; i++) await new Promise((x) => setTimeout(x, 200));
+    return { treffer: (GM_getValue('ern_oscan_treffer', []) || []).map((x) => x.n), st: window.__ero.scanStand() };
+  });
+  assert.deepEqual(r.treffer, ['Opa80'], JSON.stringify(r.st));
+  assert.equal(r.st.qn.ohneAlter, 1);
+  assert.equal(calls.filter((c) => c.path === '/profil.php').length, 0, 'keine Profilaufrufe');
   await ctx.close();
 });
