@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test71
+// @version      0.18.0-test72
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -36416,7 +36416,10 @@ const __scGM = (() => {
         const mit = alle.filter((x) => x.alter && x.alter.length);
         const awo = ernAwo(alle);
         if (mit.length) { ev[id] = { awo, n: gaeste.length, bekannt: mit.length, at: Date.now() }; SC.gs(K_EV, ev); }
-        kopf.appendChild(awoPille(awo, `AWO-Faktor über ${alle.filter((x) => x.typ).length} Interessierte (${mit.length} mit bekanntem Alter, übrige als Stufe 3)`));
+        const sR = R.load(), je = { m: 0, w: 0, p: 0 };
+        for (const x of alle) { const g = ['m', 'w', 'p'].find((k) => (sR.groups[k].types || [k]).includes(x.typ)); if (g) je[g]++; }
+        const gw = (sR.awo && sR.awo.weight) || [0, 0, 0];   // 0.18 (test69): Aufteilung und Gewicht wie im JOYclub-Tooltip
+        kopf.appendChild(awoPille(awo, `AWO-Faktor über ${alle.filter((x) => x.typ).length} Interessierte (${mit.length} mit bekanntem Alter, übrige als Stufe 3)\nMänner ${je.m} (Gewicht ${gw[0]} %) · Frauen ${je.w} (Gewicht ${gw[1]} %) · Paare ${je.p} (Gewicht ${gw[2]} %)`));
       } else if (/^\/(calendar|myevents)\.php$/.test(p)) {
         const gesehen = new Set();
         for (const a of document.querySelectorAll('.content_box a[href*="event.php?id="]')) {
