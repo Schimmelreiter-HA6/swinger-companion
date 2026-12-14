@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test88
+// @version      0.18.0-test89
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -16833,10 +16833,14 @@ const __scGM = (() => {
             cb.checked = fixed || (G.types || []).includes(ty);
             cb.disabled = fixed;
             if (!KNOWN_TYPES[ty]) l.title = 'Unbekannter Profiltyp (vom Skript gefunden)';
+            cb.dataset.jafTyp = ty; cb.dataset.jafGrp = g;
             cb.addEventListener('change', () => {
               for (const x of GROUP_KEYS) d.GROUPS[x].types = (d.GROUPS[x].types || []).filter((y) => y !== ty);
               if (cb.checked) d.GROUPS[g].types.push(ty);
-              changed();
+              // 0.18 (Nutzer 14.12.): ohne die ganze Seite neu zu zeichnen (das dauerte lange) – nur die Häkchen desselben Typs
+              //  in den anderen Gruppen nachziehen
+              settingsDirty = true;
+              for (const o of document.querySelectorAll('input[data-jaf-typ]')) if (o !== cb && o.dataset.jafTyp === ty && !o.disabled) o.checked = false;
             });
             types.appendChild(l);
           }
@@ -16979,14 +16983,22 @@ const __scGM = (() => {
       let jafExpOffen = false;
       // 0.18 (Nutzer 14.12.): ein Fehler beim Neuzeichnen darf nicht still bleiben (Häkchen/Experten „taten nichts“)
       function renderSettingsSicher() {
+        const t0 = performance.now();
         try { return renderSettingsPage(); } catch (e) {
           console.error('[Swinger Companion] JOYclub-Einstellungen neu zeichnen', e);
           try { flToast('Einstellungen: ' + ((e && e.message) || e), 8000); } catch (e2) { /* egal */ }
           return false;
+        } finally {
+          // 0.18 (Nutzer 14.12.: „dauert recht lange“): Dauer und langsamste Teile in die Konsole
+          const ms = Math.round(performance.now() - t0);
+          if (ms > 300) console.info(`[Swinger Companion] JOYclub-Einstellungen aufgebaut in ${ms} ms`, (window.__jafSetZeit || []).filter((x) => x[1] > 50).sort((a, b) => b[1] - a[1]).slice(0, 8));
         }
       }
       function renderSettingsPage() {
         if (!isSettingsPage()) return false;
+        window.__jafSetZeit = []; let zt = performance.now(), zn = 'Anfang';
+        const zeit = (name) => { const j = performance.now(); window.__jafSetZeit.push([zn, Math.round(j - zt)]); zt = j; zn = name; };
+        window.__jafSetZeitMark = zeit;
         const c = document.getElementById('c');
         if (!c) return false;
         if (!settingsDraft) {
@@ -17114,6 +17126,7 @@ const __scGM = (() => {
         }
         const deviates = (k) => JSON.stringify(d[k]) !== JSON.stringify(SOURCE_DEFAULTS[k]);
         const section = (title, extraBtn) => {
+          try { window.__jafSetZeitMark && window.__jafSetZeitMark(title); } catch (e) { /* egal */ }
           const h = document.createElement('div');
           h.className = 'h2';
           h.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px';
@@ -17303,7 +17316,12 @@ const __scGM = (() => {
         exp.className = 'jaf-exp-toggle';
         exp.style.cssText = 'margin:22px 0 4px;padding:10px 12px;border-radius:8px;background:rgba(127,127,127,.15);font-weight:bold;cursor:pointer;user-select:none';
         exp.textContent = `${expOpen ? '▾' : '▸'} Experten-Einstellungen`;
-        exp.addEventListener('click', () => { jafExpOffen = !jafExpOffen; renderSettingsSicher(); });
+        // 0.18 (Nutzer 14.12.): nur auf- und zuklappen, nicht die ganze Seite neu zeichnen (das dauerte lange)
+        exp.addEventListener('click', () => {
+          jafExpOffen = !jafExpOffen;
+          exp.textContent = `${jafExpOffen ? '▾' : '▸'} Experten-Einstellungen`;
+          for (const n of c.querySelectorAll(':scope > [data-sc-experte]')) n.style.display = jafExpOffen ? '' : 'none';
+        });
         c.appendChild(exp);
         {   // 0.18 (Nutzer 14.12.): alle Abschnitte bauen; nur Prüflauf, Betrieb und API-Rekorder klappen unter den Schalter
           // Experten: Name + kurze graue Beschreibung, langer Text als Tooltip
@@ -17372,7 +17390,9 @@ const __scGM = (() => {
             }
           }
         }
+        try { window.__jafSetZeitMark && window.__jafSetZeitMark('Ordnen'); } catch (e) { /* egal */ }
         ordnenJoy(c, exp, expOpen);
+        try { window.__jafSetZeitMark && window.__jafSetZeitMark('Ende'); } catch (e) { /* egal */ }
         // ---- Buttons ----
         const bw = document.createElement('div');
         bw.className = 'td_button td_button_xs sp_ts';
