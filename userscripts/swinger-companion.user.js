@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test72
+// @version      0.18.0-test73
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -20822,6 +20822,37 @@ const __scGM = (() => {
       note: (uid, comment) => apiPost('ignore/comment/add', { igrid: String(uid), comment }),
     };
 
+    // 0.18 (Nutzer 14.12.): Poppen blendet Gesperrte in der Suche aus – manche ältere Skript-Sperren erreichten die Suche aber
+    //  nie (stehen auf der Sperrliste und erscheinen trotzdem). Taucht ein vom Skript Gesperrter in einer Suche auf: auf
+    //  Poppens Liste nachsehen, kurz entsperren, sofort wieder sperren, Notiz neu setzen. Steht er gar nicht auf der Liste,
+    //  ist nur unser Vermerk veraltet – der wird gelöscht. Von Hand Gesperrte (ohne Skript-Notiz) bleiben unberührt.
+    const sperreAufgefrischt = new Set();
+    async function sperreAuffrischen(users) {
+      let n = 0;
+      for (const u of users || []) {
+        if (!u || !validUid(u)) continue;
+        const uid = String(u.uid);
+        if (sperreAufgefrischt.has(uid)) continue;
+        const m = Members.cached().get(uid);
+        if (!m || !m.blk || m.unblk || !m.blk.opa) continue;
+        sperreAufgefrischt.add(uid);
+        const nick = u.nickname || m.nick || '';
+        try {
+          const e = await BL.find(nick);
+          if (!e) { await Members.update(uid, (x) => { x.blk = null; }); log(`Sperre fehlte bei Poppen: ${nick} – Vermerk gelöscht, wird neu beurteilt`); continue; }
+          const note = e.note || m.blk.note || '';
+          await BL.del(uid, nick);
+          await BL.add(uid, nick);
+          if (note) await BL.note(uid, note);
+          n++;
+          G.set('sperre_aufgefrischt', (G.get('sperre_aufgefrischt', 0) || 0) + 1);
+          log(`Sperre aufgefrischt (erschien trotz Sperre in der Suche): ${nick}`);
+          await SC.sleep(SC.rand(400, 900));
+        } catch (err) { warn('Sperre auffrischen', err); }
+      }
+      return n;
+    }
+
     // Profil-Kurzinfo (Alter, Notiz, Freundschaft) – ohne Profilaufruf
     async function profileShort(nick) {
       try { return await apiPost('messenger/p2p/profile/display', { nickname: nick }); } catch { return null; }
@@ -21670,6 +21701,7 @@ const __scGM = (() => {
           ctx.phase && ctx.phase(`${TYPE_NAMES[p.t]} · ${txt}`);
           await searchAll({ ...base, genders: [p.t], age_min: von, age_max: bis }, ctx, async (users) => {
             for (const u of users) await seen(u, 'Suche', { images: false });
+            await sperreAuffrischen(users);
             // 0.18 (Auftrag Paaralter): zählen, ob die Suche bei Paaren zwei Alter liefert (nur Zahlen ins Debug-Protokoll)
             if (p.gk === 'p') { const z = { zwei: 0, eins: 0 }; for (const u of users) { const a = Array.isArray(u.age) ? u.age.map(Number).filter((x) => x >= 18 && x <= 99) : []; if (a.length >= 2) z.zwei++; else if (a.length === 1) z.eins++; } try { SC.Dbg.add('poppen', 'Suche Paare Alter', z); } catch (e) { /* egal */ } }
             addRes(res, await judge(users, 'Suche'));
@@ -21692,7 +21724,7 @@ const __scGM = (() => {
         if (info.body && info.body.location && info.body.location.geo_id && !G.get('mygeo', null)) {
           const { distance, distance_unit, ...geo } = info.body.location; G.set('mygeo', geo);
         }
-        return seenMany((d && d.users) || [], 'Suche', { images: false });
+        return seenMany((d && d.users) || [], 'Suche', { images: false }).then((r) => { sperreAuffrischen((d && d.users) || []).catch(() => {}); return r; });
       });
       onApi(/^v2\/ignore\/list$/, (d) => {
         const l = (d && d.list) || [];
@@ -30287,7 +30319,7 @@ const __scGM = (() => {
             zurueck: async (p, info) => { if (info && info.mod) { await apiPost('group/moderator/promote', { cms_id: PRUEF_GRUPPE(), nickname: p.nick }, { _version: 2 }); return 'wieder Moderator'; } return 'nichts zu tun'; } },
         ],
       });
-      if (typeof W.__scPopTest === 'function') W.__scPopTest({ classify, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo });   // nur für die Tests
+      if (typeof W.__scPopTest === 'function') W.__scPopTest({ classify, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen });   // nur für die Tests
       if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits: R.shift, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
       log(`Version ${VERSION} bereit.`);
     }

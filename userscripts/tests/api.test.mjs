@@ -597,3 +597,32 @@ test('poppen: Paar mit Platzhalter-Alter 126 nutzt die Grenzen der anderen Perso
   assert.equal(r.bSugar, 'Sugar Daddy');
   await ctx.close();
 });
+
+// 0.18 (Nutzer 14.12.): alte Skript-Sperre erscheint trotz Sperre in der Suche → kurz entsperren, neu sperren, Notiz neu
+test('poppen: Sperre auffrischen – Skript-Sperre neu gesetzt, von Hand Gesperrte und veraltete Vermerke richtig behandelt', async () => {
+  const liste = { Alt57: { ignore_id: '1', note: 'Oppa (Suche) geblockt am 12.12.2026 um 00:30', user: { uid: '601', nickname: 'Alt57' } },
+    Hand: { ignore_id: '2', note: 'mag ich nicht', user: { uid: '602', nickname: 'Hand' } } };
+  const api = poppenApi({
+    'user/session/info': () => sessionInfo('premium'),
+    'v2/ignore/list': (req) => { const b = (req && req.body) || req || {}; return ok({ list: b.nickname && liste[b.nickname] ? [liste[b.nickname]] : [], next_page: 0 }); },
+    'ignore/delete': () => ok({}), 'ignore/add': () => ok({}), 'ignore/comment/add': () => ok(null),
+  });
+  const { page, ctx, calls } = await openPage(browser, { url: 'https://www.poppen.de/', html: POP_HTML, gm: POP_GM, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop), 'poppen-Modul gestartet');
+  const r = await page.evaluate(async () => {
+    const P = window.__pop;
+    await P.Members.update('601', (x) => { x.uid = '601'; x.nick = 'Alt57'; x.blk = { at: 1, src: 'Suche', note: 'Oppa (Suche) geblockt am 12.12.2026 um 00:30', opa: true }; });
+    await P.Members.update('602', (x) => { x.uid = '602'; x.nick = 'Hand'; x.blk = { at: 1, src: '', note: 'mag ich nicht', opa: false }; });
+    await P.Members.update('603', (x) => { x.uid = '603'; x.nick = 'Weg'; x.blk = { at: 1, src: 'Suche', note: 'Oppa', opa: true }; });
+    const n = await P.sperreAuffrischen([{ uid: '601', nickname: 'Alt57' }, { uid: '602', nickname: 'Hand' }, { uid: '603', nickname: 'Weg' }, { uid: '601', nickname: 'Alt57' }]);
+    const w = await P.Members.get('603');
+    return { n, wegBlk: !!(w && w.blk) };
+  });
+  const pfade = calls.map((c) => c.path).filter((x) => /ignore\/(delete|add|comment)/.test(x));
+  assert.deepEqual(r, { n: 1, wegBlk: false });
+  assert.deepEqual(pfade.map((x) => x.replace(/^.*ignore\//, '')), ['delete', 'add', 'comment/add'], 'nur die Skript-Sperre, einmal');
+  const note = calls.find((c) => /comment\/add/.test(c.path));
+  assert.equal(String(note.body.igrid), '601');
+  assert.match(note.body.comment, /^Oppa/);
+  await ctx.close();
+});
