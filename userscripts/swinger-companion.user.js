@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test107
+// @version      0.18.0-test108
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -10664,7 +10664,15 @@ const __scGM = (() => {
       // ---- AWO-Faktor ----
       // Je Gruppe: erwartete Erscheinende = Σ Anwesenheitsquote der Stufe; Anteil = erwartete Stufe-3 ÷ alle erwarteten.
       // AWO = gewichtete Summe der Anteile; Gruppen ohne Anmeldungen geben ihr Gewicht anteilig an die anderen ab.
-      function computeAwo(guests, cfg = CONFIG) {
+      // 0.18 (offen seit test67, geprüft 14.12.): JOYclubs Nachladen (guests_scroll_data) überlappt seine Seiten – bei einer Party
+      //  mit „Alle Gäste (666)“ kamen 554 verschiedene Gäste zurück, auch wiederholt und je Geschlecht. Die nicht ladbaren
+      //  zählen wie Gäste ohne Alter als Stufe 3 (Festlegung Nutzer 14.12.), verteilt wie die geladenen (Kern, wie Poppen)
+      function gaesteGesamt(doc = document) {
+        const a = doc.querySelector('#guest_list a[href="#guest_alle"]');
+        const m = a && /\((\d[\d.]*)\)/.exec(a.textContent || '');
+        return m ? Number(m[1].replace(/\./g, '')) : 0;
+      }
+      function computeAwo(guests, cfg = CONFIG, gesamt = 0) {
         // 0.18 (Framework 47): Zählen und Gewichten im Kern; JOYclub stuft die Gäste ein (Gruppe „f“ = Kern „w“)
         const zuKern = { m: 'm', f: 'w', p: 'p' }, eintraege = [];
         for (const g of guests || []) {
@@ -10673,8 +10681,9 @@ const __scGM = (() => {
           if (!grp) continue;
           eintraege.push({ gk: zuKern[grp], st: guestStage(g, grp, cfg) });
         }
-        const r = SC.Awo.rechnen(eintraege, { quota: { m: cfg.AWO.quota.m, w: cfg.AWO.quota.f, p: cfg.AWO.quota.p }, gewicht: [cfg.AWO.weight.m, cfg.AWO.weight.f, cfg.AWO.weight.p] });
-        const out = { value: r.anteil, groups: {}, wsum: r.wsum };
+        const fehlen = Math.max(0, (Number(gesamt) || 0) - (guests || []).length);
+        const r = SC.Awo.rechnen(eintraege, { quota: { m: cfg.AWO.quota.m, w: cfg.AWO.quota.f, p: cfg.AWO.quota.p }, gewicht: [cfg.AWO.weight.m, cfg.AWO.weight.f, cfg.AWO.weight.p], unsichtbar: fehlen });
+        const out = { value: r.anteil, groups: {}, wsum: r.wsum, fehlen };
         for (const grp of GROUP_KEYS) out.groups[grp] = r.gruppen[zuKern[grp]];
         return out;
       }
@@ -10683,7 +10692,7 @@ const __scGM = (() => {
           const G = a.groups[grp], N = CONFIG.GROUPS[grp].names.many;
           return `${GROUP_LABELS[grp]}: ${G.cnt.map((c, i) => `${c} ${N[i]}`).join(' · ')} → ${pct(G.share)} (Gewicht ${a.wsum ? Math.round(G.w / a.wsum * 100) : 0} %)`;
         });
-        return (lines.join('\n') || 'keine Anmeldungen') + '\nAWO = gewichtete Summe der Anteile erwarteter Stufe-3-Gäste';
+        return (lines.join('\n') || 'keine Anmeldungen') + (a.fehlen ? `\n${a.fehlen} Gäste lässt JOYclub nicht laden – als Stufe 3 gezählt` : '') + '\nAWO = gewichtete Summe der Anteile erwarteter Stufe-3-Gäste';
       }
       // Farbe des AWO-Faktors (Prozentwert 0–100): <10 hellgrün, <25 grün, <35 orange, ab 35 rot
       const awoColor = (p) => SC.Awo.farbe(p);   // 0.18: Kern
@@ -10702,7 +10711,7 @@ const __scGM = (() => {
         const ready = guestAll !== null && window.__jafSplits === 'done';
         if (!ready) { li.textContent = 'AWO …'; li.title = 'wird berechnet, sobald die Gästeliste im Hintergrund geladen ist'; return; }
         if (guestAll === false) { li.textContent = 'AWO ?'; li.title = 'Gästeliste konnte im Hintergrund nicht geladen werden'; return; }
-        const a = computeAwo(guestAll);
+        const a = computeAwo(guestAll, CONFIG, gaesteGesamt());
         li.textContent = `AWO ${pct(a.value)}`;
         const ac = awoColor(a.value == null ? null : a.value * 100);
         Object.assign(li.style, { background: a.value == null ? '' : ac.bg, color: a.value == null ? '' : ac.fg, borderRadius: '6px', padding: '6px 10px', marginTop: '4px' });
@@ -12377,7 +12386,7 @@ const __scGM = (() => {
           const id = a.getAttribute('data-miniprofil-id') || idOf(path);
           if (!vips.some((v) => v.id === id)) vips.push({ id, name: a.textContent.trim(), url: location.origin + path, path });
         });
-        return { info, vips, orgs: eventOrganizers(doc), html, hasList: true, direct: true };
+        return { info, vips, orgs: eventOrganizers(doc), html, hasList: true, direct: true, gesamt: gaesteGesamt(doc) };
       }
 
       // IM Frame: ein Profil bearbeiten (Notiz-Auftrag, prüfen, Notiz schreiben, ignorieren). Auftrag kommt aus GM-Speicher.
@@ -13908,7 +13917,7 @@ const __scGM = (() => {
               // AWO-Faktor aus der vollständigen Gästeliste (Anmeldungen) – gilt bis zum nächsten Scan bzw. Einzelaufruf
               if (data.hasList) {
                 try { saveGenderShares(e.id, genderCountsOf(guests), 'Scan'); } catch (err) { /* egal */ }
-                const awo = computeAwo(guests);
+                const awo = computeAwo(guests, CONFIG, data.gesamt || 0);
                 if (awo.value != null) {
                   const m = getEvents(); m[e.id] = Object.assign(m[e.id] || {}, { awo: Math.round(awo.value * 1000) / 10, awoTs: Date.now(), awoSrc: 'script' }); gmSet(K_EVENTS, m);
                   note(`${party.name}: AWO ${pct(awo.value)}`);
@@ -20401,7 +20410,7 @@ const __scGM = (() => {
             } },
         ],
       });
-      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
+      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __jafMain, { once: true });
       else __jafMain();

@@ -241,6 +241,22 @@ test('JOYclub: Party-Seite mit #jaf-gaeste=p öffnet den Reiter „Paare“ der 
   await ctx.close();
 });
 
+// test67/14.12.: JOYclub lädt nicht alle Gäste („Alle Gäste (666)“, geladen 554) – die fehlenden zählen als Stufe 3
+test('JOYclub: AWO zählt nicht ladbare Gäste als Stufe 3', async () => {
+  const html = '<html><head></head><body data-session-user-id="9000"><main><div id="guest_list"><ul class="nav-pills"><li><a href="#guest_alle">Alle Gäste (1.204)</a></li></ul></div></main></body></html>';
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/event/5.x.html', html, api: joyApi(() => ({ data: null })), init: HOOK_JOY });
+  assert.ok(await waitFor(page, () => !!window.__joy));
+  const r = await page.evaluate(() => {
+    const J = window.__joy, g = [{ type: '', num: '1', ages: [25], path: '/profile/1.a.html' }, { type: '', num: '1', ages: [26], path: '/profile/2.b.html' }];
+    const ohne = J.computeAwo(g), mit = J.computeAwo(g, undefined, 4);
+    return { gesamt: J.gaesteGesamt(), ohne: ohne.value, mit: mit.value, fehlen: mit.fehlen };
+  });
+  assert.equal(r.gesamt, 1204);
+  assert.equal(r.fehlen, 2);
+  assert.ok(r.mit > (r.ohne || 0), JSON.stringify(r));
+  await ctx.close();
+});
+
 test('poppen in der App (kontobindung: false): fremder Besitzer wird still ersetzt, keine Sperre', async () => {
   const api = poppenApi({ 'user/session/info': () => sessionInfo('premium') });
   const gm = { vaf2_owner: { uid: '999', nick: 'Alt', seit: 1 } };

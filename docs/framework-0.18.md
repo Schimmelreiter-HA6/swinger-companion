@@ -344,7 +344,7 @@ Alter als Stufe 3, EroNity lässt sie weg (offen für Nutzer: vereinheitlichen?)
 - Kosmetik (für den Schluss): AWO-Zahl auf JOYclub „12,5 %“/„12 %“ (ohne Nachkommastelle bei ganzen Zahlen), auf Poppen immer
   „12,0 %“; Farben gleich, Plaketten gleich aufgebaut.
 
-- Offen (test67): JOYclub-Gästeliste /event/1278334 lädt 100 Gäste (56/14/30), JOYclub zeigt 117 (68/16/33); bei 1882169 nur Verschiebungen zwischen den Gruppen. Vermutung: guests_scroll_data liefert keine unsichtbaren/anonymen Gäste oder hat eine Obergrenze. Nicht weiter verfolgt.
+- Geklärt (14.12. nachts, test108): JOYclubs guests_scroll_data überlappt seine Seiten (40 je Seite, aber Wiederholungen); eine Party mit „Alle Gäste (666)“ lieferte 554 verschiedene Gäste – gleich bei Wiederholung, je Geschlecht (278/201/75 statt 294/222/75) und vereinigt. Mehr gibt die Schnittstelle nicht her. Die fehlenden zählen jetzt im AWO als Stufe 3 (wie Gäste ohne Alter), verteilt wie die geladenen; Tooltip nennt die Zahl.
 
 - Entschieden (Nutzer 14.12.): AWO – Gäste ohne Alter überall Stufe 3 (EroNity angepasst, test69). jaf_lock später mit PC-Test. Kosmetik am Schluss.
 
@@ -419,3 +419,7 @@ Der Kern geht die Events durch (Stopp, Übernahme durch ein anderes Gerät, Lebe
 zwischen zwei Events, Fortsetzen ab `start`); die Plattform macht ein Event (`ereignis(ev, i)` → `'stop'` | `'weiter'` |
 sonst). JOYclub (Party-Scan, bgEvRun) und EroNity (Quelle „Events“) laufen darüber. Poppen: Events folgen, sobald es dort
 einen Event-Scan gibt. Abgenommene Fenster (JOYclub-Party-Scan) bleiben unverändert.
+
+## Framework 50/51 (14.12. nachts)
+- Kern: SC.warten (JOYclub, Poppen, xHamster je eigen), SC.Awo.farbe (JOYclub, Poppen, EroNity), SC.xxlSvg (Poppen, xHamster), SC.moppelGesucht (Poppen, xHamster).
+- Kern: SC.Vormerkliste + SC.alterSeit. xHamster nutzt sie; EroNity hatte den Schalter „vormerken“ ohne Liste und hat jetzt eine (Alter zählt ab dem Vormerken als Untergrenze weiter, fällige gehen zu Beginn eines Blockier-Laufs auf die Warteliste). JOYclub (jaf_watch, Personen je Pfad) und Poppen (IndexedDB) bleiben vorerst eigen.
