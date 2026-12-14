@@ -36792,11 +36792,16 @@ const __scGM = (() => {
         (a.start || 0) > 0 && Date.now() - (a.at || 0) < 86400000);
       const vorher = scanStand();
       if (fortsetzbar(vorher)) SC.gs(K_SCAN_ALLE, vorher);
-      const alt = quellen.alle !== false ? [vorher, SC.gm(K_SCAN_ALLE, null)].find(fortsetzbar) || null : null;
+      // 0.18 (Nutzer 14.12.): die Stelle gilt auf allen Geräten (SC.Fortsetzen); der jüngere Stand gewinnt
+      const fern = SC.Fortsetzen.lesen('eronity', 'alle');
+      const fernAlt = fern && fern.start > 0 ? { start: fern.start, seiten: fern.seiten || 0, max: fern.max || 0, why: 'woanders', alle: true, phase: 'alle', at: Date.now() } : null;
+      const lokalAlt = quellen.alle !== false ? [vorher, SC.gm(K_SCAN_ALLE, null)].find(fortsetzbar) || null : null;
+      const alt = quellen.alle !== false ? (fernAlt && (!lokalAlt || (fern.at || 0) >= (lokalAlt.at || 0)) ? fernAlt : lokalAlt) : null;
       const weiter = !!alt;
       if (quellen.alle !== false) SC.gs(K_SCAN_ALLE, null);
-      const st = { running: true, still, modus, start: weiter ? alt.start : 0, seiten: weiter ? alt.seiten || 0 : 0, gesehen: weiter ? alt.gesehen || 0 : 0,
-        treffer: weiter ? alt.treffer || 0 : 0, max: weiter ? alt.max || 0 : 0, fortgesetzt: weiter, at: weiter ? alt.at : Date.now(), puls: Date.now(), tab: SC.TAB_ID, why: '',
+      // 0.18 (test82): ein fortgesetzter Lauf übernimmt nur die Stelle (Seite, Seitenzahl); Zähler und Dauer gelten je Lauf
+      const st = { running: true, still, modus, start: weiter ? alt.start : 0, seiten: weiter ? alt.seiten || 0 : 0, gesehen: 0,
+        treffer: 0, max: weiter ? alt.max || 0 : 0, fortgesetzt: weiter, at: Date.now(), puls: Date.now(), tab: SC.TAB_ID, why: '',
         alle: quellen.alle !== false,
         // 0.15: weitere Quellen (Interaktionen, Online-Liste, Events) zwischen „Alle Mitglieder“ und der Quallen-Suche
         qn: (quellen.inter || quellen.online || quellen.events) ? { liste: ['inter', 'online', 'events'].filter((k) => quellen[k]), i: 0, gesehen: 0, treffer: 0, profile: 0, ohneAlter: 0, events: 0 } : null,
@@ -36868,11 +36873,19 @@ const __scGM = (() => {
               // 0.15: Treffer gleich auf die Warteliste – das Blockieren beginnt sofort, ein Abbruch kostet nichts mehr
               if (st.modus === 'block' && R.isOn()) inWarteliste(neuT, !!st.still);
             },
-            weiter: () => { st.seiten++; st.start += 50; },
+            weiter: () => {
+              st.seiten++; st.start += 50;
+              // 0.18: Stelle alle 5 Seiten für alle Geräte (hängt dieses Gerät, setzt ein anderes hier fort)
+              if (st.seiten % 5 === 0 && !SC.Scans.uebernommen('eronity')) SC.Fortsetzen.schreiben('eronity', 'alle', { start: st.start, seiten: st.seiten, max: st.max || 0, at: Date.now() });
+            },
             pause: (ms) => SC.sleep(Math.min(ms, 1500 + Math.random() * 2000)),
           });
           delete st.leer;
           if (why === 'angehalten') { const j = scanStand(); st.running = false; st.why = (j && j.why) || 'angehalten'; }
+          if (!SC.Scans.uebernommen('eronity')) {
+            if (why === 'fertig') SC.Fortsetzen.loeschen('eronity', 'alle');
+            else SC.Fortsetzen.schreiben('eronity', 'alle', { start: st.start, seiten: st.seiten, max: st.max || 0, at: Date.now() });
+          }
         }
         // Quallen-Suche als letzte Quelle (wie die XXL-Suche auf Poppen)
         if (st.running && st.qn && st.phase !== 'qu') { st.phase = 'qn'; SC.gs(K_SCAN, st); await quellenPhase(st); }
