@@ -5473,6 +5473,8 @@ const __scGM = (() => {
       let fertig = null;
       return {
         beginn, snap,
+        // 0.18 (test84): ein nach Neuladen fortgesetzter Lauf meldet sich wieder an (Gerät, Puls, Fortschritt)
+        puls() { if (!fertig) merken(pf, ich, { beginn, von: exemplar() }); },
         ende(o = {}) {
           if (fertig) return fertig;
           fertig = statistik(pf, beginn, snap, o);
@@ -5923,6 +5925,31 @@ const __scGM = (() => {
     // o = { pf, titel, icon (SVG-HTML), stand (HTML), zeilen: [{ k, titel, sub, an, aus, typ: 'checkbox'|'radio', gruppe }],
     //       modus: [{ k, titel, sub, an, aus }] (zwei Wahlknöpfe), hinweis, start, onStart(auswahl, modus), onChange(k, an) }
     // → { hg, schliessen(), knopf, setzeStand(html) }
+    // 0.18 (Nutzer 14.12.): läuft auf einem anderen Gerät desselben Kontos ein Scan: Start sperren, dessen Fortschritt
+    //  zeigen (alle 15 s aus Home Assistant aufgefrischt). Für das gemeinsame Startfenster und eigene Fenster (EroNity).
+    function fremdZeigen(pf, ziel, knopf, frei = null) {
+      const f = SC.Scans.fremdesGeraet(pf);
+      let w = ziel && ziel.querySelector('.sc-sd-fremd');
+      if (!f) { if (w) { w.remove(); if (knopf) { knopf.disabled = false; knopf.title = ''; } if (frei) frei(); } return false; }
+      if (knopf) { knopf.disabled = true; knopf.title = SC.Scans.fremdText(f, pf); }
+      if (ziel && !w) { w = document.createElement('div'); w.className = 'sc-sd-fremd'; w.style.cssText = 'margin-top:8px'; ziel.appendChild(w); }
+      if (w) {
+        const fs = f.fortschritt || {};
+        const alt = fs.at ? Math.round((SC.now() - fs.at) / 1000) : null;
+        w.innerHTML = `<b style="display:block;color:#ff8a80">${esc(SC.Scans.fremdText(f, pf))}</b>` +
+          (fs.text ? `<span style="display:block;color:#fff;margin-top:4px">${esc(fs.text)}</span>` : '') +
+          (fs.anteil != null ? `<span style="display:block;height:8px;border-radius:4px;background:#3a3b3e;overflow:hidden;margin:6px 0"><span style="display:block;height:100%;width:${Math.round(fs.anteil * 100)}%;background:var(--sc-akzent, #faa900)"></span></span>` : '') +
+          ((fs.zahlen || []).length ? `<span style="display:grid;grid-template-columns:1fr auto;gap:4px 16px;background:#2a2b2e;border-radius:12px;padding:10px 14px;margin:6px 0">${fs.zahlen.map(([l, v]) => `<span>${esc(l)}</span><b style="text-align:right">${esc(Number(v || 0).toLocaleString('de-DE'))}</b>`).join('')}</span>` : '') +
+          (alt != null ? `<span style="display:block;font-size:12px;color:#a6a6a6">Stand vor ${alt} s</span>` : '');
+      }
+      return true;
+    }
+    function fremdBeobachten(pf, hg, pruefen) {
+      pruefen();
+      const hol = async () => { try { await SC.F3.abgleichen(); } catch (e) { /* ohne HA */ } if (hg.isConnected) pruefen(); };
+      hol();
+      const t = setInterval(() => { if (!hg.isConnected) { clearInterval(t); return; } if (SC.Scans.fremdesGeraet(pf)) hol(); }, 15000);
+    }
     function oeffnen(o) {
       stil();
       document.querySelector('.sc-sd-hg')?.remove();
@@ -5963,32 +5990,9 @@ const __scGM = (() => {
       document.body.appendChild(hg);
       setTimeout(() => knopf.focus(), 0);
       // 0.18 (Nutzer 14.12.): läuft auf einem anderen Gerät desselben Kontos ein Scan, bleibt „Start“ gesperrt
-      // 0.18 (Nutzer 14.12.): dazu den Fortschritt des anderen Geräts zeigen, alle 15 s aus Home Assistant aufgefrischt
-      const geraetPruefen = () => {
-        const f = SC.Scans.fremdesGeraet(o.pf);
-        const p = box.querySelector('.sc-sd-stand') || box.querySelector('section') || box;
-        let w = p && p.querySelector('.sc-sd-fremd');
-        if (!f) { if (w) { w.remove(); pruefe(); } return false; }
-        knopf.disabled = true; knopf.title = SC.Scans.fremdText(f, o.pf);
-        if (p && !w) { w = document.createElement('div'); w.className = 'sc-sd-fremd'; w.style.cssText = 'margin-top:8px'; p.appendChild(w); }
-        if (w) {
-          const fs = f.fortschritt || {};
-          const alt = fs.at ? Math.round((SC.now() - fs.at) / 1000) : null;
-          w.innerHTML = `<b style="display:block;color:#ff8a80">${esc(SC.Scans.fremdText(f, o.pf))}</b>` +
-            (fs.text ? `<span style="display:block;color:#fff;margin-top:4px">${esc(fs.text)}</span>` : '') +
-            (fs.anteil != null ? `<span style="display:block;height:8px;border-radius:4px;background:#3a3b3e;overflow:hidden;margin:6px 0"><span style="display:block;height:100%;width:${Math.round(fs.anteil * 100)}%;background:var(--sc-akzent)"></span></span>` : '') +
-            ((fs.zahlen || []).length ? `<span class="sc-sd-zahlen" style="display:grid">${fs.zahlen.map(([l, v]) => `<span>${esc(l)}</span><b>${esc(Number(v || 0).toLocaleString('de-DE'))}</b>`).join('')}</span>` : '') +
-            (alt != null ? `<span style="display:block;font-size:12px;color:#a6a6a6">Stand vor ${alt} s</span>` : '');
-        }
-        return true;
-      };
-      geraetPruefen();
-      {
-        const hol = async () => { try { await SC.F3.abgleichen(); } catch (e) { /* ohne HA */ } if (hg.isConnected) geraetPruefen(); };
-        hol();
-        const t = setInterval(() => { if (!hg.isConnected) { clearInterval(t); return; } if (SC.Scans.fremdesGeraet(o.pf)) hol(); }, 15000);
-      }
-      return { hg, schliessen: zu, knopf, setzeStand: (html) => { const p = box.querySelector('.sc-sd-stand'); if (p) { p.innerHTML = html; delete p.dataset.scFremd; geraetPruefen(); } } };
+      const geraetPruefen = () => fremdZeigen(o.pf, box.querySelector('.sc-sd-stand') || box.querySelector('section') || box, knopf, pruefe);
+      fremdBeobachten(o.pf, hg, geraetPruefen);
+      return { hg, schliessen: zu, knopf, setzeStand: (html) => { const p = box.querySelector('.sc-sd-stand'); if (p) { p.innerHTML = html; geraetPruefen(); } } };
     }
     // 0.14.2: Fortschritt eines laufenden Scans im selben Aufbau: „In den Hintergrund“ und „Abbrechen“, am Ende die Statistik
     //  und „Schließen“. o = { pf, titel, icon, abbrechen() } → { text(t), anteil(0…1), fertig(statZeile, zusatz?), zeigen(), aktiv() }
@@ -6063,7 +6067,7 @@ const __scGM = (() => {
       return h;
     }
     const laufVon = (pf) => laeufe[pf] || null;
-    return Object.freeze({ STIL, oeffnen, lauf, laufVon, stand: (pf) => stand[pf] || null,
+    return Object.freeze({ STIL, oeffnen, lauf, laufVon, fremdZeigen, fremdBeobachten, stand: (pf) => stand[pf] || null,
       // Plattformen mit eigenem Fenster (JOYclub) melden ihren Stand hier; undefined-Felder bleiben, null leert
       standSetzen: (pf, teil) => { if (teil === null) { delete stand[pf]; return; } setzeStand(pf, teil); },
       // ein Lauf meldet „ich arbeite“ ohne neue Anzeige (z. B. jede gelesene Seite)
@@ -22181,7 +22185,7 @@ const __scGM = (() => {
             for (const u of users) await seen(u, 'Suche', { images: false });
             await sperreAuffrischen(users);
             // 0.18 (Auftrag Paaralter): zählen, ob die Suche bei Paaren zwei Alter liefert (nur Zahlen ins Debug-Protokoll)
-            if (p.gk === 'p') { const z = { zwei: 0, eins: 0 }; for (const u of users) { const a = Array.isArray(u.age) ? u.age.map(Number).filter((x) => x >= 18 && x <= 99) : []; if (a.length >= 2) z.zwei++; else if (a.length === 1) z.eins++; } try { SC.Dbg.add('poppen', 'Suche Paare Alter', z); const a = SC.gm('sc_paaralter', { zwei: 0, eins: 0, seiten: 0 }) || {}; SC.gs('sc_paaralter', { zwei: (a.zwei || 0) + z.zwei, eins: (a.eins || 0) + z.eins, seiten: (a.seiten || 0) + 1, at: Date.now() }); } catch (e) { /* egal */ } }   // 0.18: auch ohne Debug-Fassung (GM sc_paaralter)
+            if (p.gk === 'p') { const z = { zwei: 0, eins: 0 }; for (const u of users) { const roh = Array.isArray(u.ages) ? u.ages : Array.isArray(u.age) ? u.age : []; const a = roh.map(Number).filter((x) => x >= 18 && x <= 99); if (a.length >= 2) z.zwei++; else if (a.length === 1) z.eins++; } try { SC.Dbg.add('poppen', 'Suche Paare Alter', z); const a = SC.gm('sc_paaralter', { zwei: 0, eins: 0, seiten: 0 }) || {}; SC.gs('sc_paaralter', { zwei: (a.zwei || 0) + z.zwei, eins: (a.eins || 0) + z.eins, seiten: (a.seiten || 0) + 1, at: Date.now() }); } catch (e) { /* egal */ } }   // 0.18: auch ohne Debug-Fassung (GM sc_paaralter)
             const r = await judge(users, 'Suche');
             addRes(res, r);
             n += users.length;
@@ -34055,6 +34059,7 @@ const __scGM = (() => {
       try {
         const lockMine = () => { const l = gm('xh_oscan_lock', null); return !l || l.tab === TAB_ID || now() - l.at > 30000; };
         if (!lockMine()) { uiStatus(`${OW()}-Scan läuft in einem anderen Tab.`); return; }
+        { const st0 = gm(K.oscan, null); if (st0 && st0.man) try { SC.Scans.manuell('xhamster', st0.man).puls(); } catch (e) { /* egal */ } }   // 0.18: Sperre über Geräte
         // 0.8.12: Blockierliste vorher abgleichen (älter als 1 h), sonst gelten von Hand Blockierte als Treffer
         if (now() - (gm('xh_blocksync_at', 0) || 0) > 3600000) { uiStatus('Blockierliste wird abgeglichen …'); xhLaufText('Blockierliste wird abgeglichen …'); await blockSync(true, { schnell: true }).catch(() => null); }
         for (;;) {
@@ -34100,7 +34105,8 @@ const __scGM = (() => {
           },
           // „ListMembers“: eine Seite der Dating-Suche
           holen: async (st) => {
-            const res = await W.fetch(oscanUrl(st), { credentials: 'include' });
+            // 0.18 (test84): ein Netzfehler (z. B. weil die Seite gerade neu lädt) beendet den Lauf nicht – neuer Versuch
+            const res = await W.fetch(oscanUrl(st), { credentials: 'include' }).catch((e) => { throw Object.assign(new Error(String((e && e.message) || e)), { retry: true }); });
             if (res.status === 503 || res.status === 429) throw Object.assign(new Error('Server ' + res.status), { retry: true });
             html = await res.text();
             // 0.18 (test1 F1): ohne Treffer antwortet xHamster mit 404, liefert aber eine normale Seite mit leerer Liste
@@ -34162,7 +34168,7 @@ const __scGM = (() => {
       if (st.man) {
         const stat = SC.Scans.manuell('xhamster', st.man).ende({ abgebrochen: why !== 'fertig' });
         const l = SC.ScanDialog.laufVon('xhamster') || xhLauf(true);
-        l.fertig(SC.Scans.statZeile(stat, 'xhamster'), `${why === 'fertig' ? 'Fertig' : why[0].toUpperCase() + why.slice(1)}: ${st.seen} gesehen, ${st.hits} Treffer, ${st.done} blockiert${st.fail ? `, ${st.fail} Fehler` : ''}.`);
+        l.fertig(SC.Scans.statZeile(stat, 'xhamster'), `${why === 'fertig' ? 'Fertig' : why[0].toUpperCase() + why.slice(1)}: ${SC.Scans.zeile({ gesehen: st.seen, treffer: (st.hits || 0) + (st.schon || 0), schon: st.schon, blockiert: st.done, probe: st.mode === 'dry' })}${st.fail ? `, ${st.fail} Fehler` : ''}.`);
       }
       if (st.still) gs('xh_still_bis', now() + 2000);
       gs(K.oscan, null);
@@ -34171,6 +34177,7 @@ const __scGM = (() => {
       gs('xh_oscan_last', sum);
       recEvent('Opa-Scan beendet', { info: `${st.mode}: ${why} · ${SC.Scans.zeile({ gesehen: st.seen, treffer: (st.hits || 0) + (st.schon || 0), schon: st.schon, blockiert: st.done, probe: st.mode === 'dry' })} · ${st.fail} Fehler` });
       const skip = Object.entries(st.skip).map(([k, v]) => `${k} ${v}`).join(', ');
+      if (st.man || st.still) return;   // 0.18 (test84): das Scan-Fenster zeigt das Ergebnis – kein zusätzliches Kästchen
       uiStatus(`${OW()}-Scan ${why}: ${st.seen} gesehen, ${st.hits} ${st.mode === 'dry' ? 'würden blockiert' : 'Treffer'}, ${st.done} blockiert${st.fail ? `, ${st.fail} Fehler` : ''}.`);
       uiLog(`Übersprungen: ${skip || '–'}`);
       if (st.mode === 'dry' && st.list.length) uiLog('Beispiele: ' + st.list.slice(0, 15).map((x) => `${x.nick} (${x.age})`).join(', '));
@@ -36859,6 +36866,7 @@ const __scGM = (() => {
       if (st.tab !== SC.TAB_ID && Date.now() - (st.puls || 0) < 30000) return;   // läuft in einem anderen Tab
       scanLaeuft = true;
       st.tab = SC.TAB_ID;
+      if (st.man) try { SC.Scans.manuell('eronity', st.man).puls(); } catch (e) { /* egal */ }   // 0.18: Sperre über Geräte
       try {
         const s = R.load();
         let max = st.max || 0;
@@ -38182,6 +38190,8 @@ const __scGM = (() => {
       ], SC.pfPlus('eronity') + '-Scan starten');
       const startKn = hg.querySelector('.ern-scan-start');
       startKn.disabled = false; startKn.title = '';
+      // 0.18 (test84): Sperre über Geräte wie im gemeinsamen Startfenster
+      SC.ScanDialog.fremdBeobachten('eronity', hg, () => SC.ScanDialog.fremdZeigen('eronity', hg.querySelector('section') || hg, startKn));
       startKn.addEventListener('click', () => {
         const block = R.isOn();
         const alle = fAlle.querySelector('input').checked;
