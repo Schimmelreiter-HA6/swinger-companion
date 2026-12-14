@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test67
+// @version      0.18.0-test68
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3111,7 +3111,15 @@ const __scGM = (() => {
     }
     // nach dem Neuladen einer Seite mit #sc-fickliste: Liste wieder öffnen
     // 0.17 (test16): Plattformen mit eigenem Öffnen (Poppen wartet auf seine Liste) hier auslassen – sonst öffnen zwei Wege
-    if (window.top === window && location.hash === '#sc-fickliste') setTimeout(() => { const p0 = pfHier(); if (!listeOffen && p0 && !(PF[p0] && PF[p0].selbstOeffnen)) { history.replaceState(null, '', location.pathname + location.search); liste(); } }, 2500);
+    // 0.18 (Rückfall-Runde 2): Plattformen mit eigener Fickliste-Seite (Poppen: „Favoriten & Freunde“) öffnen über ihren eigenen
+    //  Weg – sonst öffnete das Menü die Liste auf einer fremden Seite, und nach dem Neuladen kam sie dort nicht wieder
+    function oeffnen(pf = pfHier()) { const p = PF[pf]; if (p && typeof p.oeffnen === 'function') return p.oeffnen(); return liste(pf); }
+    if (window.top === window && location.hash === '#sc-fickliste') setTimeout(() => {
+      const p0 = pfHier(); if (listeOffen || !p0) return;
+      const P0 = PF[p0];
+      if (P0 && P0.selbstOeffnen) { if (typeof P0.eigeneSeite === 'function' && !P0.eigeneSeite() && typeof P0.oeffnen === 'function') P0.oeffnen(); return; }
+      history.replaceState(null, '', location.pathname + location.search); liste();
+    }, 2500);
     // offene Liste schließen (Inhalt der Seite wieder einblenden)
     function schliessen() { if (listeOffen) listeOffen(); }
 
@@ -3344,7 +3352,7 @@ const __scGM = (() => {
       setInterval(tick, alle);
     }
 
-    return Object.freeze({ kontoAngaben, lebendWaechter, seitenKopie, archivOeffnen, standAblegen, profilLinks, kontoUrl, historie, partyVorschlag, exportieren, importieren, vermerk, treffenEintragen, setzeStatus, kontoTot, ST, ORDER, PF_NAME, icon, statusIcon, plattform, ichFuer, ichAktiv, lage, menu, menuEintraege, waehle, schliessen, pfHier, personAngaben, eintragDialog, bezugDialog, bezugSetzen, statusSetzen, liste, toast, kontoAusEingabe, kontoId, schale, uidsMitStatus, statusVon, profilBesucht });
+    return Object.freeze({ oeffnen, kontoAngaben, lebendWaechter, seitenKopie, archivOeffnen, standAblegen, profilLinks, kontoUrl, historie, partyVorschlag, exportieren, importieren, vermerk, treffenEintragen, setzeStatus, kontoTot, ST, ORDER, PF_NAME, icon, statusIcon, plattform, ichFuer, ichAktiv, lage, menu, menuEintraege, waehle, schliessen, pfHier, personAngaben, eintragDialog, bezugDialog, bezugSetzen, statusSetzen, liste, toast, kontoAusEingabe, kontoId, schale, uidsMitStatus, statusVon, profilBesucht });
   })();
 
   SC.Warteliste = (schluessel, feld, eintrag) => {
@@ -24935,6 +24943,7 @@ const __scGM = (() => {
       name: 'Poppen',
       listeKarten: true,   // 0.17 (Plan Poppen-Fickliste): Karten wie in „Favoriten & Freunde“
       selbstOeffnen: true,   // 0.17 (test16): #sc-fickliste öffnet fickOeffnen(), sobald Poppens Liste steht
+      oeffnen: () => fickOeffnen(), eigeneSeite: () => fickSeiteHier(),   // 0.18: Menü und Neuladen auf fremden Seiten → „Favoriten & Freunde“
       // 0.17 (test14): Typ und Alter aus Poppens Mitgliederspeicher, wenn das Archiv der Fickliste kein Alter hat
       kontoDaten: async (uid) => { try { const m = uid ? await Members.get(String(uid)) : null; if (!m) return null; const g = m.g || []; return { ages: m.ages || [], gk: g.length > 1 ? 'p' : g[0] || null }; } catch (e) { return null; } },
       // 0.17 (test9, Fire TV): die Liste bleibt in Poppens Seitenrahmen – Ziel ist der Behälter der Kartenliste, solange er
@@ -38314,7 +38323,7 @@ const __scGM = (() => {
   if (window.top === window) setTimeout(() => { try { if (!SC.F3.gepackt(SC.gm('sc_f3_units', null)) || Object.keys(SC.gm('sc_f3_journal', {}) || {}).length) SC.F3.packJetzt().catch((e) => console.warn('[Swinger Companion] Fickliste packen', e)); } catch (e) { /* egal */ } }, 15000);
   if (window.top === window) {
     try {
-      GM_registerMenuCommand('Fickliste öffnen', () => SC.FL.liste());
+      GM_registerMenuCommand('Fickliste öffnen', () => SC.FL.oeffnen());
       GM_registerMenuCommand('Fickliste exportieren (Sicherung)', () => SC.FL.exportieren().catch((e) => SC.FL.toast('Export fehlgeschlagen: ' + e.message)));
       GM_registerMenuCommand('Fickliste importieren', () => SC.FL.importieren());
     } catch (e) { /* ältere Tampermonkey-Version */ }

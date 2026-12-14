@@ -204,3 +204,13 @@ test('Poppen Profilbesucher (virtuelle Liste): ausgeblendete Zelle bleibt unsich
   assert.ok(r.leiste);
   await ctx.close();
 });
+
+// 0.18 Rückfall-Runde 2: Neuladen mit #sc-fickliste auf einer fremden Poppen-Seite → Fickliste in „Favoriten & Freunde“
+test('Poppen: #sc-fickliste auf Profilbesucher führt zur Fickliste in Favoriten & Freunde', async () => {
+  const html = '<html><head></head><body><header><a href="/inbox">Post</a></header><main><div class="ant-list"></div></main></body></html>';
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/connection/visitors#sc-fickliste', html, gm: POP_GM, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop));
+  const t0 = Date.now(); while (Date.now() - t0 < 8000 && !/\/favourite\/1/.test(page.url())) await wait(200);
+  assert.match(page.url(), /\/favourite\/1#sc-fickliste$/);
+  await ctx.close();
+});
