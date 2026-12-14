@@ -11264,7 +11264,7 @@ const __scGM = (() => {
         window.addEventListener('beforeunload', beforeUnloadGuard);
         bgBody(null);
         bgTitle('Partys synchronisieren', true);
-        bgButtons([bgStopButton()]);
+        bgButtons([bgHintergrundButton(), bgStopButton()]);
         const res = { reg: [], wait: [], bm: [], unbm: [], storno: [], skip: [], fail: [] };
         const stats = () => `angemeldet: ${res.reg.length} · Warteliste: ${res.wait.length} · gemerkt: ${res.bm.length} · nicht mehr gemerkt: ${res.unbm.length} · storniert: ${res.storno.length}\n` +
           `unverändert: ${res.skip.length} · nicht möglich: ${res.fail.length}${CONFIG.DRY_RUN ? '\nTestmodus: auf JOYclub wird nichts verändert' : ''}`;
@@ -11874,7 +11874,7 @@ const __scGM = (() => {
           const g2 = gmGet(K_GATE, null);
           if (!g2 || g2.until !== g.until) break; // anderer Tab hat neu entschieden
         }
-        if (pop && document.getElementById('jaf-bg-popup')) { bgTitle(oldTitle || opaT('Opa-Scan läuft im Hintergrund'), true); bgButtons([bgStopButton()]); }
+        if (pop && document.getElementById('jaf-bg-popup')) { bgTitle(oldTitle || opaT('Opa-Scan läuft im Hintergrund'), true); bgButtons([bgHintergrundButton(), bgStopButton()]); }
       }
       // Seite war Wartung/Login: warten bzw. einloggen. Wirft bei Abbruch oder gescheitertem Login.
       async function handleGate(g, url) {
@@ -13423,7 +13423,8 @@ const __scGM = (() => {
       function bgTitle(title, running) {
         const ov = bgPopup();
         ov.querySelector('.jaf-bg-title').textContent = title;
-        ov.querySelector('.jaf-bg-warn').style.display = running ? '' : 'none';
+        // 0.18 (Abnahme Nutzer 14.12.): kein „Seite nicht verlassen“ mehr – der Scan setzt notfalls in einem anderen Tab fort
+        ov.querySelector('.jaf-bg-warn').style.display = 'none';
         // 0.18 (test44): Testmodus sichtbar wie bei Poppen
         let t = ov.querySelector('.jaf-bg-test');
         if (CONFIG.DRY_RUN && !t) { t = document.createElement('div'); t.className = 'jaf-bg-test'; t.style.cssText = 'color:#ffb300;font-weight:bold;margin:4px 0'; t.textContent = 'Testmodus: Es wird nichts ignoriert oder entsperrt, nur gezählt.'; ov.querySelector('.jaf-bg-title').after(t); }
@@ -13567,7 +13568,7 @@ const __scGM = (() => {
           if (why) { bgUi('Scan zurzeit nicht möglich', why, null, ''); return; }
           if (!(await acquireLock(opaT('Opa-Scan Partys (Hintergrund)')))) { bgUi('Scan zurzeit nicht möglich', 'Ein anderer Tab hat gerade begonnen zu arbeiten. Bitte später erneut versuchen.', null, ''); return; }
           bgTitle(opaT('Opa-Scan läuft im Hintergrund'), true);
-          bgButtons([bgStopButton()]);
+          bgButtons([bgHintergrundButton(), bgStopButton()]);
         }
         saveEventsFromList(list);
         const events = orderEvents(list).map((e) => ({ id: e.id, url: e.url, date: e.date, name: (getEvents()[e.id] || {}).name || e.slugName }));
@@ -14226,7 +14227,7 @@ const __scGM = (() => {
           window.__jafBgBusy = true;
           window.addEventListener('beforeunload', beforeUnloadGuard);
           bgTitle(opaT('Opa-Scan läuft im Hintergrund'), true);
-          bgButtons([bgStopButton()]);
+          bgButtons([bgHintergrundButton(), bgStopButton()]);
         }
         const t0 = Date.now();
         const st = { seen: new Set(), ignored: 0, skipped: 0, failed: 0, single: 0, searches: 0, would: 0, displaced: 0, limitHit: 0 };
@@ -14494,7 +14495,7 @@ const __scGM = (() => {
         window.__jafBgBusy = true;
         window.addEventListener('beforeunload', beforeUnloadGuard);
         bgTitle(`Synchronisiere (${modeName})`, true);
-        bgButtons([bgStopButton()]);
+        bgButtons([bgHintergrundButton(), bgStopButton()]);
         const t0 = Date.now();
         const st = { n: 0, notesRead: 0, added: 0, srcSet: 0, markedUnblocked: 0, unblocked: 0, reblocked: 0, noteFixed: 0, cleaned: 0, failed: 0, whiteBlocked: [], plannedOnly: 0 };
         const stats = () => [
@@ -15054,7 +15055,7 @@ const __scGM = (() => {
           window.__jafBgBusy = true;
           window.addEventListener('beforeunload', beforeUnloadGuard);
           bgTitle(opaT('Opa-Scan läuft im Hintergrund'), true);
-          bgButtons([bgStopButton()]);
+          bgButtons([bgHintergrundButton(), bgStopButton()]);
         }
         const st = { checked: 0, ignored: 0, skipped: 0, failed: 0, displaced: 0, limitHit: 0 };
         const stats = () => `Geprüft: ${st.checked} · ignoriert: ${st.ignored} · übersprungen: ${st.skipped} · fehlgeschlagen: ${st.failed}\n` +
@@ -16234,7 +16235,7 @@ const __scGM = (() => {
         window.__jafBgBusy = true;
         window.addEventListener('beforeunload', beforeUnloadGuard);
         bgTitle('Neue Einstellungen anwenden', true);
-        bgButtons([bgStopButton()]);
+        bgButtons([bgHintergrundButton(), bgStopButton()]);
         const st = { checked: 0, unblocked: 0, ignored: 0, notes: 0, displaced: 0, limitHit: 0, failed: 0, trimmed: 0 };
         const stats = () => `Profile nachgelesen: ${st.checked} · entsperrt: ${st.unblocked} · gesperrt: ${st.ignored} · Notizen angepasst: ${st.notes}\n` +
           `verdrängt: ${st.displaced} · Limit erreicht: ${st.limitHit} · Limit verringert, entsperrt: ${st.trimmed} · fehlgeschlagen: ${st.failed}\n${fillText()}` +
@@ -16412,7 +16413,7 @@ const __scGM = (() => {
         window.__jafBgBusy = true;
         window.addEventListener('beforeunload', beforeUnloadGuard);
         bgTitle('Ignorierliste reparieren', true);
-        bgButtons([bgStopButton()]);
+        bgButtons([bgHintergrundButton(), bgStopButton()]);
         const st = { ignored: 0, repaired: 0, displaced: 0, limitHit: 0, failed: 0 };
         const stats = () => `wieder gesperrt: ${st.repaired} · verdrängt: ${st.displaced} · Limit erreicht: ${st.limitHit} · fehlgeschlagen: ${st.failed}\n${fillText()}`;
         try {
@@ -34161,7 +34162,8 @@ const __scGM = (() => {
     // 0.1.7: zuerst, damit es auch bei schnellem Neuladen erreichbar ist
     // 0.2.1: eine Liste für beide Menüs – das Tampermonkey-Menü und das Nutzer-Menü von xHamster (Klick auf den eigenen Avatar)
     const running = () => !!(gm(K.scan, null) || gm(K.act, null) || gm(K.oscan, null) || gm(ISCAN_K, null));
-    const stopAll = () => { gs(K.scan, null); gs(K.act, null); gs(K.oscan, null); gs(ISCAN_K, null); gs('xh_oscan_lock', null); gs('xh_accept', 0); uiStatus('Angehalten.'); recEvent('Von Hand angehalten'); };
+    // 0.18 (test82): ein angehaltener Opa-Scan wird wie ein abgebrochener vermerkt (xh_oscan_last, Stelle, Fenster)
+    const stopAll = () => { { const st = gm(K.oscan, null); if (st) try { oscanDone(st, 'angehalten'); } catch (e) { /* egal */ } } gs(K.scan, null); gs(K.act, null); gs(K.oscan, null); gs(ISCAN_K, null); gs('xh_oscan_lock', null); gs('xh_accept', 0); uiStatus('Angehalten.'); recEvent('Von Hand angehalten'); };
     const toggleHide = () => { const o = opa(); o.hide = !o.hide; gs(K.opa, o); alert(o.hide ? `${OWs()} werden in der Dating-Suche ausgeblendet (ab dem nächsten Laden).` : `${OWs()} werden nur abgedunkelt (ab dem nächsten Laden).`); };
     // =====================================================================
     // 0.8.0: Hauptschalter, Automatik und sichtbare Warteliste (wie Poppen; Schalter global)
