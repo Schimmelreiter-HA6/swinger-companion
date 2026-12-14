@@ -101,6 +101,8 @@ test('eroNity 0.15: Absender einer Nachricht, Opa erkannt, Push-Prüfung, Event-
       nicks: boxes.map((b) => e.pnNick(b)), weg: boxes.map((b) => !!e.ernWeg(e.pnNick(b), 'interaktionen')),
       push: [push.unterdruecken, push2.grund], gaeste,
       awo: e.ernAwo([{ typ: 'm', alter: [72] }, { typ: 'm', alter: [25] }]),
+      // 0.18 (Nutzer 14.12.): ohne Alter = Stufe 3 wie auf JOYclub
+      awoOhne: [e.ernAwo([{ typ: 'm', alter: [30] }], window.__SC.Regeln.load()), e.ernAwo([{ typ: 'm', alter: [30] }, { typ: 'm', alter: [] }], window.__SC.Regeln.load())],
     };
   }, PN(1, 'AlterMann', 'mann') + PN(2, 'JungerMann', 'mann'));
   assert.deepEqual(r.nicks, ['AlterMann', 'JungerMann']);
@@ -108,6 +110,7 @@ test('eroNity 0.15: Absender einer Nachricht, Opa erkannt, Push-Prüfung, Event-
   assert.deepEqual(r.push, [true, 'Alter unbekannt']);
   assert.deepEqual(r.gaeste, [{ nick: 'AlterMann', typ: 'm' }, { nick: 'Zwei', typ: 'p' }]);
   assert.ok(r.awo > 0 && r.awo <= 100, String(r.awo));
+  assert.ok(r.awoOhne[1] > (r.awoOhne[0] || 0), 'Gast ohne Alter erhöht den Anteil: ' + JSON.stringify(r.awoOhne));
   await ctx.close();
 });
 

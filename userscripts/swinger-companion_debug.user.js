@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test68
+// @version      0.18.0-test69
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -36365,11 +36365,13 @@ const __scGM = (() => {
     }
     // AWO wie bei JOYclub: je Gruppe erwartete Erscheinende nach Stufe, Anteil der Stufe 3, gewichtet (globale Regeln)
     function ernAwo(gaeste, s = R.load()) {
-      const eintraege = [];   // 0.18 (Framework 47): Rechnung im Kern; EroNity zählt nur Gäste mit bekanntem Alter
+      const eintraege = [];   // 0.18 (Framework 47): Rechnung im Kern
       for (const x of gaeste) {
         const g = ['m', 'w', 'p'].find((k) => (s.groups[k].types || [k]).includes(x.typ));
-        if (!g || !x.alter || !x.alter.length) continue;
-        eintraege.push({ gk: g, st: R.einstufen({ gk: g, ages: x.alter }, 'party', s).stage || 1 });
+        if (!g) continue;
+        // 0.18 (Nutzer 14.12.): Gäste ohne Alter zählen wie auf JOYclub vorsichtshalber als Stufe 3
+        const st = x.alter && x.alter.length ? (R.einstufen({ gk: g, ages: x.alter }, 'party', s).stage || 1) : 3;
+        eintraege.push({ gk: g, st });
       }
       return SC.Awo.rechnen(eintraege, { quota: (s.awo && s.awo.quota) || {}, gewicht: (s.awo && s.awo.weight) || [0, 0, 0] }).wert;
     }
@@ -36400,10 +36402,12 @@ const __scGM = (() => {
         let box = kopf;
         for (let i = 0; i < 5 && box && !box.querySelector('a[href*="profil.php?n="]'); i++) box = box.parentElement;
         const gaeste = box ? nicksAus(box) : [];
-        const mit = gaeste.map((x) => wissen(x.nick)).filter(Boolean).map((w) => ({ typ: w.typ, alter: w.alter }));
-        const awo = ernAwo(mit);
+        // 0.18 (Nutzer 14.12.): alle Interessierten mit erkennbarem Typ zählen; ohne bekanntes Alter als Stufe 3
+        const alle = gaeste.map((x) => { const w = wissen(x.nick); return { typ: (w && w.typ) || x.typ, alter: (w && w.alter) || [] }; });
+        const mit = alle.filter((x) => x.alter && x.alter.length);
+        const awo = ernAwo(alle);
         if (mit.length) { ev[id] = { awo, n: gaeste.length, bekannt: mit.length, at: Date.now() }; SC.gs(K_EV, ev); }
-        kopf.appendChild(awoPille(awo, `AWO-Faktor über ${mit.length} von ${gaeste.length} Interessierten mit bekanntem Alter`));
+        kopf.appendChild(awoPille(awo, `AWO-Faktor über ${alle.filter((x) => x.typ).length} Interessierte (${mit.length} mit bekanntem Alter, übrige als Stufe 3)`));
       } else if (/^\/(calendar|myevents)\.php$/.test(p)) {
         const gesehen = new Set();
         for (const a of document.querySelectorAll('.content_box a[href*="event.php?id="]')) {
@@ -36413,7 +36417,7 @@ const __scGM = (() => {
           const e = ev[id];
           if (!e || a.dataset.ernAwo) continue;
           a.dataset.ernAwo = '1';
-          a.after(awoPille(e.awo, `AWO-Faktor vom ${new Date(e.at).toLocaleString('de-DE')} (${e.bekannt} von ${e.n} Interessierten mit bekanntem Alter)`));
+          a.after(awoPille(e.awo, `AWO-Faktor vom ${new Date(e.at).toLocaleString('de-DE')} (${e.n} Interessierte, ${e.bekannt} mit bekanntem Alter)`));
         }
       }
     }
@@ -36461,8 +36465,9 @@ const __scGM = (() => {
               scanPanel(`Events: ${q.ei + 1} von ${q.ids.length} · ${q.gesehen} eingestuft · ${q.treffer} Treffer`);
               const gaeste = await eventGaeste(id);
               const mit = [];
-              for (const x of gaeste) { const r = await pruefen(x, 'party'); if (r) { mit.push(r); melden(x, r); } if (quHalt(st)) return; }
-              ev[id] = { awo: ernAwo(mit, s), n: gaeste.length, bekannt: mit.length, at: Date.now() };
+              const ohne = [];
+              for (const x of gaeste) { const r = await pruefen(x, 'party'); if (r) { mit.push(r); melden(x, r); } else if (x.typ) ohne.push({ typ: x.typ, alter: [] }); if (quHalt(st)) return; }
+              ev[id] = { awo: ernAwo([...mit, ...ohne], s), n: gaeste.length, bekannt: mit.length, at: Date.now() };   // 0.18: ohne Alter = Stufe 3
               SC.gs(K_EV, ev);
               q.events++; q.ei++;
               st.puls = Date.now(); SC.gs(K_SCAN, st);
