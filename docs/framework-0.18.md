@@ -413,3 +413,9 @@ Vorschlag einheitliche Reihenfolge (BuildSettings): 1 Grenzen und Blockieren · 
 4 Scans · 5 Ausblenden · 6 AWO-Faktor (nur mit Partys) · 7 Plattform-Listen (Ignorier-/Blockierliste, Gruppen, Wer
 ignoriert mich) · 8 Allgemein (Anzeige, Home Assistant) · 9 Sicherung und Prüflauf · 10 Fehlersuche (Rekorder,
 Abgleich, Betrieb, Kontobindung). Abschnitte, die eine Plattform nicht kann, fallen weg; Reihenfolge bleibt.
+
+## Schritt 49 (14.12.): Event-Scan im Kern (SC.Eventscan.lauf)
+Der Kern geht die Events durch (Stopp, Übernahme durch ein anderes Gerät, Lebenszeichen für die Geräte-Sperre, Pause
+zwischen zwei Events, Fortsetzen ab `start`); die Plattform macht ein Event (`ereignis(ev, i)` → `'stop'` | `'weiter'` |
+sonst). JOYclub (Party-Scan, bgEvRun) und EroNity (Quelle „Events“) laufen darüber. Poppen: Events folgen, sobald es dort
+einen Event-Scan gibt. Abgenommene Fenster (JOYclub-Party-Scan) bleiben unverändert.

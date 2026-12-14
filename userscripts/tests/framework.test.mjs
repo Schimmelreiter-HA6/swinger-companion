@@ -430,6 +430,19 @@ test('Scan-Fenster: unsichtbar angelegtes Fenster wird mit Fortschritt nach vorn
   assert.deepEqual(r, { gleich: true, sichtbar: true, text: 'male 87 · Seite 3' });
 });
 
+// 0.18 (Framework): Event-Scan im Kern – Reihenfolge, „weiter“ ohne Pause, Stopp, Fortsetzen ab start
+test('SC.Eventscan: Events nacheinander, weiter ohne Pause, Stopp', async () => {
+  const r = await page.evaluate(async () => {
+    const E = window.__SC.Eventscan, log = [];
+    let pausen = 0, halt = false;
+    const a = await E.lauf({ events: ['a', 'b', 'c', 'd'], pause: async () => { pausen++; }, stop: () => halt,
+      ereignis: async (ev, i) => { log.push(ev + i); if (ev === 'b') return 'weiter'; if (ev === 'c') halt = true; return ''; } });
+    const b = await E.lauf({ events: ['a', 'b', 'c'], start: 1, ereignis: async (ev) => { log.push('2' + ev); return ev === 'b' ? 'stop' : ''; } });
+    return { a, b, log, pausen };
+  });
+  assert.deepEqual(r, { a: 'angehalten', b: 'angehalten', log: ['a0', 'b1', 'c2', '2b'], pausen: 1 });
+});
+
 // 0.18 (Framework 20): verschlüsselte Datenbank im Kern (SC.Tresor) – bis 0.17 Poppens eigene. Einträge einzeln,
 // Schlüssel und Suchindex nur als HMAC, Inhalt nur als Chiffrat; Schlüssel im Tampermonkey-Speicher
 test('Framework 20: SC.Tresor – speichern, lesen, Suchindex, nichts im Klartext', async () => {

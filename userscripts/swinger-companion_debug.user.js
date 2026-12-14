@@ -3675,6 +3675,29 @@ const __scGM = (() => {
     return Object.freeze({ lauf });
   })();
 
+  // 0.18 (Framework): ein Event-/Party-Scan für alle Plattformen – der Kern geht die Events durch (Stopp, Übernahme
+  //  durch ein anderes Gerät, Lebenszeichen, Pause zwischen zwei Events); die Plattform macht ein Event (ereignis):
+  //  Gästeliste laden, Veranstalter/VIPs, AWO, Gäste einstufen und Treffer behandeln.
+  //  A = { pf, events: [...], start?, stop() → bool, ereignis(ev, i) → 'stop' | 'weiter' (übersprungen, ohne Pause) | …,
+  //        nachher(i)?, pause()? } → 'fertig' | 'angehalten' | 'abgebrochen: …'. Fehler der Plattform laufen durch.
+  SC.Eventscan = (() => {
+    async function lauf(A) {
+      const n = (A.events || []).length;
+      for (let i = A.start || 0; i < n; i++) {
+        if (A.stop && A.stop()) return 'angehalten';
+        if (A.pf && SC.Scans.uebernommen(A.pf)) return 'abgebrochen: auf einem anderen Gerät übernommen';
+        if (A.pf) SC.ScanDialog.regt(A.pf);
+        const r = await A.ereignis(A.events[i], i);
+        if (A.pf) SC.ScanDialog.regt(A.pf);
+        if (r === 'stop') return 'angehalten';
+        if (A.nachher) A.nachher(i);
+        if (r !== 'weiter' && i < n - 1 && A.pause && !(A.stop && A.stop())) await A.pause();
+      }
+      return 'fertig';
+    }
+    return Object.freeze({ lauf });
+  })();
+
   SC.Suche = (() => {
     const OBEN = 99;
     function schritte(p, o = {}) {
@@ -13611,121 +13634,126 @@ const __scGM = (() => {
         const note = (m) => { logLines.push(`${fmtTs(Date.now())} ${m}`); console.log('[Alter-Filter][Hintergrund-Scan]', m); };
         let firstFrameOk = false;
         try {
-          for (let ei = 0; ei < events.length && !bgScan.stop; ei++) {
-            const e = events[ei];
-            const head = `Party ${ei + 1}/${events.length}: ${e.name} (${e.date})`;
-            const frac0 = ei / events.length, fracN = 1 / events.length;
-            bgUi(head, 'Lade Event-Seite und Gästeliste …', frac0, stats());
-            bgDiag(`${head}: lade Event-Seite und Gästeliste`);
-            let data = null;
-            try {
-              data = await evDirect(e.url, (n) => bgUi(null, `Lade Gästeliste … ${n} Anmeldungen`, null, null));
-              if (!data) throw new Error('Event-Seite nicht lesbar');
-              bgDiag(`${e.name}: geladen (${data.html.length} Anmeldungen)`);
-              firstFrameOk = true;
-            } catch (err) {
-              if (err.fatal || bgScan.stop) { bgScan.stop = true; bgScan.stopMsg = bgScan.stopMsg || (err.fatal ? err.message : ''); break; }
-              note(`${e.name}: Event-Seite nicht ladbar (${err.message})`);
-              bgDiag(`${e.name}: Event-Seite nicht ladbar (${err.message}) – weiter mit der nächsten Party`);
-              addEvFailure({ party: e.name, partyDate: e.date, partyUrl: e.url, step: 'Event-Seite laden', msg: err.message });
-              if (!firstFrameOk && ei === 0 && !/Kein Fortschritt|nicht lesbar|Unerwartete/.test(err.message)) throw new Error('Event-Seiten lassen sich im Hintergrund nicht laden.');
-              continue;
-            }
-            const info = data.info || {};
-            const party = { name: info.name || e.name, date: info.date || e.date };
-            const partyDay = (info.start && isoDay(new Date(Date.parse(info.start)))) || dayOfDE(party.date) || null;
-            const ev = getEvents(); ev[e.id] = Object.assign(ev[e.id] || {}, { name: party.name, start: info.start || (ev[e.id] || {}).start }); gmSet(K_EVENTS, ev);
-            // Veranstalter + VIP-Gäste
-            const noteJobs = [];
-            for (const m of data.orgs || []) {
-              addWhiteEntry(m, CONFIG.ORGANIZER_REASON, party); st.orgs++;
-              if (blockedIdMap().get(m.id)) {
-                const u = await bgUnignore(m.id).catch((x) => ({ ok: false, msg: x.message }));
-                if (u.ok) {
-                  st.unblocked++;
-                  const logPath = Object.keys(getLog()).find((p) => idOf(p) === String(m.id));
-                  if (logPath) { markUnblocked(logPath, m, `Whitelist: ${CONFIG.ORGANIZER_REASON}`);
-                    noteJobs.push({ path: logPath, url: location.origin + logPath, name: m.name, id: m.id, ages: [], action: 'note', line: SC.Notiz.text(CONFIG.ORGANIZER_NOTE_TEXT, { party: party.name }) }); }
-                  note(`${m.name}: Veranstalter – entsperrt`);
-                } else {
-                  note(`${m.name}: Veranstalter – Entsperren fehlgeschlagen (${u.msg})`);
-                  addEvFailure({ party: party.name, partyDate: party.date, partyUrl: e.url, name: m.name, url: m.url, step: 'Veranstalter entsperren', msg: u.msg });
+          // 0.18 (Framework): Events über den Event-Scan des Kerns (Stopp, Übernahme durch ein anderes Gerät, Pause)
+          await SC.Eventscan.lauf({ pf: 'joyclub', events,
+            stop: () => !!(bgScan && bgScan.stop),
+            pause: () => sleep(rand(CONFIG.EVENT_DELAY_MIN_MS, CONFIG.EVENT_DELAY_MAX_MS)),
+            ereignis: async (e, ei) => {
+              const head = `Party ${ei + 1}/${events.length}: ${e.name} (${e.date})`;
+              const frac0 = ei / events.length, fracN = 1 / events.length;
+              bgUi(head, 'Lade Event-Seite und Gästeliste …', frac0, stats());
+              bgDiag(`${head}: lade Event-Seite und Gästeliste`);
+              let data = null;
+              try {
+                data = await evDirect(e.url, (n) => bgUi(null, `Lade Gästeliste … ${n} Anmeldungen`, null, null));
+                if (!data) throw new Error('Event-Seite nicht lesbar');
+                bgDiag(`${e.name}: geladen (${data.html.length} Anmeldungen)`);
+                firstFrameOk = true;
+              } catch (err) {
+                if (err.fatal || bgScan.stop) { bgScan.stop = true; bgScan.stopMsg = bgScan.stopMsg || (err.fatal ? err.message : ''); return 'stop'; }
+                note(`${e.name}: Event-Seite nicht ladbar (${err.message})`);
+                bgDiag(`${e.name}: Event-Seite nicht ladbar (${err.message}) – weiter mit der nächsten Party`);
+                addEvFailure({ party: e.name, partyDate: e.date, partyUrl: e.url, step: 'Event-Seite laden', msg: err.message });
+                if (!firstFrameOk && ei === 0 && !/Kein Fortschritt|nicht lesbar|Unerwartete/.test(err.message)) throw new Error('Event-Seiten lassen sich im Hintergrund nicht laden.');
+                return 'weiter';
+              }
+              const info = data.info || {};
+              const party = { name: info.name || e.name, date: info.date || e.date };
+              const partyDay = (info.start && isoDay(new Date(Date.parse(info.start)))) || dayOfDE(party.date) || null;
+              const ev = getEvents(); ev[e.id] = Object.assign(ev[e.id] || {}, { name: party.name, start: info.start || (ev[e.id] || {}).start }); gmSet(K_EVENTS, ev);
+              // Veranstalter + VIP-Gäste
+              const noteJobs = [];
+              for (const m of data.orgs || []) {
+                addWhiteEntry(m, CONFIG.ORGANIZER_REASON, party); st.orgs++;
+                if (blockedIdMap().get(m.id)) {
+                  const u = await bgUnignore(m.id).catch((x) => ({ ok: false, msg: x.message }));
+                  if (u.ok) {
+                    st.unblocked++;
+                    const logPath = Object.keys(getLog()).find((p) => idOf(p) === String(m.id));
+                    if (logPath) { markUnblocked(logPath, m, `Whitelist: ${CONFIG.ORGANIZER_REASON}`);
+                      noteJobs.push({ path: logPath, url: location.origin + logPath, name: m.name, id: m.id, ages: [], action: 'note', line: SC.Notiz.text(CONFIG.ORGANIZER_NOTE_TEXT, { party: party.name }) }); }
+                    note(`${m.name}: Veranstalter – entsperrt`);
+                  } else {
+                    note(`${m.name}: Veranstalter – Entsperren fehlgeschlagen (${u.msg})`);
+                    addEvFailure({ party: party.name, partyDate: party.date, partyUrl: e.url, name: m.name, url: m.url, step: 'Veranstalter entsperren', msg: u.msg });
+                  }
                 }
               }
-            }
-            for (const v of data.vips || []) { addWhiteEntry(v, CONFIG.VIP_REASON, party); st.vip++; }
-            removeWhitelistedFromWatch();
-            if (bgScan.stop) break;
-            // Gäste einordnen + unbekannte Profile im Hintergrund prüfen
-            await syncIgnoreList(true);
-            const guests = htmlToItems(data.html || []).map(parseGuest);
-            // AWO-Faktor aus der vollständigen Gästeliste (Anmeldungen) – gilt bis zum nächsten Scan bzw. Einzelaufruf
-            if (data.hasList) {
-              try { saveGenderShares(e.id, genderCountsOf(guests), 'Scan'); } catch (err) { /* egal */ }
-              const awo = computeAwo(guests);
-              if (awo.value != null) {
-                const m = getEvents(); m[e.id] = Object.assign(m[e.id] || {}, { awo: Math.round(awo.value * 1000) / 10, awoTs: Date.now(), awoSrc: 'script' }); gmSet(K_EVENTS, m);
-                note(`${party.name}: AWO ${pct(awo.value)}`);
+              for (const v of data.vips || []) { addWhiteEntry(v, CONFIG.VIP_REASON, party); st.vip++; }
+              removeWhitelistedFromWatch();
+              if (bgScan.stop) return 'stop';
+              // Gäste einordnen + unbekannte Profile im Hintergrund prüfen
+              await syncIgnoreList(true);
+              const guests = htmlToItems(data.html || []).map(parseGuest);
+              // AWO-Faktor aus der vollständigen Gästeliste (Anmeldungen) – gilt bis zum nächsten Scan bzw. Einzelaufruf
+              if (data.hasList) {
+                try { saveGenderShares(e.id, genderCountsOf(guests), 'Scan'); } catch (err) { /* egal */ }
+                const awo = computeAwo(guests);
+                if (awo.value != null) {
+                  const m = getEvents(); m[e.id] = Object.assign(m[e.id] || {}, { awo: Math.round(awo.value * 1000) / 10, awoTs: Date.now(), awoSrc: 'script' }); gmSet(K_EVENTS, m);
+                  note(`${party.name}: AWO ${pct(awo.value)}`);
+                }
+                updateEventBadges();
               }
+              noteSighting(guests.filter((g) => g.id), 'Party', partyDay);
+              const ctx = { white: whiteList(), blocked: blockedIdMap(), acc: getAccounts() };
+              const known = seenGuests(e.id);
+              const seen = new Set(); const items = [];
+              let skippedKnown = 0;
+              for (const g of guests) {
+                if (g.id && seen.has(g.id)) continue; if (g.id) seen.add(g.id);
+                if (g.id && known.has(g.id)) { skippedKnown++; continue; } // schon beim letzten Scan bearbeitet
+                items.push({ g, c: classifyGuest(g, ctx) });
+              }
+              st.checked += items.length;
+              if (skippedKnown) note(`${party.name}: ${skippedKnown} Anmeldungen schon bei einem früheren Scan bearbeitet, ${items.length} neu`);
+              bgUi(null, `${items.length} neue Anmeldungen${skippedKnown ? ` (${skippedKnown} bereits bekannt)` : ''}`, null, null);
+              await precheck(items, ctx, (n, t) => bgUi(null, `Prüfe Profile im Hintergrund … ${n}/${t}`, frac0 + fracN * 0.4 * (n / Math.max(1, t)), null), () => bgScan.stop);
+              if (bgScan.stop) return 'stop';
+              let hits = items.filter((x) => x.c.kind === 'ignore' || x.c.kind === 'verify').map((x) => x.c.item);
+              const due = dueFromWatch();
+              if (due.length) { const inDue = new Set(due.map((d) => d.path)); hits = due.concat(hits.filter((h) => !inDue.has(h.path))); }
+              hits = noteJobs.concat(hits);
+              hits.forEach((h) => { if (!h.action && !h.seen && h.source === 'Party') h.seen = partyDay; });
+              const limit = CONFIG.DRY_RUN ? Math.min(CONFIG.TEST_MAX_PROFILES, CONFIG.MAX_PER_RUN) : CONFIG.MAX_PER_RUN;
+              const queue = hits.slice(0, limit);
+              let complete = hits.length <= limit;
+              const unfinished = new Set(hits.slice(limit).map((h) => idOf(h.path)));
+              note(`${party.name}: ${guests.length} Anmeldungen, ${queue.length} Profil(e) zu bearbeiten`);
+              await primeVerify(queue);
+              // Profile nacheinander im Hintergrund bearbeiten
+              for (let qi = 0; qi < queue.length && !bgScan.stop; qi++) {
+                const it = queue[qi];
+                bgUi(null, `Profil ${qi + 1}/${queue.length}: ${it.name} …`, frac0 + fracN * (0.4 + 0.6 * qi / Math.max(1, queue.length)), stats());
+                let r;
+                try { r = await blockItem(it, 'Party', st); }
+                catch (err) { r = { result: 'failed', msg: err.message }; if (err.fatal || bgScan.stop) { bgScan.stop = true; bgScan.stopMsg = bgScan.stopMsg || (err.fatal ? err.message : ''); } }
+                if (r.result === 'ignored') st.ignored++; else if (r.result === 'note') st.notes++; else if (r.result === 'skipped') st.skipped++;
+                else if (r.result === 'limit') { complete = false; unfinished.add(idOf(it.path)); }
+                else {
+                  st.failed++; complete = false; unfinished.add(idOf(it.path));
+                  addEvFailure({ party: party.name, partyDate: party.date, partyUrl: e.url, name: it.name, url: it.url || location.origin + it.path,
+                    step: it.action === 'note' ? 'Notiz anpassen' : it.verify ? 'Profil prüfen/ignorieren' : 'Ignorieren', msg: r.msg || r.result });
+                }
+                note(`${it.name}: ${r.result} – ${r.msg || ''}`);
+                bgUi(null, `${it.name}: ${r.msg || r.result}`, null, stats());
+                if (qi < queue.length - 1) await sleep(rand(CONFIG.DELAY_MIN_MS, CONFIG.DELAY_MAX_MS));
+                if (bgScan.stop) queue.slice(qi + 1).forEach((x) => unfinished.add(idOf(x.path)));
+              }
+              // bearbeitete Anmeldungen merken (nicht: fehlgeschlagene / nicht mehr drangekommene; im Testmodus gar nicht)
+              if (!CONFIG.DRY_RUN) {
+                const pending = new Set([...unfinished, ...items.filter((x) => x.c.kind === 'verify' && !queue.some((q) => q.path === x.g.path)).map((x) => x.g.id)]);
+                rememberGuests(e.id, items.map((x) => guestKey(x.g)).filter((k) => k && !pending.has(k)));
+              }
+              if (bgScan.stop) return 'stop';
+              if (complete && !CONFIG.DRY_RUN) { const m = getEvents(); m[e.id] = Object.assign(m[e.id] || {}, { doneTs: Date.now() }); gmSet(K_EVENTS, m); }
+              st.done++;
               updateEventBadges();
-            }
-            noteSighting(guests.filter((g) => g.id), 'Party', partyDay);
-            const ctx = { white: whiteList(), blocked: blockedIdMap(), acc: getAccounts() };
-            const known = seenGuests(e.id);
-            const seen = new Set(); const items = [];
-            let skippedKnown = 0;
-            for (const g of guests) {
-              if (g.id && seen.has(g.id)) continue; if (g.id) seen.add(g.id);
-              if (g.id && known.has(g.id)) { skippedKnown++; continue; } // schon beim letzten Scan bearbeitet
-              items.push({ g, c: classifyGuest(g, ctx) });
-            }
-            st.checked += items.length;
-            if (skippedKnown) note(`${party.name}: ${skippedKnown} Anmeldungen schon bei einem früheren Scan bearbeitet, ${items.length} neu`);
-            bgUi(null, `${items.length} neue Anmeldungen${skippedKnown ? ` (${skippedKnown} bereits bekannt)` : ''}`, null, null);
-            await precheck(items, ctx, (n, t) => bgUi(null, `Prüfe Profile im Hintergrund … ${n}/${t}`, frac0 + fracN * 0.4 * (n / Math.max(1, t)), null), () => bgScan.stop);
-            if (bgScan.stop) break;
-            let hits = items.filter((x) => x.c.kind === 'ignore' || x.c.kind === 'verify').map((x) => x.c.item);
-            const due = dueFromWatch();
-            if (due.length) { const inDue = new Set(due.map((d) => d.path)); hits = due.concat(hits.filter((h) => !inDue.has(h.path))); }
-            hits = noteJobs.concat(hits);
-            hits.forEach((h) => { if (!h.action && !h.seen && h.source === 'Party') h.seen = partyDay; });
-            const limit = CONFIG.DRY_RUN ? Math.min(CONFIG.TEST_MAX_PROFILES, CONFIG.MAX_PER_RUN) : CONFIG.MAX_PER_RUN;
-            const queue = hits.slice(0, limit);
-            let complete = hits.length <= limit;
-            const unfinished = new Set(hits.slice(limit).map((h) => idOf(h.path)));
-            note(`${party.name}: ${guests.length} Anmeldungen, ${queue.length} Profil(e) zu bearbeiten`);
-            await primeVerify(queue);
-            // Profile nacheinander im Hintergrund bearbeiten
-            for (let qi = 0; qi < queue.length && !bgScan.stop; qi++) {
-              const it = queue[qi];
-              bgUi(null, `Profil ${qi + 1}/${queue.length}: ${it.name} …`, frac0 + fracN * (0.4 + 0.6 * qi / Math.max(1, queue.length)), stats());
-              let r;
-              try { r = await blockItem(it, 'Party', st); }
-              catch (err) { r = { result: 'failed', msg: err.message }; if (err.fatal || bgScan.stop) { bgScan.stop = true; bgScan.stopMsg = bgScan.stopMsg || (err.fatal ? err.message : ''); } }
-              if (r.result === 'ignored') st.ignored++; else if (r.result === 'note') st.notes++; else if (r.result === 'skipped') st.skipped++;
-              else if (r.result === 'limit') { complete = false; unfinished.add(idOf(it.path)); }
-              else {
-                st.failed++; complete = false; unfinished.add(idOf(it.path));
-                addEvFailure({ party: party.name, partyDate: party.date, partyUrl: e.url, name: it.name, url: it.url || location.origin + it.path,
-                  step: it.action === 'note' ? 'Notiz anpassen' : it.verify ? 'Profil prüfen/ignorieren' : 'Ignorieren', msg: r.msg || r.result });
-              }
-              note(`${it.name}: ${r.result} – ${r.msg || ''}`);
-              bgUi(null, `${it.name}: ${r.msg || r.result}`, null, stats());
-              if (qi < queue.length - 1) await sleep(rand(CONFIG.DELAY_MIN_MS, CONFIG.DELAY_MAX_MS));
-              if (bgScan.stop) queue.slice(qi + 1).forEach((x) => unfinished.add(idOf(x.path)));
-            }
-            // bearbeitete Anmeldungen merken (nicht: fehlgeschlagene / nicht mehr drangekommene; im Testmodus gar nicht)
-            if (!CONFIG.DRY_RUN) {
-              const pending = new Set([...unfinished, ...items.filter((x) => x.c.kind === 'verify' && !queue.some((q) => q.path === x.g.path)).map((x) => x.g.id)]);
-              rememberGuests(e.id, items.map((x) => guestKey(x.g)).filter((k) => k && !pending.has(k)));
-            }
-            if (bgScan.stop) break;
-            if (complete && !CONFIG.DRY_RUN) { const m = getEvents(); m[e.id] = Object.assign(m[e.id] || {}, { doneTs: Date.now() }); gmSet(K_EVENTS, m); }
-            st.done++;
-            updateEventBadges();
-            bgUi(null, `${party.name}: fertig`, (ei + 1) / events.length, stats());
-            if (ei < events.length - 1) await sleep(rand(CONFIG.EVENT_DELAY_MIN_MS, CONFIG.EVENT_DELAY_MAX_MS));
-          }
+              bgUi(null, `${party.name}: fertig`, (ei + 1) / events.length, stats());
+
+            },
+          });
+          if (SC.Scans.uebernommen('joyclub') && bgScan && !bgScan.stop) { bgScan.stop = true; bgScan.stopMsg = 'Auf einem anderen Gerät übernommen.'; }
           if (emb) return st;
           bgTitle(bgScan.stop ? opaT('Opa-Scan abgebrochen') : opaT('Opa-Scan fertig'), false);
           bgUi(bgScan.stop ? opaT('Opa-Scan abgebrochen') : opaT('Opa-Scan fertig'), bgScan.stop ? (bgScan.stopMsg || 'Abgebrochen.') : 'Alle Partys bearbeitet.', bgScan.stop ? null : 1, stats());
@@ -37193,20 +37221,24 @@ const __scGM = (() => {
           if (k === 'events') {
             if (!q.ids) { q.ids = await eventIds(); q.ei = 0; SC.gs(K_SCAN, st); }
             const ev = SC.gm(K_EV, {}) || {};
-            while (q.ei < q.ids.length) {
-              if (quHalt(st)) return;
-              const id = q.ids[q.ei];
-              scanPanel(`Events: ${q.ei + 1} von ${q.ids.length} · ${q.gesehen} eingestuft · ${q.treffer} Treffer`);
-              const gaeste = await eventGaeste(id);
-              const mit = [];
-              const ohne = [];
-              for (const x of gaeste) { const r = await pruefen(x, 'party'); if (r) { mit.push(r); melden(x, r); } else if (x.typ) ohne.push({ typ: x.typ, alter: [] }); if (quHalt(st)) return; }
-              ev[id] = { awo: ernAwo([...mit, ...ohne], s), n: gaeste.length, bekannt: mit.length, at: Date.now() };   // 0.18: ohne Alter = Stufe 3
-              SC.gs(K_EV, ev);
-              q.events++; q.ei++;
-              st.puls = Date.now(); SC.gs(K_SCAN, st);
-              await SC.sleep(1500 + Math.random() * 2000);
-            }
+            // 0.18 (Framework): Events über den Event-Scan des Kerns (wie JOYclub)
+            const wie = await SC.Eventscan.lauf({ pf: 'eronity', events: q.ids, start: q.ei,
+              stop: () => quHalt(st),
+              pause: () => SC.sleep(1500 + Math.random() * 2000),
+              ereignis: async (id) => {
+                scanPanel(`Events: ${q.ei + 1} von ${q.ids.length} · ${q.gesehen} eingestuft · ${q.treffer} Treffer`);
+                const gaeste = await eventGaeste(id);
+                const mit = [];
+                const ohne = [];
+                for (const x of gaeste) { const r = await pruefen(x, 'party'); if (r) { mit.push(r); melden(x, r); } else if (x.typ) ohne.push({ typ: x.typ, alter: [] }); if (quHalt(st)) return 'stop'; }
+                ev[id] = { awo: ernAwo([...mit, ...ohne], s), n: gaeste.length, bekannt: mit.length, at: Date.now() };   // 0.18: ohne Alter = Stufe 3
+                SC.gs(K_EV, ev);
+                q.events++; q.ei++;
+                st.puls = Date.now(); SC.gs(K_SCAN, st);
+                return '';
+              },
+            });
+            if (wie !== 'fertig') { if (!quHalt(st)) { st.running = false; st.why = wie; } return; }
           } else {
             const liste = k === 'inter' ? await interaktionenLesen() : await onlineLesen();
             let i = 0;
