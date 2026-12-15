@@ -32,3 +32,25 @@ größte, am meisten genutzte Gedächtnis. Deshalb zuerst, was wirklich auf das 
 - Schritt C3 (JOYclub-Listen von SC.Blockspeicher auf SC.Gedaechtnis) bringt keinen Speicherplatz – sie liegen schon in
   IndexedDB – nur einheitlichen Code; es ist das meistgenutzte Gedächtnis (Risiko). Bis zur Antwort: zurückgestellt,
   weiter mit den anderen offenen Punkten (Vormerkliste/„Lauf zurücksetzen“ für EroNity und xHamster, Textvorlagen-Papierkorb).
+
+## Antworten Nutzer 15.12. 20:09: 13 ja, 14 ja
+
+### Schritt C3 (JOYclub-Listen) – Entwurf
+Bestand: `SC.Blockspeicher` (≈500 Zeilen) – je Liste 64 verschlüsselte Blöcke in IndexedDB „keyval-cache“, Schreib-Journal im
+Tampermonkey-Speicher, Browser-Sperre über Tabs, BroadcastChannel, Rettungsanker (gepackte Blöcke), Bilder-Ablage (BIN), Besitzer-
+Sperre (Kontobindung). `SC.Gedaechtnis` (Poppen, EroNity, xHamster, JOYclub-Profilinfos) – ein verschlüsselter Datensatz je
+Mitglied in IndexedDB, Zwischenspeicher, gesammeltes Schreiben; **ohne** Journal, Tab-Sperre und Kanal.
+Richtung: nicht JOYclub auf das einfachere Gedächtnis zurückstufen, sondern das Gedächtnis um das erweitern, was JOYclub braucht,
+und dann beide Wege auf eine Schnittstelle bringen:
+1. SC.Gedaechtnis bekommt optional Journal (Absturzsicherheit), Tab-Sperre beim Schreiben und Kanal (andere Tabs aktualisieren) –
+   davon profitieren Poppen/EroNity/xHamster gleich mit (dort heute „letzter Tab gewinnt“).
+2. JOYclubs Listen (jaf_log, jaf_ignored, jaf_accounts, jaf_checked, jaf_watch, jaf_mem) als Felder eines Eintrags je Profil
+   (Schlüssel = Profil-ID; Einträge ohne ID bleiben in einer Restliste) – wie xHamster mit SC.GmUmzug, aber über BS-Schnittstelle
+   (bigGet/bigSet bleiben, darunter das Gedächtnis).
+3. Rettungsanker und Kontobindung (Besitzer) als Kern-Funktionen des Gedächtnisses für alle Plattformen.
+4. Altbestand „keyval-cache“ bleibt bis zur Freigabe von 0.19 liegen (Rückweg 0.18).
+Reihenfolge: 1 → 3 → 2; jeder Teil als eigene dev-Fassung mit Tests (Mehrere Tabs, Absturz mitten im Schreiben, Rückweg).
+
+### Frage 14 (Einstellungen aus einem gemeinsamen Bauplan)
+Nach C3. Ein Bauplan im Kern (Abschnitte, Zeilen, Art der Bedienelemente, Werte-Pfade) – die Plattform zeichnet nur noch
+(Look'n'Feel), wie vom Nutzer am 14.12. beschrieben (BuildSettings/DrawSettings).
