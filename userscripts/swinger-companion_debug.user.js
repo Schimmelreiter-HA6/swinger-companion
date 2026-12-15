@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test122
+// @version      0.18.0-test123
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -315,6 +315,12 @@ const __scGM = (() => {
     const seiten = [];
     function seite(name, titel, passt, start) { seiten.push({ name, titel, passt, start }); }
     const aus = () => gm('sc_seiten_aus', {}) || {};
+    // 0.18 (test123): Seite für das Vorskript freigeben (html.ern-bereit) – ganz am Anfang gibt es <html> evtl. noch nicht
+    function seiteFreigeben() {
+      const setz = () => { const h = document.documentElement; if (!h) return false; h.classList.add('ern-bereit'); return true; };
+      if (setz()) return;
+      const mo = new MutationObserver(() => { if (setz()) mo.disconnect(); }); mo.observe(document, { childList: true, subtree: true });
+    }
     function starten() {
       for (const s of seiten) {
         if (!s.passt(window.__scSeiteHost || location.hostname)) continue;   // 0.18: im eingebauten Browser hinter dem Proxy (browser/shim.js)
@@ -324,13 +330,14 @@ const __scGM = (() => {
             const a = aus(); if (istAus) delete a[s.name]; else a[s.name] = true; gs('sc_seiten_aus', a); location.reload();
           });
         } catch (e) { /* egal */ }
-        if (istAus) continue;
+        // 0.18 (test123): ein ausgeschaltetes Modul gibt die Seite sofort frei (das Vorskript hält EroNity sonst bis zu 3 s dunkel)
+        if (istAus) { seiteFreigeben(); continue; }
         // Kennzeichen für die alten Einzelskripte: nur, wenn ein Modul diese Seite wirklich übernimmt (0.7.3)
         try { document.documentElement.setAttribute('data-swinger-companion', VER || '1'); } catch (e) { /* egal */ }
         try { s.start(); } catch (e) { console.error(`[Swinger Companion] ${s.titel}`, e); }
       }
     }
-    return { DEBUG: SC_DEBUG, W, VER, TAB_ID, now, sleep, pad2, rand, norm, scrollKasten, eingabeSetzen, eingabeEinfuegen, datum, uhrzeit, isoTag, gm, gs, gmVergessen, b64, unb64, b64url, haKey, haPost, sha16, esc, stable, haUrl, haUrlSet, SH, STORES, VERSIONED, dbKey, verKey, tabelle, beiAenderung, seite, starten, haAdresse, haFrage, haMelden, haGrund, haStatus, namensLink, vorrangPf };
+    return { seiteFreigeben, DEBUG: SC_DEBUG, W, VER, TAB_ID, now, sleep, pad2, rand, norm, scrollKasten, eingabeSetzen, eingabeEinfuegen, datum, uhrzeit, isoTag, gm, gs, gmVergessen, b64, unb64, b64url, haKey, haPost, sha16, esc, stable, haUrl, haUrlSet, SH, STORES, VERSIONED, dbKey, verKey, tabelle, beiAenderung, seite, starten, haAdresse, haFrage, haMelden, haGrund, haStatus, namensLink, vorrangPf };
   })();
 
   // =====================================================================
@@ -35841,6 +35848,7 @@ const __scGM = (() => {
           SC.gs(K_ERN_OWNER, { nick: ich, seit: SC.now() });
         } else {
           try { if (!sessionStorage.getItem('ern_owner_note')) { sessionStorage.setItem('ern_owner_note', '1'); setTimeout(() => alert(`Swinger Companion ist aus: angemeldet ist ein anderes Konto als ${o.nick || '?'}.`), 1500); } } catch (e) { /* egal */ }
+          SC.seiteFreigeben();   // 0.18 (test123): Vorskript freigeben
           return;
         }
       }

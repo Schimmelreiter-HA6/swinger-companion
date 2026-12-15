@@ -472,3 +472,20 @@ test('eroNity 0.18: Zeitmarken Skriptstart, unsichtbar, eingeblendet', async () 
   assert.ok(parseInt(z.ernUnsichtbar, 10) <= parseInt(z.ernEingeblendet, 10));
   await ctx.close();
 });
+
+// 0.18 (test123, Nutzer 15.12.): Vorskript hält EroNity dunkel, bis das Hauptskript fertig ist; ausgeschaltetes Modul gibt sofort frei
+test('eroNity 0.18: Vorlauf – unsichtbar bis zum Umbau, ausgeschaltet sofort sichtbar', async () => {
+  const { readFileSync } = await import('node:fs');
+  const vorlauf = readFileSync(new URL('../swinger-companion-vorlauf.user.js', import.meta.url), 'utf8');
+  const a = await openPage(browser, { url: 'https://www.eronity.com/start.php', init: vorlauf });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 8000 && !(await a.page.evaluate(() => document.documentElement.classList.contains('ern-bereit')))) await wait(50);
+  const r = await a.page.evaluate(() => ({ z: window.__scZeiten, op: getComputedStyle(document.body).opacity }));
+  assert.ok(r.z.vorlauf != null && parseInt(r.z.vorlauf, 10) <= parseInt(r.z.ernEingeblendet, 10), JSON.stringify(r.z));
+  await a.ctx.close();
+  const b = await openPage(browser, { url: 'https://www.eronity.com/start.php', init: vorlauf, gm: { sc_seiten_aus: { eronity: true } } });
+  await wait(600);
+  const sichtbar = await b.page.evaluate(() => document.documentElement.classList.contains('ern-bereit'));
+  assert.equal(sichtbar, true, 'ausgeschaltet: nicht 3 s dunkel');
+  await b.ctx.close();
+});
