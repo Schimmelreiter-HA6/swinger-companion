@@ -11593,7 +11593,7 @@ const __scGM = (() => {
           if (near(a)) want.push({ id, url: a.href });
         }
         // „Meine Event-Anmeldungen“: Detailkarte (Desktop) → Diagramm zwischen Logo und Club; Listenkarte (mobil) → Textzeile
-        for (const it of document.querySelectorAll('.card-list-ui-list-item.event-card-ui[data-element-id]')) {
+        for (const it of document.querySelectorAll('.card-list-ui-list-item:is(.event-card-ui, .private-card-ui)[data-element-id]')) {
           const id = it.getAttribute('data-element-id');
           const gv = m[id] && m[id].gv;
           if (it.classList.contains('card-ui-detail-container')) {
@@ -11743,7 +11743,7 @@ const __scGM = (() => {
       const isRegistrationsPage = () => CONFIG.REGISTRATIONS_RE.test(location.pathname);
       function readRegistrations() {
         const seen = new Map();
-        for (const it of document.querySelectorAll('.card-list-ui-list-item.event-card-ui[data-element-id]')) {
+        for (const it of document.querySelectorAll('.card-list-ui-list-item:is(.event-card-ui, .private-card-ui)[data-element-id]')) {
           if (it.classList.contains('card-ui-detail-container')) continue;
           const a = it.querySelector('a.card-ui-link[href*="/event/"]') || it.querySelector('a[href*="/event/"]');
           if (!a) continue;
@@ -11772,7 +11772,7 @@ const __scGM = (() => {
         let n = readRegistrations().length, idle = 0;
         for (let r = 0; r < CONFIG.REG_LOAD_MAX_ROUNDS && idle < 3; r++) {
           const before = n;
-          const items = document.querySelectorAll('.card-list-ui-list-item.event-card-ui');
+          const items = document.querySelectorAll('.card-list-ui-list-item:is(.event-card-ui, .private-card-ui)');
           if (items.length) items[items.length - 1].scrollIntoView({ block: 'end' });
           window.scrollTo(0, document.documentElement.scrollHeight);
           window.dispatchEvent(new Event('scroll'));
@@ -11840,7 +11840,7 @@ const __scGM = (() => {
         // 0.14.11: mobile Kartenliste – eigene Zeile unter „59 Teilnehmer“ (und unter der Geschlechterverteilung), damit die
         // abgeschnittene erste Zeile (ellipsis) die Teilnehmerzahl nicht verliert
         for (const r of readRegistrations()) {
-          const it = r.a.closest('.card-list-ui-list-item.event-card-ui[data-element-id]');
+          const it = r.a.closest('.card-list-ui-list-item:is(.event-card-ui, .private-card-ui)[data-element-id]');
           const lo = it && it.querySelector('.card-ui-information .line-one');
           if (!lo) continue;
           let z = it.querySelector('.jaf-reg-awo-zeile');
@@ -16128,7 +16128,7 @@ const __scGM = (() => {
       // IM Frame: eigene Eventanmeldungen („Dates & Events“) komplett nachladen
       async function regFrame() {
         try {
-          await waitFor(() => document.querySelector('button.button_past_events, .card-list-ui-list-item.event-card-ui, .jc-infinite-scroll'), 30000);
+          await waitFor(() => document.querySelector('button.button_past_events, .card-list-ui-list-item:is(.event-card-ui, .private-card-ui), .jc-infinite-scroll'), 30000);
           await sleep(800);
           const list = await loadAllRegistrations((n) => bgPost({ progress: n }));
           bgPost({ list: list.map((e) => ({ id: e.id, url: e.url, date: e.date, dayTs: e.dayTs, location: e.location, name: e.name, slugName: e.slugName, status: e.status })) });
