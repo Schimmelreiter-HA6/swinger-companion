@@ -65,3 +65,16 @@ test('Aufbau aus einer Beschreibung (Kern): Rahmen, Abstand, Alter im Text, Wort
   assert.deepEqual(r.aus, { rahmen: false, pl: '', alter: false, text: 'Frau · 56 Jahre · Köln' });
   assert.equal(r.weiss, '#ffffff'); assert.equal(r.nichts, null);
 });
+
+// 0.18 (Nutzer 15.12.): Platzhalter-Alter („2011 Jahre“, „126 Jahre“) wird nicht als Alter gezeigt
+test('Alter im Text: Platzhalter-Alter als „?“', async () => {
+  const html = '<html><body><div id="a">Frau · 2011 Jahre · Köln</div><div id="b">Paar · 41/126 Jahre</div></body></html>';
+  const { page, ctx } = await openPage(browser, { url: 'https://xhamster.com/', html, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 8000 && !(await page.evaluate(() => !!window.__SC))) await wait(100);
+  const r = await page.evaluate(() => { const K = window.__SC.Karte, f = K.farbenVon({ stage: 2, white: '', rot: false });
+    for (const id of ['a', 'b']) K.aufbau({ sig: document.getElementById(id), farb: f, alterText: { host: document.getElementById(id), titel: '' } });
+    return ['a', 'b'].map((id) => (document.querySelector('#' + id + ' .sc-alter-txt') || {}).textContent || null); });
+  await ctx.close();
+  assert.deepEqual(r, ['? Jahre', '41/? Jahre']);
+});

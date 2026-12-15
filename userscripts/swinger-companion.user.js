@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test140
+// @version      0.18.0-test141
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -1043,7 +1043,7 @@ const __scGM = (() => {
       return out;
     }
     // „61 Jahre“ (auch „45/47 Jahre“, „61“ allein mit nurZahl) im Text eines Elements als Pille; farb = null stellt zurück
-    function alterImText(root, farb, titel = '', { muster = /\b\d{2}(?:\s*[/+&|]\s*\d{2})?\s*Jahre\b/ } = {}) {
+    function alterImText(root, farb, titel = '', { muster = /\b\d{2,4}(?:\s*[/+&|]\s*\d{2,4})?\s*Jahre\b/ } = {}) {
       if (!root) return null;
       let p = root.querySelector('.sc-alter-txt');
       if (!farb) { if (p) p.replaceWith(document.createTextNode(p.textContent)); return null; }
@@ -1058,7 +1058,8 @@ const __scGM = (() => {
           rest.splitText(m[0].length);
           p = document.createElement('span');
           p.className = 'sc-alter-txt';
-          p.textContent = rest.nodeValue;
+          // 0.18 (Nutzer 15.12.): Platzhalter-Alter der Seite (126, 2011 …) als „?“ – nur 18–99 ist ein Alter
+          p.textContent = rest.nodeValue.replace(/\d+/g, (z) => (Number(z) >= 18 && Number(z) <= 99 ? z : '?'));
           rest.replaceWith(p);
           break;
         }
@@ -33203,6 +33204,8 @@ const __scGM = (() => {
     const xhProfilSeite = () => /^\/users\/(profiles\/)?[^/]+\/?$/.test(location.pathname);
     SC.FL.plattform('xhamster', {
       name: 'xHamster',
+      // 0.18 (Nutzer 15.12.): Karten wie auf JOYclub, Poppen und EroNity statt der Zeilenliste
+      akzent: '#5c5c5c', listeKarten: true, sortAkzent: true,
       // 0.15: im Profil in der mittleren Spalte (PC), mobil in der einen Spalte (div.main-wrap); sonst der Hauptbereich
       listeZiel: () => document.querySelector('.center-column') || document.querySelector('div.main-wrap') || document.querySelector('main, [role="main"]'),
       ich: () => { const m = me(); return m ? { uid: m.id, nick: m.nick } : null; },
