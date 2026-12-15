@@ -4306,6 +4306,52 @@ const __scGM = (() => {
     };
   };
 
+  // 0.19 (dev, gemeinsames Gedächtnis): große Tabellen „Kennung → Angabe“ aus dem Tampermonkey-Speicher (dort bei jeder
+  //  Änderung ganz neu geschrieben, zählen aufs Speicherlimit) ins Gedächtnis des Kerns umziehen, ohne die Aufrufer
+  //  umzubauen: gm(schlüssel)/gs(schlüssel, objekt) bleiben, die Angabe steht im Eintrag des Mitglieds unter einem Feld.
+  //  felder: { <GM-Schlüssel>: <Feld im Eintrag> }. Der alte Stand wird einmal übernommen und bleibt liegen (Rückweg zu 0.18).
+  //  Vor dem Laden liest und schreibt alles wie bisher; was in der Zeit geschrieben wurde, gewinnt beim Laden.
+  SC.GmUmzug = function GmUmzug({ mem, felder, merker, gm = SC.gm, gs = SC.gs }) {
+    const cache = {}, stand = {}, frueh = new Set(), dirty = new Set();
+    let bereit = false, timer = null;
+    const keys = Object.keys(felder);
+    async function laden() {
+      const uebernommen = !!gm(merker, false);
+      for (const k of keys) cache[k] = {};
+      await mem.each((r) => { for (const k of keys) { const f = felder[k]; if (r[f] !== undefined) cache[k][r.uid] = r[f]; } });
+      for (const k of keys) {
+        if (!uebernommen || frueh.has(k)) { const alt = gm(k, {}) || {}; for (const [id, v] of Object.entries(alt)) cache[k][id] = v; if (!uebernommen) dirty.add(k); else dirty.add(k); }
+        stand[k] = {}; if (uebernommen && !frueh.has(k)) for (const [id, v] of Object.entries(cache[k])) stand[k][id] = JSON.stringify(v);
+      }
+      bereit = true;
+      await schreiben();
+      if (!uebernommen) gs(merker, true);
+    }
+    async function schreiben() {
+      timer = null;
+      for (const k of [...dirty]) {
+        dirty.delete(k);
+        const f = felder[k], obj = cache[k] || {}, alt = stand[k] || {};
+        for (const [id, v] of Object.entries(obj)) { const j = JSON.stringify(v); if (alt[id] === j) continue; alt[id] = j; await mem.update(id, (r) => { r[f] = v; }); }
+        for (const id of Object.keys(alt)) if (!(id in obj)) { delete alt[id]; await mem.update(id, (r) => { delete r[f]; }); }
+        stand[k] = alt;
+      }
+      await mem.flush();
+    }
+    const fertig = laden().catch((e) => { console.warn('[Swinger Companion] Gedächtnis-Umzug', e); });
+    return {
+      fertig,
+      bereit: () => bereit,
+      gm(k, def) { if (!(k in felder)) return gm(k, def); if (!bereit) return gm(k, def); return cache[k]; },
+      gs(k, v) {
+        if (!(k in felder)) return gs(k, v);
+        if (!bereit) { frueh.add(k); return gs(k, v); }
+        cache[k] = v && typeof v === 'object' ? v : {}; dirty.add(k);
+        if (!timer) timer = setTimeout(() => { schreiben().catch((e) => console.warn('[Swinger Companion] Gedächtnis-Umzug', e)); }, 1500);
+      },
+    };
+  };
+
   // 0.18 (Framework 22): JOYclubs Gedächtnis-Speicher im Kern (bis 0.17 im JOYclub-Modul, ab 1.98): Listen von Einträgen,
   //  verschlüsselt in der Datenbank der Seite, je Liste 64 Blöcke; Schreib-Journal im Tampermonkey-Speicher, Sperre und
   //  Kanal über die Tabs, Rettungsanker gepackt im Tampermonkey-Speicher, Ablage für große Werte (Bilder/Archiv).
@@ -31752,8 +31798,11 @@ const __scGM = (() => {
     };
     const now = () => Date.now();
     const sleep = SC.sleep;   // 0.18: Kern
-    const gm = SC.gm;
-    const gs = SC.gs;
+    // 0.19 (dev): Kennungs-Tabellen der Mitglieder im Gedächtnis des Kerns (IndexedDB „xh-cache“) statt im Tampermonkey-Speicher
+    const XH_MEM = SC.Gedaechtnis({ tresor: SC.Tresor({ name: 'xh-cache', ver: 1, schluessel: 'xh_dbk', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' } } }), ablage: 'members' });
+    const XH_UMZUG = SC.GmUmzug({ mem: XH_MEM, merker: 'xh_mem_v2', felder: { xh_nicks: 'xnick', xh_body: 'body', xh_blockinfo: 'binfo', xh_byme: 'byme', xh_type_hist: 'typ' } });   // xh_pinfo bleibt (nach Nick, höchstens 400)
+    const gm = (k, d) => XH_UMZUG.gm(k, d);
+    const gs = (k, v) => XH_UMZUG.gs(k, v);
     const esc = SC.esc;
 
 
@@ -34846,7 +34895,7 @@ const __scGM = (() => {
       if (st.sch && st.si < st.sch.length && !SC.Scans.uebernommen('xhamster')) SC.Fortsetzen.schreiben('xhamster', 'oscan', { sig: oscanSig(st), si: st.si, page: 1, url: '', at: now() });
       return st;
     }
-    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), setFill: (b) => setFill(b), xhQueueRun: (m) => xhQueueRun(m), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
+    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ XH_MEM, XH_UMZUG, oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), setFill: (b) => setFill(b), xhQueueRun: (m) => xhQueueRun(m), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
     function oscanUrl(st) {
       if (st.url) return st.url;
       const x = oscanSchritte(st);
