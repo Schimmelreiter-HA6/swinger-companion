@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev4
+// @version      0.19.0-dev5
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -9734,6 +9734,8 @@ const __scGM = (() => {
           data[k] = GM_getValue(k);
         }
         for (const n of BIG_KEYS) data[n] = bigGet(n, {});
+        // 0.19 (dev5): Profilinfos stehen im Gedächtnis (dev3) – aktuellen Stand statt der liegen gebliebenen alten Schlüssel sichern
+        try { if (piBereit) for (const [id, rec] of piCache) data['jaf_pi_' + id] = rec; } catch (e) { /* vor dem Laden: alte Schlüssel */ }
         return { format: 'opa-scan-backup', version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '', ts: Date.now(), data };
       }
       const downloadJson = (prefix, obj) => SC.Datei.speichern(`${prefix}_${SC.Datei.stempel()}.json`, obj);   // 0.18: Kern
@@ -20982,7 +20984,7 @@ const __scGM = (() => {
             } },
         ],
       });
-      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ PI_MEM, piLaden, piGet, piNote, planRules, judge, groupOfType: (t) => groupOfType(t), bigSet, memFlush, memReady: () => MEM.ready, renderSettingsSicher: () => renderSettingsSicher(), tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
+      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ PI_MEM, piLaden, piGet, piNote, fullBackup, planRules, judge, groupOfType: (t) => groupOfType(t), bigSet, memFlush, memReady: () => MEM.ready, renderSettingsSicher: () => renderSettingsSicher(), tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __jafMain, { once: true });
       else __jafMain();

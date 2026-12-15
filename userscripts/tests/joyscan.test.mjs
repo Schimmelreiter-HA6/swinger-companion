@@ -320,10 +320,12 @@ test('JOY+ 0.19: Profilinfos ziehen ins Gedächtnis um, Neues landet dort', asyn
     const vorher = [J.piGet('111') && J.piGet('111').nick, J.piGet('222') && J.piGet('222').ages[0]];
     J.piNote([{ id: '333', name: 'Neu3', type: 'Paar', ages: [40, 41] }], false, false); await J.PI_MEM.flush();
     const ids = []; await J.PI_MEM.each((x) => ids.push(x.uid + ':' + x.nick));
-    return { vorher, ids: ids.sort(), neu: J.piGet('333') && J.piGet('333').nick, gmNeu: typeof GM_getValue === 'function' ? null : null };
+    const b = J.fullBackup ? J.fullBackup() : null;
+    return { vorher, ids: ids.sort(), neu: J.piGet('333') && J.piGet('333').nick, sicherung: b ? Object.keys(b.data).filter((k) => /^jaf_pi_\d+$/.test(k)).sort() : null };
   });
   await ctx.close();
   assert.deepEqual(r.vorher, ['Alt1', 30]);
   assert.deepEqual(r.ids, ['111:Alt1', '222:Alt2', '333:Neu3']);
   assert.equal(r.neu, 'Neu3');
+  assert.deepEqual(r.sicherung, ['jaf_pi_111', 'jaf_pi_222', 'jaf_pi_333'], 'Sicherung enthält den aktuellen Stand aus dem Gedächtnis');
 });

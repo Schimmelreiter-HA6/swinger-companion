@@ -54,3 +54,14 @@ Reihenfolge: 1 → 3 → 2; jeder Teil als eigene dev-Fassung mit Tests (Mehrere
 ### Frage 14 (Einstellungen aus einem gemeinsamen Bauplan)
 Nach C3. Ein Bauplan im Kern (Abschnitte, Zeilen, Art der Bedienelemente, Werte-Pfade) – die Plattform zeichnet nur noch
 (Look'n'Feel), wie vom Nutzer am 14.12. beschrieben (BuildSettings/DrawSettings).
+
+## Stand 15.12. 21:00
+- dev4: SC.Gedaechtnis mit Schreib-Journal (`journal`, SC.gmJournal) und Tab-Sperre (`sperre`) – Poppen, EroNity, xHamster, JOYclub-Profilinfos.
+- dev5: JOYclub-Sicherung („Alle Daten“) nimmt die Profilinfos aus dem Gedächtnis (seit dev3 standen dort nur noch die alten Schlüssel).
+- C3/3: Rettungsanker (SC.Anker) und Kontobindung (SC.Kontobindung) sind für JOYclub und Poppen schon im Kern. xHamster
+  (`xh_owner` mit mehreren eigenen Konten) und EroNity (`ern_owner`, synchron beim Start) behalten vorerst ihre eigene, an das
+  0.18-Format gebundene Fassung; Umstellung nur mit Anpassern an das alte Format (Rückweg 0.18).
+- C3/2 (JOYclub-Listen) Plan: a) Anpasser „BigStore auf dem Gedächtnis“ mit bigGet/bigSet/bigGet1/bigSet1/bigLoad (synchron aus dem
+  Zwischenspeicher), ein Eintrag je Profil-ID mit Feldern log/ignored/accounts/checked/watch/mem, Rest ohne ID in einem Sammeleintrag;
+  Journal, Sperre, Kanal; Rettungsanker über SC.Anker; Bilder-Ablage (BIN) bleibt vorerst im Blockspeicher.
+  b) einmalige Übernahme aus „keyval-cache“, alter Bestand bleibt (Rückweg 0.18); umschaltbar über einen Merker.
