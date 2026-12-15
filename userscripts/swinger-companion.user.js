@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test131
+// @version      0.18.0-test132
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -21563,10 +21563,10 @@ const __scGM = (() => {
 
     // ---------- Whitelist ----------
     // automatische Whitelist: Mitarbeiter, Freunde, Favoriten, Gruppen-Leitungen, verwaltete Gruppen (mit Schonfrist)
-    function autoWhite(m, s = S()) {
+    function autoWhite(m, s = S(), fl = null) {   // 0.18 (test132): s und fl beim Durchzählen einmal vorab
       if (!m) return '';
       if (m.pay === 'site_admin') return 'poppen-Mitarbeiter';
-      try { if (m.uid && SC.FL.uidsMitStatus('poppen').has(String(m.uid))) return 'Fickliste'; } catch (e) { /* ohne Fickliste */ }      // 0.17
+      try { if (m.uid && (fl || SC.FL.uidsMitStatus('poppen')).has(String(m.uid))) return 'Fickliste'; } catch (e) { /* ohne Fickliste */ }      // 0.17
       const a = m.auto || {};
       if (a.friend) return 'Freund';
       if (a.fav) return 'Favorit';
@@ -25327,7 +25327,7 @@ const __scGM = (() => {
         row(ca, lab('Whitelist', 'whitelist'), '', `<span>${wlSum}</span>`, wb);
         const ab = document.createElement('button'); ab.type = 'button'; ab.className = 'vaf-btn'; ab.textContent = 'Anzeigen';
         ab.addEventListener('click', showAutoWhitelist);
-        row(ca, 'Automatische Whitelist', 'poppen-Mitarbeiter, Freunde, Mitglieder verwalteter Gruppen', '<span id="vaf-autowl">…</span>', ab);
+        row(ca, 'Automatische Whitelist', 'poppen-Mitarbeiter, Freunde, Mitglieder verwalteter Gruppen', `<span id="vaf-autowl">${G.get('autowl_n', null) == null ? '…' : fmtN(G.get('autowl_n', 0)) + ' Mitglieder'}</span>`, ab);
         // Party-Termine (Messenger, Abschnitt „Termine“)
         const tSt = document.createElement('span'); tSt.className = 'vaf-mini';
         termHandle().then((h) => { tSt.textContent = !termSupported() ? 'nur in Chrome/Edge' : h ? `Datei: ${h.name}` : 'keine Datei gewählt'; });
@@ -25674,10 +25674,13 @@ const __scGM = (() => {
       draw();
       m.buttons([{ label: 'Fertig', primary: true, focus: true, fn: () => { m.close(); done(); } }]);
     }
-    async function autoWhitelistCount() { let n = 0; await Members.each((m) => { if (autoWhite(m)) n++; }); return n; }
+    // 0.18 (test131: 44 s am Handy): Einstellungen und Fickliste nur einmal lesen; letzte Zahl sofort zeigen
+    function autoWhiteVorab() { let fl = null; try { fl = SC.FL.uidsMitStatus('poppen'); } catch (e) { fl = new Set(); } return { s: S(), fl }; }
+    async function autoWhitelistCount() { const { s, fl } = autoWhiteVorab(); let n = 0; await Members.each((m) => { if (autoWhite(m, s, fl)) n++; }); try { G.set('autowl_n', n); } catch (e) {} return n; }
     async function showAutoWhitelist() {
       const rows = [];
-      await Members.each((m) => { const r = autoWhite(m); if (r) rows.push(`<div>${esc(m.nick || m.uid)} – ${esc(r)}</div>`); });
+      const { s: s0, fl } = autoWhiteVorab();
+      await Members.each((m) => { const r = autoWhite(m, s0, fl); if (r) rows.push(`<div>${esc(m.nick || m.uid)} – ${esc(r)}</div>`); });
       const m = modal({ title: 'Automatische Whitelist', sub: 'Wird automatisch gepflegt; Einträge lassen sich hier nicht entfernen.', html: `<div class="vaf-list">${rows.join('') || '<div>leer</div>'}</div>` });
       m.buttons([{ label: 'Schließen', focus: true, fn: () => m.close() }]);
     }
@@ -31687,7 +31690,7 @@ const __scGM = (() => {
             zurueck: async (p, info) => { if (info && info.mod) { await apiPost('group/moderator/promote', { cms_id: PRUEF_GRUPPE(), nickname: p.nick }, { _version: 2 }); return 'wieder Moderator'; } return 'nichts zu tun'; } },
         ],
       });
-      if (typeof W.__scPopTest === 'function') W.__scPopTest({ readExportFile, tplImport, tplExportPayload, classify, profilDeko, popFeed, feedMark, leafText, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue, renderSettings });   // nur für die Tests
+      if (typeof W.__scPopTest === 'function') W.__scPopTest({ autoWhitelistCount, readExportFile, tplImport, tplExportPayload, classify, profilDeko, popFeed, feedMark, leafText, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue, renderSettings });   // nur für die Tests
       if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits: R.shift, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
       log(`Version ${VERSION} bereit.`);
     }

@@ -147,6 +147,10 @@ test('poppen: Einstellungen in der gemeinsamen Reihenfolge', async () => {
     const lab = r.querySelector('.vaf-lab').getBoundingClientRect(), ctl = r.querySelector('.vaf-ctl').getBoundingClientRect(), rr = r.getBoundingClientRect();
     const ins = [...r.querySelectorAll('input')].map((i) => i.getBoundingClientRect().width);
     return { ueber: lab.bottom <= ctl.top + 1, breit: Math.round(ctl.width / rr.width * 100), minIn: Math.round(Math.min(...ins)), n: ins.length }; });
+  // test132: Automatische Whitelist zählen liest die Fickliste nur einmal und merkt sich die Zahl
+  const aw = await page.evaluate(async () => { const SC = window.__SC, P = window.__pop; for (let i = 1; i <= 30; i++) P.Members.put({ uid: 'u' + i, nick: 'n' + i, auto: i % 3 ? {} : { friend: 1 } }); await P.Members.flush(); let k = 0; const alt = SC.FL.uidsMitStatus; SC.FL.uidsMitStatus = (...a) => { k++; return alt.apply(SC.FL, a); };
+    const n = await window.__pop.autoWhitelistCount(); SC.FL.uidsMitStatus = alt; return { n, k, gemerkt: window.__pop.G.get('autowl_n', null) }; });
+  assert.ok(aw.k <= 1, JSON.stringify(aw)); assert.ok(aw.n >= 10, JSON.stringify(aw)); assert.equal(aw.gemerkt, aw.n);
   assert.ok(q.ueber, JSON.stringify(q)); assert.ok(q.breit >= 95, JSON.stringify(q)); assert.equal(q.n, 9); assert.ok(q.minIn >= 48, JSON.stringify(q));
   await ctx.close();
 });
