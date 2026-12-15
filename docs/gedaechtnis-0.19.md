@@ -24,7 +24,11 @@ Aufräumen erst nach Freigabe von 0.19.
 JOYclubs Listen (jaf_log, jaf_ignored, jaf_accounts, jaf_checked, jaf_watch, jaf_mem) liegen auf www.joyclub.de schon in IndexedDB
 (SC.Blockspeicher). Der Umzug auf SC.Gedaechtnis bringt dort keinen Speichergewinn, nur Einheitlichkeit – und betrifft das
 größte, am meisten genutzte Gedächtnis. Deshalb zuerst, was wirklich auf das Tampermonkey-Limit (64 MB) drückt (Stand 13.12.):
-1. `sc_f3_units` (gemeinsames F3-Gedächtnis, ≈22,6 MB): lokale Kopie gepackt bzw. in IndexedDB je Seite. Rückweg zu 0.18:
-   der alte Schlüssel bleibt, bis 0.19 freigegeben ist (kein Speichergewinn auf den Testgeräten, bis aufgeräumt wird).
+1. `sc_f3_units` (gemeinsames F3-Gedächtnis, ≈22,6 MB): **schon in 0.18 erledigt** (test25: gzip „z1:“ + Journal, ≈5 MB). Poppens Rettungsanker ist ebenfalls gepackt.
 2. JOYclub-Profil-Zwischenspeicher `jaf_pi_<id>` (≈4,7 MB, bis 20.000 Einzelschlüssel) – **dev3**: IndexedDB „jaf-pi“ (Schlüssel `jaf_pi_dbk`), Lesen synchron aus dem Zwischenspeicher, einmal übernommen (`jaf_pi_v2`), alte Schlüssel bleiben; Index `jaf_pi_idx`/`jaf_pi_nick` bleiben im Tampermonkey-Speicher (klein).
 3. Danach erst die Listen des Blockspeichers auf SC.Gedaechtnis (Format der Einträge wie Poppens Members).
+
+## Offene Frage an den Nutzer (blockiert nichts)
+- Schritt C3 (JOYclub-Listen von SC.Blockspeicher auf SC.Gedaechtnis) bringt keinen Speicherplatz – sie liegen schon in
+  IndexedDB – nur einheitlichen Code; es ist das meistgenutzte Gedächtnis (Risiko). Bis zur Antwort: zurückgestellt,
+  weiter mit den anderen offenen Punkten (Vormerkliste/„Lauf zurücksetzen“ für EroNity und xHamster, Textvorlagen-Papierkorb).
