@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev2
+// @version      0.19.0-dev3
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -13796,7 +13796,33 @@ const __scGM = (() => {
       const K_PI = 'jaf_pi_';
       const K_PI_IDX = 'jaf_pi_idx'; // { id: [lastSeenTs, keep(0|1)] }
       const PI_MAX = 20000;
-      const piGet = (id) => GM_getValue(K_PI + id, null);
+      // 0.19 (dev3): die Einträge jaf_pi_<id> (bis 20.000 einzelne Tampermonkey-Schlüssel mit Vorschaubild) stehen im
+      //  verschlüsselten Gedächtnis des Kerns (IndexedDB „jaf-pi“). Der alte Stand wird einmal übernommen und bleibt liegen
+      //  (Rückweg zu 0.18); bis zum Laden liest und schreibt alles wie bisher.
+      const PI_MEM = SC.Gedaechtnis({ tresor: SC.Tresor({ name: 'jaf-pi', ver: 1, schluessel: 'jaf_pi_dbk', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' } } }), ablage: 'members' });
+      const piCache = new Map();
+      let piBereit = false;
+      const piFrueh = new Set();
+      const piLaden = (async () => {
+        if (IN_FRAME) return;   // Rahmen lesen wie bisher (piNote schreibt dort ohnehin nicht)
+        try {
+          await PI_MEM.each((r) => { const { uid, ...rec } = r; piCache.set(String(uid), rec); });
+          const neu = !GM_getValue('jaf_pi_v2', false);
+          for (const k of GM_listValues()) {
+            const m = /^jaf_pi_(\d+)$/.exec(k); if (!m) continue;
+            if (!neu && !piFrueh.has(m[1]) && piCache.has(m[1])) continue;
+            const v = GM_getValue(k, null); if (!v) continue;
+            const alt = piCache.get(m[1]);
+            if (!alt || (v.ts || 0) >= (alt.ts || 0)) { piCache.set(m[1], v); PI_MEM.put({ uid: m[1], ...v }); }
+          }
+          await PI_MEM.flush();
+          if (neu) GM_setValue('jaf_pi_v2', true);
+          piBereit = true;
+        } catch (e) { console.warn('[Swinger Companion] JOYclub-Profilinfos', e); }
+      })();
+      const piGet = (id) => (piBereit ? piCache.get(String(id)) || null : GM_getValue(K_PI + id, null));
+      const piSet = (id, rec) => { if (!piBereit) { piFrueh.add(String(id)); GM_setValue(K_PI + id, rec); return; } piCache.set(String(id), rec); PI_MEM.put({ uid: String(id), ...rec }); };
+      const piDel = (id) => { if (!piBereit) { GM_deleteValue(K_PI + id); return; } piCache.delete(String(id)); };   // Gedächtnis behält den Eintrag (ohne Index nicht mehr erreichbar)
       function piImgUrl(el) {
         if (!el) return '';
         const root = el.shadowRoot ? [el, el.shadowRoot] : [el];
@@ -13841,7 +13867,7 @@ const __scGM = (() => {
             if (!rec || rec.imgKey === key) continue;
             const big = await flFetchImage(url);
             const small = big ? await piShrink(big) : '';
-            if (small) { const r2 = piGet(id) || rec; r2.img = small; r2.imgKey = key; GM_setValue(K_PI + id, r2); }
+            if (small) { const r2 = piGet(id) || rec; r2.img = small; r2.imgKey = key; piSet(id, r2); }
             await sleep(rand(300, 700));
           }
         } finally { piBusy = false; }
@@ -13866,7 +13892,7 @@ const __scGM = (() => {
           }
           if (it.ages && it.ages.length && JSON.stringify(rec.ages) !== JSON.stringify(it.ages)) { rec.ages = it.ages; rec.agesTs = now; ch = true; }
           rec.ts = now;
-          if (ch || !idx[id] || now - idx[id][0] > 864e5) GM_setValue(K_PI + id, rec);
+          if (ch || !idx[id] || now - idx[id][0] > 864e5) piSet(id, rec);
           if (rec.nick) nickIdx[norm(rec.nick)] = id;
           const k = keep || fl[id] || (idx[id] && idx[id][1]) ? 1 : 0;
           idx[id] = [now, k];
@@ -13880,7 +13906,7 @@ const __scGM = (() => {
         const loose = Object.entries(idx).filter(([id, v]) => !v[1] && !fl[id]);
         if (loose.length > PI_MAX) {
           loose.sort((a, b) => a[1][0] - b[1][0]);
-          for (const [id] of loose.slice(0, loose.length - PI_MAX)) { GM_deleteValue(K_PI + id); delete idx[id]; }
+          for (const [id] of loose.slice(0, loose.length - PI_MAX)) { piDel(id); delete idx[id]; }
         }
         GM_setValue(K_PI_IDX, idx);
         GM_setValue('jaf_pi_nick', nickIdx);
@@ -20925,7 +20951,7 @@ const __scGM = (() => {
             } },
         ],
       });
-      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ planRules, judge, groupOfType: (t) => groupOfType(t), bigSet, memFlush, memReady: () => MEM.ready, renderSettingsSicher: () => renderSettingsSicher(), tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
+      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ PI_MEM, piLaden, piGet, piNote, planRules, judge, groupOfType: (t) => groupOfType(t), bigSet, memFlush, memReady: () => MEM.ready, renderSettingsSicher: () => renderSettingsSicher(), tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __jafMain, { once: true });
       else __jafMain();

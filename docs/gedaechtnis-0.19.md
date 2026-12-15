@@ -26,5 +26,5 @@ JOYclubs Listen (jaf_log, jaf_ignored, jaf_accounts, jaf_checked, jaf_watch, jaf
 größte, am meisten genutzte Gedächtnis. Deshalb zuerst, was wirklich auf das Tampermonkey-Limit (64 MB) drückt (Stand 13.12.):
 1. `sc_f3_units` (gemeinsames F3-Gedächtnis, ≈22,6 MB): lokale Kopie gepackt bzw. in IndexedDB je Seite. Rückweg zu 0.18:
    der alte Schlüssel bleibt, bis 0.19 freigegeben ist (kein Speichergewinn auf den Testgeräten, bis aufgeräumt wird).
-2. JOYclub-Profil-Zwischenspeicher `jaf_pi` (≈4,7 MB) über SC.GmUmzug ins Gedächtnis.
+2. JOYclub-Profil-Zwischenspeicher `jaf_pi_<id>` (≈4,7 MB, bis 20.000 Einzelschlüssel) – **dev3**: IndexedDB „jaf-pi“ (Schlüssel `jaf_pi_dbk`), Lesen synchron aus dem Zwischenspeicher, einmal übernommen (`jaf_pi_v2`), alte Schlüssel bleiben; Index `jaf_pi_idx`/`jaf_pi_nick` bleiben im Tampermonkey-Speicher (klein).
 3. Danach erst die Listen des Blockspeichers auf SC.Gedaechtnis (Format der Einträge wie Poppens Members).
