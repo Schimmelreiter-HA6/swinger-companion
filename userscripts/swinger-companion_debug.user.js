@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test126
+// @version      0.18.0-test127
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -5131,6 +5131,100 @@ const __scGM = (() => {
       }
       if (!d || !Array.isArray(d.templates)) throw new Error('Keine Textvorlagen in dieser Datei.');
       return { platform: d.platform || platform || 'joyclub', account: d.account || account, templates: d.templates };
+    },
+    // 0.18 (Nutzer 13.12., finaler Schritt Textvorlagen): Einlesen einer Datei – Entscheidungen im Kern, die Plattform führt aus.
+    //  Regeln (bis 0.18 nur JOYclub, Poppen las nach Namen und hängte an): gleiche Kennung (uid) oder gleicher Name = dieselbe
+    //  Vorlage; dort gelöscht → hier löschen, wenn seit dem gemeinsamen Stand unverändert, sonst fragen; hier gelöscht und dort
+    //  seitdem unverändert → nicht wieder anlegen; nur eine Seite geändert → deren Fassung; beide → mischen, sonst fragen;
+    //  Modus „replace“: was nicht in der Datei steht, kommt in den Papierkorb.
+    //  o = { vorlagen (aus der Datei), modus, lokal: [{ ref, uid, name, text, hash, at }], basis: { uid: hash } (wird
+    //        fortgeschrieben), papierkorb(uid) → { deletedAt } | null, max, textMax, norm(name), hash(text) (async),
+    //        zuText(text) (Schreibweise der Datei → eigene), mischen(eigen, fremd) → { text, how } | null,
+    //        ohneBasisUeberspringen, freierName(name),
+    //        anlegen(name, text, T, uid) → true | false (async), loeschen(L, T, why) (async), aendern(L, name, text, T, how) (async),
+    //        uidSetzen(L, uid), fragen(art, info) → 'delete'|'keep'|'defer'|'skip'|'other'|'both'|'mine' (async) }
+    //  Ergebnis: { bericht: [[name, was]], spaeter: [T] }
+    async importieren(o) {
+      const norm = o.norm || ((x) => String(x || '').trim().toLowerCase());
+      const textMax = o.textMax || 8000, basis = o.basis || {};
+      const rep = [], spaeter = [];
+      const byUid = new Map(), byName = new Map();
+      for (const L of o.lokal) { if (L.uid) byUid.set(L.uid, L); byName.set(norm(L.name), L); }
+      let anzahl = o.lokal.length;
+      const beruehrt = new Set();
+      const anlegen = async (name, text, T, uid) => {
+        if (o.max && anzahl >= o.max) return false;
+        if (!(await o.anlegen(name, text, T, uid))) return false;
+        anzahl++; return true;
+      };
+      const vorlagen = (o.vorlagen || []).filter((T) => T && T.name);
+      if (o.modus === 'replace') {
+        const keep = new Set(vorlagen.filter((t) => !t.deletedAt && t.id).map((t) => t.id));
+        const keepNamen = new Set(vorlagen.filter((t) => !t.deletedAt).map((t) => norm(t.name)));
+        for (const L of [...o.lokal]) {
+          if ((L.uid && keep.has(L.uid)) || keepNamen.has(norm(L.name))) continue;
+          await o.loeschen(L, null, 'ersetzen');
+          byUid.delete(L.uid); byName.delete(norm(L.name)); anzahl--;
+          rep.push([L.name, 'in den Papierkorb']);
+        }
+      }
+      for (const T of vorlagen) {
+        const name = String(T.name).slice(0, 200);
+        const Rtext = String(T.text || '').slice(0, textMax);
+        let L = (T.id && byUid.get(T.id)) || byName.get(norm(name)) || null;
+        if (L && beruehrt.has(L)) L = null;
+        if (T.deletedAt) {
+          if (!L) continue;
+          const geaendert = basis[L.uid] && basis[L.uid] !== L.hash;
+          let weg = !geaendert;
+          if (geaendert || !basis[L.uid]) {
+            const a = await o.fragen('delete', { name: L.name, text: L.text, by: T.updatedBy, at: T.deletedAt });
+            if (a === 'defer') { spaeter.push(T); rep.push([L.name, 'Rückfrage wartet']); continue; }
+            weg = a === 'delete';
+          }
+          if (weg) { await o.loeschen(L, T, 'geloescht'); byUid.delete(L.uid); byName.delete(norm(L.name)); anzahl--; rep.push([L.name, 'gelöscht (Papierkorb)']); } else rep.push([L.name, 'Löschung nicht übernommen']);
+          continue;
+        }
+        if (!L) {
+          const tr = T.id && o.papierkorb ? o.papierkorb(T.id) : null;
+          if (tr && (!T.updatedAt || T.updatedAt <= tr.deletedAt)) { rep.push([name, 'hier gelöscht, nicht wieder angelegt']); continue; }
+          const text = String(o.zuText(Rtext)).slice(0, textMax);
+          if (await anlegen(name, text, T, T.id)) rep.push([name, 'neu']); else rep.push([name, `übersprungen (höchstens ${o.max} Vorlagen)`]);
+          continue;
+        }
+        beruehrt.add(L);
+        if (T.id && L.uid !== T.id) {   // gemeinsame Kennung: die alphabetisch kleinere gewinnt (beide Seiten entscheiden gleich)
+          const u = [L.uid, T.id].filter(Boolean).sort()[0];
+          if (basis[L.uid] && !basis[u]) basis[u] = basis[L.uid];
+          L.uid = u; o.uidSetzen(L, u);
+        }
+        const hL = L.hash, hR = await o.hash(Rtext), hB = basis[L.uid];
+        const neuerName = name !== L.name && T.updatedAt && T.updatedAt > (L.at || 0) ? name : L.name;
+        if (o.ohneBasisUeberspringen && !hB && hL !== hR) { rep.push([L.name, 'übersprungen (ohne gemeinsamen Stand verschieden)']); continue; }
+        let res;
+        if (hL === hR) res = { text: L.text, how: neuerName !== L.name ? 'umbenannt' : 'unverändert' };
+        else if (hB && hL === hB) res = { text: o.zuText(Rtext), how: 'übernommen' };
+        else if (hB && hR === hB) res = { text: L.text, how: 'unverändert (hier neuer)' };
+        else res = o.mischen(L.text, Rtext);
+        if (res && res.text.length > textMax) res = null;
+        if (!res) {
+          const fremd = o.zuText(Rtext);
+          const a = await o.fragen('conflict', { name: L.name, mine: L.text, other: fremd, otherBy: T.updatedBy, otherAt: T.updatedAt, myAt: L.at, myBy: L.by });
+          if (a === 'defer') { spaeter.push(T); rep.push([L.name, 'Rückfrage wartet']); continue; }
+          if (a === 'skip') { rep.push([L.name, 'übersprungen (beide Seiten geändert)']); continue; }
+          if (a === 'other') res = { text: String(fremd).slice(0, textMax), how: 'ersetzt' };
+          else if (a === 'both') {
+            const nn = o.freierName(name);
+            if (await anlegen(nn, String(fremd).slice(0, textMax), Object.assign({}, T, { id: null }), null)) rep.push([L.name, `beide behalten („${nn}“)`]); else rep.push([L.name, `übersprungen (höchstens ${o.max} Vorlagen)`]);
+            basis[L.uid] = hR;   // Stand der anderen Seite ist gesehen → beim nächsten Abgleich nicht erneut fragen
+            continue;
+          } else { rep.push([L.name, 'eigene behalten']); basis[L.uid] = hR; continue; }
+        }
+        if (res.text !== L.text || neuerName !== L.name) await o.aendern(L, neuerName, res.text, T, res.how);
+        else basis[L.uid] = L.hash;
+        rep.push([neuerName, res.how]);
+      }
+      return { bericht: rep, spaeter };
     },
   };
   // 0.18 (test118): lange Arbeiten auf dem Haupt-Thread finden (App-Chat 15.12.: Poppen /inbox hing 2–3 s nach dem Laden,
@@ -19701,109 +19795,45 @@ const __scGM = (() => {
         const rep = [];
         const unknown = new Set();
         const deferred = [];
-        const byUid = new Map(), byName = new Map();
-        for (const n of list) { const m = s.meta[String(n.id)]; byUid.set(m.uid, n); byName.set(norm(n.name), n); }
-        let count = list.length;
-        const touched = new Set();
         const setMeta = async (id, name, text, at, by, uid) => {
           const m = s.meta[String(id)] || (s.meta[String(id)] = { uid: uid || tplUid() });
           if (uid) m.uid = uid;
           m.name = name; m.text = text; m.hash = await smHash(text); m.at = at || Date.now(); m.by = by || tplBy();
           base[m.uid] = m.hash;
         };
-        const create = async (name, text, at, by, uid) => {
-          if (count >= TPL_MAX) return false;
+        const create = async (name, text, at, by, uid) => {   // die Grenze TPL_MAX prüft der Kern
           const r = await tplApiCreate(name, text);
           let id = r && (r.id || (r.note && r.note.id));
           if (!id) { const l2 = await tplApiList(); const hit = l2.find((x) => x.name === name && !s.meta[String(x.id)]); id = hit && hit.id; }
           if (!id) throw new Error('Anlegen nicht bestätigt');
           usedNames.add(norm(name));
-          count++;
           await setMeta(id, name, text, at, by, uid);
           return true;
         };
         const usedNames = new Set(list.map((n) => norm(n.name)));
         const freeName = (name) => { let i = 2; while (usedNames.has(norm(`${name} (${i})`))) i++; return `${name} (${i})`; };
-        // Wiederherstellen „ersetzen“: alles, was nicht in der Datei steht, in den Papierkorb
-        if (mode === 'replace') {
-          const keep = new Set(imp.templates.filter((t) => !t.deletedAt).map((t) => t.id));
-          const keepNames = new Set(imp.templates.filter((t) => !t.deletedAt).map((t) => norm(t.name)));
-          for (const n of list) {
-            const m = s.meta[String(n.id)];
-            if (keep.has(m.uid) || keepNames.has(norm(n.name))) continue;
+        // 0.18 (finaler Schritt Textvorlagen): Entscheidungen im Kern (SC.Vorlagen.importieren), hier nur JOYclubs Ausführung
+        const lokal = list.map((n) => { const m = s.meta[String(n.id)]; return { ref: n, uid: m.uid, name: n.name, text: n.text, hash: m.hash, at: m.at, by: m.by }; });
+        const r = await SC.Vorlagen.importieren({
+          vorlagen: imp.templates, modus: mode, lokal, basis: base, max: TPL_MAX, textMax: TPL_TEXT_MAX, norm,
+          papierkorb: (uid) => s.trash.find((t) => t.uid === uid) || null,
+          hash: (t) => smHash(t), zuText: (t) => smToJoy(t, from, unknown), mischen: (L, R) => tplMerge(L, R, from, unknown),
+          ohneBasisUeberspringen: !!opt.noBaseSkip, freierName: freeName,
+          anlegen: (name, text, T, uid) => create(name, text, T.updatedAt, T.updatedBy, uid || undefined),
+          loeschen: async (L, T, why) => {
+            const n = L.ref, m = s.meta[String(n.id)];
             await tplApiDelete(n.id);
-            s.trash.push({ uid: m.uid, name: n.name, text: n.text, deletedAt: Date.now(), by: tplBy() });
-            delete s.meta[String(n.id)]; byUid.delete(m.uid); byName.delete(norm(n.name)); count--;
-            rep.push([n.name, 'in den Papierkorb']);
-          }
-        }
-        for (const T of imp.templates) {
-          if (!T || !T.name) continue;
-          const name = String(T.name).slice(0, 200);
-          const Rtext = String(T.text || '').slice(0, TPL_TEXT_MAX);
-          let L = (T.id && byUid.get(T.id)) || byName.get(norm(name)) || null;
-          if (L && touched.has(String(L.id))) L = null;
-          // gelöscht auf der anderen Seite
-          if (T.deletedAt) {
-            if (!L) continue;
-            const m = s.meta[String(L.id)];
-            const changed = base[m.uid] && base[m.uid] !== m.hash;
-            let del = !changed;
-            if (changed || !base[m.uid]) {
-              const a = await ask('delete', { name: L.name, text: L.text, by: T.updatedBy, at: T.deletedAt });
-              if (a === 'defer') { deferred.push(T); rep.push([L.name, 'Rückfrage wartet']); continue; }
-              del = a === 'delete';
-            }
-            if (del) {
-              await tplApiDelete(L.id);
-              s.trash.push({ uid: m.uid, name: L.name, text: L.text, deletedAt: Date.now(), by: T.updatedBy || null });
-              delete s.meta[String(L.id)]; count--;
-              rep.push([L.name, 'gelöscht (Papierkorb)']);
-            } else rep.push([L.name, 'Löschung nicht übernommen']);
-            continue;
-          }
-          if (!L) {
-            // hier gelöscht, dort unverändert → nicht wieder anlegen
-            const tr = s.trash.find((t) => t.uid === T.id);
-            if (tr && (!T.updatedAt || T.updatedAt <= tr.deletedAt)) { rep.push([name, 'hier gelöscht, nicht wieder angelegt']); continue; }
-            const text = smToJoy(Rtext, from, unknown).slice(0, TPL_TEXT_MAX);
-            if (await create(name, text, T.updatedAt, T.updatedBy, T.id)) rep.push([name, 'neu']); else rep.push([name, `übersprungen (höchstens ${TPL_MAX} Vorlagen)`]);
-            continue;
-          }
-          touched.add(String(L.id));
-          const m = s.meta[String(L.id)];
-          if (T.id && m.uid !== T.id) { // gemeinsame Kennung: die alphabetisch kleinere gewinnt (beide Seiten entscheiden gleich)
-            const u = [m.uid, T.id].sort()[0];
-            if (base[m.uid] && !base[u]) base[u] = base[m.uid];
-            m.uid = u;
-          }
-          const hL = m.hash, hR = await smHash(Rtext), hB = base[m.uid];
-          const newName = name !== L.name && T.updatedAt && T.updatedAt > (m.at || 0) ? name : L.name;
-          if (opt.noBaseSkip && !hB && hL !== hR) { rep.push([L.name, 'übersprungen (ohne gemeinsamen Stand verschieden)']); continue; }
-          let res = null;
-          if (hL === hR) res = { text: L.text, how: newName !== L.name ? 'umbenannt' : 'unverändert' };
-          else if (hB && hL === hB) res = { text: smToJoy(Rtext, from, unknown), how: 'übernommen' };
-          else if (hB && hR === hB) res = { text: L.text, how: 'unverändert (hier neuer)' };
-          else res = tplMerge(L.text, Rtext, from, unknown);
-          if (res && res.text.length > TPL_TEXT_MAX) res = null;
-          if (!res) {
-            const a = await ask('conflict', { name: L.name, mine: L.text, other: smToJoy(Rtext, from, unknown), otherBy: T.updatedBy, otherAt: T.updatedAt, myAt: m.at, myBy: m.by });
-            if (a === 'defer') { deferred.push(T); rep.push([L.name, 'Rückfrage wartet']); continue; }
-            if (a === 'skip') { rep.push([L.name, 'übersprungen (beide Seiten geändert)']); continue; }
-            if (a === 'other') res = { text: smToJoy(Rtext, from, unknown).slice(0, TPL_TEXT_MAX), how: 'ersetzt' };
-            else if (a === 'both') {
-              const nn = freeName(name);
-              if (await create(nn, smToJoy(Rtext, from, unknown).slice(0, TPL_TEXT_MAX), T.updatedAt, T.updatedBy)) rep.push([L.name, `beide behalten („${nn}“)`]); else rep.push([L.name, `übersprungen (höchstens ${TPL_MAX} Vorlagen)`]);
-              base[m.uid] = hR; // Stand der anderen Seite ist gesehen → beim nächsten Abgleich nicht erneut fragen
-              continue;
-            } else { rep.push([L.name, 'eigene behalten']); base[m.uid] = hR; continue; }
-          }
-          if (res.text !== L.text || newName !== L.name) {
-            await tplApiUpdate(L.id, newName, res.text);
-            await setMeta(L.id, newName, res.text, res.how === 'ergänzt' ? Date.now() : (T.updatedAt || Date.now()), res.how === 'ergänzt' ? tplBy() : (T.updatedBy || tplBy()));
-          } else base[m.uid] = m.hash;
-          rep.push([newName, res.how]);
-        }
+            s.trash.push({ uid: m.uid, name: n.name, text: n.text, deletedAt: Date.now(), by: why === 'ersetzen' ? tplBy() : ((T && T.updatedBy) || null) });
+            delete s.meta[String(n.id)];
+          },
+          aendern: async (L, name, text, T, how) => {
+            await tplApiUpdate(L.ref.id, name, text);
+            await setMeta(L.ref.id, name, text, how === 'ergänzt' ? Date.now() : (T.updatedAt || Date.now()), how === 'ergänzt' ? tplBy() : (T.updatedBy || tplBy()));
+          },
+          uidSetzen: (L, uid) => { s.meta[String(L.ref.id)].uid = uid; },
+          fragen: (art, info) => ask(art, info),
+        });
+        rep.push(...r.bericht); deferred.push(...r.spaeter);
         tplSave(s);
         return { rep, unknown: [...unknown], deferred };
       }
@@ -28011,7 +28041,11 @@ const __scGM = (() => {
     // ---------- Export / Import ----------
     async function tplExportPayload() {
       const me = Me.get() || await loadMe();
-      return { payload: { format: 'fickliste', version: 1, platform: 'poppen', exported: Date.now(), templates: getTpls().map((t) => ({ name: t.name, text: t.text })) }, nick: me.nick };
+      // 0.18 (finaler Schritt Textvorlagen): wie JOYclub mit Kennung, Stand und Löschmarken (Papierkorb) – sonst erkennt die
+      //  andere Seite weder Umbenennungen noch Löschungen
+      const templates = getTpls().map((t) => ({ id: t.id, name: t.name, text: t.text, updatedAt: t.updatedAt, updatedBy: t.updatedBy }));
+      for (const t of (G.get('tpl_trash', []) || [])) if (t && t.id && !templates.some((x) => x.id === t.id)) templates.push({ id: t.id, name: t.name, text: '', deletedAt: t.deletedAt, updatedBy: t.updatedBy || null });
+      return { payload: { format: 'fickliste', version: 1, platform: 'poppen', exported: Date.now(), templates }, nick: me.nick };
     }
     function exportImportDialog(done) {
       const m = modal({ title: 'Textvorlagen', html: '<p>Was möchtest du tun?</p>' });
@@ -28053,35 +28087,55 @@ const __scGM = (() => {
       try { data = await readExportFile(text); } catch (e) { toast('Datei nicht lesbar: ' + esc(e.message)); return; }
       if (!data || !Array.isArray(data.templates)) { toast('Keine Textvorlagen in der Datei.'); return; }
       const from = data.platform || 'joyclub';
-      const list = getTpls();
-      const sum = { neu: 0, unveraendert: 0, ergaenzt: 0, ersetzt: 0, beide: 0, uebersprungen: 0 };
-      const missing = [];
-      for (const imp of data.templates) {
-        if (!imp || !imp.name) continue;
-        const tr = translateSmileys(String(imp.text || ''), from === 'poppen' ? 'poppen' : from === 'joyclub' ? 'joyclub' : 'unicode', 'poppen');
-        if (tr.missing.length) missing.push(`${imp.name}: ${tr.missing.join(' ')}`);
-        let newText = tr.text.slice(0, TPL_LEN);
-        const idx = list.findIndex((x) => tplNameKey(x.name) === tplNameKey(imp.name));
-        if (idx < 0) {
-          if (list.length >= TPL_MAX) { sum.uebersprungen++; continue; }
-          list.push({ name: imp.name.trim(), text: newText }); sum.neu++; continue;
-        }
-        const mine = list[idx];
-        const a = stripSmileys(mine.text), b = stripSmileys(imp.text);
-        if (a === b) { sum.unveraendert++; continue; }
-        if ((b.startsWith(a) || b.endsWith(a)) && a) {
-          // ergänzen: nur das neue Rohstück übersetzen und an die eigene Vorlage anfügen; der Rest bleibt
-          const rawCut = fragmentCut(imp.text, a, b.startsWith(a) ? 'start' : 'end');
-          const frag = b.startsWith(a) ? imp.text.slice(rawCut) : imp.text.slice(0, rawCut);
-          const fragT = translateSmileys(frag, from === 'poppen' ? 'poppen' : from === 'joyclub' ? 'joyclub' : 'unicode', 'poppen').text;
-          const merged = b.startsWith(a) ? mine.text + fragT : fragT + mine.text;
-          if (merged.length <= TPL_LEN) { list[idx] = { ...mine, text: merged }; sum.ergaenzt++; continue; }
-        }
-        const v = W.confirm(`Textvorlage „${imp.name}“ wurde auf beiden Seiten geändert.\n\nOK = importierte übernehmen, Abbrechen = eigene behalten.`);
-        if (v) { list[idx] = { ...mine, text: newText }; sum.ersetzt++; } else sum.uebersprungen++;
-      }
+      const spr = from === 'poppen' ? 'poppen' : from === 'joyclub' ? 'joyclub' : 'unicode';
+      // 0.18 (finaler Schritt Textvorlagen): Entscheidungen im Kern (SC.Vorlagen.importieren) wie auf JOYclub – Kennungen,
+      //  Löschmarken, gemeinsamer Stand je Partnerkonto; hier nur Poppens Speicher
+      const list = getTpls().map(tplEnsureMeta);
+      const alleBasen = G.get('tpl_file_base', {}) || {};
+      const pk = `${from}:${String(data.account || '').trim().toLowerCase()}`;
+      const basis = alleBasen[pk] = alleBasen[pk] || {};
+      const missing = new Set();
+      const zuPop = (t) => { const tr = translateSmileys(String(t || ''), spr, 'poppen'); tr.missing.forEach((x) => missing.add(x)); return tr.text.slice(0, TPL_LEN); };
+      const hash = (t) => tplBaseHash(t);
+      const lokal = [];
+      for (const t of list) lokal.push({ ref: t, uid: t.id, name: t.name, text: t.text, hash: await hash(t.text), at: t.updatedAt, by: t.updatedBy });
+      const umgeschluesselt = [];
+      const by = () => ({ pf: 'poppen', ver: VERSION, acc: (Me.get() || {}).nick || '' });
+      const namen = new Set(list.map((t) => tplNameKey(t.name)));
+      const r = await SC.Vorlagen.importieren({
+        vorlagen: data.templates, modus: 'merge', lokal, basis, max: TPL_MAX, textMax: TPL_LEN, norm: tplNameKey,
+        papierkorb: (uid) => (G.get('tpl_trash', []) || []).find((x) => x.id === uid) || null,
+        hash, zuText: zuPop,
+        // nur Ergänzung vorn oder hinten mischen (wie bisher hier); alles andere fragt
+        mischen: (eigen, fremd) => {
+          const a = stripSmileys(eigen), b = stripSmileys(fremd);
+          if (!a || !(b.startsWith(a) || b.endsWith(a))) return null;
+          const cut = fragmentCut(fremd, a, b.startsWith(a) ? 'start' : 'end');
+          const frag = zuPop(b.startsWith(a) ? fremd.slice(cut) : fremd.slice(0, cut));
+          return { text: b.startsWith(a) ? eigen + frag : frag + eigen, how: 'ergänzt' };
+        },
+        freierName: (name) => { let i = 2; while (namen.has(tplNameKey(`${name} (${i})`))) i++; return `${name} (${i})`; },
+        anlegen: async (name, text, T, uid) => {
+          const nt = tplEnsureMeta({ id: uid && !list.some((x) => x.id === uid) ? uid : undefined, name: name.trim(), text, updatedAt: T.updatedAt || now(), updatedBy: T.updatedBy || by() });
+          list.push(nt); namen.add(tplNameKey(nt.name)); basis[nt.id] = await hash(text);
+          return true;
+        },
+        loeschen: async (L) => { const i = list.indexOf(L.ref); if (i >= 0) list.splice(i, 1); tplTrashCopy(L.ref, 'Import'); },
+        aendern: async (L, name, text, T, how) => {
+          Object.assign(L.ref, { name, text, updatedAt: how === 'ergänzt' ? now() : (T.updatedAt || now()), updatedBy: how === 'ergänzt' ? by() : (T.updatedBy || by()) });
+          basis[L.uid] = await hash(text);
+        },
+        uidSetzen: (L, uid) => umgeschluesselt.push([uid, L.ref.id]),   // Poppens Kennung bleibt (die Ablage kennt sie); der Stand gilt für beide
+        fragen: async (art, info) => (art === 'delete'
+          ? (W.confirm(`„${info.name}“ wurde in der Datei gelöscht, hier aber geändert.\n\nOK = hier auch löschen, Abbrechen = behalten.`) ? 'delete' : 'keep')
+          : (W.confirm(`Textvorlage „${info.name}“ wurde auf beiden Seiten geändert.\n\nOK = importierte übernehmen, Abbrechen = eigene behalten.`) ? 'other' : 'mine')),
+      });
+      for (const [neu, alt] of umgeschluesselt) if (basis[neu]) basis[alt] = basis[neu];
+      G.set('tpl_file_base', alleBasen);
       setTpls(list);
-      await ask('Import fertig', `<div class="vaf-stats"><span>Neu</span><b>${sum.neu}</b><span>Unverändert</span><b>${sum.unveraendert}</b><span>Ergänzt</span><b>${sum.ergaenzt}</b><span>Ersetzt</span><b>${sum.ersetzt}</b><span>Übersprungen</span><b>${sum.uebersprungen}</b></div>${missing.length ? `<h3>Nicht übersetzte Smileys</h3><div class="vaf-list">${missing.map(esc).map((x) => `<div>${x}</div>`).join('')}</div>` : ''}`, [{ label: 'OK', primary: true, focus: true }]);
+      const z = (re) => r.bericht.filter(([, w]) => re.test(w)).length;
+      await ask('Import fertig', `<div class="vaf-stats"><span>Neu</span><b>${z(/^neu/)}</b><span>Unverändert</span><b>${z(/^unverändert|^umbenannt/)}</b><span>Ergänzt</span><b>${z(/^ergänzt/)}</b><span>Übernommen/ersetzt</span><b>${z(/^übernommen|^ersetzt/)}</b><span>Gelöscht</span><b>${z(/^gelöscht/)}</b><span>Übersprungen</span><b>${z(/übersprungen|behalten|nicht /)}</b></div>`
+        + (missing.size ? `<div class="vaf-mini" style="margin-top:8px">Ohne Gegenstück: ${esc([...missing].join(' '))}</div>` : ''), [{ label: 'OK', value: true, primary: true, focus: true }]);
       if (done) done();
     }
     // Rohtext-Position, ab der (start) bzw. bis zu der (end) der gemeinsame Vergleichstext reicht
@@ -31572,7 +31626,7 @@ const __scGM = (() => {
             zurueck: async (p, info) => { if (info && info.mod) { await apiPost('group/moderator/promote', { cms_id: PRUEF_GRUPPE(), nickname: p.nick }, { _version: 2 }); return 'wieder Moderator'; } return 'nichts zu tun'; } },
         ],
       });
-      if (typeof W.__scPopTest === 'function') W.__scPopTest({ readExportFile, classify, profilDeko, popFeed, feedMark, leafText, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue, renderSettings });   // nur für die Tests
+      if (typeof W.__scPopTest === 'function') W.__scPopTest({ readExportFile, tplImport, tplExportPayload, classify, profilDeko, popFeed, feedMark, leafText, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue, renderSettings });   // nur für die Tests
       if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits: R.shift, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
       log(`Version ${VERSION} bereit.`);
     }

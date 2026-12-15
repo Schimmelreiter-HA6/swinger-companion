@@ -1350,3 +1350,68 @@ test('SC.Scans.diagnose', async () => {
   assert.ok(['plan', 'lockFrei', 'fremdesGeraet', 'erlaubt', 'bedarf', 'letzter'].every((k) => r.keys.includes(k)), r.keys.join());
   assert.equal(r.plan, 'boolean');
 });
+
+// 0.18 (finaler Schritt Textvorlagen): Einlesen einer Datei im Kern – gleiche Regeln für JOYclub und Poppen
+test('SC.Vorlagen.importieren: neu, übernommen, gelöscht, nicht wieder angelegt, Konflikt, ersetzen', async () => {
+  const r = await page.evaluate(async () => {
+    const V = window.__SC.Vorlagen;
+    const lauf = async (lokalIn, vorlagen, { basis = {}, korb = [], modus = 'merge', antwort = 'mine' } = {}) => {
+      const lokal = lokalIn.map((t) => ({ ref: { ...t }, uid: t.id, name: t.name, text: t.text, hash: 'h:' + t.text, at: t.at || 0 }));
+      const liste = lokal.map((L) => L.ref), fragen = [];
+      const res = await V.importieren({ vorlagen, modus, lokal, basis, max: 100, textMax: 8000,
+        papierkorb: (uid) => korb.find((x) => x.id === uid) || null, hash: async (t) => 'h:' + t, zuText: (t) => t, mischen: () => null, freierName: (n) => n + ' (2)',
+        anlegen: async (name, text, T, uid) => { liste.push({ id: uid || 'neu-' + name, name, text }); return true; },
+        loeschen: async (L) => { liste.splice(liste.indexOf(L.ref), 1); },
+        aendern: async (L, name, text) => { Object.assign(L.ref, { name, text }); basis[L.uid] = 'h:' + text; },
+        uidSetzen: (L, uid) => { L.ref.id = uid; }, fragen: async (art) => { fragen.push(art); return antwort; } });
+      return { liste: liste.map((t) => `${t.id}|${t.name}|${t.text}`).sort(), bericht: res.bericht.map(([n, w]) => `${n}: ${w}`), fragen, basis };
+    };
+    return {
+      neu: await lauf([], [{ id: 'a', name: 'Gruß', text: 'Hallo' }]),
+      uebernommen: await lauf([{ id: 'a', name: 'Gruß', text: 'Hallo' }], [{ id: 'a', name: 'Gruß', text: 'Hallo du', updatedAt: 5 }], { basis: { a: 'h:Hallo' } }),
+      hierNeuer: await lauf([{ id: 'a', name: 'Gruß', text: 'Hallo du' }], [{ id: 'a', name: 'Gruß', text: 'Hallo' }], { basis: { a: 'h:Hallo' } }),
+      geloescht: await lauf([{ id: 'a', name: 'Gruß', text: 'Hallo' }], [{ id: 'a', name: 'Gruß', text: '', deletedAt: 9 }], { basis: { a: 'h:Hallo' } }),
+      geloeschtGeaendert: await lauf([{ id: 'a', name: 'Gruß', text: 'Hallo du' }], [{ id: 'a', name: 'Gruß', text: '', deletedAt: 9 }], { basis: { a: 'h:Hallo' }, antwort: 'keep' }),
+      nichtWieder: await lauf([], [{ id: 'a', name: 'Gruß', text: 'Hallo', updatedAt: 3 }], { korb: [{ id: 'a', deletedAt: 5 }] }),
+      konflikt: await lauf([{ id: 'a', name: 'Gruß', text: 'Eins' }], [{ id: 'a', name: 'Gruß', text: 'Zwei' }], { basis: { a: 'h:Null' }, antwort: 'mine' }),
+      beide: await lauf([{ id: 'a', name: 'Gruß', text: 'Eins' }], [{ id: 'a', name: 'Gruß', text: 'Zwei' }], { basis: { a: 'h:Null' }, antwort: 'both' }),
+      ersetzen: await lauf([{ id: 'a', name: 'Gruß', text: 'Hallo' }, { id: 'b', name: 'Alt', text: 'weg' }], [{ id: 'a', name: 'Gruß', text: 'Hallo' }], { modus: 'replace' }),
+      kennung: await lauf([{ id: 'z', name: 'Gruß', text: 'Hallo' }], [{ id: 'b', name: 'Gruß', text: 'Hallo' }]),
+    };
+  });
+  assert.deepEqual(r.neu.liste, ['a|Gruß|Hallo']);
+  assert.deepEqual(r.uebernommen.liste, ['a|Gruß|Hallo du']); assert.deepEqual(r.uebernommen.bericht, ['Gruß: übernommen']);
+  assert.deepEqual(r.hierNeuer.liste, ['a|Gruß|Hallo du']);
+  assert.deepEqual(r.geloescht.liste, []); assert.deepEqual(r.geloescht.fragen, []);
+  assert.deepEqual(r.geloeschtGeaendert.liste, ['a|Gruß|Hallo du']); assert.deepEqual(r.geloeschtGeaendert.fragen, ['delete']);
+  assert.deepEqual(r.nichtWieder.liste, []); assert.deepEqual(r.nichtWieder.bericht, ['Gruß: hier gelöscht, nicht wieder angelegt']);
+  assert.deepEqual(r.konflikt.liste, ['a|Gruß|Eins']); assert.equal(r.konflikt.basis.a, 'h:Zwei', 'Stand der anderen Seite gesehen');
+  assert.deepEqual(r.beide.liste, ['a|Gruß|Eins', 'neu-Gruß (2)|Gruß (2)|Zwei']);
+  assert.deepEqual(r.ersetzen.liste, ['a|Gruß|Hallo']); assert.ok(r.ersetzen.bericht.includes('Alt: in den Papierkorb'));
+  assert.deepEqual(r.kennung.liste, ['b|Gruß|Hallo'], 'die kleinere Kennung gewinnt');
+});
+
+// Poppen liest mit dem Kern: Kennungen und Löschmarken aus einer JOYclub-Datei, Export mit Kennung und Löschmarken
+test('Poppen: Textvorlagen-Import über den Kern, Export mit Kennung und Papierkorb', async () => {
+  const { openPage: op } = await import('./harness.mjs');
+  const ok = (data) => ({ json: { code: 0, data, msg: '' } });
+  const api = (path) => path === '/v2-api/user/session/info' ? ok({ account: { uid: 1001, nickname: 'TestNick', gender: ['m'], age: [50], geo_location: { city: 'Teststadt' }, membership: 'free' } }) : (path.startsWith('/v2-api/') ? ok({}) : null);
+  const { page: p, ctx: k } = await op(browser, { url: 'https://www.poppen.de/', html: '<html><head></head><body><main></main></body></html>', gm: { vaf2_owner: { uid: '1001', nick: 'TestNick', seit: 1 } }, api, init: 'window.__scPopTest = (x) => { window.__pop = x; }; window.__scTest = (SC) => { window.__SC = SC; };' });
+  for (let i = 0; i < 100 && !(await p.evaluate(() => !!window.__pop && !!window.__SC && window.__pop.Owner.state === 'ok')); i++) await wait(100);
+  const r = await p.evaluate(async () => {
+    const P = window.__pop;
+    P.setTpls([{ id: 'a', name: 'Gruß', text: 'Hallo', updatedAt: 1 }, { id: 'b', name: 'Alt', text: 'weg damit', updatedAt: 1 }]);
+    window.confirm = () => true; window.alert = () => {};
+    const datei = JSON.stringify({ format: 'fickliste', version: 1, platform: 'joyclub', templates: [
+      { id: 'a', name: 'Gruß', text: 'Hallo', updatedAt: 2 }, { id: 'b', name: 'Alt', text: '', deletedAt: 5 }, { id: 'c', name: 'Neu', text: 'Neu *g*', updatedAt: 3 }] });
+    const lauf = P.tplImport(datei, null);
+    for (let i = 0; i < 50 && !document.querySelector('.vaf-ov, .vaf-modal'); i++) await new Promise((res) => setTimeout(res, 100));
+    const knopf = [...document.querySelectorAll('button')].find((b) => /^OK$/.test(b.textContent.trim())); if (knopf) knopf.click();
+    await lauf;
+    const exp = await P.tplExportPayload();
+    return { liste: P.getTpls().map((t) => `${t.id}|${t.name}`).sort(), export: exp.payload.templates.map((t) => `${t.id}|${t.deletedAt ? 'weg' : 'da'}`).sort() };
+  });
+  assert.deepEqual(r.liste, ['a|Gruß', 'c|Neu'], 'gelöscht übernommen, neue mit Kennung');
+  assert.deepEqual(r.export, ['a|da', 'b|weg', 'c|da'], 'Export mit Kennung und Löschmarke');
+  await k.close();
+});

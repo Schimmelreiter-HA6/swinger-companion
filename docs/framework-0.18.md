@@ -430,3 +430,18 @@ einen Event-Scan gibt. Abgenommene Fenster (JOYclub-Party-Scan) bleiben unverän
 - 57: `SC.Einstellungen.kontobindung/betrieb` im Zeilenmodell von `sicherung()` ({ titel, text, stand, knoepfe: [{ text, fn, aus, frage }] }); je Plattform ein Zeichner (zeilenJoy, zeilenPop, zeilenXh, zeilenErn) für Sicherung, Kontobindung, Betrieb. Dabei gefunden: xHamster-Einstellungen verdrahteten seit test103 nichts hinter „Home Assistant speichern“ (Hilfsfunktion vor der Definition) – behoben.
 - Offen aus „Betrieb überall“: xHamster und EroNity haben noch keinen „Lauf zurücksetzen“ (kein gemeinsamer Laufzustand zum Zurücksetzen). Kommt mit dem Schritt Wartelisten/Blockier-Läufe.
 - Noch nicht im Kern (Textvorlagen): Papierkorb (JOYclub im Abgleich-Stand, Poppen eigener Speicher) und das Mischen beim Import (JOYclub mit Basis-Prüfsummen, Poppen einfacher) – kommt mit dem „finalen Schritt“ gleicher Abgleich auf beiden Seiten (Nutzer 13.12.).
+
+## Framework 58 (15.12.): Textvorlagen einlesen im Kern (SC.Vorlagen.importieren)
+Der Ablauf beim Einlesen einer Textvorlagen-Datei steht jetzt im Kern. Bis 0.18 hatte ihn nur JOYclub vollständig. Die Plattform liefert ihren Bestand und führt die Schritte aus (anlegen, löschen, ändern), der Kern entscheidet:
+- Gleiche Kennung oder gleicher Name bedeutet dieselbe Vorlage.
+- In der Datei gelöscht: hier ebenfalls löschen, wenn die Vorlage seit dem gemeinsamen Stand unverändert ist, sonst fragen.
+- Hier gelöscht und in der Datei seitdem unverändert: nicht wieder anlegen.
+- Nur eine Seite geändert: deren Fassung gilt. Beide geändert: mischen, wenn das geht, sonst fragen.
+- Modus „ersetzen“: Was nicht in der Datei steht, kommt in den Papierkorb.
+
+Code Drift behoben (Poppen):
+- Der Import ging nur nach Namen und hängte geänderte Texte an. Jetzt gelten Kennungen, Löschmarken und ein gemeinsamer Stand je Partnerkonto (`tpl_file_base`).
+- Der Export enthielt nur Name und Text. Jetzt enthält er Kennung, Stand und Löschmarken aus dem Papierkorb.
+- Poppens Kennungen werden nicht umgeschrieben, weil die Ablage sie kennt. Der gemeinsame Stand gilt für beide Kennungen.
+
+Tests: framework.test „SC.Vorlagen.importieren …“ und „Poppen: Textvorlagen-Import über den Kern …“.
