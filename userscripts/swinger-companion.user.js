@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test125
+// @version      0.18.0-test126
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -16774,8 +16774,16 @@ const __scGM = (() => {
       // Was würden die Einstellungen cfg bewirken? (ohne etwas zu ändern)
       function planRules(cfg = CONFIG) {
         // 0.18 (test124): Teilzeiten messen (App-Chat: Aufbau der Einstellungen friert auf dem Handy weiter 5 min ein)
-        const T = { lesen: 0, weiss: 0, alter: 0, regel: 0, tage: 0, gealtert: 0 }, tA = performance.now();
+        // test125: Teilzeiten nur noch grob (je Eintrag messen kostete selbst rund 2 s bei 100 000 Einträgen)
+        const T = { lesen: 0, schleife: 0, gealtert: 0 }, tA = performance.now();
         const uhr = (k, f) => { const t = performance.now(); try { return f(); } finally { T[k] += performance.now() - t; } };
+        const quellen = (a, e, m) => {
+          const out = [];
+          if (a && a.srcs) for (const q in a.srcs) if (q && q !== 'Sync' && !out.includes(q)) out.push(q);
+          if (e && e.source && e.source !== 'Sync' && !out.includes(e.source)) out.push(e.source);
+          if (m && m.src && m.src !== 'Sync' && !out.includes(m.src)) out.push(m.src);
+          return out;
+        };
         const acc = getAccounts(), log_ = getLog(), ign = getIgnored(), mem = getMem();
         T.lesen = performance.now() - tA;
         const istWeiss = whitePruefer();
@@ -16785,23 +16793,27 @@ const __scGM = (() => {
         const managedIds = new Set([...managed.keys()].map(idOf));
         const hand = Object.keys(ign).filter((p) => !managedIds.has(idOf(p))).length; // von Hand / Whitelist gesperrt: belegen Plätze
         const want = new Map(), unclear = [];
-        const paths = new Set([...Object.keys(acc), ...Object.keys(log_), ...Object.keys(mem)].filter((p) => CONFIG.PROFILE_PATH_RE.test(p)));
+        const paths = new Set();
+        const re = CONFIG.PROFILE_PATH_RE;
+        for (const o of [acc, log_, mem]) for (const p in o) if (re.test(p)) paths.add(p);
+        const tS = performance.now();
         for (const p of paths) {
           const a = acc[p], e = log_[p], m = mem[p];
           const type = (a && a.type) || (e && e.type) || (m && m.type) || '';
           const name = (a && a.name) || (e && e.name) || (m && m.name) || '';
-          if (!type || uhr('weiss', () => istWeiss({ name, path: p }))) continue;
-          const ages = uhr('alter', () => agesNow(p, acc, e, m));
-          const srcs = [...new Set(Object.keys((a && a.srcs) || {}).concat([e && e.source, m && m.src]).filter((q) => q && q !== 'Sync'))];
+          if (!type || istWeiss({ name, path: p })) continue;
+          const ages = agesNow(p, acc, e, m);
+          const srcs = quellen(a, e, m);
           const c = { type, ages, name, path: p };
-          const bs = uhr('regel', () => bestSource(c, srcs.length ? srcs : [ALTBESTAND], cfg));
+          const bs = bestSource(c, srcs.length ? srcs : [ALTBESTAND], cfg);
           const seen = (e && e.seen) || (a && a.seen) || '';
           if (bs) {
             const it = { path: p, url: (a && a.url) || (e && e.url) || location.origin + p, name, type, ages, src: bs.src, kind: bs.j.kind, seen };
-            it.d = uhr('tage', () => daysOver(p, Object.assign({}, e || {}, { source: bs.src, type, ages }), bs.j.kind));
+            it.d = daysOver(p, Object.assign({}, e || {}, { source: bs.src, type, ages }), bs.j.kind);
             want.set(p, it);
-          } else if (srcs.concat(srcs.length ? [] : [ALTBESTAND]).some((q) => { const j = judge(c, q, cfg); return j.unclear && j.group && cfg.GROUPS[j.group].ignore; })) unclear.push(p);
+          } else if ((srcs.length ? srcs : [ALTBESTAND]).some((q) => { const j = judge(c, q, cfg); return j.unclear && j.group && cfg.GROUPS[j.group].ignore; })) unclear.push(p);
         }
+        T.schleife = performance.now() - tS;
         const unclearSet = new Set(unclear);
         // „Grenze altert mit mir“: durch das Altern angehobene Grenzen entsperren niemanden – maßgeblich sind dafür
         // die Grenzen ohne die gealterten Jahre (von Hand verschobene Grenzen wirken weiter)
@@ -16811,7 +16823,7 @@ const __scGM = (() => {
           const a = acc[p], e = log_[p], m = mem[p];
           const type = (a && a.type) || (e && e.type) || (m && m.type) || '';
           if (!type) return false;
-          const srcs = [...new Set(Object.keys((a && a.srcs) || {}).concat([e && e.source, m && m.src]).filter((q) => q && q !== 'Sync'))];
+          const srcs = quellen(a, e, m);
           return !!bestSource({ type, ages: agesNow(p, acc, e, m), name: (a && a.name) || (e && e.name) || '', path: p }, srcs.length ? srcs : [ALTBESTAND], cfgOld);
         };
         const removed = uhr('gealtert', () => [...managed.keys()].filter((p) => !want.has(p) && !unclearSet.has(p) && !keepAged(p)));
