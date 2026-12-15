@@ -431,3 +431,33 @@ test('eroNity 0.18: Einstellungen am Handy – Beschriftung über dem Wert, Wert
   assert.equal(r.untereinander, true); assert.ok(r.breit >= 95, 'Wert ' + r.breit + ' % breit');
   await ctx.close();
 });
+
+// 0.18 (Framework 58): Warteliste über den Kern-Lauf – blockiert, verwirft Nicht-mehr-Treffer, hält bei fehlendem Formular sofort an
+test('eroNity 0.18: Warteliste abarbeiten über SC.Blockieren.lauf', async () => {
+  const posts = [];
+  let formular = true;
+  const form = () => `<html><body><div class="content_box">${formular ? '<form action="ignore.php"><input name="job" value="ignoreuser"><input name="csrf_token" value="x"></form>' : ''}</div></body></html>`;
+  const api = (path, req) => {
+    if (!/ignore\.php$/.test(path)) return null;
+    if (req.method === 'POST') { const n = String(req.body || '').match(/name="username"\r?\n\r?\n([^\r\n]+)/); posts.push(n && n[1]); return { status: 200, body: '<html><body><div class="content_box"><div class="tellok">Mitglied wurde geblockt</div></div></body></html>', contentType: 'text/html' }; }
+    return { status: 200, body: form(), contentType: 'text/html' };
+  };
+  const gm = { vaf2_settings: { on: { v: true, src: false }, 'groups.m.ignore': { v: true, src: false } },
+    ern_block_queue: [{ n: 'Alt1', t: 'm', a: '80', e: 1 }, { n: 'Alt2', t: 'm', a: '85', e: 1 }],
+    ern_block_stand: { running: true, done: 0, fail: 0, start: 1, tab: '', puls: 0, why: '', gesamt: 2 } };
+  const { page, ctx } = await openPage(browser, { url: 'https://www.eronity.com/start.php', gm, api, init: 'window.__scEroTest = (x) => { window.__ero = x; }; window.__scTest = (SC) => { window.__SC = SC; };' });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 8000 && !(await page.evaluate(() => !!window.__ero && !!window.__SC))) await wait(100);
+  await page.evaluate(() => window.__ero.blockLauf());
+  for (let i = 0; i < 150 && !(await page.evaluate(() => !(window.__SC.gm('ern_block_stand', {}) || {}).running)); i++) await wait(100);
+  const r = await page.evaluate(() => ({ q: window.__SC.gm('ern_block_queue', []).length, st: window.__SC.gm('ern_block_stand', null) }));
+  assert.equal(r.q, 0); assert.equal(r.st.done, 2, JSON.stringify(r.st)); assert.equal(r.st.why, 'fertig');
+  // fehlendes Formular (abgemeldet): sofort anhalten, Warteliste bleibt
+  formular = false;
+  await page.evaluate(() => { window.__SC.gs('ern_block_queue', [{ n: 'Alt3', t: 'm', a: '90', e: 1 }, { n: 'Alt4', t: 'm', a: '91', e: 1 }]); window.__SC.gs('ern_block_stand', { running: true, done: 0, fail: 0, start: 1, tab: '', puls: 0, why: '', gesamt: 2 }); });
+  await page.evaluate(() => window.__ero.blockLauf());
+  for (let i = 0; i < 100 && !(await page.evaluate(() => !(window.__SC.gm('ern_block_stand', {}) || {}).running)); i++) await wait(100);
+  const r2 = await page.evaluate(() => ({ q: window.__SC.gm('ern_block_queue', []).map((x) => x.n), st: window.__SC.gm('ern_block_stand', null) }));
+  assert.match(r2.st.why, /^angehalten nach Fehler: Formular/); assert.equal(r2.st.fail, 1); assert.deepEqual(r2.q, ['Alt4']);
+  await ctx.close();
+});

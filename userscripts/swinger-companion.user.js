@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test119
+// @version      0.18.0-test120
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -37110,7 +37110,7 @@ const __scGM = (() => {
       }
       return { liste, treffer: null, start: -1, schritt, luecken };
     }
-    try { if (typeof SC.W.__scEroTest === 'function') SC.W.__scEroTest({ opaScanStarten, seiteOpaEcht: () => seiteOpaEcht(), ignoreEintraege, ignoreAlle, ernIchNick, pnNick, ernWeg, merken, nicksAus, typAusKlasse, ernAwo, einreihen, einstufen: (...a) => einstufen(...a), scanStand: () => scanStand(), bstNeu: (o, n) => bstNeu(o, n), gruppenMerken: () => gruppenMerken(), schutzGrund: (n) => schutzGrund(n), gruppenSchutz: () => gruppenSchutz() }); } catch (e) { /* nur für die Tests */ }
+    try { if (typeof SC.W.__scEroTest === 'function') SC.W.__scEroTest({ blockLauf: () => blockLauf(), opaScanStarten, seiteOpaEcht: () => seiteOpaEcht(), ignoreEintraege, ignoreAlle, ernIchNick, pnNick, ernWeg, merken, nicksAus, typAusKlasse, ernAwo, einreihen, einstufen: (...a) => einstufen(...a), scanStand: () => scanStand(), bstNeu: (o, n) => bstNeu(o, n), gruppenMerken: () => gruppenMerken(), schutzGrund: (n) => schutzGrund(n), gruppenSchutz: () => gruppenSchutz() }); } catch (e) { /* nur für die Tests */ }
     // 0.16 (test5): kurzer Abgleich alle 30 Minuten (bis zur ersten Seite ohne neuen Eintrag, ergänzt die Liste), voller Abgleich
     //  einmal am Tag (ersetzt die Liste, damit auch von Hand Entsperrte verschwinden)
     // 0.16 (test6): nur ein Abgleich zur Zeit – Seitenstart, Hintergrundscan, Blockier-Lauf und Zahlen riefen ihn parallel auf
@@ -38257,54 +38257,67 @@ const __scGM = (() => {
       const i = cur.findIndex((y) => (k === null ? y === x || !y || !y.n : y && y.n && nk(y.n) === k));
       if (i >= 0) { cur.splice(i, 1); SC.gs(K_BQ, cur); }
     };
+    // 0.18 (Framework 58): Abarbeiten über den Kern (SC.Blockieren.lauf) – hier nur, was EroNity ausmacht: Stand mit dem Scan
+    //  teilen (Statistik, still), auf weitere Treffer warten, solange der Scan blockiert, Anhalten nach Fehlern (hart sofort,
+    //  sonst nach 5 bzw. 20 „weichen“ hintereinander), Seitenwechsel mitten im Lauf
     async function blockLauf() {
       if (bqLaeuft) return;
-      let st = SC.gm(K_BST, null);
+      const st = SC.gm(K_BST, null);
       if (!st || !st.running) return;
       if (st.tab !== SC.TAB_ID && Date.now() - (st.puls || 0) < 30000) return;
       bqLaeuft = true; st.tab = SC.TAB_ID;
       try { ignoreBeiBedarf(); } catch (e) { /* egal */ }   // 0.16: Ignorierliste auffrischen, damit schon Ignorierte ausgelassen werden
+      let fehlerFolge = 0;
+      const anhalten = (why) => { st.running = false; st.why = why; };
       try {
-        let fehlerFolge = 0;
-        while (true) {
-          const jetzt = SC.gm(K_BST, null);
-          if (bqStopp || !jetzt || !jetzt.running) { st.running = false; st.why = (jetzt && jetzt.why) || 'angehalten'; break; }
-          if (jetzt.man && !st.man) st.man = jetzt.man;                        // 0.15: Scan-Ende gibt seine Statistik mit
-          if (jetzt.scanText && !st.scanText) st.scanText = jetzt.scanText;
-          if (jetzt.still && !st.still) { st.still = true; st.man = null; }   // Scan abgebrochen: still weiter blockieren
-          if ((jetzt.gesamt || 0) > (st.gesamt || 0)) st.gesamt = jetzt.gesamt;
-          const q = SC.gm(K_BQ, []) || [];
-          if (!q.length) {
+        const k = await SC.Blockieren.lauf({
+          stop: () => {
+            const jetzt = SC.gm(K_BST, null);
+            if (seiteWeg) return true;
+            if (bqStopp || !jetzt || !jetzt.running) { anhalten((jetzt && jetzt.why) || 'angehalten'); return true; }
+            if (jetzt.man && !st.man) st.man = jetzt.man;                        // 0.15: Scan-Ende gibt seine Statistik mit
+            if (jetzt.scanText && !st.scanText) st.scanText = jetzt.scanText;
+            if (jetzt.still && !st.still) { st.still = true; st.man = null; }   // Scan abgebrochen: still weiter blockieren
+            if ((jetzt.gesamt || 0) > (st.gesamt || 0)) st.gesamt = jetzt.gesamt;
+            return false;
+          },
+          warten: () => {
             // 0.15: solange der Scan läuft und blockieren soll, auf weitere Treffer warten statt aufzuhören
+            if ((SC.gm(K_BQ, []) || []).length) return 0;
             const sc = scanStand();
-            if (sc && sc.running && sc.modus === 'block' && !scanStopp) { st.puls = Date.now(); bstSchreiben(st); await SC.sleep(3000); continue; }
-            st.running = false; st.why = 'fertig'; break;
-          }
-          if (!R.isOn() && !q[0].e) { st.running = false; st.why = 'angehalten (Opa-Schutz inaktiv)'; break; }   // 0.14.2: Warteliste bleibt stehen
-          const x = q[0];
-          // inzwischen geschützt (Fickliste, Kontakt, Whitelist)? auslassen. 0.15: gekürzte Nicks („…“ aus „Alle Mitglieder“
-          //  vor 0.15) lassen sich nicht blockieren – verwerfen statt die Warteliste anzuhalten
-          // 0.16 (test2): schon ignoriert (z. B. nach dem Abgleich der Ignorierliste) – ohne Abruf auslassen
-          if (!x || !x.n || /\.\.\.$|…$/.test(x.n) || ignoriert()[nk(x.n)] || aufWhitelist(x.n) || (!x.e && !nochTreffer(x))) { ausWarteliste(x); st.gesamt = Math.max(0, (st.gesamt || 0) - 1); continue; }
-          st.puls = Date.now(); bstSchreiben(st);
-          blockPanel(omaT(`Opa-Schutz blockiert: ${st.done + 1} von ${st.gesamt || st.done + q.length}${st.fail ? ` · ${st.fail} Fehler` : ''}`));   // 0.15: ohne fremden Nick
-          let r;
-          try { r = await blockiere(x.n); } catch (e) { r = { ok: false, msg: e.message, hart: true }; }
-          // 0.15.1 (test2): die Seite wird gerade verlassen (Neuladen) – der abgebrochene Abruf zählt nicht, der Stand bleibt
-          //  „läuft“ (Puls 0), die nächste Seite übernimmt ihn samt Zählern
-          if (seiteWeg) break;
-          if (r.ok) { st.done++; fehlerFolge = 0; SC.Scans.zaehlen('eronity', 'ignoriert'); } else {
-            st.fail++; fehlerFolge++; st.fehler = r.msg;   // 0.15: ohne Nick (Anzeige)
-            // 0.15: ein Mitglied, das EroNity nicht findet (umbenannt, gelöscht), wird verworfen; angehalten wird nur bei
-            //  fehlendem Formular (abgemeldet) oder fünf Fehlern hintereinander – nicht mehr schon beim ersten
-            // 0.16 (test6): „nicht in der Liste“ ohne Meldung von EroNity (lange Liste, der Name steht nicht auf Seite 1) hielt den
-            //  Lauf nach fünfmal an – das klärt der nächste Abgleich; angehalten wird dann erst nach 20 hintereinander
-            if (r.hart || fehlerFolge >= (r.weich ? 20 : 5)) { st.running = false; st.why = 'angehalten nach Fehler: ' + st.fehler; break; }
-          }
-          ausWarteliste(x);
-          bstSchreiben(st);
-          await SC.sleep(2000 + Math.random() * 3000);
-        }
+            if (sc && sc.running && sc.modus === 'block' && !scanStopp) { st.puls = Date.now(); bstSchreiben(st); return 3000; }
+            return 0;
+          },
+          naechster: () => (SC.gm(K_BQ, []) || [])[0] || null,
+          id: (x) => (x && x.n ? nk(x.n) + '|' + Math.random() : Math.random()),   // gleiche Nicks später erneut erlauben
+          einer: async (x) => {
+            if (!R.isOn() && !x.e) { anhalten('angehalten (Opa-Schutz inaktiv)'); return { r: 'stop' }; }   // 0.14.2: Warteliste bleibt stehen
+            // inzwischen geschützt (Fickliste, Kontakt, Whitelist)? auslassen. 0.15: gekürzte Nicks („…“ aus „Alle Mitglieder“
+            //  vor 0.15) lassen sich nicht blockieren – verwerfen statt die Warteliste anzuhalten
+            // 0.16 (test2): schon ignoriert (z. B. nach dem Abgleich der Ignorierliste) – ohne Abruf auslassen
+            if (!x.n || /\.\.\.$|…$/.test(x.n) || ignoriert()[nk(x.n)] || aufWhitelist(x.n) || (!x.e && !nochTreffer(x))) { ausWarteliste(x); st.gesamt = Math.max(0, (st.gesamt || 0) - 1); return { r: 'skip' }; }
+            st.puls = Date.now(); bstSchreiben(st);
+            blockPanel(omaT(`Opa-Schutz blockiert: ${st.done + 1} von ${st.gesamt || st.done + (SC.gm(K_BQ, []) || []).length}${st.fail ? ` · ${st.fail} Fehler` : ''}`));   // 0.15: ohne fremden Nick
+            let r;
+            try { r = await blockiere(x.n); } catch (e) { r = { ok: false, msg: e.message, hart: true }; }
+            // 0.15.1 (test2): die Seite wird gerade verlassen (Neuladen) – der abgebrochene Abruf zählt nicht, der Stand bleibt
+            //  „läuft“ (Puls 0), die nächste Seite übernimmt ihn samt Zählern
+            if (seiteWeg) return { r: 'stop' };
+            let halt = '';
+            if (r.ok) { st.done++; fehlerFolge = 0; SC.Scans.zaehlen('eronity', 'ignoriert'); } else {
+              st.fail++; fehlerFolge++; st.fehler = r.msg;   // 0.15: ohne Nick (Anzeige)
+              // 0.15/0.16 (test6): nicht gefunden wird verworfen; angehalten wird bei fehlendem Formular (abgemeldet) sofort, sonst
+              //  nach fünf Fehlern hintereinander, bei „nicht in der Liste“ ohne Meldung von EroNity erst nach 20
+              if (r.hart || fehlerFolge >= (r.weich ? 20 : 5)) { anhalten('angehalten nach Fehler: ' + st.fehler); halt = st.why; }
+            }
+            ausWarteliste(x);
+            bstSchreiben(st);
+            return { r: r.ok ? 'ok' : 'fail', msg: r.msg || '', halt };
+          },
+          pauseMs: () => [2000, 5000],
+          maxFehler: 1e9,
+        });
+        if (k.grund === 'leer') anhalten('fertig');
       } finally {
         if (seiteWeg) { st.running = true; st.puls = 0; st.tab = ''; bstSchreiben(st); bqLaeuft = false; return; }   // eslint-disable-line no-unsafe-finally
         st.ende = Date.now(); bstSchreiben(st); bqLaeuft = false;
