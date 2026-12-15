@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test141
+// @version      0.19.0-dev1
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -37137,9 +37137,29 @@ const __scGM = (() => {
     const kurzWeg = (k) => { kurzCache.delete(k); };
     const regeln = () => kurz('regeln', () => R.load());
     // ---- Gedächtnis
+    // 0.19 (dev, gemeinsames Gedächtnis): die Mitglieder stehen im verschlüsselten Gedächtnis des Kerns (SC.Tresor +
+    //  SC.Gedaechtnis, IndexedDB „ern-cache“), nicht mehr als ein großes Objekt im Tampermonkey-Speicher (das bei jeder
+    //  Änderung ganz neu geschrieben wurde und auf das Speicherlimit zählt). Eintrag: { uid: nk(nick), nick, nl, typ, alter, tag }.
+    //  Der alte Stand „ern_mitglieder“ wird einmal übernommen und bleibt liegen (Rückweg zu 0.18 auf demselben Gerät).
+    //  Lesen bleibt synchron: alle Einträge liegen nach dem Start im Zwischenspeicher mitCache.
     let mitCache = null;
     const mitglieder = () => mitCache || (mitCache = SC.gm(K_MIT, {}) || {});
-    let mitTimer = 0;
+    const ERN_TRESOR = SC.Tresor({ name: 'ern-cache', ver: 1, schluessel: 'ern_dbk', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' } } });
+    const ErnMem = SC.Gedaechtnis({ tresor: ERN_TRESOR, ablage: 'members', norm: nk });
+    const K_MIT_V2 = 'ern_mit_v2';   // true, sobald „ern_mitglieder“ ins Gedächtnis übernommen ist
+    let memBereit = false;
+    const memLaden = (async () => {
+      try {
+        const m = mitglieder();
+        if (!SC.gm(K_MIT_V2, false)) {
+          for (const [k, e] of Object.entries(m)) if (Array.isArray(e)) ErnMem.put({ uid: k, nick: e[3] || k, nl: k, typ: e[0], alter: String(e[1]), tag: e[2] });
+          await ErnMem.flush();
+          SC.gs(K_MIT_V2, true);
+        }
+        await ErnMem.each((r) => { const a = m[r.uid]; if (!a || (r.tag || 0) >= (a[2] || 0)) m[r.uid] = [r.typ, r.alter, r.tag, r.nick]; });
+        memBereit = true;
+      } catch (e) { console.warn('[Swinger Companion] EroNity-Gedächtnis', e); }
+    })();
     function merken(nick, typ, alter) {
       if (!nick || !typ || !alter) return;
       const m = mitglieder();
@@ -37147,7 +37167,7 @@ const __scGM = (() => {
       const neu = [typ, String(alter), heute(), nick];
       if (alt && alt[0] === neu[0] && alt[1] === neu[1] && alt[2] === neu[2]) return;
       m[nk(nick)] = neu;
-      clearTimeout(mitTimer); mitTimer = setTimeout(() => SC.gs(K_MIT, mitglieder()), 400);
+      ErnMem.put({ uid: nk(nick), nick, nl: nk(nick), typ: neu[0], alter: neu[1], tag: neu[2] });
     }
     function wissen(nick) {
       const e = mitglieder()[nk(nick)];
@@ -37443,7 +37463,7 @@ const __scGM = (() => {
       }
       return { liste, treffer: null, start: -1, schritt, luecken };
     }
-    try { if (typeof SC.W.__scEroTest === 'function') SC.W.__scEroTest({ blockLauf: () => blockLauf(), opaScanStarten, seiteOpaEcht: () => seiteOpaEcht(), ignoreEintraege, ignoreAlle, ernIchNick, pnNick, ernWeg, merken, nicksAus, typAusKlasse, ernAwo, einreihen, einstufen: (...a) => einstufen(...a), scanStand: () => scanStand(), bstNeu: (o, n) => bstNeu(o, n), gruppenMerken: () => gruppenMerken(), schutzGrund: (n) => schutzGrund(n), gruppenSchutz: () => gruppenSchutz() }); } catch (e) { /* nur für die Tests */ }
+    try { if (typeof SC.W.__scEroTest === 'function') SC.W.__scEroTest({ ErnMem, memLaden, wissen, mitglieder, blockLauf: () => blockLauf(), opaScanStarten, seiteOpaEcht: () => seiteOpaEcht(), ignoreEintraege, ignoreAlle, ernIchNick, pnNick, ernWeg, merken, nicksAus, typAusKlasse, ernAwo, einreihen, einstufen: (...a) => einstufen(...a), scanStand: () => scanStand(), bstNeu: (o, n) => bstNeu(o, n), gruppenMerken: () => gruppenMerken(), schutzGrund: (n) => schutzGrund(n), gruppenSchutz: () => gruppenSchutz() }); } catch (e) { /* nur für die Tests */ }
     // 0.16 (test5): kurzer Abgleich alle 30 Minuten (bis zur ersten Seite ohne neuen Eintrag, ergänzt die Liste), voller Abgleich
     //  einmal am Tag (ersetzt die Liste, damit auch von Hand Entsperrte verschwinden)
     // 0.16 (test6): nur ein Abgleich zur Zeit – Seitenstart, Hintergrundscan, Blockier-Lauf und Zahlen riefen ihn parallel auf
@@ -37969,7 +37989,7 @@ const __scGM = (() => {
         st.ende = Date.now();
         st.zusammen = zusammen;   // 0.15.2: für „Letzter Lauf“ eines Hintergrundlaufs, der auf diesen Scan gewartet hat
         SC.gs(K_SCAN, st);
-        SC.gs(K_MIT, mitglieder());
+        ErnMem.flush().catch(() => {});   // 0.19: Gedächtnis sofort schreiben (bisher ganzes Objekt in den Tampermonkey-Speicher)
         scanPanel(omaT(`Opa-Scan ${st.why}: ${st.gesehen} gesehen, ${st.treffer} Treffer`) + (st.qn ? ` · weitere Quellen: ${st.qn.gesehen} eingestuft, ${st.qn.treffer} Treffer, ${st.qn.profile} Profile nachgesehen${st.qn.events ? `, ${st.qn.events} Events` : ''}` : '') + (st.qu ? ` · ${quallenName()}: ${st.qu.gefunden} gefunden (${st.qu.neu} neu), ${st.qu.gemessen} vermessen` : ''), true);
       } catch (e) {
         st.running = false; st.why = 'Fehler: ' + e.message; SC.gs(K_SCAN, st);

@@ -436,6 +436,24 @@ test('eroNity 0.18: Fickliste nutzt die ganze Breite', async () => {
   await ctx.close();
 });
 
+// 0.19 (dev1): EroNity-Mitglieder im Gedächtnis des Kerns (IndexedDB) statt im Tampermonkey-Speicher; alter Stand wird übernommen und bleibt
+test('eroNity 0.19: Mitglieder-Gedächtnis übernimmt ern_mitglieder, merkt Neues in IndexedDB', async () => {
+  const html = '<html><head></head><body id="thebody"><nav class="mobmenu"><a href="profil.php?n=Ich">Mein Profil</a><a href="logout.php?job=logout">Logout</a></nav><div class="content_box"></div></body></html>';
+  const tag = Math.floor(Date.now() / 864e5) - 10;
+  const gm = { ern_design_on: true, ern_mitglieder: { anna: ['w', '40', tag, 'Anna'], paarx: ['p', '50/48', tag, 'PaarX'] } };
+  const { page, ctx, gmDump } = await openPage(browser, { url: 'https://www.eronity.com/start.php', html, gm, init: 'window.__scEroTest = (E) => { window.__ero = E; };' });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 10000 && !(await page.evaluate(() => !!window.__ero))) await wait(150);
+  const r = await page.evaluate(async () => { const E = window.__ero; await E.memLaden;
+    E.merken('Neu1', 'm', '33'); await E.ErnMem.flush();
+    let n = 0; const ids = []; await E.ErnMem.each((x) => { n++; ids.push(x.uid + ':' + x.alter); });
+    return { n, ids: ids.sort(), anna: E.wissen('Anna'), neu: E.wissen('neu1') }; });
+  const g = await page.evaluate(() => (window.__gmDump ? window.__gmDump() : null));
+  assert.equal(r.n, 3, JSON.stringify(r)); assert.deepEqual(r.ids, ['anna:40', 'neu1:33', 'paarx:50/48']);
+  assert.equal(r.anna.typ, 'w'); assert.equal(r.neu.typ, 'm');
+  await ctx.close();
+});
+
 // 0.18 (Nutzer 15.12. 01:51): Gruppen-Scan auf EroNity – Besitzer und Moderatoren zuverlässig auf die Whitelist; einfache
 //  Mitglieder erfasst „Alle Mitglieder“ (keine Profilaufrufe, keine Mitgliederseiten über die erste hinaus)
 test('eroNity 0.18: Gruppen als Scan-Quelle liest die Leitung', async () => {
