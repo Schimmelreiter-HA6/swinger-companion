@@ -142,6 +142,12 @@ test('poppen: Einstellungen in der gemeinsamen Reihenfolge', async () => {
   const awo = await page.evaluate(() => { const h = [...document.querySelectorAll('#vaf-set-body > h2')].find((x) => x.textContent.trim() === 'AWO-Faktor'); const c = h.nextElementSibling, cr = c.getBoundingClientRect();
     return [...c.querySelectorAll('input, b, span')].filter((b) => b.getBoundingClientRect().width && b.getBoundingClientRect().right > cr.right + 1).map((b) => b.textContent.trim() || b.tagName); });
   assert.deepEqual(awo, []);
+  // test131 (Note10): Anwesenheitsquote am Handy über die volle Breite, Zahlenfelder zeigen ganze Zahlen
+  const q = await page.evaluate(() => { const r = [...document.querySelectorAll('.vaf-r')].find((x) => /^Anwesenheitsquote/.test(x.textContent.trim()));
+    const lab = r.querySelector('.vaf-lab').getBoundingClientRect(), ctl = r.querySelector('.vaf-ctl').getBoundingClientRect(), rr = r.getBoundingClientRect();
+    const ins = [...r.querySelectorAll('input')].map((i) => i.getBoundingClientRect().width);
+    return { ueber: lab.bottom <= ctl.top + 1, breit: Math.round(ctl.width / rr.width * 100), minIn: Math.round(Math.min(...ins)), n: ins.length }; });
+  assert.ok(q.ueber, JSON.stringify(q)); assert.ok(q.breit >= 95, JSON.stringify(q)); assert.equal(q.n, 9); assert.ok(q.minIn >= 48, JSON.stringify(q));
   await ctx.close();
 });
 

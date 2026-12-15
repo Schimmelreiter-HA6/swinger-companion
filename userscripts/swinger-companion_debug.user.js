@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test130
+// @version      0.18.0-test131
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -24730,7 +24730,7 @@ const __scGM = (() => {
     #vaf-set .vaf-grow.shared .vaf-glab, #vaf-set .vaf-grow.shared .vaf-gctl{grid-column:1 / -1}
     #vaf-set .vaf-grow.shared .vaf-glab{display:flex;gap:10px;align-items:baseline}
     #vaf-set .vaf-mop-leg{display:flex;gap:22px;font-size:13px;font-weight:600}
-    #vaf-set .vaf-lbls{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 18px;width:100%}@media (max-width:640px){#vaf-set .vaf-lbls{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,auto);grid-auto-flow:column;gap:6px 12px}#vaf-set .vaf-grow .vaf-gctl > *{max-width:100%}#vaf-set .vaf-grow .vaf-glab,#vaf-set .vaf-grow .vaf-gctl{grid-column:1 / -1}#vaf-set .vaf-grow .vaf-gctl input[type=number]{min-width:3.6em!important;padding-left:6px!important;padding-right:4px!important}#vaf-set .vaf-swc{flex-wrap:wrap}#vaf-set .vaf-swc > .vaf-src-reset{flex-basis:100%;margin-left:0!important}}
+    #vaf-set .vaf-lbls{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 18px;width:100%}@media (max-width:640px){#vaf-set .vaf-r.vaf-voll{flex-direction:column;align-items:stretch;gap:6px}#vaf-set .vaf-voll .vaf-lab,#vaf-set .vaf-voll .vaf-ctl{flex:0 0 auto;width:100%}#vaf-set .vaf-voll .vaf-ctl > div{max-width:none!important}#vaf-set .vaf-num{min-width:3.6em}#vaf-set .vaf-lbls{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,auto);grid-auto-flow:column;gap:6px 12px}#vaf-set .vaf-grow .vaf-gctl > *{max-width:100%}#vaf-set .vaf-grow .vaf-glab,#vaf-set .vaf-grow .vaf-gctl{grid-column:1 / -1}#vaf-set .vaf-grow .vaf-gctl input[type=number]{min-width:3.6em!important;padding-left:6px!important;padding-right:4px!important}#vaf-set .vaf-swc{flex-wrap:wrap}#vaf-set .vaf-swc > .vaf-src-reset{flex-basis:100%;margin-left:0!important}}
     #vaf-set .vaf-lbls .vaf-txt{min-width:0;width:100%;box-sizing:border-box}
     #vaf-set .vaf-ver{font-size:13px;font-weight:400;color:#8c8c8c;text-decoration:none}
     #vaf-set .vaf-ver:hover{text-decoration:underline}
@@ -25438,7 +25438,7 @@ const __scGM = (() => {
             grid.append(zelle(names[gk]));
             [0, 1, 2].forEach((i) => { const c = document.createElement('span'); c.style.cssText = 'display:flex;align-items:center;gap:3px;min-width:0'; const ni = numIn(aw.quota[gk][i], (x) => { aw.quota[gk] = [...aw.quota[gk]]; aw.quota[gk][i] = x; touch(); }, 0, 100); ni.style.cssText += ';width:100%;min-width:0;max-width:64px;box-sizing:border-box'; c.append(ni, document.createTextNode('%')); grid.append(c); });
           }
-          row(ca, 'Anwesenheitsquote', 'Anteil der Angemeldeten, die erfahrungsgemäß erscheinen', grid);
+          { const rq = row(ca, 'Anwesenheitsquote', 'Anteil der Angemeldeten, die erfahrungsgemäß erscheinen', grid); (rq && rq.classList ? rq : grid.closest('.vaf-r')).classList.add('vaf-voll'); }   // 0.18 (test131): am Handy über die volle Breite
           const AWC = ['#5c8dd6', '#b06ad6', '#e0a33c'];
           const wrap = document.createElement('div'); wrap.style.cssText = 'width:100%;min-width:0';
           const legend = document.createElement('div'); legend.style.cssText = 'display:flex;justify-content:space-around;flex-wrap:wrap;gap:0 8px;font-weight:600;margin-bottom:2px';
@@ -36198,6 +36198,8 @@ const __scGM = (() => {
       #thebody #verticalnavigation .navactive > a, #thebody #verticalnavigation a:hover { background-color: #26282d !important; color: #fff !important; }
       #thebody textarea, #thebody .cke, #thebody .cke_top, #thebody .cke_bottom, #thebody .cke_inner { background: #26282d !important; color: #e4e4e7 !important; }
       #thebody .cke_button_icon { filter: invert(.85) !important; }
+      #thebody .cke_editable, #thebody .cke_wysiwyg_div { background: #26282d !important; color: #e4e4e7 !important; }
+      #thebody .cke_editable *, #thebody .cke_wysiwyg_div * { background-color: transparent !important; color: inherit !important; }
       #thebody .single_pn_box, #thebody .single_pn_box > *, #thebody .single_pn_box td { background-color: transparent !important; }
       #thebody .single_pn_box .pn_checkbox, #thebody .single_pn_box [class*="check"] { background: transparent !important; }
       #thebody input[type="submit"], #thebody input[type="button"], #thebody .reload, #thebody [onclick*="reload"] { background: #2d3036 !important; color: #e4e4e7 !important; border: 1px solid #3a3d44 !important; }
@@ -37314,7 +37316,12 @@ const __scGM = (() => {
       ta.parentElement.insertBefore(w, ta);
       // Nutzer 15.12.: auch von Hand Eingefügtes (Kopieren und Einfügen) ohne Smileys
       const ckFilter = () => { const ck = SC.W.CKEDITOR && SC.W.CKEDITOR.instances && SC.W.CKEDITOR.instances.ckinputtext; if (!ck || ck.__scSmiley || !ck.on) return !!(ck && ck.__scSmiley);
-        ck.__scSmiley = true; ck.on('paste', (ev) => { try { if (ev.data && typeof ev.data.dataValue === 'string') ev.data.dataValue = ev.data.dataValue.replace(/<img[^>]*>/gi, '').replace(/>([^<]*)</g, (m, x) => '>' + SC.Smileys.ohne(x, { trim: false }) + '<').replace(/^[^<]+/, (x) => SC.Smileys.ohne(x, { trim: false })); } catch (e) { /* egal */ } }); return true; };
+        ck.__scSmiley = true;
+        // Nutzer 15.12.: Zeilen im Editor nicht schwarz auf weiß – Stil in das Editor-Dokument (iframe) setzen, auch nach jedem Neuaufbau
+        const dunkel = () => { try { const d = ck.document && ck.document.$; if (!d || d.getElementById('sc-ern-ck')) return; const st = d.createElement('style'); st.id = 'sc-ern-ck';
+          st.textContent = 'html,body{background:#26282d!important;color:#e4e4e7!important}body *{background-color:transparent!important;color:inherit!important}'; (d.head || d.documentElement).appendChild(st); } catch (e) {} };
+        dunkel(); ck.on('contentDom', dunkel); ck.on('instanceReady', dunkel); ck.on('mode', dunkel);
+        ck.on('paste', (ev) => { try { if (ev.data && typeof ev.data.dataValue === 'string') ev.data.dataValue = ev.data.dataValue.replace(/<img[^>]*>/gi, '').replace(/>([^<]*)</g, (m, x) => '>' + SC.Smileys.ohne(x, { trim: false }) + '<').replace(/^[^<]+/, (x) => SC.Smileys.ohne(x, { trim: false })); } catch (e) { /* egal */ } }); return true; };
       { let n = 0; const t = setInterval(() => { if (ckFilter() || ++n > 30) clearInterval(t); }, 500); }
       ta.addEventListener('paste', (ev) => { try { const x = ev.clipboardData && ev.clipboardData.getData('text/plain'); if (x == null) return; const y = SC.Smileys.ohne(x, { trim: false }); if (y !== x) { ev.preventDefault(); const a = ta.selectionStart, b = ta.selectionEnd; ta.value = ta.value.slice(0, a) + y + ta.value.slice(b); } } catch (e) { /* egal */ } });
       return true;

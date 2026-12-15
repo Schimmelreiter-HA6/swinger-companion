@@ -389,6 +389,21 @@ test('eroNity 0.18: Textvorlage im Nachrichtenfeld einfügen', async () => {
   await ctx.close();
 });
 
+// 0.18 (Nutzer 15.12. 10:49): Zeilen im Nachrichteneditor (CKEditor-iframe) nicht schwarz auf weiß
+test('eroNity 0.18: Nachrichteneditor dunkel, auch Zeilen mit Text', async () => {
+  const html = '<html><head></head><body id="thebody"><form action="pn.php" method="post"><div class="h6box"><textarea id="ckinputtext"></textarea><iframe id="ckf"></iframe></div></form></body></html>';
+  const { page, ctx } = await openPage(browser, { url: 'https://www.eronity.com/pn.php?id=x&answ=1', html,
+    init: 'window.__scTest = (SC) => { window.__SC = SC; }; document.addEventListener("DOMContentLoaded", () => { const d = document.getElementById("ckf").contentDocument; d.open(); d.write("<html><head><style>body{background:#fff;color:#333} p{background:#fff;color:#000}</style></head><body><p>Hallo</p><p><br></p></body></html>"); d.close(); window.__h = []; window.CKEDITOR = { instances: { ckinputtext: { document: { $: d }, on(n, f) { window.__h.push([n, f]); }, focus() {}, insertText() {} } } }; });' });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 10000 && !(await page.evaluate(() => { const f = document.getElementById('ckf'); return !!(f && f.contentDocument.getElementById('sc-ern-ck')); }))) await wait(150);
+  const r = await page.evaluate(() => { const d = document.getElementById('ckf').contentDocument, w = d.defaultView;
+    return { body: w.getComputedStyle(d.body).backgroundColor, p: [...d.querySelectorAll('p')].map((x) => [w.getComputedStyle(x).backgroundColor, w.getComputedStyle(x).color]), ereignisse: window.__h.map(([n]) => n) }; });
+  assert.equal(r.body, 'rgb(38, 40, 45)', JSON.stringify(r));
+  for (const [bg, fg] of r.p) { assert.equal(bg, 'rgba(0, 0, 0, 0)', JSON.stringify(r)); assert.equal(fg, 'rgb(228, 228, 231)', JSON.stringify(r)); }
+  assert.ok(r.ereignisse.includes('contentDom'), JSON.stringify(r));
+  await ctx.close();
+});
+
 // 0.18 (Nutzer 15.12. 01:51): Gruppen-Scan auf EroNity – Besitzer und Moderatoren zuverlässig auf die Whitelist; einfache
 //  Mitglieder erfasst „Alle Mitglieder“ (keine Profilaufrufe, keine Mitgliederseiten über die erste hinaus)
 test('eroNity 0.18: Gruppen als Scan-Quelle liest die Leitung', async () => {
