@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test134
+// @version      0.18.0-test135
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -38658,6 +38658,8 @@ const __scGM = (() => {
     const ernProfilSeite = () => /\/profil\.php$/.test(location.pathname) && !!new URLSearchParams(location.search).get('n');
     SC.FL.plattform('eronity', {
       name: 'EroNity',
+      // 0.18 (Nutzer 15.12.): Karten wie auf JOYclub und Poppen statt der schlichten Zeilenliste
+      akzent: '#faa900', listeKarten: true, sortAkzent: true,
       listeZiel: () => document.querySelector('.content_box'),
       ich: () => { const n = ichNick(); return n ? { uid: nk(n), nick: n } : null; },
       profil: () => {
