@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test141
+// @version      0.18.0-fix1
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -2967,6 +2967,8 @@ const __scGM = (() => {
       const karten = !!(PF[pf] && PF[pf].listeKarten);
       let sortArt = 'fick';
       const host = el('div', { id: 'sc-fl-liste', class: karten ? ['karten', PF[pf] && PF[pf].kartenPillen === 'or' ? 'pillen-or' : '', PF[pf] && PF[pf].sortAkzent ? 'akzent-sort' : ''].filter(Boolean).join(' ') : null, style: `--sc-akzent:${(PF[pf] && PF[pf].akzent) || '#c71b1b'}` });
+      // 0.18.0-fix1: Innenabstand je Plattform (xHamster mobil: die Spalte hat keinen eigenen Rand)
+      { const rand = PF[pf] && PF[pf].listeRand ? PF[pf].listeRand() : ''; if (rand) host.style.padding = rand; }
       const sr = host.attachShadow({ mode: 'open' });
       sr.append(el('style', { text: LISTE_CSS }));
       const versteckt = [];
@@ -33206,6 +33208,7 @@ const __scGM = (() => {
       name: 'xHamster',
       // 0.18 (Nutzer 15.12.): Karten wie auf JOYclub, Poppen und EroNity statt der Zeilenliste
       akzent: '#5c5c5c', listeKarten: true, sortAkzent: true,
+      listeRand: () => { const z = document.querySelector('.center-column') ? null : document.querySelector('div.main-wrap'); if (!z) return ''; const r = z.getBoundingClientRect(); return r.left < 4 ? '0 10px' : ''; },   // 0.18.0-fix1 (test141): mobil stieß die Liste links an den Rand
       // 0.15: im Profil in der mittleren Spalte (PC), mobil in der einen Spalte (div.main-wrap); sonst der Hauptbereich
       listeZiel: () => document.querySelector('.center-column') || document.querySelector('div.main-wrap') || document.querySelector('main, [role="main"]'),
       ich: () => { const m = me(); return m ? { uid: m.id, nick: m.nick } : null; },

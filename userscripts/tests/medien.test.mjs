@@ -153,6 +153,17 @@ test('Fickliste in der Seite: Werkseinstellung „Will ich“ und „Gefickt“ 
   assert.ok(r.dialog); assert.equal(r.nachher, ''); assert.ok(r.weg);
 });
 
+test('0.18.0-fix1: xHamster mobil – Fickliste mit Innenabstand, wenn die Spalte am Rand beginnt', async () => {
+  const r = await page.evaluate(async () => {
+    document.body.style.margin = '0'; const w = document.createElement('div'); w.className = 'main-wrap'; w.style.cssText = 'margin:0;padding:0'; document.body.prepend(w);
+    window.__SC.gs('sc_fl_ich', 'i:anna');
+    const zu = window.__SC.FL.liste('xhamster');
+    const h = document.getElementById('sc-fl-liste'); const pad = h ? getComputedStyle(h).paddingLeft : null; const drin = h ? w.contains(h) : null;
+    zu(); w.remove(); return { pad, drin };
+  });
+  assert.equal(r.pad, '10px', JSON.stringify(r));
+});
+
 test('Schreibweise: ein Profilbesuch ersetzt einen Nick in gemischter Schreibweise nicht durch die kleingeschriebene', async () => {
   const r = await page.evaluate(() => {
     const F = window.__SC.F3, FL = window.__SC.FL;
