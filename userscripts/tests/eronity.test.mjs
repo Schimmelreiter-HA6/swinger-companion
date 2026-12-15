@@ -227,16 +227,19 @@ test('eroNity Phone: Leiste unten mit fünf Einträgen, Menü „Mitglieder“ m
     await new Promise((r) => setTimeout(r, 50));
     const fl = document.getElementById('sc-ern-flaeche');
     const auf = fl.classList.contains('sc-auf'), eintraege = [...fl.querySelectorAll('a')].map((a) => a.textContent.trim());
+    // test140: im Scan-Symbol bleibt die Lupe klein (die Figur bleibt sichtbar)
+    const sym = fl.querySelector('.sc-scan-symbol'), svgs = sym ? [...sym.querySelectorAll(':scope > svg')].map((x) => Math.round(x.getBoundingClientRect().width)) : [];
     nav.children[4].click();
     await new Promise((r) => setTimeout(r, 50));
     const ich = [...fl.querySelectorAll('a')].map((a) => a.textContent.trim());
-    return { texte, aktiv, auf, eintraege, ich, slot: !!document.getElementById('sc-ern-ich-app'), marke: document.documentElement.dataset.scErnLeiste,
+    return { svgs, texte, aktiv, auf, eintraege, ich, slot: !!document.getElementById('sc-ern-ich-app'), marke: document.documentElement.dataset.scErnLeiste,
       hamburger: getComputedStyle(document.getElementById('horizontalbuttons')).display, alterKnopf: !!document.querySelector('#ern-me:not(.ern-leiste-marke)') };
   });
   assert.deepEqual(r.texte.slice(0, 4), ['Start', 'Medien', 'Postfach', 'Mitglieder']);
   assert.match(r.texte[4], /Ich$/);   // Initiale + „Ich“
   assert.equal(r.aktiv, 'Start');
   assert.equal(r.auf, true);
+  assert.equal(r.svgs.length, 2, JSON.stringify(r.svgs)); assert.ok(r.svgs[1] < r.svgs[0], 'Lupe kleiner als die Figur: ' + JSON.stringify(r.svgs));
   assert.ok(r.eintraege.includes('Fickliste') && r.eintraege.includes('Mitglieder-Suche (Amateure)') && r.eintraege.includes('Chat'));
   assert.ok(r.ich.includes('Mein Profil ansehen') && r.ich.includes('Kontakte') && r.ich.at(-1) === 'abmelden');
   assert.equal(r.slot, true);

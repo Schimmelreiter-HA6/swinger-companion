@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test139
+// @version      0.18.0-test140
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -36737,7 +36737,8 @@ const __scGM = (() => {
         font:16px Roboto,Arial,sans-serif!important;background:none!important;border:0!important}
       html body #sc-ern-flaeche a:active, html body #sc-ern-flaeche a:focus{background:#2f3238!important;outline:none!important}
       html body #sc-ern-flaeche .sc-ico{display:inline-flex!important;width:22px!important;justify-content:center!important;color:#c8cad0!important}
-      html body #sc-ern-flaeche .sc-ico svg{width:20px!important;height:20px!important;fill:currentColor!important}
+      html body #sc-ern-flaeche .sc-ico > svg{width:20px!important;height:20px!important;fill:currentColor!important}
+      html body #sc-ern-flaeche .sc-ico .sc-scan-symbol > svg{fill:currentColor!important}   /* 0.18 (test139): Lupe im Scan-Symbol behält ihre Größe */
       html body #sc-ern-flaeche .sc-kopf{display:flex!important;align-items:center!important;gap:12px!important;padding:12px 18px!important;border-bottom:1px solid #33363c!important}
       html body #sc-ern-flaeche .sc-kopf .sc-ini{width:44px!important;height:44px!important;border-radius:50%!important;background:#3a3d44!important;color:#fff!important;display:flex!important;align-items:center!important;justify-content:center!important;font:700 20px Roboto,Arial,sans-serif!important}
       html body img.sc-ini{object-fit:cover!important;padding:0!important;display:block!important}html body img.sc-ini.ern-ersatz{object-fit:contain!important}
