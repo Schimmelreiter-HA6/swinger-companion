@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test124
+// @version      0.18.0-test125
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -563,6 +563,27 @@ const __scGM = (() => {
     const alterHeute = (geburt, heute = new Date()) => (geburt || []).map((p) => SC.Geburt.alterHeute(p, heute)).filter((a) => a != null);
     let _lk = { t: 0, s: null };   // kurzer Zwischenspeicher: Listen prüfen tausende Einträge hintereinander
     const loadKurz = () => { const t = Date.now(); if (!_lk.s || t - _lk.t > 1000) _lk = { t, s: load() }; return _lk.s; };
+    // 0.18 (test124, JOYclub-Einstellungen 305 s für 102 805 Einträge): für viele Prüfungen in einem Zug – Haushalt,
+    //  Whitelist, Präfixe und Fickliste einmal vorab, danach je Eintrag nur noch Nachschlagen. Gleiches Ergebnis wie whitelistGrund.
+    function whitelistPruefer(pf, s = loadKurz()) {
+      const h = haushalt();
+      const wl = s.whitelist || {};
+      const namen = new Set((wl.names || []).map((x) => (typeof x === 'string' ? { n: x } : x || {})).filter((e) => wlPf(e) === pf).map((e) => String(e.n || '').trim().toLowerCase()));
+      const praefixe = (wl.prefixes || []).map((p) => (typeof p === 'string' ? { p } : p || {})).filter((e) => e.p && wlPf(e) === pf).map((e) => String(e.p).trim().toLowerCase());
+      let fl = null;
+      try { fl = SC.FL ? SC.FL.uidsMitStatus(pf) : null; } catch (e) { fl = null; }
+      return (x) => {
+        x = x || {};
+        const n = String(x.nick || '').trim().toLowerCase();
+        if (n) {
+          if (h.nicks.has(n)) return 'Whitelist';
+          if (namen.has(n)) return 'Whitelist';
+          if (praefixe.some((q) => n.startsWith(q))) return 'Whitelist (Präfix)';
+        }
+        if (x.uid && fl && fl.has(String(x.uid))) return 'Fickliste';
+        return SC.Plattform.rufe(pf, 'whitelistAuto', x, s) || '';
+      };
+    }
     function whitelistGrund(x, pf, s = loadKurz()) {
       x = x || {};
       const m = aufWhitelist(x.nick, pf, s);
@@ -737,7 +758,7 @@ const __scGM = (() => {
       SC.gs('sc_umst_visuell', SC.now());
       return n;
     }
-    return { K, grenzen, grenzenAus, merge, altern, shift, schiebe, umstellungVisuell, SRC_KEYS, LIM_KEYS, GROUP_KEYS, aufraeumen, einstufen, bezeichnungen, fuer, anbieterSetzen, aufWhitelist, whitelistGrund, vormerkbar, alterHeute, haushalt, imHaushalt, WL_PF, wlPf, AGE_MIN, AGE_MAX, AGE_AUS, DEFAULTS, clone, same, flatten, getPath, setPath, load, save, patch, normalize, openTop, ignTop, isOn, setOn, ohneAn, K_AN, onChange };
+    return { K, grenzen, grenzenAus, merge, altern, shift, schiebe, umstellungVisuell, SRC_KEYS, LIM_KEYS, GROUP_KEYS, aufraeumen, einstufen, bezeichnungen, fuer, anbieterSetzen, aufWhitelist, whitelistGrund, whitelistPruefer, vormerkbar, alterHeute, haushalt, imHaushalt, WL_PF, wlPf, AGE_MIN, AGE_MAX, AGE_AUS, DEFAULTS, clone, same, flatten, getPath, setPath, load, save, patch, normalize, openTop, ignTop, isOn, setOn, ohneAn, K_AN, onChange };
   })();
 
   // =====================================================================
@@ -8039,6 +8060,11 @@ const __scGM = (() => {
       //  die automatischen JOYclub-Gründe liefert der Adapter
       const isWhiteMember = (c, white = whiteList()) => white.includes(norm(c.name)) || whiteIds().has(idOf(c.path || c.url))
         || !!SC.Regeln.whitelistGrund({ nick: c.name, uid: idOf(c.path || c.url) }, 'joyclub');
+      // 0.18 (test124): für Massenprüfungen (planRules) – alles einmal vorab, gleiches Ergebnis wie isWhiteMember
+      function whitePruefer() {
+        const namen = new Set(whiteList()), ids = new Set(whiteIds()), grund = SC.Regeln.whitelistPruefer('joyclub');
+        return (c) => { const id = idOf(c.path || c.url); return namen.has(norm(c.name)) || ids.has(id) || !!grund({ nick: c.name, uid: id }); };
+      }
       // allgemeiner Eintrag: Begründung + optional Party (VIP-Gast / Party-Freischaltung)
       function addWhiteEntry(m, reason, party) {
         if (inOwnWhite(m.name)) return;
@@ -16752,7 +16778,7 @@ const __scGM = (() => {
         const uhr = (k, f) => { const t = performance.now(); try { return f(); } finally { T[k] += performance.now() - t; } };
         const acc = getAccounts(), log_ = getLog(), ign = getIgnored(), mem = getMem();
         T.lesen = performance.now() - tA;
-        const white = whiteList();
+        const istWeiss = whitePruefer();
         const ignIds = new Set(Object.keys(ign).map(idOf));
         const managed = new Map();
         for (const [p, e] of Object.entries(log_)) if (!e.unblocked && ignIds.has(idOf(p)) && !handMade(e)) managed.set(p, e);
@@ -16764,7 +16790,7 @@ const __scGM = (() => {
           const a = acc[p], e = log_[p], m = mem[p];
           const type = (a && a.type) || (e && e.type) || (m && m.type) || '';
           const name = (a && a.name) || (e && e.name) || (m && m.name) || '';
-          if (!type || uhr('weiss', () => isWhiteMember({ name, path: p }, white))) continue;
+          if (!type || uhr('weiss', () => istWeiss({ name, path: p }))) continue;
           const ages = uhr('alter', () => agesNow(p, acc, e, m));
           const srcs = [...new Set(Object.keys((a && a.srcs) || {}).concat([e && e.source, m && m.src]).filter((q) => q && q !== 'Sync'))];
           const c = { type, ages, name, path: p };

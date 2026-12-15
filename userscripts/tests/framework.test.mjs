@@ -39,6 +39,20 @@ test('Adapter-Register: alles optional, unbekannte Plattform läuft mit', async 
   assert.equal(r.kannF, true);
 });
 
+// 0.18 (test124): Massenprüfung – whitelistPruefer liefert dasselbe wie whitelistGrund
+test('whitelistPruefer: gleiches Ergebnis wie whitelistGrund', async () => {
+  const r = await page.evaluate(() => {
+    const R = window.__SC.Regeln, out = [];
+    const nicks = ['Nur_Poppen', 'Fremder', 'nur_poppen', '', 'Ich'].concat((R.load().whitelist.names || []).map((x) => (typeof x === 'string' ? x : x.n)).slice(0, 20));
+    for (const pf of ['poppen', 'joyclub', 'xhamster', 'eronity', 'testpf']) {
+      const f = R.whitelistPruefer(pf);
+      for (const nick of nicks) for (const uid of ['', '123', '9000']) { const a = R.whitelistGrund({ nick, uid }, pf), b = f({ nick, uid }); if (a !== b) out.push([pf, nick, uid, a, b]); }
+    }
+    return out;
+  });
+  assert.deepEqual(r, []);
+});
+
 test('Whitelist je Plattform: JOYclub-Liste übernommen, fremde Einträge, Einträge ohne Plattform und Text-Präfixe gelten auf JOYclub nicht', async () => {
   const r = await page.evaluate(() => {
     const J = window.__joy, R = window.__SC.Regeln;
