@@ -140,3 +140,29 @@ test('0.18: Bestand gepackt, Journal, gleiche Sicht nach dem Neuladen', async ()
   assert.equal(r[1], JSON.parse(vorher).konto ? Object.keys(JSON.parse(vorher).konto).length : 0, 'alle Konten wieder da');
   await c2.close(); await c.close(); await b.close();
 });
+
+// 0.18 (test124): nach einer Änderung werden nur die betroffenen Datensätze nachgeführt – Ergebnis gleich dem Neubau
+test('Ansicht nachführen statt neu bauen: gleich wie der vollständige Neubau, neues Objekt', async () => {
+  const r = await page.evaluate(() => {
+    const F = window.__SC.F3;
+    const v0 = F.view();
+    const z0 = F.ansichtZaehler();
+    F.aendern([{ unit: 'f3/person/p:nf', value: true }, { unit: 'f3/person/p:nf/typ', value: 'Mann' }, { unit: 'f3/eintrag/i:anna/p:x/verlauf/99', value: 'nachgeführt' }], 'test');
+    const vZw = F.view(); const zw = !!(vZw.person['p:nf'] && vZw.person['p:nf'].typ === 'Mann');
+    F.empfangen([{ unit: 'f3/eintrag/i:anna/p:x/notiz', ts: Date.now() + 5, by: 'HA', value: 'von HA' }, { unit: 'f3/person/p:nf', ts: Date.now() + 9, by: 'HA', deleted: true }]);
+    const v1 = F.view();
+    const z1 = F.ansichtZaehler();
+    const teil = JSON.stringify(v1);
+    GM_setValue('sc_f3_aend', null); GM_setValue('sc_f3_v', Date.now() + Math.random());   // Kette unterbrochen → Neubau
+    const voll = JSON.stringify(F.view());
+    return { neu: v0 !== v1, gleich: teil === voll, notiz: v1.eintrag['i:anna/p:x'].notiz, verlauf: v1.eintrag['i:anna/p:x'].verlauf.map((x) => x.at), weg: v1.person['p:nf'] === undefined,
+      zw, teilZahl: z1.teil - z0.teil, vollZahl: z1.voll - z0.voll };
+  });
+  assert.equal(r.neu, true, 'neues Objekt nach der Änderung');
+  assert.equal(r.gleich, true, 'nachgeführt = neu gebaut');
+  assert.equal(r.notiz, 'von HA');
+  assert.ok(r.verlauf.includes(99));
+  assert.equal(r.weg, true, 'gelöschte Person fehlt');
+  assert.equal(r.zw, true, 'Zwischenstand nach der lokalen Änderung');
+  assert.deepEqual([r.teilZahl, r.vollZahl], [2, 0], 'beide Male nachgeführt, nicht neu gebaut');
+});

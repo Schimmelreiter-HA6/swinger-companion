@@ -1267,12 +1267,23 @@ const __scGM = (() => {
       `party/(${K})`, `party/(${K})/(name|club|wo|start|ende|link|gaeste)`, `party/(${K})/(konto/${K})`,
     ].map((f) => new RegExp(`^f3/${f}$`));
     const COLS = ['ich', 'person', 'konto', 'eintrag', 'treffen', 'bezug', 'party'];
+    // 0.18 (test124): je Ablage nur deren Formen prüfen (vorher alle 27 Muster je Einheit) und Ergebnisse merken – die
+    //  Ansicht zerlegt beim Aufbau ~150.000 Einheiten
+    const FORMEN_JE = new Map();
+    for (const rx of FORMEN) { const c = /\^f3\\\/([a-z]+)/.exec(rx.source) || /\^f3\/([a-z]+)/.exec(rx.source); const col = c ? c[1] : ''; if (!FORMEN_JE.has(col)) FORMEN_JE.set(col, []); FORMEN_JE.get(col).push(rx); }
+    const parseMerk = new Map();
     function parse(unit) {
-      for (const rx of FORMEN) {
+      let r = parseMerk.get(unit);
+      if (r !== undefined) return r;
+      r = null;
+      const col = String(unit).split('/', 2)[1] || '';
+      for (const rx of FORMEN_JE.get(col) || []) {
         const m = rx.exec(unit);
-        if (m) return { col: unit.split('/')[1], id: m[1], rest: m[2] || '' };
+        if (m) { r = Object.freeze({ col, id: m[1], rest: m[2] || '' }); break; }
       }
-      return null;
+      if (parseMerk.size > 400000) parseMerk.clear();
+      parseMerk.set(unit, r);
+      return r;
     }
     // ---- 0.18 (Nutzer 13.12., Speicher 62 von 64 MB): Ablage gepackt ----
     //  sc_f3_units liegt als „z1:“ + gzip (Base64) im Tampermonkey-Speicher (22 → etwa 5 MB). Damit keine Änderung
@@ -1348,42 +1359,100 @@ const __scGM = (() => {
       })().finally(() => { packLaeuft = null; });
       return packLaeuft;
     }
-    let cacheV = null, cache = null;
-    function view() {
-      const v = SC.gm(K_V, 0) + ':' + lokal + ':' + (bereit() ? 1 : 0);
-      if (cache && cacheV === v) return cache;
-      const tV0 = performance.now();   // 0.18 (test124): Neuaufbau messen (Hänger nach dem Laden und nach jedem Abgleich?)
-      const us = einheiten();
-      try { SC.Langsam && SC.Langsam.merke('Fickliste lesen (' + Object.keys(us).length + ' Einheiten)', performance.now() - tV0, tV0); } catch (e) { /* egal */ }
-      const out = Object.fromEntries(COLS.map((c) => [c, {}]));
-      const lebt = new Set();
-      for (const [u, x] of Object.entries(us)) { const p = parse(u); if (p && !p.rest && !x.del && x.v === true) lebt.add(p.col + ' ' + p.id); }
-      for (const u of Object.keys(us).sort()) {
-        const x = us[u], p = parse(u);
-        if (!p || x.del || !lebt.has(p.col + ' ' + p.id)) continue;
-        const rec = out[p.col][p.id] || (out[p.col][p.id] = { id: p.id, _ts: {}, _by: {} });
+    // 0.18 (test124, App-Chat 15.12.: Poppen /inbox hing 2,5 s, später alle paar Sekunden erneut): die Ansicht wurde nach
+    //  JEDER Änderung (auch jedem Abgleich mit Home Assistant) aus allen Einheiten neu gebaut (Rechner 0,44 s, Handy ~2,5 s).
+    //  Jetzt: Einheiten je Datensatz geordnet, nach einer Änderung nur die betroffenen Datensätze neu – auch in anderen Tabs,
+    //  die die geänderten Einheiten aus sc_f3_aend lesen (fehlt ein Glied der Kette, wird wie bisher alles neu gebaut).
+    const K_AEND = 'sc_f3_aend';
+    const zaehler = { voll: 0, teil: 0 };
+    let cacheV = null, cache = null, cacheKV = null, cacheLokal = -1, cacheBereit = null, idx = null;
+    const satzKey = (p) => p.col + ' ' + p.id;
+    // schnelle Zerlegung für den Aufbau (die Einheiten sind beim Schreiben schon mit parse() geprüft): f3/<Ablage>/<Kennung>[/Rest],
+    //  Kennung bei „eintrag“ zweiteilig (i:…/p:…)
+    function zerlege(u) {
+      const t = u.split('/');
+      if (t[0] !== 'f3' || t.length < 3 || !COLS.includes(t[1])) return null;
+      const n = t[1] === 'eintrag' ? 2 : 1;
+      if (t.length < 2 + n) return null;
+      return { col: t[1], id: n === 1 ? t[2] : t[2] + '/' + t[3], rest: t.slice(2 + n).join('/') };
+    }
+    // ein Datensatz aus seinen Einheiten (keys sortiert); null = gibt es nicht (gelöscht oder ohne lebenden Grundeintrag)
+    function baueSatz(col, id, keys, us) {
+      const grund = us[`f3/${col}/${id}`];
+      if (!grund || grund.del || grund.v !== true) return null;
+      const rec = { id, _ts: {}, _by: {} };
+      for (const u of keys) {
+        const x = us[u], p = zerlege(u);
+        if (!x || !p || x.del) continue;
         rec._ts[p.rest || '.'] = x.ts || 0; rec._by[p.rest || '.'] = x.by || '';
         if (!p.rest) continue;
         const teile = p.rest.split('/'), v2 = x.v;
-        if ((p.col === 'konto' || p.col === 'treffen') && teile[0] === 'person') (rec.personen || (rec.personen = [])).push(teile[1]);
-        else if ((p.col === 'konto' || p.col === 'person') && teile[0] === 'medium') {
+        if ((col === 'konto' || col === 'treffen') && teile[0] === 'person') (rec.personen || (rec.personen = [])).push(teile[1]);
+        else if ((col === 'konto' || col === 'person') && teile[0] === 'medium') {
           const m = (rec.medien || (rec.medien = {}))[teile[1]] || (rec.medien[teile[1]] = { k: teile[1] });
           if (teile.length === 3) m.personen = v2; else if (v2 && typeof v2 === 'object') Object.assign(m, v2);
-        } else if (p.col === 'konto' && teile[0] === 'stand') (rec.staende || (rec.staende = [])).push(Object.assign({}, v2 && typeof v2 === 'object' ? v2 : {}, { at: Number(teile[1]) }));
-        else if (p.col === 'eintrag' && teile[0] === 'medien') (rec.medien || (rec.medien = {}))[teile[1]] = v2;
-        else if (p.col === 'eintrag' && teile[0] === 'verlauf') (rec.verlauf || (rec.verlauf = [])).push({ at: Number(teile[1]), was: v2 });
-        else if (p.col === 'party' && teile[0] === 'konto') { if (v2) (rec.konten || (rec.konten = {}))[teile[1]] = v2; }
-        else if (p.col === 'ich' && teile[0] === 'fortsetzen' && teile.length === 3) { if (v2) ((rec.fortsetzen || (rec.fortsetzen = {}))[teile[1]] || (rec.fortsetzen[teile[1]] = {}))[teile[2]] = v2; }
-        else if (p.col === 'ich' && (teile[0] === 'scan' || teile[0] === 'moppel')) { if (v2) (rec[teile[0]] || (rec[teile[0]] = {}))[teile[1]] = v2; }
+        } else if (col === 'konto' && teile[0] === 'stand') (rec.staende || (rec.staende = [])).push(Object.assign({}, v2 && typeof v2 === 'object' ? v2 : {}, { at: Number(teile[1]) }));
+        else if (col === 'eintrag' && teile[0] === 'medien') (rec.medien || (rec.medien = {}))[teile[1]] = v2;
+        else if (col === 'eintrag' && teile[0] === 'verlauf') (rec.verlauf || (rec.verlauf = [])).push({ at: Number(teile[1]), was: v2 });
+        else if (col === 'party' && teile[0] === 'konto') { if (v2) (rec.konten || (rec.konten = {}))[teile[1]] = v2; }
+        else if (col === 'ich' && teile[0] === 'fortsetzen' && teile.length === 3) { if (v2) ((rec.fortsetzen || (rec.fortsetzen = {}))[teile[1]] || (rec.fortsetzen[teile[1]] = {}))[teile[2]] = v2; }
+        else if (col === 'ich' && (teile[0] === 'scan' || teile[0] === 'moppel')) { if (v2) (rec[teile[0]] || (rec[teile[0]] = {}))[teile[1]] = v2; }
         else if (v2 !== null && v2 !== undefined) rec[teile[0]] = v2;
       }
-      for (const k of Object.values(out.konto)) k.medien = Object.values(k.medien || {});
-      for (const k of Object.values(out.person)) if (k.medien) k.medien = Object.values(k.medien);
-      for (const k of Object.values(out.konto)) if (k.staende) k.staende.sort((a, b) => a.at - b.at);
-      for (const e of Object.values(out.eintrag)) e.verlauf = (e.verlauf || []).sort((a, b) => a.at - b.at);
-      cache = out; cacheV = v;
-      try { SC.Langsam && SC.Langsam.merke('Fickliste Ansicht aufbauen', performance.now() - tV0, tV0); } catch (e) { /* egal */ }
+      if (col === 'konto') { rec.medien = Object.values(rec.medien || {}); if (rec.staende) rec.staende.sort((a, b) => a.at - b.at); }
+      if (col === 'person' && rec.medien) rec.medien = Object.values(rec.medien);
+      if (col === 'eintrag') rec.verlauf = (rec.verlauf || []).sort((a, b) => a.at - b.at);
+      return rec;
+    }
+    function ganzNeu(us) {
+      idx = new Map();
+      for (const u of Object.keys(us)) { const p = zerlege(u); if (!p) continue; const k = satzKey(p); let l = idx.get(k); if (!l) idx.set(k, l = []); l.push(u); }
+      const out = Object.fromEntries(COLS.map((c) => [c, {}]));
+      for (const [k, l] of idx) {
+        l.sort();
+        const i = k.indexOf(' '), col = k.slice(0, i), id = k.slice(i + 1);
+        const rec = out[col] && baueSatz(col, id, l, us);
+        if (rec) out[col][id] = rec;
+      }
       return out;
+    }
+    function teilweise(us, units) {
+      const betroffen = new Set();
+      for (const u of units) {
+        const p = zerlege(u); if (!p) continue;
+        const k = satzKey(p); betroffen.add(k);
+        let l = idx.get(k); if (!l) idx.set(k, l = []);
+        if (us[u] && !l.includes(u)) { l.push(u); l.sort(); }
+      }
+      const out = Object.assign({}, cache);   // neues Objekt: Zwischenspeicher anderer Teile hängen an der Identität
+      for (const k of betroffen) {
+        const i = k.indexOf(' '), col = k.slice(0, i), id = k.slice(i + 1);
+        if (!out[col]) continue;
+        if (out[col] === cache[col]) out[col] = Object.assign({}, cache[col]);
+        const rec = baueSatz(col, id, idx.get(k) || [], us);
+        if (rec) out[col][id] = rec; else delete out[col][id];
+      }
+      return out;
+    }
+    function view() {
+      const kv = SC.gm(K_V, 0), b = bereit();
+      const v = kv + ':' + lokal + ':' + (b ? 1 : 0);
+      if (cache && cacheV === v) return cache;
+      const tV0 = performance.now();   // 0.18 (test124): Neuaufbau messen
+      const us = einheiten();
+      const ae = SC.gm(K_AEND, null);
+      const stueck = cache && idx && cacheLokal === lokal && cacheBereit === b && ae && ae.v === kv && ae.vor === cacheKV && Array.isArray(ae.u);
+      const out = stueck ? teilweise(us, ae.u) : ganzNeu(us);
+      zaehler[stueck ? 'teil' : 'voll']++;
+      cache = out; cacheV = v; cacheKV = kv; cacheLokal = lokal; cacheBereit = b;
+      try { SC.Langsam && SC.Langsam.merke(stueck ? `Fickliste Ansicht nachführen (${ae.u.length})` : 'Fickliste Ansicht aufbauen', performance.now() - tV0, tV0); } catch (e) { /* egal */ }
+      return out;
+    }
+    // neuer Stand: geänderte Einheiten merken (für die anderen Tabs und die eigene Ansicht), dann die Version weiterzählen
+    function weiterzaehlen(units) {
+      const vor = SC.gm(K_V, 0), neuV = SC.now() + Math.random();
+      SC.gs(K_AEND, units.length <= 5000 ? { v: neuV, vor, u: units } : null);
+      SC.gs(K_V, neuV);
     }
     // lokale Änderungen: [{ unit, value } | { unit, deleted: true }] – je Einheit mit der Zeit jetzt
     function aendern(liste, quelle) {
@@ -1397,7 +1466,7 @@ const __scGM = (() => {
         neu[c.unit] = c.deleted ? { ts, by, del: true } : { ts, by, v: JSON.parse(JSON.stringify(c.value)) };
         pend[c.unit] = ts;
       }
-      ablegen(neu); SC.gs(K_P, pend); SC.gs(K_V, SC.now() + Math.random());
+      ablegen(neu); SC.gs(K_P, pend); weiterzaehlen(Object.keys(neu));
       bald();
       return ts;
     }
@@ -1414,7 +1483,7 @@ const __scGM = (() => {
         if (senden) pend[it.unit] = ts; else if (pend[it.unit] && pend[it.unit] <= ts) delete pend[it.unit];
         n++;
       }
-      if (n) { ablegen(neu); SC.gs(K_P, pend); SC.gs(K_V, SC.now() + Math.random()); if (senden) bald(); }
+      if (n) { ablegen(neu); SC.gs(K_P, pend); weiterzaehlen(Object.keys(neu)); if (senden) bald(); }
       return n;
     }
     function ausstehend(max = 400) {
@@ -1575,7 +1644,7 @@ const __scGM = (() => {
       setInterval(() => bald(0), 60000);
       beiAenderung(() => { if (Object.keys(SC.gm(K_P, {}) || {}).length) bald(); });
     }
-    return Object.freeze({ parse, view, aendern, empfangen, ausstehend, quittiert, neueId, alle: () => einheiten(), bereit, packJetzt, gepackt, kontenVon, eintrag, anzeigename, fickliste, bezuegeVon, treffenVon, medienFuer, markieren, abgleichen, stand, standText, beiAenderung, bald, startAbgleich });
+    return Object.freeze({ ansichtZaehler: () => Object.assign({}, zaehler), parse, view, aendern, empfangen, ausstehend, quittiert, neueId, alle: () => einheiten(), bereit, packJetzt, gepackt, kontenVon, eintrag, anzeigename, fickliste, bezuegeVon, treffenVon, medienFuer, markieren, abgleichen, stand, standText, beiAenderung, bald, startAbgleich });
   })();
 
   // =====================================================================
