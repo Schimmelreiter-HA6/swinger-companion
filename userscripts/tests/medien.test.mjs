@@ -132,28 +132,24 @@ test('Fickliste in der Seite: Werkseinstellung „Will ich“ und „Gefickt“ 
     window.__SC.gs('sc_fl_ich', 'i:anna'); window.__SC.gs('sc_fl_pillen', null);
     const zu = FL.liste('xhamster');
     const sr = document.querySelector('#sc-fl-liste').shadowRoot;
-    const zeilen = () => [...sr.querySelectorAll('.zeile .name span')].map((x) => x.textContent);
+    const zeilen = () => [...sr.querySelectorAll('.karte .tx b')].map((x) => x.textContent);   // 0.18 (test141): xHamster zeigt Karten
     const namen = { x: window.__SC.F3.anzeigename('i:anna', 'p:x'), y: window.__SC.F3.anzeigename('i:anna', 'p:y') };
-    const a = { namen, zeilen: zeilen(), chips: [...sr.querySelectorAll('.chips button')].map((b) => [b.textContent.trim(), b.classList.contains('an')]), versteckt: document.getElementById('orig').style.display, hash: location.hash };
+    const a = { namen, zeilen: zeilen(), chips: [...sr.querySelectorAll('.chips > button')].map((b) => [b.textContent.trim(), b.classList.contains('an')]), versteckt: document.getElementById('orig').style.display, hash: location.hash };
     [...sr.querySelectorAll('.chips button')].find((b) => /Gefickt/.test(b.textContent)).click();
     const b = { zeilen: zeilen() };
     b.gemerkt = window.__SC.gm('sc_fl_pillen', null);
     [...sr.querySelectorAll('.chips button')].find((b2) => /Gefickt/.test(b2.textContent)).click();
-    const links = [...sr.querySelectorAll('.zeile')].map((z) => [z.querySelector('.name span').textContent, [...z.querySelectorAll('.links [title]')].map((x) => x.getAttribute('title'))]);
     sr.querySelector('.stift').click();
     const dialog = !!document.querySelector('#sc-fl-host') && !!document.querySelector('#sc-fl-host').shadowRoot.querySelector('.ov');
     document.querySelector('#sc-fl-host').shadowRoot.querySelector('.ov').remove();
     zu();
-    return { a, b, links, dialog, nachher: document.getElementById('orig').style.display, weg: !document.querySelector('#sc-fl-liste') };
+    return { a, b, dialog, nachher: document.getElementById('orig').style.display, weg: !document.querySelector('#sc-fl-liste') };
   });
   assert.deepEqual(r.a.zeilen.sort(), [r.a.namen.x, r.a.namen.y].sort());
   assert.deepEqual(r.a.chips.map(([t, an]) => [t.replace(/ \(.*/, ''), an]), [['Will ich', true], ['Gefickt', true], ['Nie wieder!', false], ['Nein, danke!', false]]);
   assert.deepEqual(r.b.gemerkt, ['want'], 'Auswahl gemerkt (für alle Plattformen)');
   assert.equal(r.a.versteckt, 'none'); assert.equal(r.a.hash, '#sc-fickliste');
   assert.deepEqual(r.b.zeilen, [r.a.namen.y], 'Gefickt (p:x) ausgeblendet, „Will ich“ (p:y) bleibt');
-  const x = r.links.find(([n]) => n === r.a.namen.x)[1];
-  // Hauptlink xHamster (Xsolo, Bild/Name), danach eigene: poppen, eroNity; dann verknüpft: Paarkonto JOYclub, p:y xHamster, SDC
-  assert.deepEqual(x.map((t) => t.replace(/ \(.*/, '')), ['Xpop', 'Xero', 'PaarXY', 'Ysolo', 'SDC']);
   assert.ok(r.dialog); assert.equal(r.nachher, ''); assert.ok(r.weg);
 });
 

@@ -463,3 +463,12 @@ Tests: framework.test „SC.Vorlagen.importieren …“ und „Poppen: Textvorla
 - Poppen „Sync“ zeigt den Fortschritt in Prozent. EroNity „Ignore-Liste abgleichen“ meldet, wenn es fertig ist.
 - JOYclub /groups/: „Opa-Scan“ bündig mit „Kategorien“.
 - Poppen-Profilbesucher: Der Ausblende-Zähler zählt alle geladenen Einträge, nicht nur den gezeichneten Teil.
+
+## Arbeitsweise ab 15.12. 14:39 (Nutzer)
+- test141 ist die letzte Fassung auf v0.18/main. Größere Umbauten (u. a. gemeinsames Mitglieder-Gedächtnis) auf dem Zweig `dev`
+  als 0.19.0-devN – nie auf main; Tests durch den App-Chat nur auf Note9/Note10. Produktivgeräte (Browser, S24, Note20) bleiben auf 0.18.
+- Kleinere Fehler: nur genau dieser Fix als neue 0.18-Fassung auf v0.18 und main, danach in dev übernehmen.
+- Offene Rückfragen halten nichts auf: sammeln, mit einer vertretbaren Annahme weiterarbeiten, später beantworten lassen.
+- Sync-Daten (Home Assistant, F3-Einheiten, Textvorlagen, Fickliste …) dürfen nicht so verändert werden, dass 0.18 nicht mehr
+  arbeiten kann: nur ergänzen, nichts umbenennen oder umdeuten, was 0.18 liest.
+- Neue HA-Integration nur abwärtskompatibel; Neustart dafür erlaubt, dann alle anliegenden Updates mitnehmen (Checkliste).
