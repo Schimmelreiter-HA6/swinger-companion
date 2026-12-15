@@ -384,26 +384,31 @@ test('eroNity 0.18: Textvorlage im Nachrichtenfeld einfügen', async () => {
   await ctx.close();
 });
 
-// 0.18 (Nutzer 15.12.): Gruppen-Scan auf EroNity – Mitglieder der Gruppen aus dem Gedächtnis einstufen, keine Profilaufrufe
-test('eroNity 0.18: Gruppen als Scan-Quelle (nur Gedächtnis)', async () => {
-  const mitgl = (leute) => `<html><body><div class="content_box"><h6>0 Moderatoren</h6><div class="h6box"></div><h6>${leute.length} Mitglieder der Gruppe</h6><div class="h6box">${leute.map((n) => `<a href="profil.php?n=${n}" class="mann">${n}</a>`).join('')}</div></div></body></html>`;
+// 0.18 (Nutzer 15.12. 01:51): Gruppen-Scan auf EroNity – Besitzer und Moderatoren zuverlässig auf die Whitelist; einfache
+//  Mitglieder erfasst „Alle Mitglieder“ (keine Profilaufrufe, keine Mitgliederseiten über die erste hinaus)
+test('eroNity 0.18: Gruppen als Scan-Quelle liest die Leitung', async () => {
+  const karte = (grid, name, besitzer) => `<div class="UniversialBox UniversialBox_type_group"><div class="UniversialBox_title"><span><a href="group.php?grid=${grid}">${name}</a></span></div><div class="UniversialBox_footer">Besitzer <a href="profil.php?n=${besitzer}">${besitzer}</a></div></div>`;
+  const mitgl = (mods, leute) => `<html><body><div class="content_box"><h6>${mods.length} Moderatoren</h6><div class="h6box">${mods.map((n) => `<a href="profil.php?n=${n}">${n}</a>`).join('')}</div><h6>${leute.length} Mitglieder der Gruppe</h6><div class="h6box">${leute.map((n) => `<a href="profil.php?n=${n}" class="mann">${n}</a>`).join('')}</div></div></body></html>`;
   const { page, ctx, calls } = await openPage(browser, {
     url: 'https://www.eronity.com/start.php',
-    init: 'window.__scEroTest = (x) => { window.__ero = x; }; window.__scTest = (SC) => { window.__SC = SC; };',
-    api: (path, { query }) => (path === '/groupmember.php' ? { contentType: 'text/html', body: query.start ? mitgl([]) : mitgl(['Opa80', 'Jung25', 'Unbekannt']) } : (path === '/profil.php' ? { contentType: 'text/html', body: '<html></html>' } : null)),
+    init: 'window.__scEroTest = (x) => { window.__ero = x; };',
+    api: (path, { query }) => {
+      if (path === '/mygroups.php') return { contentType: 'text/html', body: `<html><head><title>Gruppen Verwaltung</title></head><body><div class="content_box">${karte(7, 'G7', 'Chef')}</div></body></html>` };
+      if (path === '/groupmember.php') return { contentType: 'text/html', body: mitgl(['Moddy'], ['Opa80', 'Jung25']) };
+      return null;
+    },
   });
   const t0 = Date.now();
-  while (Date.now() - t0 < 8000 && !(await page.evaluate(() => !!window.__ero && !!window.__SC))) await wait(100);
+  while (Date.now() - t0 < 8000 && !(await page.evaluate(() => !!window.__ero))) await wait(100);
   const r = await page.evaluate(async () => {
-    window.__SC.Regeln.patch({ 'groups.m.ignore': true });
-    window.__ero.merken('Opa80', 'm', '80'); window.__ero.merken('Jung25', 'm', '25');
-    GM_setValue('ern_gruppen', { 7: { name: 'G7', besitzer: 'x', mods: [], ich: '' } });
     await window.__ero.opaScanStarten('dry', { alle: false, gruppen: true }, true);
-    for (let i = 0; i < 100 && (window.__ero.scanStand() || {}).running; i++) await new Promise((x) => setTimeout(x, 200));
-    return { treffer: (GM_getValue('ern_oscan_treffer', []) || []).map((x) => x.n), st: window.__ero.scanStand() };
+    for (let i = 0; i < 150 && (window.__ero.scanStand() || {}).running; i++) await new Promise((x) => setTimeout(x, 200));
+    return { gruende: ['Chef', 'Moddy', 'Opa80'].map((n) => window.__ero.schutzGrund(n)), qn: window.__ero.scanStand().qn };
   });
-  assert.deepEqual(r.treffer, ['Opa80'], JSON.stringify(r.st));
-  assert.equal(r.st.qn.ohneAlter, 1);
+  assert.deepEqual(r.gruende, ['Gruppen-Leitung', 'Gruppen-Leitung', '']);
+  assert.equal(r.qn.leitung, 2);
   assert.equal(calls.filter((c) => c.path === '/profil.php').length, 0, 'keine Profilaufrufe');
+  assert.equal(calls.filter((c) => c.path === '/groupmember.php').length, 1, 'nur die erste Mitgliederseite je Gruppe');
   await ctx.close();
 });
+

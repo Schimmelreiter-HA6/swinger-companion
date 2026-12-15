@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test113
+// @version      0.18.0-test114
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -36818,10 +36818,11 @@ const __scGM = (() => {
       const h = [...doc.querySelectorAll('h6')];
       const box = (re) => { const x = h.find((e) => re.test(e.textContent)); let b = x && x.nextElementSibling; while (b && !b.classList.contains('h6box') && b.tagName !== 'H6') b = b.nextElementSibling; return b && b.classList.contains('h6box') ? b : null; };
       const nicks = (b) => (b ? [...new Set([...b.querySelectorAll('a[href*="profil.php?n="]')].map((a) => nk(nickAus(a))).filter(Boolean))] : []);
-      const mb = box(/Mitglieder der Gruppe/);
-      return { mods: nicks(box(/Moderatoren/)), mitglieder: nicks(mb), mitgliedAnker: mb ? [...mb.querySelectorAll('a[href*="profil.php?n="]')] : [] };
+      const mb = box(/Mitglieder der Gruppe/), modH = h.find((e) => /Moderatoren/.test(e.textContent));
+      const modsZahl = modH ? Number((/(\d+)\s*Moderatoren/.exec(modH.textContent) || [])[1]) : null;
+      return { mods: nicks(box(/Moderatoren/)), modsGelesen: !!modH, modsZahl: Number.isFinite(modsZahl) ? modsZahl : null, mitglieder: nicks(mb), mitgliedAnker: mb ? [...mb.querySelectorAll('a[href*="profil.php?n="]')] : [] };
     }
-    async function gruppenMerken() {
+    async function gruppenMerken({ melden = null } = {}) {
       const html = await fetch('mygroups.php', { credentials: 'same-origin' }).then((r) => r.text());
       const d = new DOMParser().parseFromString(html, 'text/html');
       const karten = [...d.querySelectorAll('.UniversialBox_type_group')];
@@ -36834,11 +36835,16 @@ const __scGM = (() => {
         const f = k.querySelector('.UniversialBox_footer'), b = f && [...f.querySelectorAll('a[href*="profil.php?n="]')].pop();
         g[grid] = { name: t.textContent.trim(), besitzer: b ? nk(nickAus(b)) : '', mods: (alt[grid] || {}).mods || [], ich: '', at: Date.now() };
       }
-      for (const [grid, x] of Object.entries(g)) {
+      const gl = Object.entries(g);
+      for (const [gi, [grid, x]] of gl.entries()) {
+        if (melden) try { melden(gi, gl.length, x.name); } catch (e) { /* egal */ }
         await SC.sleep(700 + Math.random() * 600);
         try {
           const d1 = new DOMParser().parseFromString(await fetch(`groupmember.php?grid=${grid}`, { credentials: 'same-origin' }).then((r) => r.text()), 'text/html');
           const a = gruppenAbschnitt(d1);
+          // nur übernehmen, wenn die Seite die Moderatoren zeigt; „N Moderatoren“ gegen die gelesenen Namen prüfen
+          if (!a.modsGelesen) throw new Error('Mitgliederseite ohne Moderatoren-Abschnitt');
+          if (a.modsZahl != null && a.modsZahl !== a.mods.length) SC.Dbg.add('eronity', 'Moderatoren unvollständig', { info: `${a.mods.length} von ${a.modsZahl}` });
           x.mods = a.mods;
           x.ich = x.besitzer === ich ? 'besitzer' : a.mods.includes(ich) ? 'mod' : '';
           // verwaltete Gruppe: alle Mitglieder lesen (höchstens 50 Seiten)
@@ -37797,38 +37803,21 @@ const __scGM = (() => {
             });
             if (wie !== 'fertig') { if (!quHalt(st)) { st.running = false; st.why = wie; } return; }
           } else if (k === 'gruppen') {
-            // 0.18 (Nutzer 15.12.): Gruppen über den Gruppen-Scan des Kerns; eingestuft wird nur aus dem Gedächtnis
-            //  (nach dem ersten Vollscan sind fast alle bekannt), unbekannte werden gezählt
-            const g = SC.gm(K_GR, {}) || {}, aus = SC.gm(K_GR_SCAN, {}) || {};
-            const gruppen = Object.entries(g).filter(([, x]) => !x.ich).map(([grid, x]) => ({ key: grid, name: x.name }));
-            const schon = new Set();   // test112: wer in mehreren Gruppen ist, zählt einmal
-            const gs = await SC.Gruppen.lauf({ gruppen, an: (x) => aus[x.key] !== false,
-              erledigt: { lesen: () => SC.gm('ern_gruppen_fertig', {}) || {}, merken: (x) => { const m = SC.gm('ern_gruppen_fertig', {}) || {}; m[x.key] = { ts: Date.now() }; SC.gs('ern_gruppen_fertig', m); } },
-              stop: () => quHalt(st), pause: () => SC.sleep(1500 + Math.random() * 1500),
-              bearbeiten: async (gr, gi, n) => {
-                for (let start = 0, i = 0; i < 60; i++, start += 120) {
-                  if (quHalt(st)) return { komplett: false };
-                  const d = new DOMParser().parseFromString(await fetch(`groupmember.php?${start ? 'start=' + start + '&' : ''}grid=${gr.key}`, { credentials: 'same-origin' }).then((r) => r.text()), 'text/html');
-                  const leute = [...(gruppenAbschnitt(d).mitgliedAnker || [])];
-                  if (!leute.length) break;
-                  for (const a of leute) {
-                    const nick = nickAus(a);
-                    if (!nick || schon.has(nk(nick))) continue;
-                    schon.add(nk(nick));
-                    if (schutzGrund(nick, s)) continue;
-                    const w = wissen(nick);
-                    if (!w) { q.ohneAlter++; continue; }
-                    q.gesehen++; st.gesehen++;
-                    melden({ nick }, { typ: w.typ, alter: w.alter, e: einstufen(w.typ, w.alter, 'gruppen', s) });
-                  }
-                  scanPanel(`Gruppen: ${gi + 1} von ${n} (${gr.name}) · ${q.gesehen} eingestuft · ${q.ohneAlter} ohne Alter · ${q.treffer} Treffer`);   // test112: dasselbe Wort wie in der Zusammenfassung
-                  st.puls = Date.now(); SC.gs(K_SCAN, st);
-                  if (leute.length < 120) break;
-                  await SC.sleep(800 + Math.random() * 800);
-                }
-                return { komplett: true };
-              } });
-            q.gruppen = gs.bearbeitet;
+            // 0.18 (Nutzer 15.12. 01:51): der Gruppen-Scan sorgt vor allem dafür, dass Besitzer und Moderatoren zuverlässig auf
+            //  der Whitelist stehen (und vom Skript Gesperrte begnadigt werden); einfache Mitglieder erfasst „Alle Mitglieder“
+            scanPanel('Gruppen: Besitzer und Moderatoren lesen …');
+            // liest der Hintergrund gerade schon, auf ihn warten statt doppelt zu lesen
+            for (let w = 0; gruppenLaeuft && w < 600 && !quHalt(st); w++) { await SC.sleep(1000); if (w % 5 === 0) { st.puls = Date.now(); SC.gs(K_SCAN, st); } }
+            let g = SC.gm(K_GR, {}) || {};
+            if (Date.now() - (SC.gm('ern_gruppen_at', 0) || 0) > 10 * 60000) {
+              gruppenLaeuft = true;
+              try { g = await gruppenMerken({ melden: (gi, n, name) => { scanPanel(`Gruppen: ${gi + 1} von ${n} (${name}) – Besitzer und Moderatoren`); st.puls = Date.now(); SC.gs(K_SCAN, st); } }); }
+              finally { gruppenLaeuft = false; }
+            }
+            const leit = Object.keys(gruppenSchutz()).length;
+            q.gruppen = Object.keys(g).length; q.leitung = leit;
+            await ignoreAbgleichen({ voll: false }).catch(() => {});   // begnadigt vom Skript gesperrte Leitung
+            scanPanel(`Gruppen: ${q.gruppen} gelesen · ${leit} geschützt (Leitung und verwaltete Gruppen)`);
           } else {
             const liste = k === 'inter' ? await interaktionenLesen() : await onlineLesen();
             let i = 0;
@@ -38612,16 +38601,7 @@ const __scGM = (() => {
           const at = SC.gm('ern_gruppen_at', 0);
           gG.zeile('Gruppen-Leitung', '', [el('span', { text: `${leit.size} Besitzer und Moderatoren aus ${Object.keys(g).length} Gruppen · ${at ? 'gelesen ' + new Date(at).toLocaleString('de-DE') : 'noch nicht gelesen'}` }),
             knopf('neu laden', { tun: async (e) => { e.preventDefault(); toastErn('Gruppen werden gelesen …'); try { await gruppenMerken(); toastErn('Gruppen gelesen'); } catch (x) { toastErn('Gruppen nicht lesbar: ' + (x && x.message || x)); } eigeneSeiteNeu(); } })]);
-          // Beim Gruppen-Scan prüfen (Haken weg = Gruppe auslassen), wie auf JOYclub und Poppen
-          { const aus = SC.gm(K_GR_SCAN, {}) || {};
-            const box = el('div', { style: 'display:flex;flex-direction:column;gap:3px;max-height:220px;overflow:auto' });
-            for (const [grid, x] of Object.entries(g).filter(([, y]) => !y.ich).sort((a, b) => String(a[1].name).localeCompare(String(b[1].name), 'de'))) {
-              const ch = el('input', { type: 'checkbox' }); ch.checked = aus[grid] !== false;
-              ch.addEventListener('change', () => { const m = SC.gm(K_GR_SCAN, {}) || {}; if (ch.checked) delete m[grid]; else m[grid] = false; SC.gs(K_GR_SCAN, m); });
-              box.append(el('label', { style: 'display:flex;gap:6px;align-items:center;font-weight:normal' }, ch, el('span', { text: x.name })));
-            }
-            if (!box.children.length) box.append(el('span', { text: 'Noch keine Gruppen gelesen – „neu laden“' }));
-            gG.zeile('Beim Gruppen-Scan prüfen', '', [box]); }
+          // 0.18 (Nutzer 15.12. 01:51): „Beim Gruppen-Scan prüfen“ entfällt auf EroNity – der Gruppen-Scan liest nur die Leitung
           const meine = Object.entries(g).filter(([, x]) => x.ich);
           if (!meine.length) gG.zeile('Verwaltete Gruppen', '', [el('span', { text: 'keine – Du leitest keine Gruppe' })]);
           for (const [grid, x] of meine) {
@@ -38939,7 +38919,7 @@ const __scGM = (() => {
       const fOn = frage('Online-Liste', `Wer gerade online ist; ${PROFIL}`, false);
       const fEv = frage('Events', `„Interessierte“ aller Events im Kalender einstufen und den AWO-Faktor berechnen; ${PROFIL}`, false);
       // 0.18 (Nutzer 15.12.): Gruppen – Mitglieder der eigenen Gruppen aus dem Gedächtnis einstufen (keine Profilaufrufe)
-      const fGr = frage('Gruppen', 'Mitglieder der eigenen Gruppen (ohne verwaltete); eingestuft wird, wer schon im Gedächtnis ist', false);
+      const fGr = frage('Gruppen', 'Besitzer und Moderatoren der eigenen Gruppen neu lesen und auf die Whitelist (vom Skript Gesperrte werden begnadigt); einfache Mitglieder erfasst „Alle Mitglieder“', false);
       // wie die XXL-Suche auf Poppen: nur für Moppel-Liebhaber; braucht den Körperbau-Filter (Konto mit RealityCheck)
       const fQu = moppelAn() ? frage(`${quallenName()}-Suche`, `Frauen und Paare mit Körperbau Mollig/Übergewichtig über die Mitgliedersuche${SC.gm('ern_vermessen', true) === false ? '' : ', danach selbst vermessen (BMI aus Grösse/Gewicht, ruft jedes Profil einmal auf)'}; Treffer in die ${quallenName()}-Liste`, true) : null;
       if (fQu) suchFilter().then((f) => { if (!f.koerper) { const i = fQu.querySelector('input'); i.checked = false; i.disabled = true; fQu.classList.add('ern-gesperrt'); fQu.querySelector('span').textContent = 'Mit diesem Konto ist der Körperbau-Filter gesperrt (EroNity gibt ihn nach einem RealityCheck frei).'; } }).catch(() => {});
