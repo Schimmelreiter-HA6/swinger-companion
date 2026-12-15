@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test112
+// @version      0.18.0-test113
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -37801,6 +37801,7 @@ const __scGM = (() => {
             //  (nach dem ersten Vollscan sind fast alle bekannt), unbekannte werden gezählt
             const g = SC.gm(K_GR, {}) || {}, aus = SC.gm(K_GR_SCAN, {}) || {};
             const gruppen = Object.entries(g).filter(([, x]) => !x.ich).map(([grid, x]) => ({ key: grid, name: x.name }));
+            const schon = new Set();   // test112: wer in mehreren Gruppen ist, zählt einmal
             const gs = await SC.Gruppen.lauf({ gruppen, an: (x) => aus[x.key] !== false,
               erledigt: { lesen: () => SC.gm('ern_gruppen_fertig', {}) || {}, merken: (x) => { const m = SC.gm('ern_gruppen_fertig', {}) || {}; m[x.key] = { ts: Date.now() }; SC.gs('ern_gruppen_fertig', m); } },
               stop: () => quHalt(st), pause: () => SC.sleep(1500 + Math.random() * 1500),
@@ -37812,13 +37813,15 @@ const __scGM = (() => {
                   if (!leute.length) break;
                   for (const a of leute) {
                     const nick = nickAus(a);
-                    if (!nick || schutzGrund(nick, s)) continue;
+                    if (!nick || schon.has(nk(nick))) continue;
+                    schon.add(nk(nick));
+                    if (schutzGrund(nick, s)) continue;
                     const w = wissen(nick);
                     if (!w) { q.ohneAlter++; continue; }
                     q.gesehen++; st.gesehen++;
                     melden({ nick }, { typ: w.typ, alter: w.alter, e: einstufen(w.typ, w.alter, 'gruppen', s) });
                   }
-                  scanPanel(`Gruppen: ${gi + 1} von ${n} (${gr.name}) · ${q.gesehen} eingestuft · ${q.ohneAlter} unbekannt · ${q.treffer} Treffer`);
+                  scanPanel(`Gruppen: ${gi + 1} von ${n} (${gr.name}) · ${q.gesehen} eingestuft · ${q.ohneAlter} ohne Alter · ${q.treffer} Treffer`);   // test112: dasselbe Wort wie in der Zusammenfassung
                   st.puls = Date.now(); SC.gs(K_SCAN, st);
                   if (leute.length < 120) break;
                   await SC.sleep(800 + Math.random() * 800);
