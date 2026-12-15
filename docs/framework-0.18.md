@@ -445,3 +445,8 @@ Code Drift behoben (Poppen):
 - Poppens Kennungen werden nicht umgeschrieben, weil die Ablage sie kennt. Der gemeinsame Stand gilt für beide Kennungen.
 
 Tests: framework.test „SC.Vorlagen.importieren …“ und „Poppen: Textvorlagen-Import über den Kern …“.
+
+## Framework 59 (15.12.): Sonderseiten im Kern, Merkmalswerte, Zwischenablage
+- `SC.Sonderseite`: `bis(text)` liest die Uhrzeit aus dem Wartungstext. `wartung(pf, text)` bestimmt, wann neu geladen wird: Uhrzeit laut Seite, sonst der feste Wert der Plattform (PAL `wartungMin`), sonst 5, 10 … 30 Minuten. `nichtGefunden(pf)` lädt einmal neu und hält dann an. JOYclub und Poppen nutzen das. Poppen liest jetzt auch die Uhrzeit aus der Wartungsseite.
+- **Fehler seit test100 behoben:** `SC.Plattform.merkmal()` liefert nur ja/nein. ersterScanMax, haMeldungen, moppelUnterstufe und wartungMin wurden darüber gelesen und ergaben „true“ statt ihres Werts. Folgen: Der erste Lauf einer Liste brach nach einem Eintrag ab, Poppen wartete bei Wartung 1 statt 15 Minuten, die Moppel-Unterstufe und die HA-Meldungsnamen fehlten. Neu ist `SC.Plattform.wert(pf, name, standard)`.
+- `SC.kopieren`: Die Zwischenablage nutzt zuerst GM_setClipboard, also in der App die Android-Zwischenablage. Poppens Textvorlagen-Export nahm nur navigator.clipboard und lief in der App ins Leere.

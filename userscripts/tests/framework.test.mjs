@@ -1415,3 +1415,27 @@ test('Poppen: Textvorlagen-Import über den Kern, Export mit Kennung und Papierk
   assert.deepEqual(r.export, ['a|da', 'b|weg', 'c|da'], 'Export mit Kennung und Löschmarke');
   await k.close();
 });
+
+// 0.18 (Framework 59): Sonderseiten im Kern
+test('SC.Sonderseite: Uhrzeit aus dem Wartungstext, Neuladen, nicht gefunden', async () => {
+  const r = await page.evaluate(() => {
+    const S = window.__SC.Sonderseite, P = window.__SC.Plattform;
+    const j = new Date(2026, 11, 15, 10, 0).getTime();
+    const hm = (t) => { const d = new Date(t); return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); };
+    P.setzen('testw', {}); P.setzen('testw2', { wartungMin: 15 });
+    const leiter = [1, 2, 3, 4, 5, 6, 7].map(() => Math.round((S.wartung('testw', 'Wartung', { jetzt: j }).at - j) / 60000));
+    return {
+      bis: [S.bis('Wir sind bis voraussichtlich 17 Uhr zurück', j), S.bis('bis 11:30 Uhr', j), S.bis('until approximately 5 pm', j), S.bis('bis 8 Uhr', j), S.bis('ohne Zeit', j)].map((t) => (t ? hm(t) : null)),
+      mitZeit: hm(S.wartung('testw', 'bis 12 Uhr', { jetzt: j, zufall: () => 0 }).at),
+      leiter, fest: Math.round((S.wartung('testw2', 'Wartung', { jetzt: j }).at - j) / 60000),
+      nf: [S.nichtGefunden('testw', '/x'), S.nichtGefunden('testw', '/x'), S.nichtGefunden('testw', '/y')],
+      wert: [P.wert('joyclub', 'ersterScanMax', 5), typeof P.wert('joyclub', 'haMeldungen', {}), P.wert('testw', 'gibtsnicht', 7)],
+    };
+  });
+  assert.deepEqual(r.bis, ['17:00', '11:30', '17:00', null, null]);
+  assert.equal(r.mitZeit, '12:00');
+  assert.deepEqual(r.leiter, [5, 10, 15, 20, 25, 30, 30]);
+  assert.equal(r.fest, 15);
+  assert.deepEqual(r.nf, ['neu', 'halt', 'neu']);
+  assert.deepEqual(r.wert, [1000, 'object', 7], 'Merkmalswerte als Wert, nicht als ja/nein');
+});

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test127
+// @version      0.18.0-test128
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -364,7 +364,10 @@ const __scGM = (() => {
     const liste = () => Object.keys(A);
     // Merkmal der Plattform (Wert oder Funktion), z. B. sperrlisteBegrenzt – fehlt es, gilt false
     const merkmal = (pf, name) => { const v = holen(pf)[name]; try { return !!(typeof v === 'function' ? v() : v); } catch (e) { return false; } };
-    return Object.freeze({ setzen, holen, kann, rufe, liste, merkmal });
+    // 0.18 (Framework 59): Wert eines Merkmals (Zahl, Text, Objekt) – merkmal() liefert nur ja/nein. Bis hierher lasen
+    //  ersterScanMax, haMeldungen, moppelUnterstufe und wartungMin über merkmal() und bekamen „true“ statt des Werts.
+    const wert = (pf, name, standard) => { const v = holen(pf)[name]; try { const x = typeof v === 'function' ? v() : v; return x == null ? standard : x; } catch (e) { return standard; } };
+    return Object.freeze({ setzen, holen, kann, rufe, liste, merkmal, wert });
   })();
 
   SC.Regeln = (() => {
@@ -3713,7 +3716,7 @@ const __scGM = (() => {
     //  Die Stufe vor dem ersten Griff gehört der Plattform (PAL „moppelUnterstufe“, z. B. Poppens „Plus-Size“); ohne sie bleibt sie grau.
     const MOP_FARBEN = ['#e0473a', '#e8a23a', '#a9c93a', '#3fbf5f'];
     function moppelRegler(pf, { bmi, labels, onChange }) {
-      const MIN = 25, MAX = 60, unter = SC.Plattform.merkmal(pf, 'moppelUnterstufe') || '';
+      const MIN = 25, MAX = 60, unter = SC.Plattform.wert(pf, 'moppelUnterstufe', '') || '';
       const v = (bmi || [30, 35, 40]).slice(0, 3).map((x) => Math.max(MIN, Math.min(MAX, Number(x) || MIN)));
       const farben = [unter ? MOP_FARBEN[0] : 'rgba(127,127,127,.45)', MOP_FARBEN[1], MOP_FARBEN[2], MOP_FARBEN[3]];
       const wrap = document.createElement('div'); wrap.className = 'sc-mop-regler'; wrap.style.cssText = 'width:100%;min-width:220px';
@@ -3818,7 +3821,7 @@ const __scGM = (() => {
     function haStand(pf) {
       const out = [];
       try { out.push({ titel: 'Fickliste', art: SC.haAdresse(SC.haUrl()) ? 'ok' : 'warn', text: SC.haAdresse(SC.haUrl()) ? SC.F3.standText().replace(/^Fickliste:\s*/, '') /* 0.18 (test118): nicht doppelt */ : 'nicht eingerichtet' }); } catch (e) { /* egal */ }
-      const m = SC.Plattform.merkmal(pf, 'haMeldungen') || {};
+      const m = SC.Plattform.wert(pf, 'haMeldungen', {}) || {};
       try { for (const x of SC.haStatus(pf, Object.keys(m))) out.push({ titel: m[x.kind] || x.kind, art: x.art, text: x.text }); } catch (e) { /* egal */ }
       return out;
     }
@@ -5231,6 +5234,48 @@ const __scGM = (() => {
   //  Wischen wurde zum Lang-Drücken). mess(name, fn) misst den synchronen Teil (bei async-Funktionen bis zum ersten await);
   //  ab 50 ms steht die Messung in window.__scLangsam (höchstens 300) und in der Konsole („[SC-Langsam]“). Dazu alle langen
   //  Tasks des Browsers ab 150 ms mit Startzeit, damit sich beides zuordnen lässt.
+  // 0.18 (Framework 59): Sonderseiten – was bei Wartung und „nicht gefunden“ geschieht, gleich für alle Plattformen.
+  //  Vorher JOYclub: Uhrzeit aus dem Wartungstext, sonst 5, 10 … 30 min; Poppen: immer 15 min, Uhrzeit nicht gelesen.
+  SC.Sonderseite = (() => {
+    // Uhrzeit aus dem Wartungstext („bis voraussichtlich 17 Uhr“, „17:30 Uhr“, „until approximately 5 pm“) → Zeitstempel oder null
+    function bis(txt, jetzt = Date.now()) {
+      const now = new Date(jetzt);
+      let h = null, m = 0, mm;
+      txt = String(txt || '');
+      if ((mm = txt.match(/(?:bis|ab|um|gegen)\s+(?:voraussichtlich\s+|ca\.\s*|etwa\s+|circa\s+|spätestens\s+)*(\d{1,2})(?:[:.](\d{2}))?\s*Uhr/i) ||
+        txt.match(/\b(\d{1,2})[:.](\d{2})\s*Uhr/i) || txt.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/))) { h = +mm[1]; m = +(mm[2] || 0); }
+      else if ((mm = txt.match(/until\s+(?:approximately\s+|about\s+|approx\.\s*)*(\d{1,2})(?::(\d{2}))?\s*(am|pm)/i))) { h = (+mm[1] % 12) + (/pm/i.test(mm[3]) ? 12 : 0); m = +(mm[2] || 0); }
+      if (h == null || h > 23 || m > 59) return null;
+      const t = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m).getTime();
+      return t > jetzt ? t : null;   // schon vorbei → unbekannt
+    }
+    const ss = (k, v) => { try { if (v === undefined) return sessionStorage.getItem(k); if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { return null; } return null; };
+    // Wann neu laden? Uhrzeit laut Seite + 0,5–1,5 min; sonst der feste Wert der Plattform (PAL wartungMin), sonst 5, 10 … 30 min
+    function wartung(pf, text, { jetzt = Date.now(), zufall = Math.random } = {}) {
+      const until = bis(text, jetzt), k = 'sc_wartung_n_' + pf;
+      const n = +(ss(k) || 0);
+      const fest = +SC.Plattform.wert(pf, 'wartungMin', 0) || 0;   // merkmal() liefert nur ja/nein – so wartete Poppen eine statt 15 Minuten
+      let at;
+      if (until) { at = until + 30000 + Math.round(zufall() * 60000); ss(k, '0'); }
+      else { at = jetzt + (fest ? fest : Math.min(30, 5 * (n + 1))) * 60000; ss(k, String(n + 1)); }
+      return { at, ausText: !!until };
+    }
+    const wartungVorbei = (pf) => ss('sc_wartung_n_' + pf, null);
+    // „Seite nicht gefunden“: einmal neu laden ('neu'), danach anhalten ('halt')
+    function nichtGefunden(pf, schluessel = location.pathname + location.search) {
+      const k = 'sc_nf_' + pf + '_' + schluessel;
+      if (ss(k)) return 'halt';
+      ss(k, '1'); return 'neu';
+    }
+    return Object.freeze({ bis, wartung, wartungVorbei, nichtGefunden });
+  })();
+  // 0.18 (test127, App-Chat): in die Zwischenablage – zuerst GM_setClipboard (in der App die Android-Zwischenablage), dann
+  //  navigator.clipboard, zuletzt execCommand. Vorher nur auf JOYclub; Poppen nahm nur navigator.clipboard (in der App ohne Wirkung).
+  SC.kopieren = async (t) => {
+    try { if (typeof GM_setClipboard === 'function') { GM_setClipboard(t, 'text'); return true; } } catch (e) { /* weiter */ }
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) { /* weiter */ }
+    try { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok; } catch (e) { return false; }
+  };
   SC.Langsam = (() => {
     const liste = [];
     try { window.__scLangsam = liste; if (typeof unsafeWindow !== 'undefined') unsafeWindow.__scLangsam = liste; } catch (e) { /* egal */ }
@@ -11650,11 +11695,7 @@ const __scGM = (() => {
         const t0 = todayStart();
         return list.filter((e) => !e.dayTs || e.dayTs >= t0).map((e) => ({ id: e.id, url: e.url, name: e.name || e.slugName || '', date: e.date, location: e.location || '', status: e.status || '' }));
       }
-      async function copyText(t) {
-        try { if (typeof GM_setClipboard === 'function') { GM_setClipboard(t, 'text'); return true; } } catch (e) { /* weiter */ }
-        try { await navigator.clipboard.writeText(t); return true; } catch (e) { /* weiter */ }
-        try { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok; } catch (e) { return false; }
-      }
+      const copyText = (t) => SC.kopieren(t);   // 0.18 (test127): Kern
       // Zustand einer Event-Seite: st A (angemeldet) | W (Warteliste) | M (gemerkt) | N (nichts) | ? ; offered: buchbare Typen; err: Fehlerleiste
       function parseEvState(doc) {
         const box = doc.querySelector('.event_registration_buttons');
@@ -12513,19 +12554,7 @@ const __scGM = (() => {
       const K_LOGIN_TRY = 'jaf_login_try';  // Zeitpunkt des letzten automatischen Login-Versuchs
       const LOGIN_RETRY_MS = 30 * 60000;
       // Uhrzeit aus dem Wartungstext („bis voraussichtlich 17 Uhr“, „17:30 Uhr“, „until approximately 5 pm“) → Zeitstempel oder null
-      function parseUntil(txt) {
-        const now = new Date();
-        let h = null, m = 0;
-        let mm = (txt || '').match(/(?:bis|ab|um|gegen)\s+(?:voraussichtlich\s+|ca\.\s*|etwa\s+|circa\s+|spätestens\s+)*(\d{1,2})(?:[:.](\d{2}))?\s*Uhr/i) ||
-          (txt || '').match(/\b(\d{1,2})[:.](\d{2})\s*Uhr/i) || (txt || '').match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
-        if (mm) { h = +mm[1]; m = +(mm[2] || 0); }
-        else if ((mm = (txt || '').match(/until\s+(?:approximately\s+|about\s+|approx\.\s*)*(\d{1,2})(?::(\d{2}))?\s*(am|pm)/i))) {
-          h = (+mm[1] % 12) + (/pm/i.test(mm[3]) ? 12 : 0); m = +(mm[2] || 0);
-        }
-        if (h == null || h > 23 || m > 59) return null;
-        const t = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m).getTime();
-        return t > Date.now() ? t : null; // schon vorbei → unbekannt
-      }
+      const parseUntil = (txt) => SC.Sonderseite.bis(txt);   // 0.18 (Framework 59): Kern
       // Zustand einer (geladenen oder abgerufenen) Seite: null = angemeldet, sonst { type:'login'|'maint', text, until }
       const GATE_MAINT_RE = /wartung|maintenance|nicht erreichbar|gleich wieder|bald wieder|zurück ?sein|überlastet|ueberlastet|service unavailable|bad gateway|gateway time-?out|too many requests|\b50[234]\b|\b429\b/i;
       // 0.18 (13.12.): JOYclubs Sperrseite „Ungewöhnlicher Zugriff erkannt – Diese Seite ist temporär gesperrt“ kommt auch
@@ -13529,12 +13558,9 @@ const __scGM = (() => {
       const K_NOTFOUND = 'jaf_notfound'; // [{ url, ts }]
       function plainSpecialPage(g) {
         if (IN_FRAME) return false;
-        let n = 0;
-        try { n = +(sessionStorage.getItem('jaf_maint_n') || 0); } catch (e) { n = 0; }
         if (g && g.type === 'maint') {
-          const step = Math.min(30, 5 * (n + 1)) * 60000;
-          const until = g.until && g.until > Date.now() ? g.until + rand(30000, 90000) : Date.now() + step;
-          try { sessionStorage.setItem('jaf_maint_n', String(g.until && g.until > Date.now() ? 0 : n + 1)); } catch (e) { /* egal */ }
+          // 0.18 (Framework 59): Zeitpunkt aus dem Kern (Uhrzeit laut Seite, sonst 5, 10 … 30 min)
+          const until = g.until && g.until > Date.now() ? g.until + rand(30000, 90000) : SC.Sonderseite.wartung('joyclub', g.text || '').at;
           const b = document.createElement('div');
           b.id = 'jaf-maint';
           b.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:2147483646;background:#3a2a10;border:1px solid #ffb300;color:#fff;border-radius:8px;padding:10px 16px;font:14px system-ui;box-shadow:0 6px 18px rgba(0,0,0,.5)';
@@ -13543,15 +13569,12 @@ const __scGM = (() => {
           setTimeout(() => location.reload(), Math.max(10000, until - Date.now()));
           return true;
         }
-        try { sessionStorage.removeItem('jaf_maint_n'); } catch (e) { /* egal */ }
+        SC.Sonderseite.wartungVorbei('joyclub');
         // „Seite nicht gefunden“
         const err = document.querySelector('.error_page_container');
         const t = `${document.title} ${(err && err.textContent) || ''}`;
         if (err && /404|nicht gefunden|existiert nicht/i.test(t)) {
-          const key = 'jaf_nf_' + location.pathname + location.search;
-          let tried = false;
-          try { tried = !!sessionStorage.getItem(key); sessionStorage.setItem(key, '1'); } catch (e) { tried = true; }
-          if (!tried) { setTimeout(() => location.reload(), 1500); return true; }
+          if (SC.Sonderseite.nichtGefunden('joyclub') === 'neu') { setTimeout(() => location.reload(), 1500); return true; }
           const l = (GM_getValue(K_NOTFOUND, []) || []).filter((x) => x.url !== location.href).slice(-49);
           l.push({ url: location.href, ts: Date.now() });
           GM_setValue(K_NOTFOUND, l);
@@ -15703,7 +15726,7 @@ const __scGM = (() => {
         try {
           const parts = (FRAME_NAME || '').split('-'); // jaf-bg-mj-<src>-<YYYYMMDD|0>-<max>-<rnd>
           const stopDay = parts[4] && parts[4] !== '0' ? `${parts[4].slice(0, 4)}-${parts[4].slice(4, 6)}-${parts[4].slice(6, 8)}` : '';
-          const max = +parts[5] || (SC.Plattform.merkmal('joyclub', 'ersterScanMax') || 1000);
+          const max = +parts[5] || (SC.Plattform.wert('joyclub', 'ersterScanMax', 1000));
           const ok = await waitFor(() => (readMyJoyCards().length || document.querySelector('section.my-joy-visits-view, .cm-conversation-list') ? true : null), 30000);
           if (!ok) throw new Error('Seite lädt nicht');
           await waitFor(() => (readMyJoyCards().length ? true : null), 8000);
@@ -15751,7 +15774,7 @@ const __scGM = (() => {
         const last = (gmGet(K_MJ, {}) || {})[src];
         bgTitle(opaT(`Opa-Scan ${pg.label}`), false);
         bgUi(`„${pg.tab}“ scannen`, last ? `Letzter vollständiger Scan: ${deDay(last.lastDay)} – geprüft werden alle Einträge ab diesem Tag.`
-          : `Noch nie vollständig gescannt – geprüft werden höchstens die neuesten ${(SC.Plattform.merkmal('joyclub', 'ersterScanMax') || 1000).toLocaleString('de-DE')} Einträge.`, null,
+          : `Noch nie vollständig gescannt – geprüft werden höchstens die neuesten ${(SC.Plattform.wert('joyclub', 'ersterScanMax', 1000)).toLocaleString('de-DE')} Einträge.`, null,
         (CONFIG.DRY_RUN ? 'Testmodus: es wird nichts ignoriert.\n' : '') +
           'Treffer (Opas, Sugar Daddys, Geronto-Paare) werden mit Notiz ignoriert. Die Liste wird im Hintergrund nachgeladen.\nDiese Seite muss während des Scans geöffnet bleiben.');
         bgButtons([
@@ -15785,7 +15808,7 @@ const __scGM = (() => {
           try { await syncIgnoreList(true); } catch (e) { if (e.fatal) throw e; }
           const last = (gmGet(K_MJ, {}) || {})[key];
           const stopDay = last && last.lastDay ? last.lastDay : '';
-          const max = stopDay ? 100000 : (SC.Plattform.merkmal('joyclub', 'ersterScanMax') || 1000);
+          const max = stopDay ? 100000 : (SC.Plattform.wert('joyclub', 'ersterScanMax', 1000));
           bgUi(null, 'Lade die Liste im Hintergrund …', 0.02, stats());
           const fname = `jaf-bg-mj-${key}-${stopDay ? stopDay.replace(/-/g, '') : '0'}-${max}-${Date.now().toString(36)}`;
           let data = null;
@@ -22230,7 +22253,7 @@ const __scGM = (() => {
       const res = newRes();
       await SC.Quelle.lesen({
         stand: { get: () => G.get(key, { newest: 0, complete: false }), set: (x) => G.set(key, { ...x, at: now() }) },
-        ersterMax: SC.Plattform.merkmal('poppen', 'ersterScanMax') || 1000,
+        ersterMax: SC.Plattform.wert('poppen', 'ersterScanMax', 1000),
         stop: () => ctx.stop(),
         holen: o.holen, marke: o.marke, person: o.person,
         verarbeite: async (users) => {
@@ -27082,7 +27105,7 @@ const __scGM = (() => {
 
       if (kind === 'normal') {
         ssSet('vaf_last_url', location.href);
-        ssSet('vaf_notfound_reload', null);
+        SC.Sonderseite.wartungVorbei('poppen');
         // Nach erfolgreichem Login dort weitermachen, wo der Tab unterbrochen wurde
         const r = G.get('resume', null);
         if (r && r.tab === TAB_ID) {
@@ -27098,11 +27121,12 @@ const __scGM = (() => {
       }
 
       if (kind === 'wartung') {
-        const min = SC.Plattform.merkmal('poppen', 'wartungMin') || 15;
-        const at = new Date(Date.now() + min * 60000);
+        // 0.18 (Framework 59): Zeitpunkt aus dem Kern – Uhrzeit laut Wartungsseite, sonst Poppens fester Wert (PAL wartungMin)
+        const w = SC.Sonderseite.wartung('poppen', document.body ? document.body.textContent || '' : '');
+        const at = new Date(w.at);
         const hhmm = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
-        specialPanel('Wartung', `Poppen wird gerade gewartet – alles angehalten.<br>Neuer Versuch um ${hhmm} Uhr.`);
-              setTimeout(() => location.reload(), min * 60000);
+        specialPanel('Wartung', `Poppen wird gerade gewartet – alles angehalten.<br>Neuer Versuch um ${hhmm} Uhr${w.ausText ? ' (Uhrzeit laut Wartungsseite)' : ''}.`);
+        setTimeout(() => location.reload(), Math.max(10000, w.at - Date.now()));
         return true;
       }
 
@@ -27139,9 +27163,7 @@ const __scGM = (() => {
       if (kind === 'notfound') {
         // Profilseiten behandelt der jeweilige Lauf selbst (Konto gilt als nicht vorhanden)
         if (/^\/p\/[^/]+$/.test(location.pathname.replace(/\/+$/, ''))) return false;
-        const key = location.pathname;
-        if (ssGet('vaf_notfound_reload') !== key) {
-          ssSet('vaf_notfound_reload', key);
+        if (SC.Sonderseite.nichtGefunden('poppen') === 'neu') {   // 0.18 (Framework 59): Kern
           specialPanel('Seite nicht gefunden', 'Seite nicht gefunden – lade einmal neu …');
           await sleep(1500);
           location.reload();
@@ -28068,7 +28090,7 @@ const __scGM = (() => {
       return JSON.stringify(await SC.Vorlagen.dateiSchreiben(payload, nick));
     }
     async function tplExportFile() { download(`textvorlagen-poppen-${stamp()}.json`, await tplExportText()); toast('Exportiert.'); }
-    async function tplExportClip() { try { await navigator.clipboard.writeText(await tplExportText()); toast('In die Zwischenablage kopiert.'); } catch { toast('Zwischenablage nicht verfügbar.'); } }
+    async function tplExportClip() { try { if (!(await SC.kopieren(await tplExportText()))) throw new Error('x'); toast('In die Zwischenablage kopiert.'); } catch { toast('Zwischenablage nicht verfügbar.'); } }
     function tplImportClip(done) {
       navigator.clipboard.readText().then((t) => tplImport(t, done)).catch(() => {
         const m = modal({ title: 'Importieren', html: '<p>Füge den Inhalt mit Strg+V ein:</p><textarea class="vaf-in" data-f="t" rows="6" style="resize:vertical"></textarea>' });
