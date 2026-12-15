@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test123
+// @version      0.18.0-test124
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -1208,7 +1208,21 @@ const __scGM = (() => {
           nn.el.after(g);
         }
       }
-      if (sigEl) sigEl.__scTeile = [...sigEl.querySelectorAll('.sc-rahmen, .sc-pille, .sc-stapel, .sc-ring2')];
+      // 0.18 (Nutzer 15.12., Sparks): eigene Zeile unter einem Element, nur wenn es Pillen gibt
+      if (d.zeile && d.zeile.nach) {
+        const zl = d.zeile, kl = zl.klasse || 'sc-zeile3';
+        const par = zl.nach.parentElement;
+        if (par) par.querySelectorAll(':scope > .' + kl).forEach((e) => e.remove());
+        const pl = pillenAus(zl.inhalt || ['moppel', 'fick'], zl);
+        if (pl.length) {
+          const g = document.createElement('div');
+          g.className = kl;
+          g.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;margin-top:4px';
+          g.append(...pl.map((x) => { x.style.setProperty('height', (zl.hoehe || 20) + 'px'); x.style.setProperty('padding', '0 8px'); return x; }));
+          zl.nach.after(g);
+        }
+      }
+      if (sigEl) sigEl.__scTeile = [...sigEl.querySelectorAll('.sc-rahmen, .sc-pille, .sc-stapel, .sc-ring2, .sc-zeile3')];
       return true;
     }
     return Object.freeze({ quallenName, MOPPEL, FICK, ROT, WEISS, PILLE, pille, moppelPille, fickPille, farben, farbenVon, rahmen, stapel, wissen, textFarbe, alterImText, ring, wortErsetzen, textAbstand, aufbau, alleWhitelist, alleWhitelistSetzen, zahlUndEinheit });
@@ -17130,7 +17144,14 @@ const __scGM = (() => {
         '#c table.jaf-src{display:table!important;width:100%!important}#c table.jaf-src>tbody,#c table.jaf-src>colgroup{display:table-row-group!important}#c table.jaf-src>colgroup{display:table-column-group!important}' +
         '#c table.jaf-src tr{display:table-row!important}#c table.jaf-src td,#c table.jaf-src th{display:table-cell!important;float:none!important;max-width:none!important}' +
         '#c table.jaf-src td.td_fh,#c table.jaf-src th.td_fh{white-space:normal;overflow-wrap:normal;word-break:normal}' +
-        '#c div.jaf-nm{width:100%}#c .jaf-sl{width:100%;min-width:0}#c .jaf-awo-grid{width:100%}}';
+        '#c div.jaf-nm{width:100%}#c .jaf-sl{width:100%;min-width:0}#c .jaf-awo-grid{width:100%}' +
+        // 0.18 (test121, Handy): Gruppen-Tabelle – rechte Spalte war abgeschnitten, Schaltertext lag über dem Schalter
+        '#c table.jaf-src{display:block!important;table-layout:auto}#c table.jaf-src>colgroup{display:none!important}#c table.jaf-src>tbody{display:block!important}' +
+        '#c table.jaf-src tr{display:flex!important;flex-wrap:wrap;column-gap:10px;border-top:1px solid rgba(127,127,127,.2)}#c table.jaf-src tr.sw{border-top:0}' +
+        '#c table.jaf-src td,#c table.jaf-src th{display:block!important;box-sizing:border-box;border-top:0!important;min-width:0;white-space:normal}' +
+        '#c table.jaf-src tr>:first-child{flex:1 1 100%}#c table.jaf-src tr>:first-child:empty{display:none!important}' +
+        '#c table.jaf-src tr>.v,#c table.jaf-src tr>.i,#c table.jaf-src tr>th:not(:first-child){flex:1 1 0}#c table.jaf-src tr.jaf-more>td:nth-child(2),#c table.jaf-src tr.jaf-cp>td{flex:1 1 100%}' +
+        '}#c .jaf-tg i{flex:0 0 38px}';
       function ensureSetCss() {
         if (document.getElementById('jaf-set-css')) return;
         const st = document.createElement('style'); st.id = 'jaf-set-css'; st.textContent = SET_CSS; document.head.appendChild(st);
@@ -23061,6 +23082,11 @@ const __scGM = (() => {
       const d = { sig: x.card, farb, w, wort: { host: x.host, wort: popStufenWort(c) }, alterText: popSichtbar(c) ? { host: x.host, titel: info ? info.text : '' } : { host: x.host, farb: null },
         rahmen: { host: x.card, radius: getComputedStyle(x.card).borderRadius || '12px', gestrichelt: !!(c && c.unclear), z: POP_Z.rahmen },
         abstand: textBlock(x.card, x.host) };
+      // 0.18 (Nutzer 15.12., Sparks): Alter als Pille, Geschlechtswort ersetzt, Fickliste/Moppel als dritte Zeile (nur wenn vorhanden)
+      if (x.card.parentElement && x.card.parentElement.classList.contains('swiper-slide')) {
+        const zeile2 = [...x.card.querySelectorAll('span, div')].find((e) => e.children.length <= 2 && /\d+\s*Jahre|\d+\s*J\./.test(e.textContent || '') && !e.querySelector('a'));
+        if (zeile2) { d.zeile = { nach: zeile2, inhalt: ['fick', 'moppel'] }; d.alterText = popSichtbar(c) ? { host: zeile2, titel: info ? info.text : '' } : { host: zeile2, farb: null }; d.wort = { host: zeile2, wort: popStufenWort(c) }; }
+      } else
       // 0.17: Zeilen mit kleinem rundem Bild (Likes): Ring ums Bild, Moppel/Fickliste hinter dem Nick statt im Bild
       if (img && img.getBoundingClientRect().width < 100) {
         d.ring = { el: rundBild(img), weiss: !!(c && c.white), z: POP_Z.pillen };
@@ -23316,6 +23342,7 @@ const __scGM = (() => {
       { re: /^\/friends/, src: 'Suche', auto: null, nurAnzeige: true },
       { re: /^\/connection\/flirts/, src: 'Likes', auto: null, nurAnzeige: true },
       { re: /^\/search\/dating/, src: 'Suche', auto: null, nurAnzeige: true },
+      { re: /^\/speed-dating/, src: 'Likes', auto: null, nurAnzeige: true },   // 0.18 (Nutzer 15.12.): Sparks-Karten
     ];
     const pageSource = () => PAGE_SOURCES.find((p) => p.re.test(location.pathname)) || null;
     const POP_KAT = { Besucher: 'besucher', Likes: 'likes', Sticker: 'likes', Nachrichten: 'nachrichten', Suche: 'suche', Gruppen: 'gruppen', Events: 'gaeste' };
@@ -23328,7 +23355,7 @@ const __scGM = (() => {
       const imChat = /^\/inbox\/p\//.test(location.pathname);
       for (const a of (imChat ? [] : root.querySelectorAll('a[href^="/p/"]'))) {
         if (a.closest('header, .vaf-ov, #vaf-fick-sec, [data-vaf-skip], .ant-drawer, .ant-collapse')) continue;
-        const card = a.closest('.ant-list-item, [data-item-id], .ant-card, [data-index]');
+        const card = a.closest('.ant-list-item, [data-item-id], .ant-card, [data-index]') || (/^\/speed-dating/.test(location.pathname) && (a.closest('.swiper-slide') || {}).firstElementChild) || null;   // 0.18: Sparks-Karten
         if (!card || out.has(card)) continue;
         if ((/^\/groups\/feed/.test(location.pathname) || location.pathname === '/') && card.matches('[data-index]')) continue;   // 0.18: Beiträge macht feedMark (sonst zwei Rahmen)
         const nick = (a.getAttribute('title') || a.textContent || '').trim() || slugOf(a.getAttribute('href'));
@@ -33210,6 +33237,7 @@ const __scGM = (() => {
   .xhsc-set h3{font-size:16px;font-weight:700;margin:0 0 10px}
   .xhsc-set .xs-note{opacity:.75;margin:0 0 12px}
   .xhsc-set .xs-grid{display:grid;grid-template-columns:240px minmax(0,1fr);column-gap:24px;row-gap:12px;align-items:center}
+  @media (max-width:640px){.xhsc-set .xs-grid{grid-template-columns:minmax(0,1fr);row-gap:4px}.xhsc-set .xs-grid>.xs-k{margin-top:10px}.xhsc-set th,.xhsc-set td{white-space:normal}.xhsc-set .xs-grp .xs-sw,.xhsc-set .xs-sl2{column-gap:14px}.xhsc-set .xs-mop{grid-template-columns:repeat(2,minmax(0,1fr))}}
   .xhsc-set .xs-k{font-weight:600}
   .xhsc-set .xs-k small{display:block;font-weight:400;opacity:.6;font-size:12.5px;line-height:1.35;margin-top:2px}
   .xhsc-set table{border-collapse:collapse;margin:0 0 14px;width:100%;max-width:760px}
@@ -38958,6 +38986,7 @@ const __scGM = (() => {
       #thebody .ern-sl .ern-sl-z { position: absolute !important; top: -2px !important; transform: translateX(-50%) !important; font-size: 11px !important; color: #c9cbd1 !important; }
       #thebody .ern-s-labs { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 6px !important; width: 100% !important; }
       #thebody .ern-s-labs input { width: 100% !important; box-sizing: border-box !important; }
+      @media (max-width: 640px) { #thebody .ern-s-labs { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; grid-template-rows: repeat(3, auto) !important; grid-auto-flow: column !important; } }
       #thebody .ern-s-fuss { position: sticky !important; bottom: 0 !important; display: flex !important; align-items: center !important; gap: 14px !important; justify-content: flex-end !important;
         background: rgba(20,21,24,.95) !important; border-top: 1px solid #3a3d44 !important; padding: 10px 12px !important; margin-top: 10px !important; z-index: 20 !important; }
       #thebody .ern-fl-oben { display: grid !important; grid-template-columns: minmax(0, 1fr) 240px !important; gap: 16px !important; align-items: start !important; }

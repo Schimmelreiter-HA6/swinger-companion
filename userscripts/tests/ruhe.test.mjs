@@ -270,3 +270,19 @@ test('Poppen: #sc-fickliste auf Profilbesucher führt zur Fickliste in Favoriten
   assert.match(page.url(), /\/favourite\/1#sc-fickliste$/);
   await ctx.close();
 });
+
+// 0.18 (Nutzer 15.12.): Sparks-Karten (/speed-dating/play) – Alter als Pille, Geschlechtswort ersetzt, dritte Zeile nur mit Inhalt
+test('Poppen Sparks-Karten: Alterspille, Stufenwort, keine leere dritte Zeile, Ruhe', async () => {
+  const k = (nick, txt) => `<div class="swiper-slide"><div class="kk" style="position:relative;border-radius:12px;width:300px;height:400px"><img src="data:," style="width:300px;height:340px"><div class="ib"><div class="nl"><a href="/p/${nick.toLowerCase()}">${nick}</a></div><span class="z2">${txt}</span></div></div></div>`;
+  const html = `<html><head></head><body><header><a href="/inbox">Post</a></header><main><div class="swiper swiper-tinder"><div class="swiper-wrapper">${k('Opa_A', 'Mann · 70 Jahre · 5 km')}${k('Frau_B', 'Frau · 23 Jahre · 50 km')}</div></div></main></body></html>`;
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/speed-dating/play', html, gm: POP_GM, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop && window.__pop.Owner.state === 'ok'));
+  await page.evaluate(async () => { const P = window.__pop; for (const [u, n, a, g] of [['901', 'Opa_A', [70], ['m']], ['902', 'Frau_B', [23], ['f']]]) await P.Members.update(u, (x) => { x.uid = u; x.nick = n; x.ages = a; x.g = g; }); document.body.appendChild(document.createElement('i')); });
+  assert.ok(await waitFor(page, () => !!document.querySelector('.kk .sc-rahmen')), 'Rahmen');
+  await wait(2500);
+  const r = await page.evaluate(() => [...document.querySelectorAll('.kk')].slice(0, 1).map((c) => ({ pille: !!c.querySelector('.z2 .sc-alter-txt, .z2 .sc-pille'), wortErsetzt: !/\b(Mann|Frau)\b/.test(c.querySelector('.z2').textContent), zeile3: !!c.querySelector('.sc-zeile3') })));
+  for (const x of r) { assert.ok(x.pille, 'Alterspille'); assert.ok(x.wortErsetzt, 'Stufenwort'); assert.equal(x.zeile3, false, 'keine leere dritte Zeile'); }
+  const log = await page.evaluate(async () => { const l = []; const mo = new MutationObserver((rs) => l.push(...rs.map((x) => x.type))); mo.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true }); await new Promise((res) => setTimeout(res, 3000)); mo.disconnect(); return l; });
+  assert.equal(log.length, 0, 'ruhig');
+  await ctx.close();
+});

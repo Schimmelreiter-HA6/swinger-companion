@@ -198,7 +198,7 @@ test('JOYclub: Einstellungen mit großem Gedächtnis und langer automatischer Wh
 });
 
 // 0.18 (test118, App-Chat 15.12.): JOYclubs Handy-Ansicht machte aus den Zellen Kacheln in Inhaltsbreite (nachgestellt)
-test('JOYclub: Einstellungen am Handy – Beschriftung und Wert über die volle Breite, Gruppen-Raster bleibt Tabelle', async () => {
+test('JOYclub: Einstellungen am Handy – Beschriftung und Wert über die volle Breite, Gruppen-Raster passt in die Breite', async () => {
   const html = '<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>table th, table td{display:inline-block;width:auto;word-break:break-all} table, tbody, tr{display:block}</style></head><body data-session-user-id="9000"><div class="navigation_title_bar_title"></div><div id="c"></div></body></html>';
   const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/edit/account/#opa-schutz', html, gm: { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 }, vaf2_settings: { 'groups.m.visual': { v: true, src: false } } }, api: () => null });
   await page.setViewportSize({ width: 411, height: 900 });
@@ -206,10 +206,16 @@ test('JOYclub: Einstellungen am Handy – Beschriftung und Wert über die volle 
   while (Date.now() - t0 < 15000 && !(await page.evaluate(() => document.querySelectorAll('#c > .h2').length > 3))) await wait(200);
   const r = await page.evaluate(() => { const c = document.getElementById('c').getBoundingClientRect().width;
     const th = [...document.querySelectorAll('#c table.table_row_xs > tbody > tr > th.td_fh')].filter((x) => x.offsetParent).map((x) => Math.round(x.getBoundingClientRect().width / c * 100));
-    const src = [...document.querySelectorAll('#c table.jaf-src')].filter((x) => x.offsetParent).map((x) => [getComputedStyle(x).display, Math.round(x.getBoundingClientRect().width / c * 100)]);
-    return { th: Math.min(...th), src }; });
+    const cr = document.getElementById('c').getBoundingClientRect().right;
+    const tabs = [...document.querySelectorAll('#c table.jaf-src')].filter((x) => x.offsetParent);
+    const src = tabs.map((x) => Math.round(x.getBoundingClientRect().width / c * 100));
+    const raus = tabs.flatMap((x) => [...x.querySelectorAll('td, th, .jaf-tg, input')]).filter((e) => e.offsetParent && e.getBoundingClientRect().right > cr + 1).length;
+    const ueber = [...document.querySelectorAll('#c table.jaf-src .jaf-tg')].filter((t) => t.offsetParent).filter((t) => { const i = t.querySelector('i').getBoundingClientRect(), sp = t.querySelector('span').getBoundingClientRect(); return i.width < 30 || (sp.left < i.right - 1 && sp.top < i.bottom - 1); }).length;
+    return { th: Math.min(...th), src, raus, ueber }; });
   assert.ok(r.th >= 90, 'Beschriftung ' + r.th + ' % breit');
-  assert.ok(r.src.length && r.src.every(([d, w]) => d === 'table' && w >= 90), JSON.stringify(r.src));
+  assert.ok(r.src.length && r.src.every((w) => w >= 90), JSON.stringify(r.src));
+  assert.equal(r.raus, 0, 'nichts ragt rechts heraus');
+  assert.equal(r.ueber, 0, 'Schaltertext liegt nicht über dem Schalter');
   await ctx.close();
 });
 
