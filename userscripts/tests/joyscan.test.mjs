@@ -343,11 +343,12 @@ test('JOY+ 0.19: Listen werden ins gemeinsame Gedächtnis gespiegelt', async () 
     await J.LISTEN_SPIEGEL.fertig(); await J.LISTEN_MEM.flush();
     const recs = []; await J.LISTEN_MEM.each((x) => recs.push(x));
     const s2 = await J.spiegelStart();
-    return { s1, s2, recs: recs.map((x) => x.uid + ':' + Object.keys(x.log || {}).join(',')).sort(), merker: GM_getValue('jaf_mit_v1', 0) > 0 };
+    return { s1, s2, recs: recs.map((x) => x.uid + ':' + Object.keys(x.log || {}).join(',')).sort(), merker: (GM_getValue('jaf_mit_v1', {}) || {}).n >= 1 && !!GM_getValue('jaf_mit_v1', {}).geprueft, journal: GM_listValues().filter((k) => k.startsWith('jaf_mit_j|')).length };
   });
   await ctx.close();
   assert.ok(r.s1.voll >= 1, 'erste Übernahme');
   assert.deepEqual(r.recs, ['501:/profile/501.eins.html', '502:/profile/502.zwei.html']);
   assert.deepEqual(r.s2, { ok: true });
   assert.equal(r.merker, true);
+  assert.equal(r.journal, 0, 'Übernahme ohne Einzel-Journal');
 });

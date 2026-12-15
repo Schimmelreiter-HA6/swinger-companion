@@ -76,3 +76,7 @@ Nach C3. Ein Bauplan im Kern (Abschnitte, Zeilen, Art der Bedienelemente, Werte-
   Abweichung neu übernehmen. Alles läuft in einer Kette, damit zwischen Lesen und Schreiben nichts verloren geht.
 - Der Blockspeicher bleibt die Quelle und schreibt weiter im Format von 0.18. Ein Rückweg auf 0.18 verliert also nichts.
   Umschalten des Lesewegs auf den Spiegel erst, wenn alle Geräte auf 0.19 sind (C3/2b).
+
+## dev7: Übernahme schonender
+- `SC.Gedaechtnis.schreibeViele(liste)`: Blöcke zu 500, direkt in die Datenbank, ohne Journal und Zwischenspeicher, 15 ms Pause je Block. `ListenSpiegel` nutzt das für die Übernahme (App-Chat dev6: bis 102.842 Journal-Schlüssel gleichzeitig, Seite hing).
+- Merker `jaf_mit_v1` ist jetzt ein Objekt `{ ts, n, geprueft, abw?, abwTs? }`, damit die Übernahme ohne Konsole nachprüfbar ist.

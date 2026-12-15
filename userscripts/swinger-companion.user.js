@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev6
+// @version      0.19.0-dev7
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4322,6 +4322,19 @@ const __scGM = (() => {
         return m;
       },
       put(m) { cache.set(m.uid, m); jSet(m); dirty.add(m.uid); sched(); },
+      // 0.19 (dev7): viele Einträge auf einmal (Übernahmen) – in Blöcken direkt in die Datenbank, ohne Journal und ohne
+      //  Zwischenspeicher, mit Pausen, damit die Seite bedienbar bleibt. Was im Zwischenspeicher steht, wird ersetzt.
+      async schreibeViele(liste, block = 500) {
+        await flush();
+        for (let i = 0; i < liste.length; i += block) {
+          const teil = liste.slice(i, i + block);
+          await unterSperre(() => DB.putMany(A, teil));
+          for (const m of teil) if (cache.has(String(m.uid))) cache.set(String(m.uid), m);
+          if (o.kanal) o.kanal.post({ t: 'm', u: teil.map((m) => String(m.uid)) });
+          await new Promise((r) => setTimeout(r, 15));
+        }
+        return liste.length;
+      },
       flush,
       wiederherstellen,
       cached: () => cache,
@@ -4405,10 +4418,10 @@ const __scGM = (() => {
       }
       const alt = [];
       await mem.each((r) => { if (!neu.has(String(r.uid))) alt.push(String(r.uid)); });
-      for (const r of neu.values()) mem.put(r);
-      for (const u of alt) mem.put({ uid: u });
-      await mem.flush();
-      if (merker) gs(merker, Date.now());
+      const liste = [...neu.values()].concat(alt.map((u) => ({ uid: u })));
+      if (mem.schreibeViele) await mem.schreibeViele(liste);   // 0.19 (dev7): ohne Einzel-Journal, in Blöcken
+      else { for (const r of liste) mem.put(r); await mem.flush(); }
+      if (merker) gs(merker, { ts: Date.now(), n: neu.size });
       return neu.size;
     }
     async function _pruefen(quelle) {
@@ -4428,7 +4441,8 @@ const __scGM = (() => {
       if (mem.wiederherstellen) await mem.wiederherstellen();
       if (!gm(merker, 0)) return { voll: await _voll(quelle) };
       const abw = await _pruefen(quelle);
-      if (abw.length) { warn('weicht ab, neu übernommen:', abw.join(', ')); return { voll: await _voll(quelle), abw }; }
+      if (abw.length) { warn('weicht ab, neu übernommen:', abw.join(', ')); const n = await _voll(quelle); if (merker) gs(merker, Object.assign({}, gm(merker, {}), { abw, abwTs: Date.now() })); return { voll: n, abw }; }
+      if (merker) { const v = gm(merker, 0); gs(merker, Object.assign(typeof v === 'object' && v ? v : { ts: v }, { geprueft: Date.now() })); }
       return { ok: true };
     });
     return { aenderung, voll, pruefen, start, fertig: () => kette };
