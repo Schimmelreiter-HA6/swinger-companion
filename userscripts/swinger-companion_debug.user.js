@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test128
+// @version      0.18.0-test129
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4911,6 +4911,30 @@ const __scGM = (() => {
         return true;
       } catch (e) { if (o.fehler) o.fehler(e, o.manuell); return false; }
     }
+    // 0.18 (Nutzer 15.12.): gleiche Menüeinträge und Rückmeldungen auf JOYclub, Poppen und xHamster
+    const NAMEN = Object.freeze({ starten: 'Rekorder: Scan-Lauf starten', anhalten: 'Rekorder: Scan-Lauf anhalten', senden: 'Rekorder: jetzt an Home Assistant senden',
+      exportieren: 'Rekorder: exportieren (Datei)', leeren: 'Rekorder: leeren', adresse: 'Rekorder: Home-Assistant-Adresse' });
+    const gesendet = (ans) => `Rekorder an Home Assistant gesendet${ans && ans.file ? `: ${ans.file} (${Math.round((ans.size || 0) / 1024)} KB)` : ''}.`;
+    const LEEREN_FRAGE = 'Alles, was der Rekorder gesammelt hat, löschen?';
+    function adresseAbfragen(toast) {
+      const v = window.prompt('Adresse aus Home Assistant (Swinger Companion › Konfigurieren), Form https://…/api/webhook/…#Schlüssel:', '');
+      if (v == null) return;
+      if (!SC.haAdresse(v)) { toast('Das ist keine gültige Adresse.'); return; }
+      SC.haUrlSet(v.trim()); toast('Gespeichert.');
+    }
+    // fns: { starten, anhalten, senden, exportieren, leeren (ohne Rückfrage – die stellt der Kern), toast(text) }; einmal je Seite, nur oben
+    let menueDa = false;
+    function menue(fns) {
+      if (menueDa || window.top !== window || typeof GM_registerMenuCommand !== 'function') return; menueDa = true;
+      const t = fns.toast || ((x) => console.log('[Rekorder]', x));
+      const reg = (k, fn) => { try { GM_registerMenuCommand(NAMEN[k], () => { Promise.resolve().then(fn).catch((e) => t('Fehler: ' + (e && e.message || e))); }); } catch (e) { /* egal */ } };
+      if (fns.starten) reg('starten', fns.starten);
+      if (fns.anhalten) reg('anhalten', () => { fns.anhalten(); t('Scan-Lauf angehalten.'); });
+      if (fns.senden) reg('senden', fns.senden);
+      if (fns.exportieren) reg('exportieren', fns.exportieren);
+      if (fns.leeren) reg('leeren', async () => { if (window.confirm(LEEREN_FRAGE)) { await fns.leeren(); t('Rekorder geleert.'); } });
+      reg('adresse', () => adresseAbfragen(t));
+    }
     // o: { lesen(), schreiben(st), log:{get,set}, schritte(), aufloesen?(s) → Pfad | '' (überspringen), istHier(s), laden(s), toast(t), fertig(), aktiv?(), sleep, scroll(y), hoehe() }
     function scanLauf(o) {
       const notiz = (t) => { const l = o.log.get() || []; l.push(`${new Date().toLocaleTimeString()} ${t}`); o.log.set(l.slice(-200)); };
@@ -4946,7 +4970,7 @@ const __scGM = (() => {
       };
       return L;
     }
-    return { testkonto, senden, scanLauf };
+    return { testkonto, senden, scanLauf, NAMEN, gesendet, LEEREN_FRAGE, menue, adresseAbfragen };
   })();
 
   // 0.18 Framework 28: Abgleich der Textvorlagen mit der gemeinsamen Ablage im Kern (vorher je ein eigener Ablauf in
@@ -5542,6 +5566,9 @@ const __scGM = (() => {
   //  unsichtbar: Zahl unsichtbarer Gäste (zählen als Stufe 3, verteilt nach dem Anteil der sichtbaren Gruppen; Poppen).
   //  Ergebnis: { wert: Prozent auf eine Stelle | null, anteil: 0–1 | null, gruppen: { gk: { n, cnt, exp, exp3, share, w } }, wsum }
   SC.Awo = {
+    // 0.18 (Nutzer 15.12.): überall als ganze Zahl („AWO 12 %“) – vorher JOYclub „12,5 %“, Poppen „12,0 %“
+    zahl: (p) => (p == null || !Number.isFinite(+p) ? '–' : String(Math.round(+p))),
+    text: (p) => `AWO ${SC.Awo.zahl(p)} %`,
     // 0.18 (Framework 50): Farbe der AWO-Pille (Prozent) – vorher je Plattform einzeln
     farbe(p, { leer = 'rgba(0,0,0,.75)' } = {}) {
       if (p == null) return { bg: leer, fg: '#fff' };
@@ -5747,6 +5774,22 @@ const __scGM = (() => {
   //  nachUebernahme(alt, ich) (optional), nachSchnell(ich) (optional, Rückmeldung der Hintergrundprüfung), now.
   //  Ergebnis von pruefen(): true = frei, false = aus (why: 'other' | 'refused' | 'offen' | 'nologin'), null = nicht angemeldet.
   //  Weggeklickt heißt auf beiden Plattformen „später fragen“ (vor 0.18 wertete Poppen das als „Nein“).
+  // 0.18 (Nutzer 15.12.): Hinweis „Daten gehören zu einem anderen Konto“ überall wie auf Poppen – unten, groß, mit ×
+  //  teile: Texte bzw. { fett: Text } (nie HTML), id: eindeutige Kennung je Plattform
+  SC.kontoHinweis = (teile, { id = 'sc-owner-off' } = {}) => {
+    const show = () => {
+      if (!document.body || document.getElementById(id)) return;
+      const d = document.createElement('div'); d.id = id;
+      d.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:2147483000;background:#b71c1c;color:#fff;border-radius:14px;padding:12px 18px;font:600 15px system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.5);max-width:min(560px,calc(100vw - 32px));display:flex;gap:14px;align-items:center';
+      const sp = document.createElement('span');
+      for (const t of teile) { if (t && typeof t === 'object') { const b = document.createElement('b'); b.textContent = t.fett; sp.append(b); } else sp.append(String(t)); }
+      const x = document.createElement('button'); x.type = 'button'; x.textContent = '×'; x.title = 'Hinweis ausblenden (bis zum nächsten Seitenaufruf)';
+      x.style.cssText = 'background:none;border:0;color:#fff;font-size:22px;cursor:pointer;line-height:1';
+      x.addEventListener('click', () => d.remove());
+      d.append(sp, x); document.body.appendChild(d);
+    };
+    if (document.body) show(); else window.addEventListener('DOMContentLoaded', show, { once: true });
+  };
   SC.Kontobindung = function (opt) {
     const now = opt.now || Date.now;
     const UEBERGABE_MS = opt.uebergabeMs || 7 * 864e5;
@@ -6837,7 +6880,10 @@ const __scGM = (() => {
     let css = false;
     const stil = () => { if (css) return; css = true; const st = document.createElement('style'); st.textContent = CSS; (document.head || document.documentElement).appendChild(st); };
     // eintraege: [{ el, weg: bool, gk }]; ort: Element, vor dem die Leiste steht (außerhalb von Rastern); markieren(el, an)
-    function liste(pf, kat, eintraege, { ort = null, markieren = null, schluessel = '' } = {}) {
+    // 0.18 (Nutzer 15.12.): merken – virtuelle Listen (Poppen) zeichnen nur einen Ausschnitt; dann zählt die Leiste alle
+    //  bisher geladenen Ausgeblendeten (e.id), nicht nur die gerade gezeichneten
+    const gemerkt = new Map();   // Schlüssel → Map(id → gk)
+    function liste(pf, kat, eintraege, { ort = null, markieren = null, schluessel = '', merken = false } = {}) {
       stil();
       const k = `${location.pathname}|${kat}|${schluessel}`;
       // 0.14.4: jedes Element nur einmal zählen (JOYclub: Gästekarte als j-member-card und als li.date_card zugleich –
@@ -6871,7 +6917,13 @@ const __scGM = (() => {
       }
       const id = 'sc-ab-' + kat + (schluessel ? '-' + schluessel : '');
       let l = document.getElementById(id);
-      if (!weg.length || !ort) { if (l) l.remove(); return weg.length; }
+      let g = null;
+      if (merken) {
+        g = gemerkt.get(k); if (!g) gemerkt.set(k, g = new Map());
+        if (!aktiv) g.clear();
+        for (const e of eintraege) if (e.id != null) { if (aktiv && e.weg) g.set(String(e.id), e.gk || '?'); else g.delete(String(e.id)); }
+      }
+      if (!(weg.length || (g && g.size)) || !ort) { if (l) l.remove(); return weg.length; }
       const s = SC.ScanDialog.STIL[pf] || SC.ScanDialog.STIL.joyclub;
       if (!l) {
         l = document.createElement('div');
@@ -6886,7 +6938,10 @@ const __scGM = (() => {
       const inZeile = !!(pcs && /flex/.test(pcs.display) && !/column/.test(pcs.flexDirection) && !eintraege.some((e) => e.platzhalter));
       if (inZeile) { if (ort.firstElementChild !== l) ort.prepend(l); } else if (l.nextElementSibling !== ort) ort.before(l);
       const je = {};
-      for (const e of weg) je[e.gk || '?'] = (je[e.gk || '?'] || 0) + 1;
+      if (g) {
+        for (const e of weg) if (e.id == null) je[e.gk || '?'] = (je[e.gk || '?'] || 0) + 1;
+        for (const gk of g.values()) je[gk] = (je[gk] || 0) + 1;
+      } else for (const e of weg) je[e.gk || '?'] = (je[e.gk || '?'] || 0) + 1;
       const teile = Object.entries(je).map(([gk, n]) => `${n} ${n === 1 ? einzahl(gk) : plural(gk)}`).join(', ');
       const setzeText = (e, t) => { if (e.textContent !== t) e.textContent = t; };
       setzeText(l.querySelector('span'), `${SC.Scans.name(pf)}: ${teile} ${offen[k] ? 'eingeblendet' : 'ausgeblendet'}`);
@@ -9953,6 +10008,16 @@ const __scGM = (() => {
         // 0.18 (test50): passt die Filterzeile nicht in die Breite, bricht sie um, statt die Seite zu verbreitern
         const row = b.parentElement;
         if (row) { row.style.flexWrap = 'wrap'; row.style.rowGap = '8px'; row.style.maxWidth = '100%'; }
+        // 0.18 (Nutzer 15.12.): steht der Knopf am Anfang der zweiten Zeile, bündig mit „Kategorien“ (ohne Abstand links)
+        const buendig = () => {
+          if (!row || !b.isConnected) return;
+          b.style.marginLeft = '8px';
+          const vor = b.previousElementSibling;
+          const r = b.getBoundingClientRect(), r0 = vor && vor.getBoundingClientRect();
+          if (r0 && r.top > r0.top + 4) b.style.marginLeft = '0';   // Zeilenanfang
+        };
+        try { new ResizeObserver(buendig).observe(row); } catch (e) { /* egal */ }
+        requestAnimationFrame(buendig);
         return true;
       }
 
@@ -11190,7 +11255,7 @@ const __scGM = (() => {
         if (!ready) { li.textContent = 'AWO …'; li.title = 'wird berechnet, sobald die Gästeliste im Hintergrund geladen ist'; return; }
         if (guestAll === false) { li.textContent = 'AWO ?'; li.title = 'Gästeliste konnte im Hintergrund nicht geladen werden'; return; }
         const a = computeAwo(guestAll, CONFIG, gaesteGesamt());
-        li.textContent = `AWO ${pct(a.value)}`;
+        li.textContent = a.value == null ? 'AWO –' : SC.Awo.text(a.value * 100);
         const ac = awoColor(a.value == null ? null : a.value * 100);
         Object.assign(li.style, { background: a.value == null ? '' : ac.bg, color: a.value == null ? '' : ac.fg, borderRadius: '6px', padding: '6px 10px', marginTop: '4px' });
         li.title = awoTitle(a);
@@ -11284,7 +11349,7 @@ const __scGM = (() => {
             'font:bold 11px system-ui;padding:2px 6px;border-radius:10px;pointer-events:none';
           a.appendChild(w);
         }
-        const wt = `AWO ${awo == null ? '–' : String(awo).replace('.', ',') + ' %'}`;
+        const wt = awo == null ? 'AWO –' : SC.Awo.text(awo);
         const wc = awoColor(awo == null ? null : awo);
         w.style.background = wc.bg; w.style.color = wc.fg;
         if (w.textContent !== wt) {
@@ -11427,7 +11492,7 @@ const __scGM = (() => {
               w.style.cssText = 'position:absolute;top:8px;right:8px;z-index:5;font:bold 12px system-ui;padding:2px 7px;border-radius:10px;pointer-events:none';
               a.style.position = 'relative'; a.appendChild(w);
             }
-            const wt = `AWO ${String(ev.awo).replace('.', ',')} %`, wc = awoColor(ev.awo);
+            const wt = SC.Awo.text(ev.awo), wc = awoColor(ev.awo);
             w.style.background = wc.bg; w.style.color = wc.fg;
             if (w.textContent !== wt) { w.textContent = wt; w.title = `AWO-Faktor, berechnet am ${fmtTs(ev.awoTs || 0)}${ev.awoSrc === 'joyplus' ? ' in JOY+' : ''}`; }
           } else if (w) w.remove();
@@ -11585,8 +11650,8 @@ const __scGM = (() => {
         const awo = ev && ev.awo;
         const ts = ev && (ev.awoTs || ev.doneTs);
         // 0.14.12: kurz (mobile Kartenliste) ohne Zeitpunkt – der steht im Tooltip
-        const txt = kurz ? `AWO ${awo == null ? '–' : String(awo).replace('.', ',') + ' %'}`
-          : awo == null ? 'AWO – (--.--.----)' : `AWO ${String(awo).replace('.', ',')} %${ts ? ` (${fmtTs(ts)})` : ''}`;
+        const txt = kurz ? (awo == null ? 'AWO –' : SC.Awo.text(awo))
+          : awo == null ? 'AWO – (--.--.----)' : `${SC.Awo.text(awo)}${ts ? ` (${fmtTs(ts)})` : ''}`;
         const c = awoColor(awo == null ? null : awo);
         w.style.background = c.bg; w.style.color = c.fg;
         if (w.textContent !== txt) { w.textContent = txt; w.title = awo == null ? 'AWO-Faktor noch nicht berechnet' : ts ? `AWO-Faktor, berechnet am ${fmtTs(ts)}${ev.awoSrc === 'joyplus' ? ' in JOY+' : ''}` : 'AWO-Faktor'; }
@@ -13476,13 +13541,9 @@ const __scGM = (() => {
       // 0.18 Framework 26: Ablauf im Kern (SC.Rekorder), hier nur Speicher, Schritte und Meldungen
       async function recGateUpdate() {
         await SC.Rekorder.testkonto({ konten: REC_ACC, nick: ownNick(), gate: { get: recGate, set: (v) => GM_setValue('jaf_rec_gate', v) },   // wirkt ab dem nächsten Seitenaufruf
-          menue: () => {
-            if (recMenuDone) return; recMenuDone = true;
-            try {
-              GM_registerMenuCommand('Rekorder: Scan-Lauf starten', () => recScanStart());
-              GM_registerMenuCommand('Rekorder: Scan-Lauf anhalten', () => { REC_LAUF.anhalten(); flToast('Scan-Lauf angehalten.'); });
-              GM_registerMenuCommand('Rekorder: jetzt an Home Assistant senden', () => recToHa(true));
-            } catch (e) { /* egal */ }
+          menue: () => {   // 0.18 (Nutzer 15.12.): gleiche Einträge wie Poppen und xHamster (Kern)
+            if (recMenuDone || IN_FRAME) return; recMenuDone = true;
+            SC.Rekorder.menue({ starten: () => recScanStart(), anhalten: () => REC_LAUF.anhalten(), senden: () => recToHa(true), exportieren: () => apiRecDownload(), leeren: () => apiRecClear(), toast: (x) => flToast(x, 4000) });
           } });
       }
       async function recToHa(manual = false) {
@@ -13494,9 +13555,9 @@ const __scGM = (() => {
           vorher: async () => { GM_setValue('jaf_api_flushreq', Date.now()); apiFlush(); await sleep(1200); },
           daten: () => { const data = JSON.parse(apiRecExport()); data.scanLog = GM_getValue('jaf_rec_scan_log', []) || []; return data; },
           signatur: recSig,
-          keineAdresse: () => alert('Zuerst in den Einstellungen die Home-Assistant-Adresse eintragen.'),
-          ok: () => flToast('Rekorder an Home Assistant gesendet.'),
-          fehler: (e, m) => { console.warn('[Alter-Filter] Rekorder an HA', e); if (m) alert('Senden fehlgeschlagen: ' + (e && e.message || e)); } });
+          keineAdresse: () => flToast('Zuerst die Home-Assistant-Adresse eintragen (Einstellungen oder Menü „Rekorder: Home-Assistant-Adresse“).', 5000),
+          ok: (ans) => flToast(SC.Rekorder.gesendet(ans), 4000),
+          fehler: (e, m) => { console.warn('[Alter-Filter] Rekorder an HA', e); if (m) flToast('Senden fehlgeschlagen: ' + (e && e.message || e), 5000); } });
       }
       const REC_LAUF = SC.Rekorder.scanLauf({
         lesen: () => GM_getValue('jaf_rec_scan', null), schreiben: (st) => GM_setValue('jaf_rec_scan', st),
@@ -14376,7 +14437,7 @@ const __scGM = (() => {
                 const awo = computeAwo(guests, CONFIG, data.gesamt || 0);
                 if (awo.value != null) {
                   const m = getEvents(); m[e.id] = Object.assign(m[e.id] || {}, { awo: Math.round(awo.value * 1000) / 10, awoTs: Date.now(), awoSrc: 'script' }); gmSet(K_EVENTS, m);
-                  note(`${party.name}: AWO ${pct(awo.value)}`);
+                  note(`${party.name}: ${awo.value == null ? 'AWO –' : SC.Awo.text(awo.value * 100)}`);
                 }
                 updateEventBadges();
               }
@@ -17299,7 +17360,7 @@ const __scGM = (() => {
         '#c table.jaf-src{display:table!important;width:100%!important}#c table.jaf-src>tbody,#c table.jaf-src>colgroup{display:table-row-group!important}#c table.jaf-src>colgroup{display:table-column-group!important}' +
         '#c table.jaf-src tr{display:table-row!important}#c table.jaf-src td,#c table.jaf-src th{display:table-cell!important;float:none!important;max-width:none!important}' +
         '#c table.jaf-src td.td_fh,#c table.jaf-src th.td_fh{white-space:normal;overflow-wrap:normal;word-break:normal}' +
-        '#c div.jaf-nm{width:100%}#c .jaf-sl{width:100%;min-width:0}#c .jaf-awo-grid{width:100%}' +
+        '#c div.jaf-nm{width:100%;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,auto);grid-auto-flow:column}#c .jaf-sl{width:100%;min-width:0}#c .jaf-awo-grid{width:100%}' +
         // 0.18 (test121, Handy): Gruppen-Tabelle – rechte Spalte war abgeschnitten, Schaltertext lag über dem Schalter
         '#c table.jaf-src{display:block!important;table-layout:auto}#c table.jaf-src>colgroup{display:none!important}#c table.jaf-src>tbody{display:block!important}' +
         '#c table.jaf-src tr{display:flex!important;flex-wrap:wrap;column-gap:10px;border-top:1px solid rgba(127,127,127,.2)}#c table.jaf-src tr.sw{border-top:0}' +
@@ -17356,6 +17417,14 @@ const __scGM = (() => {
           const cuts = [0].concat(p, [100]);
           segs.forEach((s, i) => { s.style.left = cuts[i] + '%'; s.style.width = Math.max(0, cuts[i + 1] - cuts[i]) + '%'; });
           knobs.forEach((k, i) => { k.style.left = p[i] + '%'; if (k.firstChild) k.firstChild.textContent = kind === 'ign' && v[i] >= 100 ? 'aus' : v[i]; k.setAttribute('aria-valuenow', v[i]); });
+          // 0.18 (Nutzer 15.12.): liegen zwei Griffe dicht beieinander, eine gemeinsame Beschriftung („99–100“) statt zweier
+          //  übereinander; am Rand rückt die Beschriftung nach innen, statt hinauszuragen
+          if (kind !== 'w' && knobs.length === 2 && knobs[0].firstChild) {
+            const dicht = p[1] - p[0] < 9;
+            knobs[0].firstChild.style.visibility = dicht ? 'hidden' : '';
+            if (dicht) knobs[1].firstChild.textContent = `${v[0]}–${v[1]}`;
+          }
+          knobs.forEach((k, i) => { const sp = k.firstChild; if (!sp) return; sp.style.left = p[i] >= 94 ? 'auto' : p[i] <= 6 ? '0' : ''; sp.style.right = p[i] >= 94 ? '0' : ''; sp.style.transform = p[i] >= 94 || p[i] <= 6 ? 'none' : ''; });
           tip();
         };
         const setI = (i, x) => { const n = clampI(i, x); if (n === v[i]) return; v[i] = n; render(); onInput(v.slice(), i); };
@@ -19547,8 +19616,7 @@ const __scGM = (() => {
       // Tampermonkey-Menü (nur Debug-Versionen, Nutzer 14.12.): Debug-Ausgaben, API-Rekorder, Prüflauf
       SC.DebugMenue.schalter('joy-debug', 'JOYclub: Debug-Ausgaben', () => !!CONFIG.DEBUG, (v) => { CONFIG.DEBUG = !!v; saveSettings({ DEBUG: !!v }); });
       SC.DebugMenue.schalter('joy-rec', 'JOYclub: API-Rekorder', () => !!GM_getValue(K_API_REC, false), (v) => GM_setValue(K_API_REC, !!v));
-      SC.DebugMenue.knopf('joy-rec-ex', 'JOYclub: API-Rekorder exportieren', () => { apiRecDownload(); });
-      SC.DebugMenue.knopf('joy-rec-cl', 'JOYclub: API-Rekorder leeren', () => { if (confirm('Alle Rekorder-Daten löschen (auch Fehlschläge und Typen-Info)?')) apiRecClear(); });
+      // 0.18 (Nutzer 15.12.): Exportieren/Leeren stehen im gemeinsamen Rekorder-Menü (SC.Rekorder.menue)
       SC.DebugMenue.knopf('joy-pruef', 'JOYclub: Prüflauf', () => { selfTest().catch((e) => console.warn('[Alter-Filter] Prüflauf', e)); });
 
       // Sperre erneuern, solange dieser Tab arbeitet; sonst freigeben
@@ -20182,16 +20250,8 @@ const __scGM = (() => {
       const OWNER_HANDOVER_MS = 7 * 864e5;
       function ownerBlockHint(o) {
         OWNER_BLOCK = true;
-        const show = () => {
-          if (!document.body || document.getElementById('jaf-owner-off')) return;
-          const d = document.createElement('div'); d.id = 'jaf-owner-off';
-          d.style.cssText = 'position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:2147483646;background:#7f1d1d;color:#fff;border:1px solid #e53935;border-radius:8px;padding:8px 14px;font:13px system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.5);max-width:92vw;cursor:pointer';
-          d.textContent = opaT(`Opa-Scan aus – die Daten in diesem Browser-Profil gehören zu ${o && o.nick ? o.nick : 'einem anderen Konto'}. Falsches Konto angemeldet?`);
-          d.title = 'Klick blendet den Hinweis aus';
-          d.addEventListener('click', () => d.remove());
-          document.body.appendChild(d);
-        };
-        if (document.body) show(); else document.addEventListener('DOMContentLoaded', show, { once: true });
+        // 0.18 (Nutzer 15.12.): wie auf Poppen (Kern)
+        SC.kontoHinweis([opaT('Opa-Scan aus – die Daten in diesem Browser-Profil gehören zu '), o && o.nick ? { fett: o.nick } : 'einem anderen Konto', '. Falsches Konto angemeldet?'], { id: 'jaf-owner-off' });
       }
       const hasOwnData = () => memTotal() > 0 || GM_listValues().some((k) => /^jaf_(settings|fl$|log|ignored|accounts|events)/.test(k));
       // 0.18 Framework 25: Ablauf im Kern (SC.Kontobindung), hier nur Speicher, Fragen und Hinweis
@@ -21288,19 +21348,10 @@ const __scGM = (() => {
       await SC.Rekorder.testkonto({ konten: REC_ACC, nick: me && me.nick, gate: { get: recGate, set: (v) => G.set('rec_gate', v) }, menue: recGateMenu });
     }
     let recMenuDone = false;
-    function recGateMenu() {
+    function recGateMenu() {   // 0.18 (Nutzer 15.12.): gleiche Einträge wie JOYclub und xHamster (Kern)
       if (recMenuDone || W.top !== W) return; recMenuDone = true;   // 0.18 (test28): nur im obersten Fenster – sonst meldet „senden“ doppelt
-      try {
-        GM_registerMenuCommand('Rekorder: Scan-Lauf starten', () => recScanStart());
-        GM_registerMenuCommand('Rekorder: Scan-Lauf anhalten', () => { REC_LAUF.anhalten(); toast('Scan-Lauf angehalten.'); });
-        GM_registerMenuCommand('Rekorder: jetzt an Home Assistant senden', () => recToHa(true));
-        GM_registerMenuCommand('Rekorder: Home-Assistant-Adresse', () => {
-          const v = W.prompt('Adresse aus Home Assistant (Swinger Companion › Konfigurieren), Form https://…/api/webhook/…#Schlüssel:', '');
-          if (v == null) return;
-          if (!SC.haAdresse(v)) { W.alert('Das ist keine gültige Adresse.'); return; }
-          SC.haUrlSet(v.trim()); toast('Gespeichert.');
-        });
-      } catch (e) { warn('Rekorder-Menü', e); }
+      SC.Rekorder.menue({ starten: () => recScanStart(), anhalten: () => REC_LAUF.anhalten(), senden: () => recToHa(true),
+        exportieren: async () => download(`poppen-api-rekorder-${stamp()}.json`, JSON.stringify(await Recorder.export(), null, 2)), leeren: () => Recorder.clear(), toast: (x) => toast(x) });
     }
     async function recToHa(manual = false) {
       if (!recGate() || W.top !== W) return;
@@ -21309,9 +21360,9 @@ const __scGM = (() => {
         merk: { get: (k) => G.get('rec_ha_' + k, k === 'at' ? 0 : ''), set: (k, v) => G.set('rec_ha_' + k, v) },
         daten: () => Recorder.export(),
         signatur: (exp) => `${exp.entries.length}:${exp.entries.reduce((n, e) => n + (e.n || 0), 0)}:${JSON.stringify(exp.xxlDiag || {}).length}:${(exp.scanLog || []).length}`,
-        keineAdresse: () => W.alert('Zuerst im Menü die Home-Assistant-Adresse eintragen.'),
-        ok: () => toast('Rekorder an Home Assistant gesendet.'),
-        fehler: (e, m) => { warn('Rekorder an HA', e); if (m) W.alert('Senden fehlgeschlagen: ' + (e && e.message || e)); } });
+        keineAdresse: () => toast('Zuerst die Home-Assistant-Adresse eintragen (Menü „Rekorder: Home-Assistant-Adresse“).'),
+        ok: (ans) => toast(esc(SC.Rekorder.gesendet(ans))),
+        fehler: (e, m) => { warn('Rekorder an HA', e); if (m) toast(esc('Senden fehlgeschlagen: ' + (e && e.message || e))); } });
     }
     const REC_LAUF = SC.Rekorder.scanLauf({
       lesen: () => G.get('rec_scan', null), schreiben: (st) => G.set('rec_scan', st),
@@ -21810,19 +21861,9 @@ const __scGM = (() => {
       showOff() {
         if (this.why === 'nologin') return;
         const o = this.get(), me = Me.get();
-        const show = () => {
-          if (!document.body || document.getElementById('vaf-owner-off')) return;
-          const d = document.createElement('div'); d.id = 'vaf-owner-off';
-          d.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:2147483000;background:#b71c1c;color:#fff;border-radius:14px;padding:12px 18px;font:600 15px system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.5);max-width:92vw;display:flex;gap:14px;align-items:center';
-          const who = o ? o.nick : '';
-          d.innerHTML = this.why === 'refused' ? `<span>Opa-Schutz aus – die Daten in diesem Browser-Profil gehören nicht zu ${esc((me && me.nick) || 'diesem Konto')}.</span>`
-            : `<span>Opa-Schutz aus – die Daten in diesem Browser-Profil gehören zu <b>${esc(who)}</b>. Falsches Konto angemeldet?</span>`;
-          const x = document.createElement('button'); x.type = 'button'; x.textContent = '×'; x.title = 'Hinweis ausblenden (bis zum nächsten Seitenaufruf)';
-          x.style.cssText = 'background:none;border:0;color:#fff;font-size:22px;cursor:pointer;line-height:1';
-          x.addEventListener('click', () => d.remove());
-          d.appendChild(x); document.body.appendChild(d);
-        };
-        if (document.body) show(); else W.addEventListener('DOMContentLoaded', show);
+        const who = o ? o.nick : '';
+        SC.kontoHinweis(this.why === 'refused' ? [`Opa-Schutz aus – die Daten in diesem Browser-Profil gehören nicht zu ${(me && me.nick) || 'diesem Konto'}.`]
+          : ['Opa-Schutz aus – die Daten in diesem Browser-Profil gehören zu ', { fett: who }, '. Falsches Konto angemeldet?'], { id: 'vaf-owner-off' });
       },
     };
 
@@ -23532,7 +23573,7 @@ const __scGM = (() => {
           const zelle = !x.inbox && x.card.closest && x.card.closest('.ant-list-item');
           const eineZelle = zelle && zelle.querySelectorAll('.ant-card').length <= 1;
           // virtuelle Liste (Zellen mit data-index): nie Höhe 0 – Zelle bleibt unsichtbar stehen und rückt ans Ende (test59)
-          weg.push({ el: eineZelle ? zelle : x.card, platzhalter: !!(eineZelle && zelle.hasAttribute('data-index')), gk: c && c.gk, weg: !!(c && c.gk && s.on !== false && s.groups[c.gk].visual && c.stage === 3 && !c.white && !c.unclear && !(x.uid && fl.has(String(x.uid)))) });
+          weg.push({ id: x.uid || (x.nick ? 'n:' + norm(x.nick) : null), el: eineZelle ? zelle : x.card, platzhalter: !!(eineZelle && zelle.hasAttribute('data-index')), gk: c && c.gk, weg: !!(c && c.gk && s.on !== false && s.groups[c.gk].visual && c.stage === 3 && !c.white && !c.unclear && !(x.uid && fl.has(String(x.uid)))) });
           if (auto && info && info.c.ignore && !(m && m.blk && !m.unblk) && !autoDone.has(x.nick)) {
             autoDone.add(x.nick);
             await Queue.add(x, ps.src);
@@ -23542,7 +23583,7 @@ const __scGM = (() => {
           const kat = POP_KAT[ps.src] || 'sonst';
           const erst = weg[0].el;
           const ort = erst.closest('.ant-list, [role="list"], ul') || erst.parentElement;
-          SC.Ausblenden.liste('poppen', kat, weg, { ort });
+          SC.Ausblenden.liste('poppen', kat, weg, { ort, merken: weg.some((e) => e.platzhalter) });   // 0.18: virtuelle Liste – alle geladenen zählen
         }
         if (mz <= 3) zeitMarke('aufbau' + mz + 'Karten', weg.length + ' Karten');
         for (const x of spaeter) { if (x.card.isConnected) await seen(x, ps.src); }
@@ -24037,7 +24078,11 @@ const __scGM = (() => {
     // Liest die komplette Blockierliste über die Schnittstelle
     async function readWholeBlocklist() {
       let n = 0;
-      const list = await BL.all((count, page) => { n = count; ilStatus(`Lese Blockierliste … ${fmtN(count)} Einträge (Seite ${page})`); return !ilJob.stop; });
+      // 0.18 (Nutzer 15.12.): Fortschritt in Prozent – die Gesamtzahl kommt aus der kurzen Kennungsliste
+      let gesamt = 0;
+      try { gesamt = (await BL.uids()).length; } catch { gesamt = +G.get('blocked_count', 0) || 0; }
+      const proz = (c) => (gesamt ? ` von ${fmtN(gesamt)} (${Math.min(100, Math.round(c / gesamt * 100))} %)` : ' Einträge');
+      const list = await BL.all((count, page) => { n = count; ilStatus(`Lese Blockierliste … ${fmtN(count)}${proz(count)} · Seite ${page}`); return !ilJob.stop; });
       if (ilJob.stop) throw new Error('abgebrochen');
       G.set('blocked_count', list.length);
       return list;
@@ -24685,7 +24730,7 @@ const __scGM = (() => {
     #vaf-set .vaf-grow.shared .vaf-glab, #vaf-set .vaf-grow.shared .vaf-gctl{grid-column:1 / -1}
     #vaf-set .vaf-grow.shared .vaf-glab{display:flex;gap:10px;align-items:baseline}
     #vaf-set .vaf-mop-leg{display:flex;gap:22px;font-size:13px;font-weight:600}
-    #vaf-set .vaf-lbls{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 18px;width:100%}
+    #vaf-set .vaf-lbls{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 18px;width:100%}@media (max-width:640px){.vaf-lbls{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,auto);grid-auto-flow:column;gap:6px 12px}}
     #vaf-set .vaf-lbls .vaf-txt{min-width:0;width:100%;box-sizing:border-box}
     #vaf-set .vaf-ver{font-size:13px;font-weight:400;color:#8c8c8c;text-decoration:none}
     #vaf-set .vaf-ver:hover{text-decoration:underline}
@@ -25329,7 +25374,8 @@ const __scGM = (() => {
           const r0 = document.createElement('div'); r0.className = 'vaf-srcgrid shared';
           // alles unter dem Schalter nur bei „Benutzer ist Moppel-Liebhaber“
           const mopVis = () => { [...cm.children].slice(1).forEach((e) => { e.style.display = mp.on ? '' : 'none'; }); r0.classList.toggle('vaf-last', !mp.on); };
-          r0.append(swCell(sw(mp.on, (v) => { mp.on = v; mopVis(); touch(); }), lab('Benutzer ist Moppel-Liebhaber', 'moppel.on')), document.createElement('div'));
+          // 0.18 (Nutzer 15.12.): über die ganze Breite – in der halben Spalte brach die Beschriftung am Handy vierzeilig um
+          { const z = swCell(sw(mp.on, (v) => { mp.on = v; mopVis(); touch(); }), lab('Benutzer ist Moppel-Liebhaber', 'moppel.on')); z.style.gridColumn = '1/-1'; r0.append(z); }
           cm.appendChild(r0);
           // Legende (Bezeichnungen in Segmentfarbe) + Regler 25–60 mit drei Griffen
           const r1 = document.createElement('div'); r1.className = 'vaf-srcgrid shared';
@@ -25867,14 +25913,8 @@ const __scGM = (() => {
       recMenuIds = [];
       let on = false; try { on = !!S().expert.recorder; } catch {}
       if (!on) return;
-      try {
-        recMenuIds.push(GM_registerMenuCommand('API-Rekorder: Exportieren', async () => {
-          try { download(`poppen-api-rekorder-${stamp()}.json`, JSON.stringify(await Recorder.export(), null, 2)); } catch (e) { warn('Rekorder-Export', e); }
-        }));
-        recMenuIds.push(GM_registerMenuCommand('API-Rekorder: Leeren', async () => {
-          try { if (W.confirm('API-Rekorder wirklich leeren?')) await Recorder.clear(); } catch (e) { warn('Rekorder-Leeren', e); }
-        }));
-      } catch (e) { warn('Rekorder-Menü', e); }
+      // 0.18 (Nutzer 15.12.): Exportieren/Leeren stehen im gemeinsamen Rekorder-Menü (SC.Rekorder.menue)
+      recGateMenu();
     }
 
     // =====================================================================================
@@ -31168,7 +31208,6 @@ const __scGM = (() => {
       G.set('evt_awo', m);
     }
     const awoColor = (v) => { const f = SC.Awo.farbe(v); return [f.bg, f.fg]; };   // 0.18: Kern
-    const deNum1 = (v) => String(v.toFixed(1)).replace('.', ',');
     const ddmmyyyy = (t) => SC.datum(t);   // 0.18: Kern
     const OPA_MINI = () => `<svg viewBox="0 0 640 1280" width="10" height="12" fill="currentColor" style="margin-right:4px;flex:none" aria-hidden="true"><g transform="translate(0,1280) scale(0.1,-0.1)"><path d="${OLD_MAN_PATH}"/></g></svg>`;
     // Plaketten auf den Event-Karten der Event-Suche
@@ -31194,7 +31233,7 @@ const __scGM = (() => {
         d.title = r ? `Opa-Scan zuletzt komplett: ${deDateTime(r.at)}` : 'Opa-Scan: noch nie komplett bearbeitet';
         const v = r ? r.awo : null; const [bg, fg] = awoColor(v);
         const w = document.createElement('span'); w.className = 'vaf-awo'; w.style.cssText = `top:28px;background:${bg};color:${fg}`;
-        w.textContent = v == null ? 'AWO –' : `AWO ${deNum1(v)} %`;
+        w.textContent = v == null ? 'AWO –' : SC.Awo.text(v);
         w.title = v == null ? 'AWO-Faktor noch nicht berechnet' : `AWO-Faktor, berechnet am ${deDateTime(r.at)}${r.inv ? ` · inkl. ${r.inv} unsichtbare Gäste (als Stufe 3)` : ''}`;
         box.append(d, w);
       }
@@ -32467,9 +32506,9 @@ const __scGM = (() => {
         daten: () => gm(K.rec, null),
         signatur: (r) => `${Object.keys(r.req || {}).length}:${Object.values(r.req || {}).reduce((n, e) => n + (e.n || 0), 0)}:${(r.events || []).length}:${Object.keys(r.pages || {}).length}`,
         keineAdresse: haSetup,
-        leer: () => alert('Der Rekorder hat noch nichts gesammelt.'),
-        ok: (ans) => alert(`Rekorder an Home Assistant gesendet: ${ans.file} (${Math.round((ans.size || 0) / 1024)} KB).`),
-        fehler: (e, manuell) => { if (manuell) alert('Senden fehlgeschlagen: ' + (e && e.message || e)); else console.warn('[xHamster-SC] Rekorder an HA', e); } });
+        leer: () => uiToast('Der Rekorder hat noch nichts gesammelt.'),
+        ok: (ans) => uiToast(esc(SC.Rekorder.gesendet(ans))),
+        fehler: (e, manuell) => { if (manuell) uiToast(esc('Senden fehlgeschlagen: ' + (e && e.message || e))); else console.warn('[xHamster-SC] Rekorder an HA', e); } });
     }
     function haSetup() {
       const da = !!haParse(SC.haUrl());
@@ -33351,6 +33390,8 @@ const __scGM = (() => {
   .xhsc-set h3{font-size:16px;font-weight:700;margin:0 0 10px}
   .xhsc-set .xs-note{opacity:.75;margin:0 0 12px}
   .xhsc-set .xs-grid{display:grid;grid-template-columns:240px minmax(0,1fr);column-gap:24px;row-gap:12px;align-items:center}
+  .xhsc-set select{background:#2a2a2a;color:inherit;border:1px solid rgba(128,128,128,.5);border-radius:8px;padding:7px 30px 7px 10px;font:inherit;max-width:100%;-webkit-appearance:none;appearance:none;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 16px) 52%,calc(100% - 11px) 52%;background-size:5px 5px;background-repeat:no-repeat;cursor:pointer}
+  .xhsc-set select option{background:#2a2a2a;color:#fff}
   @media (max-width:640px){.xhsc-set .xs-grid{grid-template-columns:minmax(0,1fr);row-gap:4px}.xhsc-set .xs-grid>.xs-k{margin-top:10px}.xhsc-set th,.xhsc-set td{white-space:normal}.xhsc-set .xs-grp .xs-sw,.xhsc-set .xs-sl2{column-gap:14px}.xhsc-set .xs-mop{grid-template-columns:repeat(2,minmax(0,1fr))}}
   .xhsc-set .xs-k{font-weight:600}
   .xhsc-set .xs-k small{display:block;font-weight:400;opacity:.6;font-size:12.5px;line-height:1.35;margin-top:2px}
@@ -33399,6 +33440,7 @@ const __scGM = (() => {
   .xhsc-set .xs-lh{font-size:14px;margin-bottom:6px}
   .xhsc-set .xs-lh span{font-size:13px;opacity:.65;margin-left:10px}
   .xhsc-set .xs-labs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 12px}
+  @media (max-width:640px){.xhsc-set .xs-labs,.xhsc-set .xs-mop{grid-template-columns:repeat(2,minmax(0,1fr))!important;grid-template-rows:repeat(3,auto);grid-auto-flow:column}}
   .xhsc-set .xs-labs .xs-in{width:100%;max-width:none;box-sizing:border-box;margin:0}
   .xhsc-set .xs-grp.xs-nov .xs-lb{display:none}
   .xhsc-set .xs-ex{max-width:760px;padding-top:6px}
@@ -35115,14 +35157,14 @@ const __scGM = (() => {
       { g: 'opa', icon: 'rules', label: () => 'Sicherung einspielen', fn: backupImport },
       { g: 'opa', icon: 'rules', label: () => 'Regeln anzeigen', fn: rulesInfo },
       { g: 'opa', icon: 'eye', label: () => `${OWs()} in der Dating-Suche ${opa().hide ? 'nur abdunkeln' : 'ausblenden'}`, fn: toggleHide },
-      { g: 'rec', gate: true, icon: 'rec', label: () => 'Scan-Lauf starten', fn: scanStart },
+      { g: 'rec', gate: true, icon: 'rec', label: () => SC.Rekorder.NAMEN.starten, fn: scanStart },
       { g: 'rec', gate: true, icon: 'rec', label: () => 'Aktionstest starten (mit Partnerkonto)', fn: actStart },
       { g: 'rec', gate: true, icon: 'rec', label: () => 'Freundschaftsanfrage des Partners annehmen', fn: acceptPartner },
-      { g: 'rec', gate: true, icon: 'send', label: () => 'Rekorder an Home Assistant senden', fn: () => recToHa() },
-      { g: 'rec', gate: true, icon: 'send', label: () => 'Rekorder exportieren (Datei)', fn: recExportFile },
+      { g: 'rec', gate: true, icon: 'send', label: () => SC.Rekorder.NAMEN.senden, fn: () => recToHa() },
+      { g: 'rec', gate: true, icon: 'send', label: () => SC.Rekorder.NAMEN.exportieren, fn: recExportFile },
       { g: 'rec', gate: true, icon: 'rec', label: () => `Rekorder ${recOn() ? 'ausschalten' : 'einschalten'}`, fn: () => { gs(K.recOn, !recOn()); alert('Rekorder ' + (recOn() ? 'an' : 'aus') + ' (gilt ab dem nächsten Laden).'); } },
       { g: 'rec', gate: true, icon: 'rec', label: () => 'Rekorder: Vorgabe wiederherstellen (nur Testkonten)', fn: () => { GM_deleteValue(K.recOn); alert('Rekorder läuft jetzt nur für die Testkonten.'); } },
-      { g: 'rec', gate: true, icon: 'rec', label: () => 'Rekorder leeren', fn: () => { if (confirm('Alles Gesammelte löschen?')) { recBuf = null; GM_deleteValue(K.rec); } } },
+      { g: 'rec', gate: true, icon: 'rec', label: () => SC.Rekorder.NAMEN.leeren, fn: () => { if (confirm(SC.Rekorder.LEEREN_FRAGE)) { recBuf = null; GM_deleteValue(K.rec); uiToast('Rekorder geleert.'); } } },
       { g: 'rec', gate: true, icon: 'rec', label: () => 'Partnerkonto eintragen', fn: () => { const v = prompt('Nick des Partnerkontos (leer = Vorgabe):', gm(K.partner, '') || partner()); if (v != null) gs(K.partner, v.trim()); } },
       { g: 'rec', icon: 'send', label: () => `Home-Assistant-Adresse (${haParse(SC.haUrl()) ? 'eingetragen' : 'noch nicht eingetragen'})`, fn: haSetup },
     ];
@@ -35273,7 +35315,7 @@ const __scGM = (() => {
         kasten.appendChild(z);
       }
       // 0.17 (Nutzer 12.12.): Requests/Messages/Notifications bleiben oben, unser Kasten direkt darunter
-      const req = anker(/^Requests$/i) || anker(/^Messages$/i);
+      const req = anker(/^(Requests|Anfragen)$/i) || anker(/^(Messages|Nachrichten)$/i);   // 0.18: auch übersetzt
       const ebene = vKasten.parentElement;   // hier liegen die Kästen nebeneinander
       let erster = req;
       while (erster && erster.parentElement !== ebene) erster = erster.parentElement;
@@ -35607,6 +35649,7 @@ const __scGM = (() => {
     // (Nutzer: „881 Tage auf xHamster“, nicht „881 Tagen“; „Kommentare übrig“ ist falsch übersetzt)
     const XH_DE_EIGEN = [
       [/^Language: English$/, () => 'Sprache: Deutsch'],
+      [/^Requests$/, () => 'Anfragen'], [/^Messages$/, () => 'Nachrichten'],   // 0.18 (Nutzer 15.12.): Konto-Menü
       [/^(\d+)\.(\d+)([KM])$/, (m) => `${m[1]},${m[2]}${m[3]}`],   // 0.18 (test17 X4): 2.8K → 2,8K
       [/^\d{1,3}(,\d{3})+$/, (m) => m[0].replace(/,/g, '.')],   // 0.18 (test18): 227,855 → 227.855
       [/^Get ([\d.,]+) premium videos?$/, (m) => `${m[1].replace(/,/g, '.')} Premium-Videos ansehen`],   // 0.18 (test19)
@@ -38034,7 +38077,7 @@ const __scGM = (() => {
     function awoPille(awo, titel) {
       const c = awoFarbe(awo), sp = document.createElement('span');
       sp.className = 'ern-awo';
-      sp.textContent = `AWO ${awo == null ? '–' : String(awo).replace('.', ',') + ' %'}`;
+      sp.textContent = awo == null ? 'AWO –' : SC.Awo.text(awo);
       sp.title = titel;
       sp.style.cssText = `display:inline-block;margin-left:8px;padding:1px 8px;border-radius:10px;font:bold 12px/1.6 system-ui,sans-serif;background:${c.bg} !important;color:${c.fg} !important;vertical-align:middle`;
       return sp;
@@ -38860,7 +38903,8 @@ const __scGM = (() => {
               // wie bei JOYclub: zwei Spalten – oben Visuelle Einstufung | Ignorieren aktiv, darunter jeweils „… altern mit mir“
               sec.zeile('', '', el('div', { class: 'ern-s-2sp' },
                 schalter(!!G.visual, 'Visuelle Einstufung', (v) => { G.visual = v; zeichneGruppen(); }), schalter(!!G.ignore, 'Ignorieren aktiv', (v) => { G.ignore = v; zeichneGruppen(); }),
-                sichtbar(schalter(!!G.ageVisual, 'Grenzen altern mit mir', (v) => { G.ageVisual = v; }), G.visual), sichtbar(schalter(!!G.ageIgnore, 'Grenze altert mit mir', (v) => { G.ageIgnore = v; }), G.ignore)));
+                // 0.18 (Nutzer 15.12.): sind beide aus, keine unsichtbare zweite Zeile (sonst steht ein leerer Kasten da)
+                ...(G.visual || G.ignore ? [sichtbar(schalter(!!G.ageVisual, 'Grenzen altern mit mir', (v) => { G.ageVisual = v; }), G.visual), sichtbar(schalter(!!G.ageIgnore, 'Grenze altert mit mir', (v) => { G.ageIgnore = v; }), G.ignore)] : [])));
               // Unterpunkte nur, wenn die Option an ist: Schieber der visuellen Einstufung nur bei „Visuelle Einstufung“, „Ignorieren ab“ nur bei „Ignorieren aktiv“; ist beides aus, bleibt nur die Schalterzeile
               if (!G.visual && !G.ignore) { gruppenBox.append(sec); continue; }
               // zwei gleich breite Spalten über die ganze Breite: links visuell, rechts ignorieren – Schalter, Überschriften und Regler genau untereinander
@@ -38985,7 +39029,14 @@ const __scGM = (() => {
           const ig = ignoriert();
           const st = SC.Einstellungen.sperrStand('eronity', { anzahl: Object.keys(ign).length, vomSkript: Object.values(ig).filter((x) => x && /^eronity-sc/.test(String(x.von || ''))).length, at: SC.gm('ern_ign_at', 0), vorgemerkt: ERN_VM.anzahl(), drueber: (() => { try { return ernVormerkFaellig().length; } catch (e) { return undefined; } })() });
           st.zeilen.forEach(([l, t]) => i.zeile(l, '', [el('span', { text: t })]));
-          i.zeile('', '', [knopf(st.knopf, { tun: async (e) => { e.preventDefault(); await ignoreAbgleichen({ voll: true }); eigeneSeiteNeu(); } }), el('a', { href: 'ignore.php', text: 'Liste öffnen' })]);
+          i.zeile('', '', [knopf(st.knopf, { tun: async (e) => {
+            e.preventDefault();
+            // 0.18 (Nutzer 15.12.): eigene Fertig-Meldung
+            toastErn('Ignore-Liste wird abgeglichen …');
+            try { const l = await ignoreAbgleichen({ voll: true }); toastErn(`Ignore-Liste abgeglichen: ${Object.keys(l || {}).length.toLocaleString('de-DE')} Einträge`); }
+            catch (x) { toastErn('Abgleich fehlgeschlagen: ' + (x && x.message || x)); }
+            eigeneSeiteNeu();
+          } }), el('a', { href: 'ignore.php', text: 'Liste öffnen' })]);
         },
         ha: (a) => {
           const ha = el('input', { type: 'text', placeholder: 'https://…/api/webhook/…#Schlüssel', style: 'flex:1 1 100%' });

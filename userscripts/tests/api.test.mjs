@@ -197,7 +197,7 @@ test('JOYclub: Veranstaltungen eines Clubs – AWO und Verteilung nur für bekan
   const { page, ctx, calls } = await openPage(browser, { url: 'https://www.joyclub.de/club/veranstaltungen/2030474-archive.club.html', html, gm, api: joyApi(() => ({ data: null })), init: HOOK_JOY });
   assert.ok(await waitFor(page, () => !!document.querySelector('.jaf-awo-badge')));
   const r = await page.evaluate(() => [...document.querySelectorAll('a.organiser-event-card')].map((a) => [a.querySelector('.jaf-awo-badge')?.textContent || '', a.querySelector('.jaf-gv-line')?.textContent || '']));
-  assert.deepEqual(r[0], ['AWO 12,5 %', '♀ 10 % · ⚤ 20 % · ♂ 70 %']);
+  assert.deepEqual(r[0], ['AWO 13 %', '♀ 10 % · ⚤ 20 % · ♂ 70 %']);
   assert.deepEqual(r[1], ['', ''], 'bekannt, aber ohne Werte'); assert.deepEqual(r[2], ['', ''], 'unbekannte Party');
   assert.equal(calls.filter((c) => /\/event\/|graph/.test(c.url)).length, 0, 'kein Abruf von Partys');
   await ctx.close();
@@ -384,7 +384,7 @@ test('JOYclub „Meine Events“ mobil: AWO auf der sichtbaren Karte, eigene Zei
     return [[...info.children].map((c) => c.className.split(' ')[0]), it.querySelector('.jaf-reg-awo-zeile .jaf-reg-awo').textContent];
   }));
   assert.deepEqual(r[0][0], ['line-one', 'jaf-gv-line', 'jaf-reg-awo-zeile', 'line-two']);
-  assert.equal(r[0][1], 'AWO 12,3 %', '0.14.12: ohne Zeitpunkt');
+  assert.equal(r[0][1], 'AWO 12 %', '0.14.12: ohne Zeitpunkt');
   assert.deepEqual(r[1], [['line-one', 'jaf-reg-awo-zeile', 'line-two'], 'AWO –']);
   assert.equal(await page.evaluate(() => document.querySelector('.line-one').textContent.includes('59 Teilnehmer') && !document.querySelector('.line-one .jaf-reg-awo')), true, 'Teilnehmerzeile unverändert');
   await ctx.close();

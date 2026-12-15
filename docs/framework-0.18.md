@@ -450,3 +450,16 @@ Tests: framework.test „SC.Vorlagen.importieren …“ und „Poppen: Textvorla
 - `SC.Sonderseite`: `bis(text)` liest die Uhrzeit aus dem Wartungstext. `wartung(pf, text)` bestimmt, wann neu geladen wird: Uhrzeit laut Seite, sonst der feste Wert der Plattform (PAL `wartungMin`), sonst 5, 10 … 30 Minuten. `nichtGefunden(pf)` lädt einmal neu und hält dann an. JOYclub und Poppen nutzen das. Poppen liest jetzt auch die Uhrzeit aus der Wartungsseite.
 - **Fehler seit test100 behoben:** `SC.Plattform.merkmal()` liefert nur ja/nein. ersterScanMax, haMeldungen, moppelUnterstufe und wartungMin wurden darüber gelesen und ergaben „true“ statt ihres Werts. Folgen: Der erste Lauf einer Liste brach nach einem Eintrag ab, Poppen wartete bei Wartung 1 statt 15 Minuten, die Moppel-Unterstufe und die HA-Meldungsnamen fehlten. Neu ist `SC.Plattform.wert(pf, name, standard)`.
 - `SC.kopieren`: Die Zwischenablage nutzt zuerst GM_setClipboard, also in der App die Android-Zwischenablage. Poppens Textvorlagen-Export nahm nur navigator.clipboard und lief in der App ins Leere.
+
+## Schönheitsfehler: Entscheidungen (Nutzer 15.12.)
+- Bezeichnungsfelder am Handy zweispaltig (Einzahl | Mehrzahl) auf JOYclub, Poppen und xHamster, wie auf EroNity.
+- JOYclub-Regler: Stehen die Griffe zusammen, gibt es eine gemeinsame Beschriftung („99–100“), und „aus“ ragt nicht über den Rand.
+- xHamster: Die Auswahlfelder bekommen xHamsters dunklen, abgerundeten Stil.
+- EroNity: Der leere Kasten unter den Schaltern bei „Frauen“ entfällt. Poppen: Die Beschriftung „Benutzer ist Moppel-Liebhaber“ steht über dem Schalter.
+- AWO-Faktor überall als ganze Zahl („12 %“).
+- Hinweis „Daten gehören zu einem anderen Konto“ überall wie auf Poppen (unten, groß, mit ×).
+- xHamster: „Requests“/„Messages“ werden mit „Bedienung auf Deutsch“ zu „Anfragen“/„Nachrichten“.
+- Rekorder-Menüs (nur Debug-Fassung) auf JOYclub, Poppen und xHamster gleich, Rückmeldung als Einblendung.
+- Poppen „Sync“ zeigt den Fortschritt in Prozent. EroNity „Ignore-Liste abgleichen“ meldet, wenn es fertig ist.
+- JOYclub /groups/: „Opa-Scan“ bündig mit „Kategorien“.
+- Poppen-Profilbesucher: Der Ausblende-Zähler zählt alle geladenen Einträge, nicht nur den gezeichneten Teil.
