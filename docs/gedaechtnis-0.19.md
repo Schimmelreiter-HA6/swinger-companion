@@ -12,6 +12,19 @@ Aufräumen erst nach Freigabe von 0.19.
 |---|---|---|---|
 | A | EroNity | `ern_mitglieder` (ein Objekt im Tampermonkey-Speicher, bei jeder Änderung ganz neu geschrieben) | dev1: IndexedDB „ern-cache“ (Schlüssel `ern_dbk`), einmal übernommen (`ern_mit_v2`), Lesen synchron aus dem Zwischenspeicher |
 | B | xHamster | Kennungs-Tabellen im Tampermonkey-Speicher: xh_nicks, xh_body (bis 20.000), xh_blockinfo, xh_byme, xh_type_hist | dev2: IndexedDB „xh-cache“ (Schlüssel `xh_dbk`), Felder xnick/body/binfo/byme/typ je Eintrag; Kern `SC.GmUmzug` (gm/gs bleiben, einmal übernommen, Merker `xh_mem_v2`). xh_pinfo bleibt (nach Nick, höchstens 400) |
-| C | JOYclub | SC.Blockspeicher (64 verschlüsselte Blöcke) | – |
+| C | JOYclub | SC.Blockspeicher (64 verschlüsselte Blöcke, auf www.joyclub.de schon in IndexedDB; Tampermonkey nur als Rückfall) | Plan siehe unten |
 | D | gemeinsamer Eintragsaufbau (Poppens Members als Vorlage) | – | – |
 | E | Aufräumen der alten Stände (nach Freigabe 0.19) | – | – |
+
+## Stand dev2 (App-Chat 15.12. 15:35)
+- dev1 EroNity: Zahl „Mitglieder mit bekanntem Alter“ unverändert (Note9 25.764, Note10 5.990).
+- dev2 xHamster: „xh-cache“ Note9 642 Einträge (Vereinigung aus 439 Nicks + 275 Blockierlisten-Angaben), Note10 2.327.
+
+## Plan Schritt C (JOYclub)
+JOYclubs Listen (jaf_log, jaf_ignored, jaf_accounts, jaf_checked, jaf_watch, jaf_mem) liegen auf www.joyclub.de schon in IndexedDB
+(SC.Blockspeicher). Der Umzug auf SC.Gedaechtnis bringt dort keinen Speichergewinn, nur Einheitlichkeit – und betrifft das
+größte, am meisten genutzte Gedächtnis. Deshalb zuerst, was wirklich auf das Tampermonkey-Limit (64 MB) drückt (Stand 13.12.):
+1. `sc_f3_units` (gemeinsames F3-Gedächtnis, ≈22,6 MB): lokale Kopie gepackt bzw. in IndexedDB je Seite. Rückweg zu 0.18:
+   der alte Schlüssel bleibt, bis 0.19 freigegeben ist (kein Speichergewinn auf den Testgeräten, bis aufgeräumt wird).
+2. JOYclub-Profil-Zwischenspeicher `jaf_pi` (≈4,7 MB) über SC.GmUmzug ins Gedächtnis.
+3. Danach erst die Listen des Blockspeichers auf SC.Gedaechtnis (Format der Einträge wie Poppens Members).
