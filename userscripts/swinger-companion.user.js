@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test129
+// @version      0.18.0-test130
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -17327,7 +17327,7 @@ const __scGM = (() => {
         '.jaf-sl .tr{position:absolute;top:13px;left:0;right:0;height:4px;background:rgba(127,127,127,.35);border-radius:2px}' +
         '.jaf-sl .seg{position:absolute;top:13px;height:4px;border-radius:2px}' +
         '.jaf-sl .kn{position:absolute;top:6px;width:18px;height:18px;margin-left:-9px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.7);cursor:grab;outline:none}' +
-        '.jaf-sl .kn:focus{box-shadow:0 0 0 2px #c71b1b}.jaf-sl .kn span{position:absolute;top:-17px;left:50%;transform:translateX(-50%);font-size:11px;opacity:.85;pointer-events:none}' +
+        '.jaf-sl .kn:focus{box-shadow:0 0 0 2px #c71b1b}.jaf-sl .kn span{position:absolute;top:-17px;left:50%;transform:translateX(-50%);font-size:11px;opacity:.85;pointer-events:none;white-space:nowrap}' +
         '.jaf-sl.w .kn.k1{margin-left:-18px}.jaf-sl.w .kn.k2{margin-left:0}' +
         '.jaf-wl{position:relative;height:16px;font-size:12px;opacity:.85}.jaf-wl span{position:absolute;text-align:center;white-space:nowrap;overflow:hidden}' +
         '.jaf-tg{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;cursor:pointer;user-select:none;font-weight:normal}' +
@@ -24730,7 +24730,7 @@ const __scGM = (() => {
     #vaf-set .vaf-grow.shared .vaf-glab, #vaf-set .vaf-grow.shared .vaf-gctl{grid-column:1 / -1}
     #vaf-set .vaf-grow.shared .vaf-glab{display:flex;gap:10px;align-items:baseline}
     #vaf-set .vaf-mop-leg{display:flex;gap:22px;font-size:13px;font-weight:600}
-    #vaf-set .vaf-lbls{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 18px;width:100%}@media (max-width:640px){.vaf-lbls{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,auto);grid-auto-flow:column;gap:6px 12px}}
+    #vaf-set .vaf-lbls{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 18px;width:100%}@media (max-width:640px){#vaf-set .vaf-lbls{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,auto);grid-auto-flow:column;gap:6px 12px}#vaf-set .vaf-grow .vaf-gctl > *{max-width:100%}#vaf-set .vaf-grow .vaf-glab,#vaf-set .vaf-grow .vaf-gctl{grid-column:1 / -1}#vaf-set .vaf-grow .vaf-gctl input[type=number]{min-width:3.6em!important;padding-left:6px!important;padding-right:4px!important}#vaf-set .vaf-swc{flex-wrap:wrap}#vaf-set .vaf-swc > .vaf-src-reset{flex-basis:100%;margin-left:0!important}}
     #vaf-set .vaf-lbls .vaf-txt{min-width:0;width:100%;box-sizing:border-box}
     #vaf-set .vaf-ver{font-size:13px;font-weight:400;color:#8c8c8c;text-decoration:none}
     #vaf-set .vaf-ver:hover{text-decoration:underline}
@@ -25229,7 +25229,7 @@ const __scGM = (() => {
           if (!shared) r.appendChild(document.createElement('div'));
           r.append(a, b); c.appendChild(r); return r;
         };
-        const swCell = (el, labHtml) => { const d = document.createElement('div'); d.style.cssText = 'display:flex;align-items:center;gap:10px'; d.append(el); d.append(document.createRange().createContextualFragment(labHtml)); return d; };
+        const swCell = (el, labHtml) => { const d = document.createElement('div'); d.className = 'vaf-swc'; d.style.cssText = 'display:flex;align-items:center;gap:10px'; d.append(el); d.append(document.createRange().createContextualFragment(labHtml)); return d; };
         for (const gk of GROUP_KEYS) {
           const g = draft.groups[gk];
           const c = card(body, GROUP_NAMES[gk]);
