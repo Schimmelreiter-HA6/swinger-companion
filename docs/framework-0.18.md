@@ -423,3 +423,10 @@ einen Event-Scan gibt. Abgenommene Fenster (JOYclub-Party-Scan) bleiben unverän
 ## Framework 50/51 (14.12. nachts)
 - Kern: SC.warten (JOYclub, Poppen, xHamster je eigen), SC.Awo.farbe (JOYclub, Poppen, EroNity), SC.xxlSvg (Poppen, xHamster), SC.moppelGesucht (Poppen, xHamster).
 - Kern: SC.Vormerkliste + SC.alterSeit. xHamster nutzt sie; EroNity hatte den Schalter „vormerken“ ohne Liste und hat jetzt eine (Alter zählt ab dem Vormerken als Untergrenze weiter, fällige gehen zu Beginn eines Blockier-Laufs auf die Warteliste). JOYclub (jaf_watch, Personen je Pfad) und Poppen (IndexedDB) bleiben vorerst eigen.
+
+## Framework 55–57 (15.12. nachts, test115–test117)
+- 55: Smiley-Tabellen und -Übersetzung (JOYclub smToJoy, Poppen translateSmileys/smileysToUnicode) → `SC.Smileys` (MAP, uebersetzen, zuUnicode, nachLaenge, EMOJI_ANFANG). Vergleichstexte für die Abgleich-Prüfsummen (JOYclub smNorm, Poppen stripSmileys) bleiben bewusst unverändert, sonst sähen alle Vorlagen beim nächsten Abgleich geändert aus.
+- 56: `SC.Kennwort` (PBKDF2-SHA256 → AES-GCM) ersetzt flEncrypt/flDecrypt und encryptJSON/decryptJSON; `SC.Vorlagen.dateiSchreiben/dateiLesen` ersetzen die Dateiköpfe und das Lesen auf beiden Seiten. Dateiformat unverändert, beide Seiten lesen die Datei der anderen.
+- 57: `SC.Einstellungen.kontobindung/betrieb` im Zeilenmodell von `sicherung()` ({ titel, text, stand, knoepfe: [{ text, fn, aus, frage }] }); je Plattform ein Zeichner (zeilenJoy, zeilenPop, zeilenXh, zeilenErn) für Sicherung, Kontobindung, Betrieb. Dabei gefunden: xHamster-Einstellungen verdrahteten seit test103 nichts hinter „Home Assistant speichern“ (Hilfsfunktion vor der Definition) – behoben.
+- Offen aus „Betrieb überall“: xHamster und EroNity haben noch keinen „Lauf zurücksetzen“ (kein gemeinsamer Laufzustand zum Zurücksetzen). Kommt mit dem Schritt Wartelisten/Blockier-Läufe.
+- Noch nicht im Kern (Textvorlagen): Papierkorb (JOYclub im Abgleich-Stand, Poppen eigener Speicher) und das Mischen beim Import (JOYclub mit Basis-Prüfsummen, Poppen einfacher) – kommt mit dem „finalen Schritt“ gleicher Abgleich auf beiden Seiten (Nutzer 13.12.).

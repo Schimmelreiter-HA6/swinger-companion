@@ -208,6 +208,16 @@ test('JOYclub: Einstellungen in der gemeinsamen Reihenfolge', async () => {
   assert.ok(sw.every((x) => ['Hintergrundscan', 'Rangfolge der Quellen', 'Limit'].includes(x.l) || !x.d), JSON.stringify(sw));
   // Nutzer 14.12. 17:35: Rangfolge der Quellen und Limit (nur JOYclub) am Ende von „Scans & Whitelist“, keine eigene Ignorierliste-Überschrift
   { const L = sw.map((x) => x.l); assert.deepEqual(L.slice(-2), ['Rangfolge der Quellen', 'Limit'], JSON.stringify(L)); }
+  // Framework 57: Kontobindung und Betrieb aus dem Kern; Übergeben fragt nach und zeichnet „Übergabe“ mit „Zurücknehmen“
+  { const zeilen = (t) => page.evaluate((t) => { const h = [...document.querySelectorAll('#c > .h2')].find((x) => x.textContent.trim() === t); return h ? [...h.nextElementSibling.querySelectorAll('tr')].map((tr) => tr.querySelector('th').firstChild.textContent.trim() + ': ' + tr.querySelector('td').innerText.replace(/\s+/g, ' ').trim()) : null; }, t);
+    assert.deepEqual(await zeilen('Betrieb'), ['Lauf zurücksetzen: Zurücksetzen']);
+    const kb = await zeilen('Kontobindung');
+    assert.match(kb[0], /^Daten gehören zu: Ich, seit /); assert.equal(kb[1], 'Daten an anderes Konto übergeben: Übergeben …');
+    page.once('dialog', (d) => d.accept());
+    await page.evaluate(() => { const b = [...document.querySelectorAll('#c j-button, #c button')].find((x) => x.textContent.trim() === 'Übergeben …'); b.click(); });
+    const t1 = Date.now(); let kb2 = null;
+    while (Date.now() - t1 < 5000) { kb2 = await zeilen('Kontobindung'); if (kb2 && /^Übergabe: läuft bis .*Zurücknehmen$/.test(kb2[1] || '')) break; await wait(100); }
+    assert.match(kb2[1], /^Übergabe: läuft bis .*Zurücknehmen$/); }
   // Nutzer 14.12. 19:5x: Ignorierliste wie auf xHamster (Ignoriert, Vorgemerkt, „Ignorierliste abgleichen“)
   assert.ok(haupt.includes('Ignorierliste'), haupt.join(' | '));
   { const ig = await page.evaluate(() => { const h = [...document.querySelectorAll('#c > .h2')].find((x) => x.textContent.trim() === 'Ignorierliste'); return h.nextElementSibling.innerText; });

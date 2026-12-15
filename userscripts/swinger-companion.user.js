@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test116
+// @version      0.18.0-test117
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3665,6 +3665,25 @@ const __scGM = (() => {
           knoepfe: [k('Gedächtnis exportieren', g.exportieren), k('Importieren (mischen)', g.importieren), k('Fickliste-Bilder einlesen', g.bilder), ...(g.mehr || []).map((x) => k(x.text, x.fn))] },   // 0.18 (Nutzer 14.12.): Bilder-Knopf überall
       ];
     }
+    // 0.18 (Framework 57): „Kontobindung“ und „Betrieb“ im Kern, Zeilen im selben Modell wie sicherung():
+    //  [{ titel, text, stand, knoepfe: [{ text, fn, aus, frage }] }] – frage: vorher bestätigen lassen (Dialog der Plattform)
+    const UEBERGABE_FRAGE = 'Daten zur Übergabe an ein anderes Konto freigeben? Das nächste andere angemeldete Konto wird innerhalb von 7 Tagen gefragt. Bis dahin lässt sich das zurücknehmen.';
+    const zeitpunkt = (t) => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    //  o = Besitzer { uid, nick, seit, handover?, also?: [{ nick }] } | null; uebergeben(an) gibt frei bzw. nimmt zurück
+    function kontobindung(o, { uebergeben, uebergabeMs = 7 * 864e5, now = Date.now } = {}) {
+      const auch = o && (o.also || []).length ? ` · auch: ${o.also.map((y) => y.nick).join(', ')}` : '';
+      const out = [{ titel: 'Daten gehören zu', text: '', stand: o ? `${o.nick || o.uid}, seit ${zeitpunkt(o.seit || 0)}${auch}` : 'noch nicht gebunden', knoepfe: [] }];
+      if (!o) return out;
+      const hv = !!o.handover && now() - o.handover < uebergabeMs;
+      out.push(hv ? { titel: 'Übergabe', text: '', stand: `läuft bis ${zeitpunkt(o.handover + uebergabeMs)}`, knoepfe: [{ text: 'Zurücknehmen', fn: () => uebergeben(false) }] }
+        : { titel: 'Daten an anderes Konto übergeben', text: '', stand: '', knoepfe: [{ text: 'Übergeben …', frage: UEBERGABE_FRAGE, fn: () => uebergeben(true) }] });
+      return out;
+    }
+    // 0.18 (Nutzer 14.12.): „Betrieb“ wie auf JOYclub – nur „Lauf zurücksetzen“
+    function betrieb({ zuruecksetzen } = {}) {
+      return [{ titel: 'Lauf zurücksetzen', text: 'Bricht laufende Vorgänge ab und gibt die Tab-Sperre frei', stand: '',
+        knoepfe: [{ text: 'Zurücksetzen', frage: 'Alle laufenden Vorgänge und die Tab-Sperre zurücksetzen? Listen bleiben erhalten.', fn: zuruecksetzen, aus: typeof zuruecksetzen !== 'function' }] }];
+    }
     // 0.18 (Nutzer 14.12.): Altersregler überall in den Markierungsfarben wie auf JOYclub
     //  vis = Stufe 1 / Stufe 2 / darüber, ign = bis zur Grenze / ab der Grenze
     const REGLER_FARBEN = Object.freeze({ vis: Object.freeze(['#43a047', '#ffb74d', '#e53935']), ign: Object.freeze(['rgba(127,127,127,.6)', '#e53935']) });
@@ -3678,7 +3697,7 @@ const __scGM = (() => {
       try { for (const x of SC.haStatus(pf, Object.keys(m))) out.push({ titel: m[x.kind] || x.kind, art: x.art, text: x.text }); } catch (e) { /* egal */ }
       return out;
     }
-    return Object.freeze({ REIHENFOLGE, EXPERTEN, ZUSAMMEN, haupt, titel, bauen, ordnen, sicherung, sperrStand, moppelRegler, MOP_FARBEN, REGLER_FARBEN, HA, haStand, istExperte: (k) => EXPERTEN.has(haupt(k)) });
+    return Object.freeze({ REIHENFOLGE, EXPERTEN, ZUSAMMEN, haupt, titel, bauen, ordnen, sicherung, kontobindung, betrieb, sperrStand, moppelRegler, MOP_FARBEN, REGLER_FARBEN, HA, haStand, istExperte: (k) => EXPERTEN.has(haupt(k)) });
   })();
 
   // 0.18 (Nutzer 14.12., „DoMemberScan“): ein Mitglieder-Scan für alle Plattformen. Der Kern blättert die Suchschritte,
@@ -17600,6 +17619,17 @@ const __scGM = (() => {
         const grpRefs = renderGroupSettings(c, d, section, row, changed, refreshInfo);
         let tb2;
         // Zeile im neuen Raster: Name (+ graue Beschreibung) · Wert in fester Breite · Knöpfe/Status (bleiben in einer Zeile)
+        // 0.18 (Framework 57): Zeilen aus dem Kern ({ titel, text, stand, knoepfe }) im JOYclub-Aussehen; nachher() nach jedem Knopf
+        const zeilenJoy = (tb, zeilen, nachher) => {
+          for (const z of zeilen) {
+            const knoepfe = z.knoepfe.map((k) => { const b = jb(k.text, async () => { if (k.frage && !confirm(k.frage)) return; if (k.fn) await k.fn(); if (nachher) nachher(); });
+              if (k.aus) { b.setAttribute('disabled', ''); b.title = 'auf JOYclub noch nicht verfügbar'; } return b; });
+            const box = document.createElement('div'); box.style.cssText = 'display:flex;flex-direction:column;align-items:flex-start;gap:8px';
+            if (z.stand) box.appendChild(txt(z.stand));
+            if (knoepfe.length) { const kn = document.createElement('div'); kn.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px'; kn.append(...knoepfe); box.appendChild(kn); }
+            row2(tb, z.titel, z.text, box);
+          }
+        };
         const row2 = (tbody, label, desc, ...els) => {
           const tr = document.createElement('tr');
           const th = document.createElement('th'); th.className = 'td_fh top';
@@ -17728,13 +17758,7 @@ const __scGM = (() => {
               } } : null,
             gedaechtnis: { stand: memTxt, exportieren: () => downloadMemory(true), importieren: () => importForeignBackup(), bilder },
           });
-          for (const z of zeilen) {
-            const knoepfe = z.knoepfe.map((k) => { const b = jb(k.text, k.fn || (() => {})); if (k.aus) { b.setAttribute('disabled', ''); b.title = 'auf JOYclub noch nicht verfügbar'; } return b; });
-            const box = document.createElement('div'); box.style.cssText = 'display:flex;flex-direction:column;align-items:flex-start;gap:8px';
-            if (z.stand) box.appendChild(txt(z.stand));
-            const kn = document.createElement('div'); kn.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px'; kn.append(...knoepfe); box.appendChild(kn);
-            row2(tb2, z.titel, z.text, box);
-          }
+          zeilenJoy(tb2, zeilen);
         }
         // 0.18 (Nutzer 14.12.): „Wer ignoriert mich?“ steht im Menü (Liste, kein Scan), nicht mehr in den Einstellungen
         // ---- Experten-Einstellungen ----
@@ -17794,27 +17818,10 @@ const __scGM = (() => {
             if (SC.Plattform.merkmal('joyclub', 'sperrlisteBegrenzt')) rowE(tb2, 'Limit', '', lim, '', { key: 'IGNORE_LIMIT' });
           }
           // 0.18 (Nutzer 14.12.): „Abgleich mit den anderen Seiten“ entfällt – die Anzeige braucht niemand
-          tb2 = section('Betrieb');
-          rowE(tb2, 'Lauf zurücksetzen', 'Bricht laufende Vorgänge ab und gibt die Tab-Sperre frei', jb('Zurücksetzen', () => {
-            if (!confirm('Alle laufenden Vorgänge und die Tab-Sperre zurücksetzen? Listen bleiben erhalten.')) return;
-            resetAll(); location.reload();
-          }), '');
+          // 0.18 (Framework 57): Zeilen aus dem Kern
+          zeilenJoy(section('Betrieb'), SC.Einstellungen.betrieb({ zuruecksetzen: () => { resetAll(); location.reload(); } }));
           if (SC.hostErlaubt('kontobindung')) {   // 0.13.11: in der App ohne Kontobindung ausgeblendet
-          tb2 = section('Kontobindung');
-            const o = GM_getValue(K_OWNER, null);
-            const info = document.createElement('span');
-            info.textContent = o ? `${o.nick || o.uid}, seit ${fmtTs(o.seit || 0)}` : 'noch nicht gebunden';
-            rowE(tb2, 'Daten gehören zu', '', info, '');   // 0.18 (Nutzer 14.12.): ohne Erklärtexte
-            if (o && o.handover && Date.now() - o.handover < OWNER_HANDOVER_MS) {
-              const w = document.createElement('span'); w.style.cssText = 'display:inline-flex;gap:10px;align-items:center;flex-wrap:wrap';
-              w.append(`Übergabe läuft bis ${fmtTs(o.handover + OWNER_HANDOVER_MS)}`, jb('Zurücknehmen', () => { ownerHandover(false); renderSettingsSicher(); }));
-              rowE(tb2, 'Übergabe', '', w, '');
-            } else if (o) {
-              rowE(tb2, 'Daten an anderes Konto übergeben', '', jb('Übergeben …', () => {
-                if (!confirm('Daten zur Übergabe an ein anderes Konto freigeben? Das nächste andere angemeldete Konto wird innerhalb von 7 Tagen gefragt. Bis dahin lässt sich das zurücknehmen.')) return;
-                ownerHandover(true); renderSettingsSicher();
-              }), '');
-            }
+            zeilenJoy(section('Kontobindung'), SC.Einstellungen.kontobindung(GM_getValue(K_OWNER, null), { uebergeben: ownerHandover, uebergabeMs: OWNER_HANDOVER_MS }), renderSettingsSicher);
           }
         }
         try { window.__jafSetZeitMark && window.__jafSetZeitMark('Ordnen'); } catch (e) { /* egal */ }
@@ -24843,7 +24850,7 @@ const __scGM = (() => {
             const l = lab1(r);
             if (/^Gemeinsame Grenzen/.test(l)) { const g = neu('grenzen'); g.prepend(r); }
             else if (/^API-Rekorder/.test(l)) neu('rekorder').appendChild(r);
-            else if (/^Kontobindung|^Daten gehören zu|^Daten an anderes Konto/.test(l)) neu('kontobindung').appendChild(r);
+            else if (/^Kontobindung|^Daten gehören zu|^Daten an anderes Konto|^Übergabe/.test(l)) neu('kontobindung').appendChild(r);
             else if (BETRIEB.some((b) => l.startsWith(b))) neu('betrieb').appendChild(r);
           }
           if (neuC.betrieb) { const rang = (r) => { const i = BETRIEB.findIndex((b) => lab1(r).startsWith(b)); return i < 0 ? 99 : i; }; [...neuC.betrieb.children].sort((a, b) => rang(a) - rang(b)).forEach((r) => neuC.betrieb.appendChild(r)); }
@@ -25123,6 +25130,19 @@ const __scGM = (() => {
 
         // ---- Sicherung (immer offen) ----
         const btnS = (t, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'vaf-btn'; b.textContent = t; b.addEventListener('click', fn); return b; };
+        // 0.18 (Framework 57): Zeilen aus dem Kern ({ titel, text, stand, knoepfe }) im Poppen-Aussehen; nachher() nach jedem Knopf
+        const zeilenPop = (karte, zeilen, nachher) => {
+          for (const z of zeilen) {
+            const st = z.stand ? Object.assign(document.createElement('span'), { className: 'vaf-mini', textContent: z.stand }) : null;
+            row(karte, z.titel, z.text, st, ...z.knoepfe.map((k) => {
+              const b = btnS(k.text, async () => {
+                if (k.frage && (await ask(z.titel, `<p>${esc(k.frage)}</p>`, [{ label: k.text.replace(/\s*…$/, ''), value: 'yes', primary: true }, { label: 'Abbrechen', value: null, cancel: true }])) !== 'yes') return;
+                if (k.fn) await k.fn(); if (nachher) nachher();
+              });
+              if (k.aus) { b.disabled = true; b.title = 'auf Poppen noch nicht verfügbar'; } return b;
+            }));
+          }
+        };
         const cs = card(body, 'Sicherung');
         {
           // 0.8.0: Home-Assistant-Adresse unter den Sicherungs-Knöpfen (eine Adresse für alle Plattformen)
@@ -25150,12 +25170,9 @@ const __scGM = (() => {
               wiederherstellen: async () => { if (W.confirm('Daten aus dem Rettungsanker wiederherstellen? Neuere vorhandene Einträge bleiben erhalten.')) await mirrorRestore(false); } },
             gedaechtnis: { exportieren: () => exportMemory(true), importieren: () => importMemory() },
           });
-          for (const z of zeilen) {
-            const st = z.stand ? Object.assign(document.createElement('span'), { className: 'vaf-mini', textContent: z.stand }) : null;
-            row(cs, z.titel, z.text, st, ...z.knoepfe.map((k) => { const b = btnS(k.text, k.fn || (() => {})); if (k.aus) { b.disabled = true; b.title = 'auf Poppen noch nicht verfügbar'; } return b; }));
-          }
+          zeilenPop(cs, zeilen);
         }
-        row(cs, 'Lauf zurücksetzen', 'Bricht laufende Vorgänge ab und gibt die Tab-Sperre frei; Listen bleiben', btnS('Zurücksetzen', async () => { const v = await ask('Lauf zurücksetzen', '<p>Alle laufenden Vorgänge und die Tab-Sperre zurücksetzen? Listen bleiben erhalten.</p>', [{ label: 'Zurücksetzen', value: 'yes', primary: true }, { label: 'Abbrechen', value: null, cancel: true }]); if (v === 'yes') resetRuns(); }));
+        zeilenPop(cs, SC.Einstellungen.betrieb({ zuruecksetzen: () => resetRuns() }));   // 0.18 (Framework 57): Zeilen aus dem Kern
 
         // ---- Experten ----
         const exp = document.createElement('div'); exp.className = 'vaf-exp'; exp.textContent = '▸ Experten-Einstellungen';
@@ -25186,20 +25203,8 @@ const __scGM = (() => {
 
         // Daten
         const btn = (t, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'vaf-btn'; b.textContent = t; b.addEventListener('click', fn); return b; };
-        // Kontobindung: Daten bewusst an ein anderes Konto übergeben
-        const owSt = document.createElement('span'); owSt.className = 'vaf-mini';
-        const owInfo = () => { const o = Owner.get(); owSt.textContent = o ? `${o.nick}${o.seit ? `, seit ${deDateTime(o.seit)}` : ''}${o.handover ? ` · zur Übergabe freigegeben seit ${deDateTime(o.handover)} (7 Tage)` : ''}` : 'noch nicht gebunden'; };
-        owInfo();
-        const owBtn = btn('Übergeben …', async () => {
-          const o = Owner.get(); if (!o) return;
-          if (o.handover) { Owner.cancelHandover(); owInfo(); owBtn.textContent = 'Übergeben …'; return; }
-          const v = await ask('Daten übergeben', `<p>Die Opa-Schutz-Daten gehören zu <b>${esc(o.nick)}</b>.</p><p>Nach dem Freigeben fragt das Skript beim nächsten Anmelden mit einem <b>anderen</b> Konto (innerhalb von 7 Tagen), ob es die Daten übernehmen soll. Bis dahin bleibt alles wie es ist.</p>`,
-            [{ label: 'Zur Übergabe freigeben', value: 'yes', primary: true }, { label: 'Abbrechen', value: null, cancel: true }]);
-          if (v === 'yes') { Owner.handover(); owInfo(); owBtn.textContent = 'Übergabe zurücknehmen'; }
-        });
-        if ((Owner.get() || {}).handover) owBtn.textContent = 'Übergabe zurücknehmen';
-        // 0.18 (Nutzer 14.12.): wie auf JOYclub zwei Zeilen, ohne Erklärtexte
-        if (SC.hostErlaubt('kontobindung')) { row(ce, 'Daten gehören zu', '', owSt); if (Owner.get()) row(ce, 'Daten an anderes Konto übergeben', '', owBtn); }
+        // 0.18 (Framework 57): Kontobindung – Zeilen aus dem Kern (wie JOYclub, xHamster, EroNity)
+        if (SC.hostErlaubt('kontobindung')) zeilenPop(ce, SC.Einstellungen.kontobindung(Owner.get(), { uebergeben: (an) => (an ? Owner.handover() : Owner.cancelHandover()) }), rerender);
 
         const work = btn('Jetzt abarbeiten', () => workQueue(work));
         if (Etappe.running && Etappe.manual) work.textContent = 'Anhalten';
@@ -33164,7 +33169,16 @@ const __scGM = (() => {
       if (Array.isArray(patch.labels)) ch[`groups.${gk}.labels`] = patch.labels;
       rulesPatch(ch);
     }
+    // 0.18 (Framework 57): Zeilen aus dem Kern ({ titel, text, stand, knoepfe }) im xHamster-Aussehen. Knopf mit Text-fn =
+    //  vorhandene Aktion (data-a), mit Funktion → data-zf (setBind verdrahtet; frage vorher, danach neu zeichnen)
+    let XS_ZF = [];
+    function zeilenXh(zeilen) {
+      return `<div class="xs-grid">${zeilen.map((z) => setRow(z.titel, (z.stand ? `<span style="opacity:.7">${esc(z.stand)}</span> ` : '') + (z.knoepfe.length ? `<span class="xs-btns" style="display:inline-flex;gap:8px;flex-wrap:wrap;margin:0">${z.knoepfe.map((k) => {
+        const an = k.aus ? ' disabled title="auf xHamster noch nicht verfügbar" style="opacity:.45;cursor:default"' : typeof k.fn === 'string' ? ` data-a="${esc(k.fn)}"` : ` data-zf="${XS_ZF.push(k) - 1}"`;
+        return `<button type="button" class="xh-button black"${an}>${esc(k.text)}</button>`; }).join('')}</span>` : ''), z.text || '')).join('')}</div>`;
+    }
     function setPanelHtml() {
+      XS_ZF = [];
       const s = rules();
       const o = opa();
       const last = gm('xh_oscan_last', null);
@@ -33218,13 +33232,10 @@ const __scGM = (() => {
         ${setRow(SC.Einstellungen.HA.stand[0], SC.Einstellungen.haStand('xhamster').map((x) => `${esc(x.titel)}: <span class="${x.art === 'err' ? 'xs-warn' : ''}">${esc(x.text)}</span>`).join('<br>'), SC.Einstellungen.HA.stand[1])}
         </div>`,
         // 0.18 (Nutzer 14.12.): wie auf JOYclub – „Daten gehören zu“ und „Daten an anderes Konto übergeben“, ohne Erklärtexte
-        kontobindung: () => { const ow = gm(OWNER_K, null); const hv = ow && ow.handover && now() - ow.handover < 7 * 864e5; return `<div class="xs-grid">
-        ${setRow('Daten gehören zu', ow ? `${esc(ow.nick)}, seit ${esc(new Date(ow.seit).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }))}${(ow.also || []).length ? ` · auch: ${esc(ow.also.map((y) => y.nick).join(', '))}` : ''}` : 'noch nicht gebunden', '')}
-        ${ow ? setRow(hv ? 'Übergabe' : 'Daten an anderes Konto übergeben', hv ? `läuft bis ${esc(new Date(ow.handover + 7 * 864e5).toLocaleString('de-DE'))} <button type="button" class="xh-button black" data-a="owzu">Zurücknehmen</button>` : '<button type="button" class="xh-button black" data-a="owueb">Übergeben …</button>', '') : ''}
-        </div>`; },
+        // 0.18 (Framework 57): Kontobindung – Zeilen aus dem Kern (wie JOYclub, Poppen, EroNity)
+        kontobindung: () => zeilenXh(SC.Einstellungen.kontobindung(gm(OWNER_K, null), { uebergeben: (an) => { const o = gm(OWNER_K, null); if (!o) return; const n = Object.assign({}, o); if (an) n.handover = now(); else delete n.handover; gs(OWNER_K, n); } })),
         // 0.18 (Nutzer 14.12.): Aufbau aus dem Kern (SC.Einstellungen.sicherung), gleich wie auf Poppen und JOYclub
-        sicherung: () => `<div class="xs-grid">${SC.Einstellungen.sicherung({ alle: { sichern: 'bexp', wiederherstellen: 'bimp' } }).map((z) =>
-          setRow(z.titel, (z.stand ? `<span style="opacity:.7">${esc(z.stand)}</span> ` : '') + `<span class="xs-btns" style="display:inline-flex;gap:8px;flex-wrap:wrap;margin:0">${z.knoepfe.map((k) => `<button type="button" class="xh-button black"${k.aus ? ' disabled title="auf xHamster noch nicht verfügbar" style="opacity:.45;cursor:default"' : ` data-a="${k.fn}"`}>${esc(k.text)}</button>`).join('')}</span>`, z.text)).join('')}</div>`,
+        sicherung: () => zeilenXh(SC.Einstellungen.sicherung({ alle: { sichern: 'bexp', wiederherstellen: 'bimp' } })),
       };
       const html = [], ex = [];
       const secs = SC.Einstellungen.bauen('xhamster', { sektion: (t, k) => ({ t, k, h: [] }), teile: Object.fromEntries(Object.entries(teile).map(([k, f]) => [k, (x) => { x.h.push(f()); }])) });
@@ -33240,6 +33251,10 @@ const __scGM = (() => {
     }
     function setBind(box) {
       const q = (sel) => box.querySelector(sel);
+      // 0.18 (test117): bt steht oben – seit test103 rief „hasave“ es vor der Definition auf, und setBind brach dort ab
+      //  (alle Knöpfe dahinter ohne Funktion: Datei wählen, Sicherung, Blockierliste abgleichen, Übergeben …)
+      const bt = (a, f) => { const e = q(`[data-a=${a}]`); if (e) e.onclick = f; };
+      for (const b of box.querySelectorAll('button[data-zf]')) { const k = XS_ZF[+b.dataset.zf]; if (k) b.onclick = async () => { if (k.frage && !confirm(k.frage)) return; if (k.fn) await k.fn(); setFill(box); }; }
       q('#xhsc-set-hide').onchange = (e) => { const o = opa(); o.hide = !!e.target.checked; gs(K.opa, o); };
       { const on = q('#xhsc-set-on'); if (on) on.onchange = (e) => { R.setOn(!!e.target.checked); rulesCache = null; }; }
       q('[data-a=qshow]').onclick = xhQueueShow;
@@ -33298,15 +33313,13 @@ const __scGM = (() => {
         }; });
       }
       for (const t of box.querySelectorAll('textarea[data-white]')) t.onchange = () => { const w = ownWhite(); const old = new Set(w[t.dataset.white] || []); w[t.dataset.white] = t.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).slice(0, 2000); w.notes = w.notes || {}; for (const n of w[t.dataset.white]) if (!old.has(n) && !w.notes[n]) w.notes[n] = `Whitelist: von Hand am ${new Date().toLocaleDateString('de-DE')}`.slice(0, 500); gs(WHITE_K, w); rulesCache = null; relaxCheck(); };
-      const bt = (a, f) => { const e = q(`[data-a=${a}]`); if (e) e.onclick = f; };
       bt('bsync', async () => { try { await blockSync(); setFill(box); relaxCheck(); } catch (e) { uiToast(esc(e.message)); } });
       bt('termin', async () => { try { const r = await SC.Termine.dateiWaehlen('xhamster'); if (r) uiToast(`Termin-Datei „${esc(r.name)}“ übernommen (${r.anzahl} kommende Termine).`); termStand(); } catch (e) { if (!e || e.name !== 'AbortError') uiToast('Datei ließ sich nicht öffnen: ' + esc((e && e.message) || String(e))); } });
       const termStand = () => SC.Termine.stand().then((r) => { const e2 = q('.xs-term'); if (e2) e2.textContent = r ? `${r.name} · ${r.anzahl} kommende` : 'keine Datei gewählt · Format: Wann - Wo - Was - Link'; });
       termStand();
       bt('bexp', () => backupExport(true)); // 0.8.10: immer mit Bildern
       bt('bimp', backupImport);
-      bt('owueb', () => { if (!confirm('Daten zur Übergabe an ein anderes Konto freigeben? Das nächste andere angemeldete Konto wird innerhalb von 7 Tagen gefragt. Bis dahin lässt sich das zurücknehmen.')) return; const o = gm(OWNER_K, null); if (o) { gs(OWNER_K, Object.assign({}, o, { handover: now() })); setFill(box); } });
-      bt('owzu', () => { const o = gm(OWNER_K, null); if (o) { const n = Object.assign({}, o); delete n.handover; gs(OWNER_K, n); setFill(box); } });
+      // 0.18 (Framework 57): Übergeben/Zurücknehmen kommen als data-zf aus dem Kern
       const ms2 = q('#xhsc-set-mopsort'); if (ms2) ms2.onchange = (e) => gs('xh_mop_sort', !!e.target.checked);
       // 0.8.15: alle Regeln auch hier einstellbar (Paar-Regel, Sugar, Profiltypen, Warnalter) – nicht nur zum Nachsehen
       const sp = q('input[data-sep]'); if (sp) sp.onchange = () => {
@@ -34470,7 +34483,7 @@ const __scGM = (() => {
       if (st.sch && st.si < st.sch.length && !SC.Scans.uebernommen('xhamster')) SC.Fortsetzen.schreiben('xhamster', 'oscan', { sig: oscanSig(st), si: st.si, page: 1, url: '', at: now() });
       return st;
     }
-    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
+    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), setFill: (b) => setFill(b), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
     function oscanUrl(st) {
       if (st.url) return st.url;
       const x = oscanSchritte(st);
@@ -38625,23 +38638,11 @@ const __scGM = (() => {
         },
         // 0.18 (Nutzer 14.12. 19:29): Sicherung wie überall – EroNity kann das noch nicht, daher gesperrte Knöpfe
         sicherung: (sc) => {
-          for (const z of SC.Einstellungen.sicherung({})) sc.zeile(z.titel, z.text, z.knoepfe.map((k) => knopf(k.text, { aus: k.aus, title: k.aus ? 'auf EroNity noch nicht verfügbar' : '', tun: (e) => { e.preventDefault(); if (k.fn) k.fn(); } })));
+          zeilenErn(sc, SC.Einstellungen.sicherung({}));
         },
-        kontobindung: SC.hostErlaubt('kontobindung') ? (kb) => {
-          const o = SC.gm(K_ERN_OWNER, null);
-          kb.zeile('Daten gehören zu', '', [el('span', { text: o ? `${o.nick}, seit ${new Date(o.seit).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}` : 'noch nicht gebunden' })]);
-          if (!o) return;
-          const hv = o.handover && SC.now() - o.handover < ERN_UEBERGABE_MS;
-          kb.zeile(hv ? 'Übergabe' : 'Daten an anderes Konto übergeben', '', [
-            hv ? el('span', { text: `läuft bis ${new Date(o.handover + ERN_UEBERGABE_MS).toLocaleString('de-DE')}` }) : null,
-            knopf(hv ? 'Zurücknehmen' : 'Übergeben …', { tun: (e) => { e.preventDefault();
-              const n = Object.assign({}, SC.gm(K_ERN_OWNER, null) || {});
-              if (hv) delete n.handover;
-              else { if (!confirm('Daten zur Übergabe an ein anderes Konto freigeben? Das nächste andere angemeldete Konto wird innerhalb von 7 Tagen gefragt. Bis dahin lässt sich das zurücknehmen.')) return; n.handover = SC.now(); }
-              SC.gs(K_ERN_OWNER, n); toastErn(hv ? 'Übergabe zurückgenommen' : 'Zur Übergabe freigegeben');
-            } }),
-          ].filter(Boolean));
-        } : null,
+        // 0.18 (Framework 57): Kontobindung – Zeilen aus dem Kern (wie JOYclub, Poppen, xHamster)
+        kontobindung: SC.hostErlaubt('kontobindung') ? (kb) => zeilenErn(kb, SC.Einstellungen.kontobindung(SC.gm(K_ERN_OWNER, null), { uebergabeMs: ERN_UEBERGABE_MS,
+          uebergeben: (an) => { const n = Object.assign({}, SC.gm(K_ERN_OWNER, null) || {}); if (an) n.handover = SC.now(); else delete n.handover; SC.gs(K_ERN_OWNER, n); toastErn(an ? 'Zur Übergabe freigegeben' : 'Übergabe zurückgenommen'); } }), eigeneSeiteNeu) : null,
         sperrliste: (i) => {   // 0.18 (Nutzer 14.12.): wie auf xHamster – Stand, Vorgemerkt, „Ignore-Liste abgleichen“
           const ig = ignoriert();
           const st = SC.Einstellungen.sperrStand('eronity', { anzahl: Object.keys(ign).length, vomSkript: Object.values(ig).filter((x) => x && /^eronity-sc/.test(String(x.von || ''))).length, at: SC.gm('ern_ign_at', 0), vorgemerkt: ERN_VM.anzahl(), drueber: (() => { try { return ernVormerkFaellig().length; } catch (e) { return undefined; } })() });
@@ -38694,6 +38695,11 @@ const __scGM = (() => {
         el('div', { style: 'display:flex;gap:8px' }, eing, knopf('Hinzufügen', { tun: (e) => { e.preventDefault(); const n = eing.value.trim(); if (n && !namen.some((x) => nk(x.n) === nk(n))) { namen.push({ n, at: Date.now(), pf: 'eronity' }); eing.value = ''; zeichnen(); } } })),
         liste,
       ], [knopf('Abbrechen', { tun: () => zu() }), knopf('Speichern', { rot: true, tun: () => { R.patch({ 'whitelist.names': fremde.concat(namen) }); zu(); toastErn('Whitelist gespeichert'); } })]);
+    }
+    // 0.18 (Framework 57): Zeilen aus dem Kern ({ titel, text, stand, knoepfe }) im EroNity-Aussehen; nachher() nach jedem Knopf
+    function zeilenErn(sec, zeilen, nachher) {
+      for (const z of zeilen) sec.zeile(z.titel, z.text, [z.stand ? el('span', { text: z.stand }) : null, ...z.knoepfe.map((k) => knopf(k.text, { aus: k.aus, title: k.aus ? 'auf EroNity noch nicht verfügbar' : '',
+        tun: async (e) => { e.preventDefault(); if (k.frage && !confirm(k.frage)) return; if (k.fn) await k.fn(); if (nachher) nachher(); } }))].filter(Boolean));
     }
     function eigeneSeiteNeu() { document.querySelector('.content_box > .ern-seite')?.remove(); eigeneSeite(); }
 

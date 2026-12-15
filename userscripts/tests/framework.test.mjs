@@ -1255,6 +1255,28 @@ test('SC.Smileys.uebersetzen und zuUnicode', async () => {
   assert.deepEqual(r.lang, ['abc', 'ab', 'a']);
 });
 
+// 0.18 (Framework 57): Zeilen „Kontobindung“ und „Betrieb“ im Kern (vier Plattformen zeichnen sie nur)
+test('SC.Einstellungen.kontobindung und betrieb', async () => {
+  const r = await page.evaluate(() => { const E = window.__SC.Einstellungen, an = [];
+    const leer = E.kontobindung(null, {});
+    const o = { uid: '1', nick: 'Ich', seit: new Date(2026, 11, 1, 9, 5).getTime(), also: [{ nick: 'Zwei' }] };
+    const frei = E.kontobindung(o, { uebergeben: (x) => an.push(x) }); frei[1].knoepfe[0].fn();
+    const lauf = E.kontobindung({ ...o, handover: Date.now() - 1000 }, { uebergeben: (x) => an.push(x) }); lauf[1].knoepfe[0].fn();
+    const alt = E.kontobindung({ ...o, handover: Date.now() - 8 * 864e5 }, {});
+    const b = E.betrieb({ zuruecksetzen: () => 1 }), b0 = E.betrieb({});
+    return { leer: leer.map((z) => [z.titel, z.stand]), frei: frei.map((z) => [z.titel, z.stand, z.knoepfe.map((k) => [k.text, !!k.frage])]), lauf: lauf.map((z) => z.titel), laufStand: lauf[1].stand, an, alt: alt[1].titel,
+      b: [b[0].titel, b[0].knoepfe[0].text, !!b[0].knoepfe[0].frage, b[0].knoepfe[0].aus], b0: b0[0].knoepfe[0].aus };
+  });
+  assert.deepEqual(r.leer, [['Daten gehören zu', 'noch nicht gebunden']]);
+  assert.deepEqual(r.frei, [['Daten gehören zu', 'Ich, seit 01.12.2026, 09:05 · auch: Zwei', []], ['Daten an anderes Konto übergeben', '', [['Übergeben …', true]]]]);
+  assert.deepEqual(r.lauf, ['Daten gehören zu', 'Übergabe']);
+  assert.match(r.laufStand, /^läuft bis \d\d\.\d\d\.\d{4}, \d\d:\d\d$/);
+  assert.deepEqual(r.an, [true, false]);
+  assert.equal(r.alt, 'Daten an anderes Konto übergeben', 'abgelaufene Übergabe zählt nicht');
+  assert.deepEqual(r.b, ['Lauf zurücksetzen', 'Zurücksetzen', true, false]);
+  assert.equal(r.b0, true, 'ohne Funktion gesperrt');
+});
+
 // 0.18 (Framework 56): Datei der Textvorlagen und Kennwort-Verschlüsselung im Kern (vorher je eine Kopie in JOYclub und Poppen)
 test('SC.Vorlagen.dateiSchreiben/dateiLesen und SC.Kennwort', async () => {
   const r = await page.evaluate(async () => { const SC = window.__SC;

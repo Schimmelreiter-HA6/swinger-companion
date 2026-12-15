@@ -64,6 +64,21 @@ test('xHamster: Einstellungen in der gemeinsamen Reihenfolge', async () => {
   assert.equal(r.zu, true, 'zugeklappt');
 });
 
+// 0.18 (Framework 57): Kontobindung aus dem Kern – Übergeben fragt nach und setzt die Übergabe, Zurücknehmen nimmt sie zurück
+test('xHamster: Kontobindung über die Zeilen des Kerns', async () => {
+  const r = await page.evaluate(async () => {
+    window.GM_setValue('xh_owner', { uid: '7', nick: 'Ich', seit: 1 });
+    const box = document.createElement('div'); document.body.appendChild(box); window.__xh.setFill(box);
+    const knopf = (t) => [...box.querySelectorAll('button')].find((b) => b.textContent.trim() === t);
+    const vorher = !!knopf('Übergeben …'); window.confirm = () => true; knopf('Übergeben …').click(); await new Promise((r) => setTimeout(r, 50));
+    const ho = !!(window.GM_getValue('xh_owner') || {}).handover, zurueck = !!knopf('Zurücknehmen');
+    knopf('Zurücknehmen').click(); await new Promise((r) => setTimeout(r, 50));
+    const danach = !!(window.GM_getValue('xh_owner') || {}).handover; box.remove();
+    return { vorher, ho, zurueck, danach };
+  });
+  assert.deepEqual(r, { vorher: true, ho: true, zurueck: true, danach: false });
+});
+
 // Nutzer 14.12.: der Opa-Scan zeigt kein zweites Kästchen („Swinger Companion · xHamster“ mit Abbrechen), nur das Scan-Fenster
 test('xHamster: Opa-Scan ohne zusätzliches Kästchen', async () => {
   await page.evaluate(() => { document.getElementById('xhsc-box')?.remove(); window.GM_setValue('xh_oscan', { mode: 'block', page: 1, plan: [], countries: ['de'] }); window.__xh.uiStatus('Probe'); });

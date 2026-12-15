@@ -102,8 +102,13 @@ test('poppen: Einstellungen in der gemeinsamen Reihenfolge', async () => {
     const inAbschnitt = (l) => { const r = [...d.querySelectorAll('.vaf-r')].find((x) => (x.querySelector('.vaf-l') || x).textContent.trim() === l); if (!r) return null; let h = r.parentElement.previousElementSibling; return h && h.tagName === 'H2' ? h.textContent.trim() : '?'; };
     const ex = Object.fromEntries(['Debug-Ausgaben', 'Testlauf', 'Erster Scan', 'Lauf zurücksetzen', 'API-Rekorder', 'Gemeinsame Grenzen für alle Quellen'].map((l) => [l, inAbschnitt(l)]));
     const betrieb = (() => { const h = [...d.querySelectorAll('#vaf-set-body > h2')].find((x) => x.textContent.trim() === 'Betrieb'); return h ? [...h.nextElementSibling.children].map((r) => (r.querySelector('.vaf-l') || r).textContent.trim()) : []; })();
-    return { titel, R, sw, ex, betrieb };
+    const kb = (() => { const h = [...d.querySelectorAll('#vaf-set-body > h2')].find((x) => x.textContent.trim() === 'Kontobindung'); return h ? [...h.nextElementSibling.children].map((r) => r.innerText.replace(/\s+/g, ' ').trim()) : []; })();
+    return { titel, R, sw, ex, betrieb, kb };
   });
+  // Framework 57: Betrieb und Kontobindung aus dem Kern
+  assert.deepEqual(r.betrieb, ['Lauf zurücksetzen']);
+  assert.equal(r.kb.length, 2, JSON.stringify(r.kb));
+  assert.match(r.kb[0], /^Daten gehören zu ?TestNick, seit /); assert.match(r.kb[1], /^Daten an anderes Konto übergeben ?Übergeben …$/);
   // Nutzer 14.12. 18:53: Experten wie auf JOYclub in Abschnitten
   // Nutzer 14.12. 18:58/18:59: Debug-Ausgaben, Testlauf, Prüflauf, API-Rekorder und Erster Scan nicht mehr in den Einstellungen
   assert.deepEqual(r.ex, { 'Debug-Ausgaben': null, Testlauf: null, 'Erster Scan': null, 'Lauf zurücksetzen': 'Betrieb', 'API-Rekorder': null, 'Gemeinsame Grenzen für alle Quellen': 'Grenzen und Blockieren' });
