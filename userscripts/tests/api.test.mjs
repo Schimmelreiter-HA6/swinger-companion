@@ -273,6 +273,17 @@ test('JOYclub: Gruppen-Startseite – eigenes Konto unter Moderation', async () 
   await ctx.close();
 });
 
+// 0.18 (Framework 55): JOYclub-Import mischt über den Übersetzer des Kerns (vorher eigene Tabellen) – Verhalten wie bisher
+test('JOYclub: Textvorlagen-Import mischt Poppen-Text ein (Smileys übersetzt, Links unberührt)', async () => {
+  const html = '<html><head></head><body data-session-user-id="9000"><main></main></body></html>';
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/clubmail/', html, api: joyApi(() => ({ data: null })), init: HOOK_JOY });
+  assert.ok(await waitFor(page, () => !!window.__joy));
+  const r = await page.evaluate(() => { const J = window.__joy, u = new Set();
+    return [J.tplMerge('Hallo du', 'Hallo du :heart_eyes:', 'poppen', u), J.tplMerge('Hallo du *g*', 'Hallo du :) \n\nZweiter Absatz 🙏', 'poppen', u), J.tplMerge('', 'Neu 👍', 'poppen', u), J.smToJoy('Link https://x.de/:heart: und :heart:', 'poppen')]; });
+  assert.deepEqual(r, [{ text: 'Hallo du', how: 'unverändert' }, { text: 'Hallo du *g*\n\nZweiter Absatz *danke*', how: 'ergänzt' }, { text: 'Neu *top*', how: 'übernommen' }, 'Link https://x.de/:heart: und *herz*']);
+  await ctx.close();
+});
+
 test('poppen in der App (kontobindung: false): fremder Besitzer wird still ersetzt, keine Sperre', async () => {
   const api = poppenApi({ 'user/session/info': () => sessionInfo('premium') });
   const gm = { vaf2_owner: { uid: '999', nick: 'Alt', seit: 1 } };

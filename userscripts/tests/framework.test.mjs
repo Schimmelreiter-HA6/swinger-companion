@@ -1242,6 +1242,19 @@ test('SC.Smileys.ohne', async () => {
   assert.equal(r, 'Hallo du :-) ;) :D schöne Grüße\nBis bald ok');
 });
 
+// 0.18 (Framework 55): Smileys übersetzen im Kern (vorher Poppen; JOYclub hatte eigene Tabellen und einen eigenen Übersetzer)
+test('SC.Smileys.uebersetzen und zuUnicode', async () => {
+  const r = await page.evaluate(() => { const S = window.__SC.Smileys;
+    return { p2j: S.uebersetzen('Hi :heart_eyes: und 🙏 www.x.de/:heart_eyes: :gibtsnicht:', 'poppen', 'joyclub'), j2p: S.uebersetzen('Danke *danke* *g*', 'joyclub', 'poppen').text,
+      u2j: S.uebersetzen('Super 👍', 'unicode', 'joyclub').text, uni: S.zuUnicode('um 12:30 *danke* :smiley:'), lang: S.nachLaenge(['a', 'abc', 'ab']) }; });
+  assert.equal(r.p2j.text, 'Hi *love5* und *danke* www.x.de/:heart_eyes: :gibtsnicht:');
+  assert.ok(Array.isArray(r.p2j.missing));
+  assert.equal(r.j2p, 'Danke :pray: :)');
+  assert.equal(r.u2j, 'Super *top*');
+  assert.equal(r.uni, 'um 12:30 🙏 😄');
+  assert.deepEqual(r.lang, ['abc', 'ab', 'a']);
+});
+
 // 0.18 (test88): Party-Scan nach Abbruch/Neuladen ab dem nächsten Event (geräteübergreifend über SC.Fortsetzen)
 test('SC.Eventscan: fortsetzen nach Abbruch', async () => {
   const r = await page.evaluate(async () => {
