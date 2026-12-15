@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev7
+// @version      0.19.0-dev8
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4677,6 +4677,22 @@ const __scGM = (() => {
           for (const [k, v] of Object.entries(obj)) { const s = JSON.stringify(v); st.strs.set(k, s); st.bk[w[1]].add(k); st.born.set(k, 0); }
         }
         if (bad && !good) throw new Error('Schlüssel passt nicht zum Gedächtnis');
+        // 0.19 (dev8, C3/2b): wahlweise den Stand aus dem gemeinsamen Gedächtnis lesen (Spiegel). Die Blöcke werden weiter
+        //  geschrieben (Rückweg zu 0.18). o.spiegelLesen() liefert Map(Liste → Map(Schlüssel → JSON)) oder null (= Blöcke).
+        if (o.spiegelLesen) {
+          MEM.step = 'Spiegel lesen';
+          let q = null;
+          try { q = await o.spiegelLesen(); } catch (e) { console.warn('[Alter-Filter] Spiegel lesen', e); }
+          if (q) {
+            for (const name of MEM_NAMES) {
+              if (name === BIN || !q.has(name)) continue;
+              const st = memSt(name);
+              st.strs.clear(); st.born.clear(); for (const b of st.bk) b.clear(); st.byId = null;
+              for (const [k, j] of q.get(name)) { st.strs.set(k, j); st.bk[memBucket(k)].add(k); st.born.set(k, 0); }
+            }
+            MEM.ausSpiegel = true;
+          }
+        }
         const mm = GM_getValue(K_MEMDB, null) || {};
         // Journal: noch nicht geschriebene Änderungen beendeter Tabs nachtragen (lebende Tabs halten ihre Sperre und schreiben selbst)
         MEM.step = 'Journal'; let live = new Set();
@@ -4949,7 +4965,8 @@ const __scGM = (() => {
       GM_setValue(name + '#v', { ts: Date.now(), tab: STORE_TAB, keys: [key] });
     }
     const spiegelSetzen = (sp) => { o.spiegel = sp; };   // 0.19 (dev6)
-    return { BIG, BIG_KEYS, BIN, MEM, bigGet, bigGet1, bigLoad, bigSet, bigSet1, binImportFile, idOfKey, spiegelSetzen, memAnchor, memAnchorRestore, memFlush, memInit, memLater, memSetOwner, memStatus, memTotal };
+    const spiegelLesenSetzen = (fn) => { o.spiegelLesen = fn; };   // 0.19 (dev8)
+    return { BIG, BIG_KEYS, BIN, MEM, bigGet, bigGet1, bigLoad, bigSet, bigSet1, binImportFile, idOfKey, spiegelSetzen, spiegelLesenSetzen, memAnchor, memAnchorRestore, memFlush, memInit, memLater, memSetOwner, memStatus, memTotal };
   };
 
   // 0.18 (Framework 23): Rettungsanker im Kern (bis 0.17 Poppens „Spiegel“): gepackte Kopie eines Gedächtnisses im
@@ -7615,6 +7632,16 @@ const __scGM = (() => {
       const LISTEN_SPIEGEL = LISTEN_MEM ? SC.ListenSpiegel({ mem: LISTEN_MEM, idVon: idOfKey, merker: 'jaf_mit_v1',
         felder: { jaf_log: 'log', jaf_ignored: 'ign', jaf_accounts: 'acc', jaf_checked: 'chk', jaf_watch: 'watch', jaf_mem: 'mem' } }) : null;
       if (LISTEN_SPIEGEL) BS.spiegelSetzen(LISTEN_SPIEGEL);
+      // 0.19 (dev8, C3/2b): Lesen aus dem Spiegel – nur mit Schalter jaf_mit_lesen und nach einer vollständigen Übernahme
+      //  ohne Abweichung; sonst wie bisher aus den Blöcken. Umgestellt wird erst, wenn alle Geräte auf 0.19 sind.
+      if (LISTEN_MEM) BS.spiegelLesenSetzen(async () => {
+        const v = GM_getValue('jaf_mit_v1', 0);
+        if (!GM_getValue('jaf_mit_lesen', false) || !v || typeof v !== 'object' || !v.n || (v.abwTs && !(v.geprueft > v.abwTs))) return null;
+        const felder = { log: 'jaf_log', ign: 'jaf_ignored', acc: 'jaf_accounts', chk: 'jaf_checked', watch: 'jaf_watch', mem: 'jaf_mem' };
+        const q = new Map(Object.values(felder).map((n) => [n, new Map()]));
+        await LISTEN_MEM.each((r) => { for (const [f, n] of Object.entries(felder)) if (r[f]) for (const [k, x] of Object.entries(r[f])) q.get(n).set(k, JSON.stringify(x)); });
+        return q;
+      });
       const spiegelStart = () => { if (!LISTEN_SPIEGEL || window.top !== window || MEM.mode !== 'idb' || !MEM.ready) return null; return LISTEN_SPIEGEL.start(BIG_KEYS.map((n) => [n, bigLoad(n).strs])); };
       // Schlüssel zu einer Profil-ID (ohne die ganze Liste zu bauen)
       function bigKeyById(name, id) {

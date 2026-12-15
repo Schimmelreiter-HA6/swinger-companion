@@ -80,3 +80,7 @@ Nach C3. Ein Bauplan im Kern (Abschnitte, Zeilen, Art der Bedienelemente, Werte-
 ## dev7: Übernahme schonender
 - `SC.Gedaechtnis.schreibeViele(liste)`: Blöcke zu 500, direkt in die Datenbank, ohne Journal und Zwischenspeicher, 15 ms Pause je Block. `ListenSpiegel` nutzt das für die Übernahme (App-Chat dev6: bis 102.842 Journal-Schlüssel gleichzeitig, Seite hing).
 - Merker `jaf_mit_v1` ist jetzt ein Objekt `{ ts, n, geprueft, abw?, abwTs? }`, damit die Übernahme ohne Konsole nachprüfbar ist.
+
+## dev8 (C3/2b vorbereitet): Lesen aus dem Spiegel, abschaltbar
+- `Blockspeicher.spiegelLesenSetzen(fn)`: liefert fn eine Map (Liste → Map(Schlüssel → JSON)), lädt memInit den Stand daraus statt aus den Blöcken (`MEM.ausSpiegel`). Die Blöcke werden weiter geschrieben (Rückweg 0.18).
+- JOYclub: nur mit Schalter `jaf_mit_lesen` (Standard aus) und nur, wenn `jaf_mit_v1` eine vollständige Übernahme ohne offene Abweichung zeigt. Einschalten erst, wenn alle Geräte auf 0.19 sind.

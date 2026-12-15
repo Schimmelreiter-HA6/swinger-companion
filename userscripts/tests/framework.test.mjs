@@ -606,6 +606,26 @@ test('Framework 22: SC.Blockspeicher – JOYclub-Gedächtnis schreiben, verschl�
     return BS2.bigGet1('jaf_mem', '/profile/123.testfrau.html');
   });
   assert.deepEqual(r2, { name: 'Testfrau', status: 'blocked', ts: 1 });
+  // 0.19 (dev8, C3/2b): mit spiegelLesen kommt der Stand aus dem Spiegel, die Blöcke bleiben unberührt
+  const r3 = await p.evaluate(async () => {
+    const g = { get: (k, d) => GM_getValue(k, d), set: (k, v) => GM_setValue(k, v), del: (k) => GM_deleteValue(k), list: () => GM_listValues() };
+    const BS3 = window.__SC.Blockspeicher({ namen: ['jaf_log', 'jaf_ignored', 'jaf_accounts', 'jaf_checked', 'jaf_watch', 'jaf_mem'], bin: { name: 'jaf_flbin', re: /^jaf_fl[pait]_/ },
+      idb: true, imRahmen: true, gesperrt: () => false, gm: g, roh: { get: g.get, del: g.del, list: g.list },
+      fragen: async () => 'later', titel: (t) => t, melden: () => {}, zeit: String, binBereit: () => {} });
+    BS3.spiegelLesenSetzen(async () => new Map([['jaf_mem', new Map([['/profile/123.testfrau.html', JSON.stringify({ name: 'Testfrau', status: 'spiegel', ts: 2 })]])], ['jaf_log', new Map([['/profile/7.x.html', JSON.stringify({ n: 7 })]])]]));
+    await BS3.memInit();
+    const BS4 = window.__SC.Blockspeicher({ namen: ['jaf_log', 'jaf_ignored', 'jaf_accounts', 'jaf_checked', 'jaf_watch', 'jaf_mem'], bin: { name: 'jaf_flbin', re: /^jaf_fl[pait]_/ },
+      idb: true, imRahmen: true, gesperrt: () => false, gm: g, roh: { get: g.get, del: g.del, list: g.list },
+      fragen: async () => 'later', titel: (t) => t, melden: () => {}, zeit: String, binBereit: () => {} });
+    BS4.spiegelLesenSetzen(async () => null);
+    await BS4.memInit();
+    return { spiegel: BS3.bigGet1('jaf_mem', '/profile/123.testfrau.html'), log: BS3.bigGet('jaf_log', {}), aus: !!BS3.MEM.ausSpiegel, bloecke: BS4.bigGet1('jaf_mem', '/profile/123.testfrau.html'), aus4: !!BS4.MEM.ausSpiegel };
+  });
+  assert.deepEqual(r3.spiegel, { name: 'Testfrau', status: 'spiegel', ts: 2 });
+  assert.deepEqual(r3.log, { '/profile/7.x.html': { n: 7 } });
+  assert.equal(r3.aus, true);
+  assert.deepEqual(r3.bloecke, { name: 'Testfrau', status: 'blocked', ts: 1 }, 'ohne Schalter weiter aus den Blöcken');
+  assert.equal(r3.aus4, false);
   await k.close(); await c.close(); await b.close();
 });
 
