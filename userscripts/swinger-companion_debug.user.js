@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev3
+// @version      0.19.0-dev4
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4258,13 +4258,36 @@ const __scGM = (() => {
     const dirty = new Set();
     let timer = null;
     if (o.kanal) o.kanal.on((m) => { if (m && m.t === 'm') for (const u of m.u) cache.delete(u); });
+    // 0.19 (dev4, Schritt C3/1): wahlweise Schreib-Journal (journal: { praefix, get, set, del, list }, z. B. Tampermonkey) –
+    //  jede Änderung steht sofort im Journal und wird nach dem Schreiben in die Datenbank gelöscht; was bei einem Absturz
+    //  oder Schließen vor dem Schreiben liegen blieb, holt wiederherstellen() nach. sperre: Name einer Browser-Sperre
+    //  (navigator.locks), unter der geschrieben wird – mehrere Tabs schreiben nacheinander.
+    const J = o.journal || null;
+    const jKey = (u) => J.praefix + u;
+    const jSet = (m) => { if (!J) return; try { J.set(jKey(m.uid), m); } catch (e) { /* Journal ist nur Sicherung */ } };
+    const unterSperre = (fn) => (o.sperre && typeof navigator !== 'undefined' && navigator.locks ? navigator.locks.request(o.sperre, fn) : fn());
     async function flush() {
       timer = null;
       if (!dirty.size) return;
       const ids = [...dirty]; dirty.clear();
       const vals = ids.map((u) => cache.get(u)).filter(Boolean);
-      try { await DB.putMany(A, vals); if (o.kanal) o.kanal.post({ t: 'm', u: ids }); }
+      try {
+        await unterSperre(() => DB.putMany(A, vals));
+        if (J) for (const m of vals) { try { const j = J.get(jKey(m.uid), null); if (j && JSON.stringify(j) === JSON.stringify(m)) J.del(jKey(m.uid)); } catch (e) { /* egal */ } }
+        if (o.kanal) o.kanal.post({ t: 'm', u: ids });
+      }
       catch (e) { warn('Speichern fehlgeschlagen', e); ids.forEach((u) => dirty.add(u)); }
+    }
+    async function wiederherstellen() {
+      if (!J) return 0;
+      let n = 0;
+      for (const k of J.list()) {
+        if (!String(k).startsWith(J.praefix)) continue;
+        const m = J.get(k, null);
+        if (m && m.uid != null) { cache.set(String(m.uid), m); dirty.add(String(m.uid)); n++; } else { try { J.del(k); } catch (e) { /* egal */ } }
+      }
+      if (n) await flush();
+      return n;
     }
     try { o.fenster.addEventListener('pagehide', () => { flush(); }); } catch (e) { /* egal */ }
     const sched = () => { if (!timer) timer = setTimeout(flush, 2000); };
@@ -4293,18 +4316,23 @@ const __scGM = (() => {
         fn(m);
         if (m.nick) m.nl = norm(m.nick);
         cache.set(uid, m);
+        jSet(m);
         if (o.geaendert) o.geaendert(uid);
         dirty.add(uid); sched();
         return m;
       },
-      put(m) { cache.set(m.uid, m); dirty.add(m.uid); sched(); },
+      put(m) { cache.set(m.uid, m); jSet(m); dirty.add(m.uid); sched(); },
       flush,
+      wiederherstellen,
       cached: () => cache,
       async all() { await flush(); return DB.all(A); },
       async each(fn) { await flush(); return DB.each(A, fn); },
       async count() { await flush(); return DB.count(A); },
     };
   };
+
+  // 0.19 (dev4): Schreib-Journal des Gedächtnisses im Tampermonkey-Speicher (kurzlebig: nach dem Schreiben gelöscht)
+  SC.gmJournal = (praefix) => ({ praefix, get: (k, d) => GM_getValue(k, d), set: (k, v) => GM_setValue(k, v), del: (k) => GM_deleteValue(k), list: () => GM_listValues() });
 
   // 0.19 (dev, gemeinsames Gedächtnis): große Tabellen „Kennung → Angabe“ aus dem Tampermonkey-Speicher (dort bei jeder
   //  Änderung ganz neu geschrieben, zählen aufs Speicherlimit) ins Gedächtnis des Kerns umziehen, ohne die Aufrufer
@@ -4316,6 +4344,7 @@ const __scGM = (() => {
     let bereit = false, timer = null;
     const keys = Object.keys(felder);
     async function laden() {
+      if (mem.wiederherstellen) await mem.wiederherstellen();   // 0.19 (dev4)
       const uebernommen = !!gm(merker, false);
       for (const k of keys) cache[k] = {};
       await mem.each((r) => { for (const k of keys) { const f = felder[k]; if (r[f] !== undefined) cache[k][r.uid] = r[f]; } });
@@ -13799,13 +13828,15 @@ const __scGM = (() => {
       // 0.19 (dev3): die Einträge jaf_pi_<id> (bis 20.000 einzelne Tampermonkey-Schlüssel mit Vorschaubild) stehen im
       //  verschlüsselten Gedächtnis des Kerns (IndexedDB „jaf-pi“). Der alte Stand wird einmal übernommen und bleibt liegen
       //  (Rückweg zu 0.18); bis zum Laden liest und schreibt alles wie bisher.
-      const PI_MEM = SC.Gedaechtnis({ tresor: SC.Tresor({ name: 'jaf-pi', ver: 1, schluessel: 'jaf_pi_dbk', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' } } }), ablage: 'members' });
+      const PI_MEM = SC.Gedaechtnis({ tresor: SC.Tresor({ name: 'jaf-pi', ver: 1, schluessel: 'jaf_pi_dbk', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' } } }), ablage: 'members',
+        journal: SC.gmJournal('jaf_pi_j|'), sperre: 'jaf-pi-w' });
       const piCache = new Map();
       let piBereit = false;
       const piFrueh = new Set();
       const piLaden = (async () => {
         if (IN_FRAME) return;   // Rahmen lesen wie bisher (piNote schreibt dort ohnehin nicht)
         try {
+          await PI_MEM.wiederherstellen();   // 0.19 (dev4): vor einem Absturz nicht mehr Geschriebenes
           await PI_MEM.each((r) => { const { uid, ...rec } = r; piCache.set(String(uid), rec); });
           const neu = !GM_getValue('jaf_pi_v2', false);
           for (const k of GM_listValues()) {
@@ -21205,7 +21236,9 @@ const __scGM = (() => {
     //     auto{admin, friend, grp{cms:ts}, gone}, friend, friendAt, del, city }
     // 0.18 (Framework 21): Mitglieder-Gesamtliste aus dem Kern (SC.Gedaechtnis) – gleiche Ablage, gleiche Einträge
     const Members = SC.Gedaechtnis({ tresor: TRESOR, ablage: 'members', kanal: chan, norm, now, warn, fenster: W,
+      journal: SC.gmJournal('vaf_mem_j|'), sperre: 'vaf-mem-w',   // 0.19 (dev4): Journal + Tab-Sperre wie JOYclubs Blockspeicher
       geaendert: (uid) => { if (typeof mirMark === 'function') mirMark(uid); } });
+    if (window.top === window) Members.wiederherstellen().catch((e) => warn('Journal', e));
 
     // ---------- Tab-Sperre: nur ein Tab arbeitet an einer Aufgabe ----------
     // 0.18: Tab-Sperre aus dem Kern (SC.Sperre) – gleiche Schlüssel und gleiches Format wie bisher
@@ -31825,7 +31858,8 @@ const __scGM = (() => {
     const now = () => Date.now();
     const sleep = SC.sleep;   // 0.18: Kern
     // 0.19 (dev): Kennungs-Tabellen der Mitglieder im Gedächtnis des Kerns (IndexedDB „xh-cache“) statt im Tampermonkey-Speicher
-    const XH_MEM = SC.Gedaechtnis({ tresor: SC.Tresor({ name: 'xh-cache', ver: 1, schluessel: 'xh_dbk', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' } } }), ablage: 'members' });
+    const XH_MEM = SC.Gedaechtnis({ tresor: SC.Tresor({ name: 'xh-cache', ver: 1, schluessel: 'xh_dbk', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' } } }), ablage: 'members',
+      journal: SC.gmJournal('xh_mem_j|'), sperre: 'xh-cache-w' });
     const XH_UMZUG = SC.GmUmzug({ mem: XH_MEM, merker: 'xh_mem_v2', felder: { xh_nicks: 'xnick', xh_body: 'body', xh_blockinfo: 'binfo', xh_byme: 'byme', xh_type_hist: 'typ' } });   // xh_pinfo bleibt (nach Nick, höchstens 400)
     const gm = (k, d) => XH_UMZUG.gm(k, d);
     const gs = (k, v) => XH_UMZUG.gs(k, v);
@@ -37223,11 +37257,12 @@ const __scGM = (() => {
     let mitCache = null;
     const mitglieder = () => mitCache || (mitCache = SC.gm(K_MIT, {}) || {});
     const ERN_TRESOR = SC.Tresor({ name: 'ern-cache', ver: 1, schluessel: 'ern_dbk', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' } } });
-    const ErnMem = SC.Gedaechtnis({ tresor: ERN_TRESOR, ablage: 'members', norm: nk });
+    const ErnMem = SC.Gedaechtnis({ tresor: ERN_TRESOR, ablage: 'members', norm: nk, journal: SC.gmJournal('ern_mem_j|'), sperre: 'ern-cache-w' });
     const K_MIT_V2 = 'ern_mit_v2';   // true, sobald „ern_mitglieder“ ins Gedächtnis übernommen ist
     let memBereit = false;
     const memLaden = (async () => {
       try {
+        await ErnMem.wiederherstellen();   // 0.19 (dev4)
         const m = mitglieder();
         if (!SC.gm(K_MIT_V2, false)) {
           for (const [k, e] of Object.entries(m)) if (Array.isArray(e)) ErnMem.put({ uid: k, nick: e[3] || k, nl: k, typ: e[0], alter: String(e[1]), tag: e[2] });

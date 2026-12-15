@@ -508,6 +508,34 @@ test('Framework 21: SC.Gedaechtnis – update, flush, byNick, Kanal', async () =
   assert.equal(r.n, 1);
 });
 
+// 0.19 (dev4): SC.Gedaechtnis mit Schreib-Journal und Tab-Sperre – Absturz vor dem Schreiben verliert nichts
+test('0.19 dev4: SC.Gedaechtnis – Journal überlebt einen Absturz vor dem Schreiben', async () => {
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC;
+    const T = SC.Tresor({ name: 'sc-test-journal', schluessel: 'sc_test_journal_k', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' } } });
+    const speicher = new Map();
+    const journal = { praefix: 'jt|', get: (k, d) => (speicher.has(k) ? JSON.parse(speicher.get(k)) : d), set: (k, v) => speicher.set(k, JSON.stringify(v)), del: (k) => speicher.delete(k), list: () => [...speicher.keys()] };
+    const G1 = SC.Gedaechtnis({ tresor: T, journal, sperre: 'sc-test-journal-w' });
+    await G1.update('1', (m) => { m.nick = 'Eins'; });
+    await G1.update('2', (m) => { m.nick = 'Zwei'; });
+    const imJournal = [...speicher.keys()].sort();
+    const vorher = await T.DB.count('members');          // „Absturz“: G1 schreibt nie
+    const G2 = SC.Gedaechtnis({ tresor: T, journal, sperre: 'sc-test-journal-w' });
+    const n = await G2.wiederherstellen();
+    const nachher = await T.DB.count('members');
+    const rest = [...speicher.keys()];
+    await G2.update('3', (m) => { m.nick = 'Drei'; }); await G2.flush();
+    return { imJournal, vorher, n, nachher, rest, journalLeer: speicher.size, drei: (await T.DB.get('members', '3')).nick };
+  });
+  assert.deepEqual(r.imJournal, ['jt|1', 'jt|2']);
+  assert.equal(r.vorher, 0);
+  assert.equal(r.n, 2);
+  assert.equal(r.nachher, 2);
+  assert.deepEqual(r.rest, [], 'Journal nach dem Schreiben leer');
+  assert.equal(r.journalLeer, 0);
+  assert.equal(r.drei, 'Drei');
+});
+
 // 0.18 (Framework 22): JOYclubs Gedächtnis-Speicher aus dem Kern (SC.Blockspeicher) – lädt auf www.joyclub.de in die
 // verschlüsselte Datenbank, schreibt über das Journal und liest nach dem Neuladen dasselbe
 test('Framework 22: SC.Blockspeicher – JOYclub-Gedächtnis schreiben, verschlüsselt ablegen, nach Neuladen lesen', async () => {
