@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test136
+// @version      0.18.0-test137
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -39403,7 +39403,7 @@ const __scGM = (() => {
       //  Stand, Suchfilter aufklappbar, Sortierpillen, „N Treffer“; Treffer als Karten im gemeinsamen Aufbau (Rahmen ringsum
       //  und Alter in Stufenfarbe, Stufe statt Geschlechtswort, Fickliste unten links, Moppel-Stufe unten rechts) – kein
       //  Erklärtext, kein Scan-Knopf (der Scan liegt im Menü), kein Knopf auf der Karte
-      const s = el('div', { class: 'ern-seite ern-qu' });
+      const s = el('div', { class: 'ern-seite ern-qu ern-breit' });   // 0.18 (Nutzer 15.12.): wie die Fickliste über die ganze Breite
       const name = quallenName();
       const regeln = R.load();
       if (!document.getElementById('ern-qu-stil')) document.head.append(el('style', { id: 'ern-qu-stil', text: `

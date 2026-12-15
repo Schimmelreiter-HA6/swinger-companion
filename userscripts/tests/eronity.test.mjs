@@ -270,10 +270,12 @@ test('eroNity 0.18: Quallen-Liste mit Karten, Stufe statt Geschlechtswort, ohne 
       moppel: !!(k[0] && k[0].querySelector('.sc-st-moppel .sc-pille')), moppelPaar: k[1] ? (k[1].querySelector('.sc-st-moppel .sc-pille') || {}).textContent || null : 'keine Karte', stand: /^Stand: /.test(s.querySelector('.ern-qu-stand').textContent),
       ort: k[0] && k[0].querySelector('.tx > .ort') && k[0].querySelector('.tx > .ort').textContent,
       h: [getComputedStyle(s.querySelector('h1')).fontSize, !!s.querySelector('h1 svg mask')],
+      breit: s.classList.contains('ern-breit') && getComputedStyle(s).maxWidth === 'none',
       navi: getComputedStyle(document.querySelector('.navi_intern')).flexWrap + ' ' + getComputedStyle(document.querySelector('.navi_intern')).overflowX,
     };
   });
   assert.equal(r.karten, 2);
+  assert.ok(r.breit, "Quallen-Liste über die ganze Breite (Nutzer 15.12.)");
   assert.equal(r.zeilen, 0, 'keine Zeilen mehr (E1)');
   assert.equal(r.intro, false, 'kein Erklärtext (E5)');
   assert.deepEqual(r.knoepfe, [], 'kein Scan-Knopf und kein Knopf auf den Karten (E3/E5)');
