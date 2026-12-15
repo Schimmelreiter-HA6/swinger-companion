@@ -1352,7 +1352,9 @@ const __scGM = (() => {
     function view() {
       const v = SC.gm(K_V, 0) + ':' + lokal + ':' + (bereit() ? 1 : 0);
       if (cache && cacheV === v) return cache;
+      const tV0 = performance.now();   // 0.18 (test124): Neuaufbau messen (Hänger nach dem Laden und nach jedem Abgleich?)
       const us = einheiten();
+      try { SC.Langsam && SC.Langsam.merke('Fickliste lesen (' + Object.keys(us).length + ' Einheiten)', performance.now() - tV0, tV0); } catch (e) { /* egal */ }
       const out = Object.fromEntries(COLS.map((c) => [c, {}]));
       const lebt = new Set();
       for (const [u, x] of Object.entries(us)) { const p = parse(u); if (p && !p.rest && !x.del && x.v === true) lebt.add(p.col + ' ' + p.id); }
@@ -1380,6 +1382,7 @@ const __scGM = (() => {
       for (const k of Object.values(out.konto)) if (k.staende) k.staende.sort((a, b) => a.at - b.at);
       for (const e of Object.values(out.eintrag)) e.verlauf = (e.verlauf || []).sort((a, b) => a.at - b.at);
       cache = out; cacheV = v;
+      try { SC.Langsam && SC.Langsam.merke('Fickliste Ansicht aufbauen', performance.now() - tV0, tV0); } catch (e) { /* egal */ }
       return out;
     }
     // lokale Änderungen: [{ unit, value } | { unit, deleted: true }] – je Einheit mit der Zeit jetzt
@@ -5043,7 +5046,7 @@ const __scGM = (() => {
       const t0 = performance.now();
       try { return fn(...a); } finally { const d = performance.now() - t0; if (d >= 50) merk(name, d, t0); }
     }
-    return Object.freeze({ mess, liste: () => liste.slice() });
+    return Object.freeze({ mess, liste: () => liste.slice(), merke: (name, ms, bei) => { if (ms >= 50) merk(name, ms, bei); } });
   })();
   // 0.18 (Framework 56): Verschlüsselung mit Kennwort (PBKDF2-SHA256, 150.000 Runden → AES-GCM 256) für Dateien und die
   // Fickliste in der Datensicherung; vorher je eine Kopie in JOYclub (flEncrypt) und Poppen (encryptJSON). Format unverändert.
@@ -16661,7 +16664,11 @@ const __scGM = (() => {
       }
       // Was würden die Einstellungen cfg bewirken? (ohne etwas zu ändern)
       function planRules(cfg = CONFIG) {
+        // 0.18 (test124): Teilzeiten messen (App-Chat: Aufbau der Einstellungen friert auf dem Handy weiter 5 min ein)
+        const T = { lesen: 0, weiss: 0, alter: 0, regel: 0, tage: 0, gealtert: 0 }, tA = performance.now();
+        const uhr = (k, f) => { const t = performance.now(); try { return f(); } finally { T[k] += performance.now() - t; } };
         const acc = getAccounts(), log_ = getLog(), ign = getIgnored(), mem = getMem();
+        T.lesen = performance.now() - tA;
         const white = whiteList();
         const ignIds = new Set(Object.keys(ign).map(idOf));
         const managed = new Map();
@@ -16674,15 +16681,15 @@ const __scGM = (() => {
           const a = acc[p], e = log_[p], m = mem[p];
           const type = (a && a.type) || (e && e.type) || (m && m.type) || '';
           const name = (a && a.name) || (e && e.name) || (m && m.name) || '';
-          if (!type || isWhiteMember({ name, path: p }, white)) continue;
-          const ages = agesNow(p, acc, e, m);
+          if (!type || uhr('weiss', () => isWhiteMember({ name, path: p }, white))) continue;
+          const ages = uhr('alter', () => agesNow(p, acc, e, m));
           const srcs = [...new Set(Object.keys((a && a.srcs) || {}).concat([e && e.source, m && m.src]).filter((q) => q && q !== 'Sync'))];
           const c = { type, ages, name, path: p };
-          const bs = bestSource(c, srcs.length ? srcs : [ALTBESTAND], cfg);
+          const bs = uhr('regel', () => bestSource(c, srcs.length ? srcs : [ALTBESTAND], cfg));
           const seen = (e && e.seen) || (a && a.seen) || '';
           if (bs) {
             const it = { path: p, url: (a && a.url) || (e && e.url) || location.origin + p, name, type, ages, src: bs.src, kind: bs.j.kind, seen };
-            it.d = daysOver(p, Object.assign({}, e || {}, { source: bs.src, type, ages }), bs.j.kind);
+            it.d = uhr('tage', () => daysOver(p, Object.assign({}, e || {}, { source: bs.src, type, ages }), bs.j.kind));
             want.set(p, it);
           } else if (srcs.concat(srcs.length ? [] : [ALTBESTAND]).some((q) => { const j = judge(c, q, cfg); return j.unclear && j.group && cfg.GROUPS[j.group].ignore; })) unclear.push(p);
         }
@@ -16698,9 +16705,10 @@ const __scGM = (() => {
           const srcs = [...new Set(Object.keys((a && a.srcs) || {}).concat([e && e.source, m && m.src]).filter((q) => q && q !== 'Sync'))];
           return !!bestSource({ type, ages: agesNow(p, acc, e, m), name: (a && a.name) || (e && e.name) || '', path: p }, srcs.length ? srcs : [ALTBESTAND], cfgOld);
         };
-        const removed = [...managed.keys()].filter((p) => !want.has(p) && !unclearSet.has(p) && !keepAged(p));
+        const removed = uhr('gealtert', () => [...managed.keys()].filter((p) => !want.has(p) && !unclearSet.has(p) && !keepAged(p)));
         const added = [...want.keys()].filter((p) => !ignIds.has(idOf(p)));
         const notes = [...managed.entries()].filter(([p, e]) => want.has(p) && kindLabel(want.get(p).kind, cfg) !== kindLabel(entryKind(e), CONFIG)).map(([p]) => p);
+        try { const ges = performance.now() - tA; if (ges >= 200) SC.Langsam.merke(`JOYclub planRules ${paths.size} Einträge: ` + Object.entries(T).map(([k, v]) => `${k} ${Math.round(v)}`).join(' · '), ges, tA); } catch (x) { /* egal */ }
         return { cur: Object.keys(ign).length, hand, managed, want, removed, added, notes, unclear, total: hand + want.size };
       }
       // Einstellungen mit den Ignorier-Grenzen vor dem Altern (null = nichts gealtert)
@@ -17471,7 +17479,8 @@ const __scGM = (() => {
       }
       let jafExpOffen = false;
       // 0.18 (Nutzer 14.12.): ein Fehler beim Neuzeichnen darf nicht still bleiben (Häkchen/Experten „taten nichts“)
-      function renderSettingsSicher() {
+      function renderSettingsSicher() { return SC.Langsam.mess('JOYclub Einstellungen aufbauen', renderSettingsSicherInnen); }
+      function renderSettingsSicherInnen() {
         const t0 = performance.now();
         try { return renderSettingsPage(); } catch (e) {
           console.error('[Swinger Companion] JOYclub-Einstellungen neu zeichnen', e);
