@@ -179,6 +179,40 @@ test('JOYclub /groups/: Knopf öffnet den JOY+-Scan, alter Opa-Lauf wird beendet
   await ctx.close();
 });
 
+// 0.18 (test118, App-Chat 15.12.): Aufbau der Einstellungen blockierte bei 105.000 Gedächtnis-Einträgen 4–6 Minuten –
+//  jede Frage an die automatische Whitelist las sie ganz neu und durchsuchte sie. Jetzt: einmal je Task, nach Kennung geordnet.
+test('JOYclub: Einstellungen mit großem Gedächtnis und langer automatischer Whitelist bauen zügig auf', async () => {
+  const gm = { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 }, jaf_whitelist: {}, vaf2_settings: { 'groups.m.ignore': { v: true, src: false } } };
+  for (let i = 0; i < 3000; i++) gm.jaf_whitelist['wl' + i] = { name: 'WL' + i, url: `https://www.joyclub.de/profile/${500000 + i}.wl${i}.html`, id: String(500000 + i), reasons: ['Freund'], modGroups: [] };
+  const html = '<html><head><meta charset="utf-8"></head><body data-session-user-id="9000"><div class="navigation_title_bar_title"></div><div id="c"></div></body></html>';
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/edit/account/#opa-schutz', html, gm, api: () => null,
+    init: 'window.__scTest = (SC) => { window.__SC = SC; }; window.__scJoyTest = (x) => { window.__joy = x; };' });
+  assert.ok(await waitFor(page, () => !!(window.__joy && window.__joy.memReady() && document.querySelectorAll('#c > .h2').length > 3)), 'Einstellungen da');
+  await page.evaluate(() => { const m = {}; for (let i = 0; i < 20000; i++) m[`/profile/${100000 + i}.m${i}.html`] = { name: 'M' + i, type: 'Mann', ages: [40 + (i % 50)], src: 'Suche' };
+    window.__joy.bigSet('jaf_mem', m, true); });
+  const ms = await page.evaluate(() => { const t0 = performance.now(); window.__joy.renderSettingsSicher(); return performance.now() - t0; });
+  const t = await page.evaluate(() => (document.querySelector('.jaf-i-new') || {}).title);
+  assert.match(t, /kommen dazu: [1-9]/, 'Vorschau aus dem Gedächtnis berechnet: ' + t);
+  assert.ok(ms < 8000, 'Aufbau dauerte ' + Math.round(ms) + ' ms');
+  await ctx.close();
+});
+
+// 0.18 (test118, App-Chat 15.12.): JOYclubs Handy-Ansicht machte aus den Zellen Kacheln in Inhaltsbreite (nachgestellt)
+test('JOYclub: Einstellungen am Handy – Beschriftung und Wert über die volle Breite, Gruppen-Raster bleibt Tabelle', async () => {
+  const html = '<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>table th, table td{display:inline-block;width:auto;word-break:break-all} table, tbody, tr{display:block}</style></head><body data-session-user-id="9000"><div class="navigation_title_bar_title"></div><div id="c"></div></body></html>';
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/edit/account/#opa-schutz', html, gm: { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 }, vaf2_settings: { 'groups.m.visual': { v: true, src: false } } }, api: () => null });
+  await page.setViewportSize({ width: 411, height: 900 });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 15000 && !(await page.evaluate(() => document.querySelectorAll('#c > .h2').length > 3))) await wait(200);
+  const r = await page.evaluate(() => { const c = document.getElementById('c').getBoundingClientRect().width;
+    const th = [...document.querySelectorAll('#c table.table_row_xs > tbody > tr > th.td_fh')].filter((x) => x.offsetParent).map((x) => Math.round(x.getBoundingClientRect().width / c * 100));
+    const src = [...document.querySelectorAll('#c table.jaf-src')].filter((x) => x.offsetParent).map((x) => [getComputedStyle(x).display, Math.round(x.getBoundingClientRect().width / c * 100)]);
+    return { th: Math.min(...th), src }; });
+  assert.ok(r.th >= 90, 'Beschriftung ' + r.th + ' % breit');
+  assert.ok(r.src.length && r.src.every(([d, w]) => d === 'table' && w >= 90), JSON.stringify(r.src));
+  await ctx.close();
+});
+
 // 0.18 (Nutzer 14.12.): Einstellungen in der gemeinsamen Reihenfolge des Kerns
 test('JOYclub: Einstellungen in der gemeinsamen Reihenfolge', async () => {
   const html = '<html><head><meta charset="utf-8"></head><body data-session-user-id="9000"><div class="navigation_title_bar_title"></div><div id="c"></div></body></html>';

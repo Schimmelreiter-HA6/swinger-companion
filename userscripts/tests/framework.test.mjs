@@ -1255,6 +1255,18 @@ test('SC.Smileys.uebersetzen und zuUnicode', async () => {
   assert.deepEqual(r.lang, ['abc', 'ab', 'a']);
 });
 
+// 0.18 (test118): Messung langer Arbeiten (Hänger nach dem Laden finden)
+test('SC.Langsam misst nur lange synchrone Arbeit und gibt das Ergebnis durch', async () => {
+  const r = await page.evaluate(() => { const L = window.__SC.Langsam, vor = L.liste().length;
+    const a = L.mess('kurz', () => 1);
+    const b = L.mess('lang', () => { const t = performance.now(); while (performance.now() - t < 70); return 2; });
+    let f = ''; try { L.mess('wirft', () => { throw new Error('x'); }); } catch (e) { f = e.message; }
+    const neu = L.liste().slice(vor).map((x) => x.name);
+    return { a, b, f, neu, global: Array.isArray(window.__scLangsam) };
+  });
+  assert.deepEqual(r, { a: 1, b: 2, f: 'x', neu: ['lang'], global: true });
+});
+
 // 0.18 (Framework 57): Zeilen „Kontobindung“ und „Betrieb“ im Kern (vier Plattformen zeichnen sie nur)
 test('SC.Einstellungen.kontobindung und betrieb', async () => {
   const r = await page.evaluate(() => { const E = window.__SC.Einstellungen, an = [];

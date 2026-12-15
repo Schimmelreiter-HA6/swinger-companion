@@ -417,3 +417,17 @@ test('eroNity 0.18: Gruppen als Scan-Quelle liest die Leitung', async () => {
   await ctx.close();
 });
 
+
+// 0.18 (test118, App-Chat 15.12.): schmal stand die Wertespalte neben einer festen 230-px-Beschriftung – jetzt untereinander
+test('eroNity 0.18: Einstellungen am Handy – Beschriftung über dem Wert, Wert über die volle Breite', async () => {
+  const { page, ctx } = await openPage(browser, { url: 'https://www.eronity.com/', html: '<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body id="thebody"><div class="content_box"></div></body></html>', init: 'window.__scEroTest = (x) => { window.__ero = x; };' });
+  await page.setViewportSize({ width: 411, height: 900 });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 8000 && !(await page.evaluate(() => !!window.__ero))) await wait(100);
+  const r = await page.evaluate(() => { document.querySelector('.content_box').appendChild(window.__ero.seiteOpaEcht());
+    const z = [...document.querySelectorAll('.ern-s-row')].find((x) => x.querySelector('.ern-s-th') && /Warteliste/.test(x.querySelector('.ern-s-th').textContent));
+    const th = z.querySelector('.ern-s-th').getBoundingClientRect(), td = z.querySelector('.ern-s-td').getBoundingClientRect(), zr = z.getBoundingClientRect();
+    return { untereinander: td.top >= th.bottom - 1, breit: Math.round(td.width / zr.width * 100) }; });
+  assert.equal(r.untereinander, true); assert.ok(r.breit >= 95, 'Wert ' + r.breit + ' % breit');
+  await ctx.close();
+});

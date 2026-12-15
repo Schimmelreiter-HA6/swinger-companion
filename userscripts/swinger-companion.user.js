@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test117
+// @version      0.18.0-test118
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -5008,6 +5008,25 @@ const __scGM = (() => {
       return { platform: d.platform || platform || 'joyclub', account: d.account || account, templates: d.templates };
     },
   };
+  // 0.18 (test118): lange Arbeiten auf dem Haupt-Thread finden (App-Chat 15.12.: Poppen /inbox hing 2–3 s nach dem Laden,
+  //  Wischen wurde zum Lang-Drücken). mess(name, fn) misst den synchronen Teil (bei async-Funktionen bis zum ersten await);
+  //  ab 50 ms steht die Messung in window.__scLangsam (höchstens 300) und in der Konsole („[SC-Langsam]“). Dazu alle langen
+  //  Tasks des Browsers ab 150 ms mit Startzeit, damit sich beides zuordnen lässt.
+  SC.Langsam = (() => {
+    const liste = [];
+    try { window.__scLangsam = liste; if (typeof unsafeWindow !== 'undefined') unsafeWindow.__scLangsam = liste; } catch (e) { /* egal */ }
+    const merk = (name, ms, bei) => {
+      const e = { name, ms: Math.round(ms), bei: Math.round(bei != null ? bei : performance.now()) };
+      liste.push(e); if (liste.length > 300) liste.shift();
+      try { console.info('[SC-Langsam]', name, e.ms + ' ms', 'bei ' + e.bei); } catch (x) { /* egal */ }
+    };
+    try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (e.duration >= 150) merk('Langer Task (Browser)', e.duration, e.startTime); }).observe({ type: 'longtask', buffered: true }); } catch (e) { /* ohne */ }
+    function mess(name, fn, ...a) {
+      const t0 = performance.now();
+      try { return fn(...a); } finally { const d = performance.now() - t0; if (d >= 50) merk(name, d, t0); }
+    }
+    return Object.freeze({ mess, liste: () => liste.slice() });
+  })();
   // 0.18 (Framework 56): Verschlüsselung mit Kennwort (PBKDF2-SHA256, 150.000 Runden → AES-GCM 256) für Dateien und die
   // Fickliste in der Datensicherung; vorher je eine Kopie in JOYclub (flEncrypt) und Poppen (encryptJSON). Format unverändert.
   // Die Krypto-Funktionen werden beim Start festgehalten, damit die Seite sie nicht nachträglich austauschen kann.
@@ -7129,7 +7148,8 @@ const __scGM = (() => {
       }
       // 0.15.1: über SC.gm/SC.gs – je Task zwischengespeichert (siehe dort)
       const gmGet = (k, d) => (BIG_KEYS.includes(k) ? bigGet(k, d) : SC.gm(k, d));
-      const gmSet = (k, v) => (BIG_KEYS.includes(k) ? bigSet(k, v) : SC.gs(k, v));
+      let _dwIdx = null;   // 0.18 (test118): Nachschlage-Index der automatischen Whitelist (siehe dynWhiteIndex)
+      const gmSet = (k, v) => { if (k === 'jaf_whitelist') _dwIdx = null; return BIG_KEYS.includes(k) ? bigSet(k, v) : SC.gs(k, v); };
       // ---------- Login-Seite (identity.joyclub.com): „Angemeldet bleiben“ setzen, nur mit vom Browser ausgefüllten Feldern klicken,
       // automatisch höchstens 1× je 30 min (gemeinsam mit dem Login aus einem laufenden Scan) ----------
       if (location.hostname === 'identity.joyclub.com') {
@@ -7830,6 +7850,17 @@ const __scGM = (() => {
         if (ch) gmSet(K_WHITE, w);
         return w;
       };
+      // 0.18 (test118): für viele Fragen hintereinander (Vorschau der Einstellungen über das ganze Gedächtnis) die
+      //  automatische Whitelist einmal je Task lesen und nach Kennung ordnen – vorher las jede Frage die ganze Liste neu und
+      //  durchsuchte sie (Aufbau der Einstellungen 4–6 Minuten bei 100.000 Einträgen). Schreiben verwirft den Index.
+      function dynWhiteIndex() {
+        if (_dwIdx) return _dwIdx;
+        const w = getDynWhite(), byId = new Map();
+        for (const e of Object.values(w)) { const id = e.id || idOf(e.url); if (id && !byId.has(String(id))) byId.set(String(id), e); }
+        const idx = _dwIdx = { w, byId };
+        setTimeout(() => { if (_dwIdx === idx) _dwIdx = null; }, 0);
+        return idx;
+      }
       const sameGroup = (a, b) => (a.key && b.key ? a.key === b.key : norm(a.name) === norm(b.name));
       // Moderator für Gruppe g eintragen
       // steht schon auf der eigenen Whitelist (Quelltext/Seite „Opa-Schutz“)? → nicht zusätzlich automatisch eintragen
@@ -7953,8 +7984,8 @@ const __scGM = (() => {
         ersterScanMax: 1000,   // 0.18 (Nutzer 14.12.): fest von der Plattform vorgegeben (keine Einstellung mehr)
         haMeldungen: { msg: 'ClubMail-Zähler', cal: 'Eigene Partys' },
         whitelistAuto: (x) => {
-          const w = getDynWhite(), k = norm(x.nick);
-          const e = w[k] || (x.uid ? Object.values(w).find((d) => String(d.id || idOf(d.url)) === String(x.uid)) : null);
+          const { w, byId } = dynWhiteIndex(), k = norm(x.nick);
+          const e = w[k] || (x.uid ? byId.get(String(x.uid)) : null);
           return e ? dynReasons(e).join('; ') : '';
         },
       });
@@ -16993,7 +17024,17 @@ const __scGM = (() => {
         'table.jaf-nm{border-collapse:collapse}table.jaf-nm th{font-weight:normal;opacity:.7;font-size:12px;text-align:left;padding:0 6px}table.jaf-nm td{padding:2px 6px 2px 0;font-size:12px}' +
         'table.jaf-nm input{width:120px;display:inline-block}.jaf-num{width:64px!important;display:inline-block!important}.jaf-awo-c .jaf-num{width:64px!important;padding-left:6px!important;padding-right:6px!important;text-align:right}' +
         '.jaf-info{display:grid;grid-template-columns:auto auto;gap:4px 18px;background:rgba(127,127,127,.12);border-radius:8px;padding:10px 14px;margin:6px 0 4px;width:max-content;max-width:100%}' +
-        '.jaf-info b{font-variant-numeric:tabular-nums}.jaf-cb{display:inline-flex;align-items:center;gap:6px;margin:2px 14px 2px 0;font-weight:normal;cursor:pointer}';
+        '.jaf-info b{font-variant-numeric:tabular-nums}.jaf-cb{display:inline-flex;align-items:center;gap:6px;margin:2px 14px 2px 0;font-weight:normal;cursor:pointer}' +
+        // 0.18 (test118, App-Chat 15.12.): JOYclubs Handy-Ansicht macht aus Tabellenzellen Kacheln in Inhaltsbreite – Beschriftung
+        //  mitten im Wort getrennt, Gruppen-Blöcke auf 40 % Breite, Bezeichnungs-Felder ein Zeichen breit. Schmal: Beschriftung
+        //  über die volle Breite, Wert darunter über die volle Breite; die inneren Raster bleiben echte Tabellen.
+        '@media (max-width:640px){#c table.table_row_xs,#c table.table_row_xs>tbody,#c table.table_row_xs>tbody>tr{display:block!important;width:100%!important;max-width:none!important}' +
+        '#c table.table_row_xs>tbody>tr>th.td_fh,#c table.table_row_xs>tbody>tr>td.td_fc,#c table.table_row_xs>tbody>tr>td.jaf-full{display:block!important;width:100%!important;max-width:none!important;box-sizing:border-box;float:none!important;overflow-wrap:normal;word-break:normal;hyphens:manual}' +
+        '#c table.table_row_xs>tbody>tr>th.td_fh{padding-bottom:2px!important;text-align:left!important}#c .jaf-tg,#c .jaf-cb,#c .jaf-desc{word-break:normal;overflow-wrap:normal}' +
+        '#c table.jaf-src{display:table!important;width:100%!important}#c table.jaf-src>tbody,#c table.jaf-src>colgroup{display:table-row-group!important}#c table.jaf-src>colgroup{display:table-column-group!important}' +
+        '#c table.jaf-src tr{display:table-row!important}#c table.jaf-src td,#c table.jaf-src th{display:table-cell!important;float:none!important;max-width:none!important}' +
+        '#c table.jaf-src td.td_fh,#c table.jaf-src th.td_fh{white-space:normal;overflow-wrap:normal;word-break:normal}' +
+        '#c div.jaf-nm{width:100%}#c .jaf-sl{width:100%;min-width:0}#c .jaf-awo-grid{width:100%}}';
       function ensureSetCss() {
         if (document.getElementById('jaf-set-css')) return;
         const st = document.createElement('style'); st.id = 'jaf-set-css'; st.textContent = SET_CSS; document.head.appendChild(st);
@@ -17118,7 +17159,7 @@ const __scGM = (() => {
         for (const g of GROUP_KEYS) {
           const G = d.GROUPS[g];
           const reset = document.createElement('a');
-          reset.href = '#'; reset.style.cssText = 'font-size:12px;font-weight:normal';
+          reset.href = '#'; reset.style.cssText = 'font-size:12px;font-weight:normal;color:inherit;opacity:.85;text-decoration:underline';   // 0.18 (test118): auf dem roten Kopf lesbar
           reset.textContent = JSON.stringify(G) !== JSON.stringify(SOURCE_DEFAULTS.GROUPS[g]) ? 'Quelltext-Werte' : '';
           reset.title = 'Alle Werte dieser Gruppe auf die Werte aus dem Quelltext zurücksetzen';
           reset.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); d.GROUPS[g] = cloneJ(SOURCE_DEFAULTS.GROUPS[g]); changed(); });
@@ -20563,7 +20604,7 @@ const __scGM = (() => {
             } },
         ],
       });
-      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
+      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ planRules, judge, groupOfType: (t) => groupOfType(t), bigSet, memFlush, memReady: () => MEM.ready, renderSettingsSicher: () => renderSettingsSicher(), tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __jafMain, { once: true });
       else __jafMain();
@@ -23640,7 +23681,7 @@ const __scGM = (() => {
       let t = null;
       // 0.17 (test6): höchstens 800 ms aufschieben – Poppen ändert die Seite beim Laden ständig, sonst wartete der Aufbau Sekunden
       let seit = 0;
-      const run = () => { clearTimeout(t); const jetzt = Date.now(); if (!seit) seit = jetzt; t = setTimeout(() => { seit = 0; markPage(); decorateNotifications(); if (location.pathname.startsWith('/inbox')) { fixDeletedChatHeader(); chatSpalte().catch((e) => warn('Chat-Spalte', e)); } popFeed().catch((e) => warn('Beiträge', e)); }, jetzt - seit >= 800 ? 0 : 250); };
+      const run = () => { clearTimeout(t); const jetzt = Date.now(); if (!seit) seit = jetzt; t = setTimeout(() => { seit = 0; SC.Langsam.mess('Poppen markPage', markPage); SC.Langsam.mess('Poppen decorateNotifications', decorateNotifications); if (location.pathname.startsWith('/inbox')) { fixDeletedChatHeader(); chatSpalte().catch((e) => warn('Chat-Spalte', e)); } popFeed().catch((e) => warn('Beiträge', e)); }, jetzt - seit >= 800 ? 0 : 250); };
       new MutationObserver((recs) => { if (recs.some((r) => r.removedNodes.length)) dekoSofort(); run(); }).observe(document.body, { childList: true, subtree: true });   // nur wenn etwas verschwand (Neuzeichnen)
       Bus.on('settings', () => { dekoMerk.clear(); run(); });
       run();
@@ -31117,7 +31158,7 @@ const __scGM = (() => {
     }
     function initFeed() {
       let t = null;
-      new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => feedMark(), 300); }).observe(document.body, { childList: true, subtree: true });
+      new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => SC.Langsam.mess('Poppen feedMark', feedMark), 300); }).observe(document.body, { childList: true, subtree: true });
       setInterval(() => feedMark(), 4000);
     }
 
@@ -31164,22 +31205,22 @@ const __scGM = (() => {
     installPassiveHooks(); installMsgHooks(); installSecretHooks();
 
     function ensureUi() {
-      try { settingsMenu(); } catch (e) { warn('Menü', e); }
-      try { routeSettings(); } catch (e) { warn('Einstellungen', e); }
-      try { ignoreListUi(); } catch (e) { warn('Blockierliste', e); }
-      try { profileMenu(); } catch (e) { warn('Profil-Menü', e); }
-      try { messengerAktionen(); } catch (e) { warn('Schnellzugriff', e); }
-      try { messengerTerms(); } catch (e) { warn('Termine', e); }
-      secretApprovedUi().catch((e) => warn('Mit Zugriff', e));
-      try { templateUi(); } catch (e) { warn('Textvorlagen', e); }
-      try { privacyBlockersUi(); } catch (e) { warn('Blockierende Popsters', e); }
-      try { grEditorUi(); } catch (e) { warn('Regel-Editor', e); }
-      grReqExtraLine().catch((e) => warn('Regel-Zusatzzeile', e));
-      friendsUi();
+      try { SC.Langsam.mess('Poppen settingsMenu', settingsMenu); } catch (e) { warn('Menü', e); }
+      try { SC.Langsam.mess('Poppen routeSettings', routeSettings); } catch (e) { warn('Einstellungen', e); }
+      try { SC.Langsam.mess('Poppen ignoreListUi', ignoreListUi); } catch (e) { warn('Blockierliste', e); }
+      try { SC.Langsam.mess('Poppen profileMenu', profileMenu); } catch (e) { warn('Profil-Menü', e); }
+      try { SC.Langsam.mess('Poppen messengerAktionen', messengerAktionen); } catch (e) { warn('Schnellzugriff', e); }
+      try { SC.Langsam.mess('Poppen messengerTerms', messengerTerms); } catch (e) { warn('Termine', e); }
+      SC.Langsam.mess('Poppen secretApprovedUi', secretApprovedUi).catch((e) => warn('Mit Zugriff', e));
+      try { SC.Langsam.mess('Poppen templateUi', templateUi); } catch (e) { warn('Textvorlagen', e); }
+      try { SC.Langsam.mess('Poppen privacyBlockersUi', privacyBlockersUi); } catch (e) { warn('Blockierende Popsters', e); }
+      try { SC.Langsam.mess('Poppen grEditorUi', grEditorUi); } catch (e) { warn('Regel-Editor', e); }
+      SC.Langsam.mess('Poppen grReqExtraLine', grReqExtraLine).catch((e) => warn('Regel-Zusatzzeile', e));
+      SC.Langsam.mess('Poppen friendsUi', friendsUi);
       if (/^\/p\/[^/]+\/?$/.test(location.pathname)) {
-        blockedProfileUi().catch((e) => warn('Geblocktes Profil', e));
-        profilePage().catch((e) => warn('Profil', e));
-        profileStateUi().catch((e) => warn('Profil-Zustand', e));
+        SC.Langsam.mess('Poppen blockedProfileUi', blockedProfileUi).catch((e) => warn('Geblocktes Profil', e));
+        SC.Langsam.mess('Poppen profilePage', profilePage).catch((e) => warn('Profil', e));
+        SC.Langsam.mess('Poppen profileStateUi', profileStateUi).catch((e) => warn('Profil-Zustand', e));
       }
     }
 
@@ -31199,28 +31240,28 @@ const __scGM = (() => {
       setInterval(() => recToHa().catch(() => {}), 30 * 60000);
       setInterval(() => loadMe().then(() => ageWithMe()).catch(() => {}), 3 * 3600000);
       checkReblock().catch((e) => warn('Wiedersperren', e));
-      hookTrash();
-      leaveGuard();
-      initListPages();
-      initFigur();
-      SearchGuard.start();
-      initGroupAuto();
-      initResolver();
-      initXxl();
-      initEvents();
-      scHaMenu();
+      SC.Langsam.mess('Poppen hookTrash', () => hookTrash());
+      SC.Langsam.mess('Poppen leaveGuard', () => leaveGuard());
+      SC.Langsam.mess('Poppen initListPages', () => initListPages());
+      SC.Langsam.mess('Poppen initFigur', () => initFigur());
+      SC.Langsam.mess('Poppen SearchGuard.start', () => SearchGuard.start());
+      SC.Langsam.mess('Poppen initGroupAuto', () => initGroupAuto());
+      SC.Langsam.mess('Poppen initResolver', () => initResolver());
+      SC.Langsam.mess('Poppen initXxl', () => initXxl());
+      SC.Langsam.mess('Poppen initEvents', () => initEvents());
+      SC.Langsam.mess('Poppen scHaMenu', () => scHaMenu());
       onApi(/^global\/counter$/, (d) => scCounter(d));
       setTimeout(() => scKalenderFaellig(), 90000);
       setInterval(() => scKalenderFaellig(), 30 * 60000);
-      initFeed();
-      initShared();
-      initGroupRequests();
-      Etappe.start();
-      Scan.startTimer();
-      bkStartPoppen();
-      headerButton();
-      updateRecorderMenu();
-      setInterval(headerButton, 1500);
+      SC.Langsam.mess('Poppen initFeed', () => initFeed());
+      SC.Langsam.mess('Poppen initShared', () => initShared());
+      SC.Langsam.mess('Poppen initGroupRequests', () => initGroupRequests());
+      SC.Langsam.mess('Poppen Etappe.start', () => Etappe.start());
+      SC.Langsam.mess('Poppen Scan.startTimer', () => Scan.startTimer());
+      SC.Langsam.mess('Poppen bkStartPoppen', () => bkStartPoppen());
+      SC.Langsam.mess('Poppen headerButton', () => headerButton());
+      SC.Langsam.mess('Poppen updateRecorderMenu', () => updateRecorderMenu());
+      setInterval(() => SC.Langsam.mess('Poppen headerButton', headerButton), 1500);
       refreshPending().catch(() => {});
       setInterval(() => refreshPending().catch(() => {}), 5 * 60000);
       // Zahl der Blockierten gelegentlich auffrischen
@@ -38729,6 +38770,14 @@ const __scGM = (() => {
       #thebody .ern-s-row > .ern-s-th { padding: 10px 12px !important; background: #1b1c20 !important; }
       #thebody .ern-s-row > .ern-s-td { padding: 8px 12px !important; background: #24262b !important; display: flex !important; flex-wrap: wrap !important; align-items: center !important; gap: 8px 14px !important; }
       #thebody .ern-s-row.ern-s-sub > .ern-s-th { padding-left: 24px !important; color: #9a9ca3 !important; font-size: 13px !important; }
+      /* 0.18 (test118, App-Chat 15.12.): schmal stand die Wertespalte neben einer festen 230-px-Beschriftung (~35 %) – Knöpfe und
+         Texte abgeschnitten, Wort für Wort umbrochen. Schmal: Beschriftung oben, Wert darunter über die volle Breite. */
+      @media (max-width: 640px) {
+        #thebody .ern-s-row { grid-template-columns: minmax(0, 1fr) !important; }
+        #thebody .ern-s-row > .ern-s-th { padding-bottom: 2px !important; }
+        #thebody .ern-s-row > .ern-s-th:empty { display: none !important; }
+        #thebody .ern-s-row.ern-s-sub > .ern-s-th { padding-left: 12px !important; }
+      }
       #thebody .ern-s-desc { display: block !important; color: #8a8f94 !important; font-size: 12px !important; margin-top: 2px !important; }
       #thebody .ern-s-grau { color: #8a8f94 !important; font-size: 12px !important; }
       #thebody .ern-tg { display: inline-flex !important; align-items: center !important; gap: 8px !important; cursor: pointer !important; user-select: none !important; }

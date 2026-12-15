@@ -110,3 +110,17 @@ test('xHamster: Opa-Scan setzt an der Abbruchstelle fort', async () => {
   assert.equal(r.andersFort, false, 'andere Länder → neu');
   assert.deepEqual(r.nachFertig, { age: 99, fort: false });
 });
+
+// 0.18 (test118, App-Chat 15.12.): mobil erschien der xHamster+-Bereich nicht – die Ebene wird erst nach dem Füllen
+//  eingehängt, und das Füllen brach seit test103 ab (Hilfsfunktion vor ihrer Definition). Reiter antippen → Ebene mit Inhalt.
+test('xHamster mobil: Reiter „xHamster+-Einstellungen“ öffnet die Einstellungsebene', async () => {
+  const html = '<html><head></head><body><div class="user-edit-tabs"><a class="user-edit-tabs__item user-edit-tabs__item--active" href="/my/edit/profile">Profile</a><a class="user-edit-tabs__item" href="/my/edit/privacy">Privacy</a></div><main></main></body></html>';
+  const m = await openPage(browser, { url: 'https://xhamster.com/my/edit/profile', html, init: 'window.__scXhTest = (x) => { window.__xh = x; };' });
+  for (let i = 0; i < 80 && !(await m.page.evaluate(() => !!document.querySelector('.xhsc-set-tab'))); i++) await wait(100);
+  assert.ok(await m.page.evaluate(() => !!document.querySelector('.xhsc-set-tab')), 'Reiter da');
+  await m.page.evaluate(() => document.querySelector('.xhsc-set-tab').click());
+  for (let i = 0; i < 40 && !(await m.page.evaluate(() => !!document.querySelector('#xhsc-set-mobil .xhsc-set section'))); i++) await wait(100);
+  const r = await m.page.evaluate(() => ({ ebene: !!document.getElementById('xhsc-set-mobil'), abschnitte: document.querySelectorAll('#xhsc-set-mobil .xhsc-set section').length, hash: location.hash }));
+  assert.equal(r.ebene, true); assert.ok(r.abschnitte > 3, JSON.stringify(r)); assert.equal(r.hash, '#opa-schutz');
+  await m.ctx.close();
+});
