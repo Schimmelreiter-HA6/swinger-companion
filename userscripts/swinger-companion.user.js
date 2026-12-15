@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test138
+// @version      0.18.0-test139
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -1708,6 +1708,9 @@ const __scGM = (() => {
     // Pixelzahl, Differenzhash (wie Home Assistant: 9×8 Graustufen, Zeile für Zeile, links > rechts) und Vorschau
     async function bildInfo(blob) {
       const bm = await createImageBitmap(blob);
+      try { return bildInfoAus(bm); } finally { try { bm.close(); } catch (e) { /* egal */ } }   // 0.18 (Nutzer 15.12.: EroNity „Out of Memory“): Bitmap sofort freigeben
+    }
+    function bildInfoAus(bm) {
       const px = bm.width * bm.height;
       const c = document.createElement('canvas'); c.width = 9; c.height = 8;
       const g = c.getContext('2d'); g.drawImage(bm, 0, 0, 9, 8);
@@ -21773,6 +21776,7 @@ const __scGM = (() => {
         const sc = Math.max(size / bmp.width, size / bmp.height);
         c.width = size; c.height = size;
         c.getContext('2d').drawImage(bmp, (size - bmp.width * sc) / 2, (size - bmp.height * sc) / 2, bmp.width * sc, bmp.height * sc);
+        try { bmp.close(); } catch (e) { /* egal */ }   // 0.18: Bitmap sofort freigeben
         return c.toDataURL('image/jpeg', 0.72);
       }
       async function pump() {
