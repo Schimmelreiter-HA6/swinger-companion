@@ -461,3 +461,14 @@ test('eroNity 0.18: Warteliste abarbeiten über SC.Blockieren.lauf', async () =>
   assert.match(r2.st.why, /^angehalten nach Fehler: Formular/); assert.equal(r2.st.fail, 1); assert.deepEqual(r2.q, ['Alt4']);
   await ctx.close();
 });
+
+// 0.18 (test122, Nutzer 15.12.): Zeitmarken für das Aufblitzen der Originalseite
+test('eroNity 0.18: Zeitmarken Skriptstart, unsichtbar, eingeblendet', async () => {
+  const { page, ctx } = await openPage(browser, { url: 'https://www.eronity.com/start.php' });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 8000 && !(await page.evaluate(() => !!(window.__scZeiten && window.__scZeiten.ernEingeblendet)))) await wait(100);
+  const z = await page.evaluate(() => window.__scZeiten);
+  for (const k of ['skriptStart', 'ernStart', 'ernUnsichtbar', 'ernEingeblendet']) assert.ok(z[k] != null, k + ': ' + JSON.stringify(z));
+  assert.ok(parseInt(z.ernUnsichtbar, 10) <= parseInt(z.ernEingeblendet, 10));
+  await ctx.close();
+});

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test121
+// @version      0.18.0-test122
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -36,6 +36,17 @@
 //  Gelesenes gilt deshalb bis zum Ende des laufenden Tasks (setTimeout 0). Schreiben und Löschen verwerfen den Eintrag,
 //  eine Änderung aus einem anderen Tab (Value-Change-Listener) ebenso. Achtung: Innerhalb eines Tasks teilen sich alle
 //  Leser dasselbe Objekt – wer es verändert, muss es auch schreiben.
+// 0.18 (test122, Nutzer 15.12.: auf EroNity blitzt die Originalseite kurz auf): Zeitmarken ab dem allerersten Augenblick in
+//  window.__scZeiten (ms seit Navigationsbeginn). „erstesBildVorSkript“: der Browser hatte schon gezeichnet, bevor das Skript lief.
+const __scZeit = (() => {
+  const W0 = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+  const z = W0.__scZeiten = W0.__scZeiten || {};
+  const marke = (name, extra, zeit) => { try { if (z[name] != null) return; z[name] = Math.round(zeit != null ? zeit : performance.now()) + (extra != null ? ' (' + extra + ')' : ''); } catch (e) { /* egal */ } };
+  try { for (const p of performance.getEntriesByType('paint')) marke(p.name === 'first-paint' ? 'erstesBildVorSkript' : 'erstesInhaltVorSkript', null, p.startTime); } catch (e) { /* egal */ }
+  marke('skriptStart', document.readyState + (document.body ? ', body da' : ', ohne body'));
+  try { new PerformanceObserver((l) => { for (const p of l.getEntries()) marke(p.name === 'first-paint' ? 'erstesBild' : 'erstesInhalt', null, p.startTime); }).observe({ type: 'paint', buffered: false }); } catch (e) { /* ohne */ }
+  return marke;
+})();
 const __scGM = (() => {
   const roh = { get: GM_getValue, set: GM_setValue, del: GM_deleteValue };
   const c = new Map();
@@ -35794,6 +35805,7 @@ const __scGM = (() => {
   // 3. Ausblenden nach Wahl (Tampermonkey-Menü)
   // 4./5. Opa-Schutz, Fickliste, Quallen-Scan, „Wollen mich ficken“
   SC.seite('eronity', 'EroNity', (host) => /(^|\.)eronity\.com$/.test(host), function () {
+    __scZeit('ernStart');
     // 0.10.1: eigener Nick – Desktop-Kopfzeile, sonst der eigene Profil-Link neben „Logout“ im mobilen Menü
     // (schmale Bildschirme, z. B. JOY+ auf dem Note9, haben keine Kopfzeile #idlogin)
     function ernIchNick() {
@@ -39344,7 +39356,8 @@ const __scGM = (() => {
       styleEl.textContent = css;
     }
     applyStyles();
-    const bereit = () => { try { document.documentElement.classList.add('ern-bereit'); } catch (e) { /* egal */ } };
+    __scZeit('ernUnsichtbar', gm(K_ON, true) ? 'Design an' : 'Design aus');
+    const bereit = () => { try { document.documentElement.classList.add('ern-bereit'); __scZeit('ernEingeblendet'); } catch (e) { /* egal */ } };
     setTimeout(bereit, 2500);   // Sicherheitsnetz, falls der Umbau hängt
 
     // ------------------------------------------------------------------ 2. Posteingang
