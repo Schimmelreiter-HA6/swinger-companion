@@ -114,9 +114,9 @@ test('Poppen-Reiterleiste: einmal gewischt bleibt sie stehen (test106, Nutzer 21
   const da = await waitFor(page, () => !!document.querySelector('#k1 .sc-rahmen') && !!document.getElementById('vaf-fick-nav'));
   if (!da) console.log(await page.evaluate(() => ({ html: [...document.querySelectorAll('#k1 [class*=sc-]')].map((e) => e.className).join(' '), rahmen: !!document.querySelector('#k1 .sc-rahmen'), nav: !!document.getElementById('vaf-fick-nav'), neu: window.__neu })));
   assert.ok(da, 'markiert, Reiter Fickliste da');
-  await wait(5000);   // nach den ersten 4 s gehört die Leiste dem Wischenden
+  // test119: sobald man die Leiste selbst berührt, gehört sie dem Wischenden (vorher: nach 4 s)
   const r = await page.evaluate(async () => {
-    const l = document.querySelector('.ant-tabs-nav-list'); l.style.transform = 'translate(-120px, 0px)';
+    const l = document.querySelector('.ant-tabs-nav-list'); l.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); l.style.transform = 'translate(-120px, 0px)';
     await new Promise((x) => setTimeout(x, 2500));
     return l.style.transform;
   });
@@ -124,6 +124,22 @@ test('Poppen-Reiterleiste: einmal gewischt bleibt sie stehen (test106, Nutzer 21
   await ctx.close();
 });
 
+
+// test119 (App-Chat 15.12.): auf /connection/visitors blieb der aktive Reiter „Besucher“ rechts abgeschnitten – Poppen setzte
+//  die Verschiebung nach den ersten 4 s zurück. Solange man die Leiste nicht selbst berührt, bleibt der aktive Reiter sichtbar.
+test('Poppen-Reiterleiste: aktiver Reiter bleibt sichtbar, auch wenn Poppen die Leiste später zurückschiebt', async () => {
+  const tab = (href, lab, aktiv) => `<div class="ant-tabs-tab${aktiv ? ' ant-tabs-tab-active' : ''}" style="width:110px;flex:none"><div class="ant-tabs-tab-btn" role="tab" aria-selected="${aktiv}"><a href="${href}"><span data-type="icon"></span><span data-type="label">${lab}</span></a></div></div>`;
+  const nav = `<div class="ant-tabs"><div class="ant-tabs-nav"><div class="ant-tabs-nav-wrap" style="width:300px;overflow:hidden"><div class="ant-tabs-nav-list" style="display:flex">${tab('/friends', 'Freunde', false)}${tab('/favourite', 'Favoriten', false)}${tab('/connection/flirts', 'Sparks', false)}${tab('/connection/likes', 'Likes', false)}${tab('/connection/visitors', 'Besucher', true)}</div></div></div></div>`;
+  const html = `<html><head></head><body><header><a href="/inbox">Post</a></header><main>${nav}</main></body></html>`;
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/connection/visitors', html, gm: POP_GM, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop && !!document.getElementById('vaf-fick-nav')));
+  await wait(5000);
+  await page.evaluate(() => { document.querySelector('.ant-tabs-nav-list').style.transform = 'translate(0px, 0px)'; });   // Poppen zeichnet neu
+  await wait(2500);
+  const r = await page.evaluate(() => { const a = document.querySelector('.ant-tabs-tab-active').getBoundingClientRect(), w = document.querySelector('.ant-tabs-nav-wrap').getBoundingClientRect(); return { innen: a.left >= w.left - 1 && a.right <= w.right + 1, tf: document.querySelector('.ant-tabs-nav-list').style.transform }; });
+  assert.equal(r.innen, true, JSON.stringify(r));
+  await ctx.close();
+});
 
 // 0.18 (test40): Karte ohne Foto (Poppens Platzhalter, keine ID) und ohne Gedächtnis-Eintrag – das Geschlecht steht nur im
 //  Text („Frau“). Nach dem Aufbau stand dort „Fotze“; der nächste Durchlauf fand kein Geschlecht mehr, baute zurück,

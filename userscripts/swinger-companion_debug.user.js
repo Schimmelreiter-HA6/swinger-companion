@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test118
+// @version      0.18.0-test119
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3692,7 +3692,7 @@ const __scGM = (() => {
     const HA = Object.freeze({ adresse: ['Adresse', 'Adresse aus der Integration „Swinger Companion“'], stand: ['Stand der Meldungen', 'zuletzt von Home Assistant angenommen'] });
     function haStand(pf) {
       const out = [];
-      try { out.push({ titel: 'Fickliste', art: SC.haAdresse(SC.haUrl()) ? 'ok' : 'warn', text: SC.haAdresse(SC.haUrl()) ? SC.F3.standText() : 'nicht eingerichtet' }); } catch (e) { /* egal */ }
+      try { out.push({ titel: 'Fickliste', art: SC.haAdresse(SC.haUrl()) ? 'ok' : 'warn', text: SC.haAdresse(SC.haUrl()) ? SC.F3.standText().replace(/^Fickliste:\s*/, '') /* 0.18 (test118): nicht doppelt */ : 'nicht eingerichtet' }); } catch (e) { /* egal */ }
       const m = SC.Plattform.merkmal(pf, 'haMeldungen') || {};
       try { for (const x of SC.haStatus(pf, Object.keys(m))) out.push({ titel: m[x.kind] || x.kind, art: x.art, text: x.text }); } catch (e) { /* egal */ }
       return out;
@@ -24622,8 +24622,14 @@ const __scGM = (() => {
           const wrap = nav.parentElement;
           // test105 (Nutzer 21:08): nur einmal je Seite nachführen – sonst holte der Sekundentakt die Leiste zurück, während man wischt
           //  (in den ersten 4 s nach dem Seitenwechsel, danach gehört die Leiste dem Wischenden)
-          if (nav.dataset.vafSnapP !== location.pathname) { nav.dataset.vafSnapP = location.pathname; nav.dataset.vafSnapT = String(Date.now()); }
-          const schonGeholt = Date.now() - Number(nav.dataset.vafSnapT || 0) > 4000;
+          // test119 (App-Chat 15.12.: „Besucher“ blieb rechts abgeschnitten): statt 4 s nach dem Seitenwechsel gilt jetzt „bis man
+          //  die Leiste selbst berührt“ – Poppen setzt seine Verschiebung beim Neuzeichnen manchmal erst später zurück
+          if (!nav.dataset.vafWischHoerer) {
+            nav.dataset.vafWischHoerer = '1';
+            const selbst = () => { nav.dataset.vafWisch = location.pathname; };
+            for (const ev of ['touchstart', 'pointerdown', 'wheel']) nav.addEventListener(ev, selbst, { passive: true });
+          }
+          const schonGeholt = nav.dataset.vafWisch === location.pathname;
           const ausserhalb = !schonGeholt && akt && wrap && (() => { const a = akt.getBoundingClientRect(), w = wrap.getBoundingClientRect(); return a.left < w.left - 1 || a.right > w.right + 1; })();
           if (ausserhalb) {
             const sicht = wrap.clientWidth, links = akt.offsetLeft, breite = akt.offsetWidth;
