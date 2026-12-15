@@ -5658,7 +5658,8 @@ const __scGM = (() => {
           if (o.fehler) await o.fehler(q, r.msg || '', st);
           if (++folge >= (o.maxFehler || 5)) { folge = 0; if (o.fehlerPause) await o.fehlerPause(); }
         } else if (r.r === 'ok') { st.ok++; folge = 0; } else if (r.r === 'test') st.test++; else if (r.r === 'skip') st.skip++;
-        if (r.r === 'limit' || r.r === 'stop') { st.grund = r.r; break; }
+        if (r.r === 'limit' || r.r === 'stop') { st.grund = r.grund || r.r; break; }
+        if (r.halt) { st.grund = r.halt; break; }   // 0.18 (Framework 58): nach dem Zählen anhalten (EroNity: zu viele Fehler)
         if (r.r === 'ok' || r.r === 'fail') { const [a, b] = o.pauseMs ? o.pauseMs() : [1000, 3000]; await SC.sleep(a + Math.random() * Math.max(0, b - a)); }
       }
       return st;
@@ -33279,6 +33280,7 @@ const __scGM = (() => {
         ${setRow(SC.Einstellungen.HA.stand[0], SC.Einstellungen.haStand('xhamster').map((x) => `${esc(x.titel)}: <span class="${x.art === 'err' ? 'xs-warn' : ''}">${esc(x.text)}</span>`).join('<br>'), SC.Einstellungen.HA.stand[1])}
         </div>`,
         // 0.18 (Nutzer 14.12.): wie auf JOYclub – „Daten gehören zu“ und „Daten an anderes Konto übergeben“, ohne Erklärtexte
+        betrieb: () => zeilenXh(SC.Einstellungen.betrieb({ zuruecksetzen: xhLaufZuruecksetzen })),
         // 0.18 (Framework 57): Kontobindung – Zeilen aus dem Kern (wie JOYclub, Poppen, EroNity)
         kontobindung: () => zeilenXh(SC.Einstellungen.kontobindung(gm(OWNER_K, null), { uebergeben: (an) => { const o = gm(OWNER_K, null); if (!o) return; const n = Object.assign({}, o); if (an) n.handover = now(); else delete n.handover; gs(OWNER_K, n); } })),
         // 0.18 (Nutzer 14.12.): Aufbau aus dem Kern (SC.Einstellungen.sicherung), gleich wie auf Poppen und JOYclub
@@ -34530,7 +34532,7 @@ const __scGM = (() => {
       if (st.sch && st.si < st.sch.length && !SC.Scans.uebernommen('xhamster')) SC.Fortsetzen.schreiben('xhamster', 'oscan', { sig: oscanSig(st), si: st.si, page: 1, url: '', at: now() });
       return st;
     }
-    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), setFill: (b) => setFill(b), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
+    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), setFill: (b) => setFill(b), xhQueueRun: (m) => xhQueueRun(m), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
     function oscanUrl(st) {
       if (st.url) return st.url;
       const x = oscanSchritte(st);
@@ -34712,6 +34714,7 @@ const __scGM = (() => {
       return Q.add(hits, src);
     }
     let xqBusy = false, xqStop = false;
+    // 0.18 (Framework 58): Abarbeiten über den Kern (SC.Blockieren.lauf) – hier nur, was xHamster ausmacht
     async function xhQueueRun(manual = false) {
       if (xqBusy || window.top !== window) return 0;
       if (!manual && !mainOn()) return 0;
@@ -34719,31 +34722,44 @@ const __scGM = (() => {
       const lk = gm('xh_queue_lock', null);
       if (lk && lk.tab !== TAB_ID && now() - lk.ts < 30000) return 0;
       xqBusy = true; xqStop = false;
-      let done = 0;
+      let st = { ok: 0 };
       try {
-        while (!xqStop) {
-          const q = Q.all(); if (!q.length) break;
-          if (!manual && !mainOn()) break;
-          gs('xh_queue_lock', { tab: TAB_ID, ts: now() });
-          const cur = q[0];
-          const lists = gm(K.lists, {}) || {};
-          const blocked = new Set(lists.blocked || []);
-          const c = classify(cur, cur.source || 'suche');
-          if (blocked.has(cur.id) || !c.ignore) { Q.remove(cur.id); continue; }
-          let r;
-          if (cur.relation === 'invited-by') await declineFriend(cur.id, cur.nick);
-          try { r = await blockUser(cur.id, true); } catch (e) { r = { ok: false, msg: e.message }; }
-          Q.remove(cur.id);
-          if (r.ok) {
-            done++; blocked.add(cur.id); lists.blocked = [...blocked]; gs(K.lists, lists);
+        st = await SC.Blockieren.lauf({
+          stop: () => xqStop,
+          an: () => manual || mainOn(),
+          warten: () => { gs('xh_queue_lock', { tab: TAB_ID, ts: now() }); return 0; },
+          naechster: (erl) => Q.all().find((x) => !erl.has(x.id)) || null,
+          id: (q) => q.id,
+          einer: async (cur) => {
+            const lists = gm(K.lists, {}) || {};
+            const blocked = new Set(lists.blocked || []);
+            const c = classify(cur, cur.source || 'suche');
+            if (blocked.has(cur.id) || !c.ignore) { Q.remove(cur.id); return { r: 'skip' }; }
+            if (cur.relation === 'invited-by') await declineFriend(cur.id, cur.nick);
+            let r;
+            try { r = await blockUser(cur.id, true); } catch (e) { r = { ok: false, msg: e.message }; }
+            Q.remove(cur.id);
+            if (!r.ok) { uiLog(`Warteliste: ${cur.nick} nicht blockiert (${r.msg || r.status || '?'})`); return { r: 'fail', msg: r.msg || String(r.status || '?') }; }
+            blocked.add(cur.id); lists.blocked = [...blocked]; gs(K.lists, lists);
             if (!r.schon) bymeAdd(cur, cur.source || 'suche');
             uiLog(`Warteliste: blockiert ${cur.nick} (${cur.age})`);
-          } else uiLog(`Warteliste: ${cur.nick} nicht blockiert (${r.msg || r.status || '?'})`);
-          await sleep(1500 + Math.random() * 2500);
-        }
+            return { r: 'ok' };
+          },
+          pauseMs: () => [1500, 4000],
+          maxFehler: 1e9,
+        });
       } finally { xqBusy = false; gs('xh_queue_lock', null); }
+      const done = st.ok || 0;
       if (manual || done) uiToast(`Warteliste: ${done} blockiert${Q.all().length ? ` · ${Q.all().length} warten noch` : ''}`);
       return done;
+    }
+    // 0.18 (Nutzer 14.12.: „Betrieb“ überall wie auf JOYclub): laufende Vorgänge abbrechen und die Sperren freigeben; Listen,
+    //  Warteliste und Fortsetzpunkt des Scans bleiben
+    function xhLaufZuruecksetzen() {
+      xqStop = true;
+      try { const st = gm(K.oscan, null); if (st) oscanDone(st, 'abgebrochen'); } catch (e) { /* egal */ }
+      gs('xh_queue_lock', null);
+      location.reload();
     }
     let xqSig = '';
     function xhAutoTick() {
@@ -38687,6 +38703,13 @@ const __scGM = (() => {
         sicherung: (sc) => {
           zeilenErn(sc, SC.Einstellungen.sicherung({}));
         },
+        // 0.18 (Nutzer 14.12.: „Betrieb“ überall wie auf JOYclub): Scan und Blockieren anhalten, Listen und Warteliste bleiben
+        betrieb: (b) => zeilenErn(b, SC.Einstellungen.betrieb({ zuruecksetzen: () => {
+          scanStopp = true; bqStopp = true;
+          const st = SC.gm(K_SCAN, null); if (st && st.running) { st.running = false; st.why = 'angehalten'; SC.gs(K_SCAN, st); }
+          const bs = SC.gm(K_BST, null); if (bs && bs.running) { bs.running = false; bs.why = 'angehalten'; SC.gs(K_BST, bs); }
+          location.reload();
+        } })),
         // 0.18 (Framework 57): Kontobindung – Zeilen aus dem Kern (wie JOYclub, Poppen, xHamster)
         kontobindung: SC.hostErlaubt('kontobindung') ? (kb) => zeilenErn(kb, SC.Einstellungen.kontobindung(SC.gm(K_ERN_OWNER, null), { uebergabeMs: ERN_UEBERGABE_MS,
           uebergeben: (an) => { const n = Object.assign({}, SC.gm(K_ERN_OWNER, null) || {}); if (an) n.handover = SC.now(); else delete n.handover; SC.gs(K_ERN_OWNER, n); toastErn(an ? 'Zur Übergabe freigegeben' : 'Übergabe zurückgenommen'); } }), eigeneSeiteNeu) : null,

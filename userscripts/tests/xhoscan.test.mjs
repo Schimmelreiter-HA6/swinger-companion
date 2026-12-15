@@ -59,8 +59,8 @@ test('xHamster: Seitenliste Desktop, mobil und nicht gefunden', async () => {
 // 0.18 (Nutzer 14.12.): Einstellungen in der gemeinsamen Reihenfolge des Kerns
 test('xHamster: Einstellungen in der gemeinsamen Reihenfolge', async () => {
   const r = await page.evaluate(() => { const d = document.createElement('div'); d.innerHTML = window.__xh.setPanelHtml(); return { alle: [...d.querySelectorAll('section > h3')].map((h) => h.textContent), ex: [...d.querySelectorAll('details.xs-exp section > h3')].map((h) => h.textContent), zu: !d.querySelector('details.xs-exp').open }; });
-  assert.deepEqual(r.alle, ['Moppel-Liebhaber', 'Ausblenden', 'Grenzen und Blockieren', 'Scans & Whitelist', 'Blockierliste', 'Anzeige', 'Sicherung', 'Home Assistant', 'Kontobindung']);
-  assert.deepEqual(r.ex, ['Home Assistant', 'Kontobindung'], 'unter „Experten-Einstellungen“ (Home Assistant zuoberst, Nutzer 14.12.)');
+  assert.deepEqual(r.alle, ['Moppel-Liebhaber', 'Ausblenden', 'Grenzen und Blockieren', 'Scans & Whitelist', 'Blockierliste', 'Anzeige', 'Sicherung', 'Home Assistant', 'Kontobindung', 'Betrieb']);
+  assert.deepEqual(r.ex, ['Home Assistant', 'Kontobindung', 'Betrieb'], 'unter „Experten-Einstellungen“ (Home Assistant zuoberst, Nutzer 14.12.; Betrieb wie JOYclub)');
   assert.equal(r.zu, true, 'zugeklappt');
 });
 
@@ -122,5 +122,24 @@ test('xHamster mobil: Reiter „xHamster+-Einstellungen“ öffnet die Einstellu
   for (let i = 0; i < 40 && !(await m.page.evaluate(() => !!document.querySelector('#xhsc-set-mobil .xhsc-set section'))); i++) await wait(100);
   const r = await m.page.evaluate(() => ({ ebene: !!document.getElementById('xhsc-set-mobil'), abschnitte: document.querySelectorAll('#xhsc-set-mobil .xhsc-set section').length, hash: location.hash }));
   assert.equal(r.ebene, true); assert.ok(r.abschnitte > 3, JSON.stringify(r)); assert.equal(r.hash, '#opa-schutz');
+  await m.ctx.close();
+});
+
+// 0.18 (Framework 58): Warteliste über den Kern-Lauf – blockiert Treffer, verwirft, was nicht mehr trifft, Fehler halten nicht an
+test('xHamster: Warteliste abarbeiten über SC.Blockieren.lauf', async () => {
+  const posts = [];
+  const api = (path, req) => {
+    if (path !== '/x-api') return null;
+    const id = req && req.body && JSON.stringify(req.body).match(/"entityID":(\d+)/); posts.push(id && id[1]);
+    return id && id[1] === '3' ? { status: 500, json: [{ extras: { result: false, message: 'kaputt' } }] } : { status: 200, json: [{ extras: { result: true, currentUserRelation: 'blocked' } }] };
+  };
+  const m = await openPage(browser, { url: 'https://xhamster.com/', api, init: 'window.__scXhTest = (x) => { window.__xh = x; };',
+    gm: { xh_queue: [{ id: '1', nick: 'Alt', age: 80, gender: 'male', source: 'suche' }, { id: '2', nick: 'Jung', age: 25, gender: 'male', source: 'suche' }, { id: '3', nick: 'Fehler', age: 85, gender: 'male', source: 'suche' }],
+      vaf2_settings: { 'groups.m.ignore': { v: true, src: false } } } });
+  for (let i = 0; i < 80 && !(await m.page.evaluate(() => !!window.__xh)); i++) await wait(100);
+  const n = await m.page.evaluate(() => window.__xh.xhQueueRun(true));
+  const rest = await m.page.evaluate(() => (GM_getValue('xh_queue') || []).length);
+  assert.equal(n, 1, 'einer blockiert'); assert.equal(rest, 0, 'Warteliste leer (Treffer, Nicht-mehr-Treffer und Fehler raus)');
+  assert.ok(posts.includes('1') && posts.includes('3') && !posts.includes('2'), JSON.stringify(posts));
   await m.ctx.close();
 });
