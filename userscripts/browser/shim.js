@@ -28,13 +28,18 @@
   w.GM_unregisterMenuCommand = (name) => { const i = menue.findIndex((m) => m.name === name); if (i >= 0) menue.splice(i, 1); };
   w.__scMenuRufe = (name) => { const m = menue.find((x) => x.name === name || x.name.includes(name)); if (!m) return 'nicht gefunden'; m.fn(); return m.name; };
   w.GM_setClipboard = (t) => { try { navigator.clipboard.writeText(String(t)); } catch (e) { /* egal */ } };
-  // fetch statt Tampermonkeys Netz: geht nur, wo die Gegenseite CORS erlaubt (Home Assistant: Webhooks)
+  // fetch statt Tampermonkeys Netz: geht nur, wo die Gegenseite CORS erlaubt (Home Assistant: Webhooks); fremde Herkunft ohne
+  //  Cookies (mit Cookies verlangt CORS eine ausdrückliche Freigabe, die Home Assistant nicht gibt)
   w.GM_xmlhttpRequest = (o) => {
     const ctl = new AbortController();
     let fertig = false;
     const t = o.timeout ? setTimeout(() => { if (fertig) return; fertig = true; ctl.abort(); o.ontimeout && o.ontimeout({}); }, o.timeout) : 0;
     const h = Object.assign({}, o.headers || {}); delete h.Referer; delete h.referer; delete h.Cookie; delete h.cookie; delete h['User-Agent'];
-    fetch(o.url, { method: o.method || 'GET', headers: h, body: o.data, signal: ctl.signal, credentials: o.anonymous ? 'omit' : 'include' }).then(async (r) => {
+    // fremde Herkunft: keine Vorab-Anfrage (OPTIONS) auslösen – Home Assistants Webhooks beantworten sie nicht. JSON geht als
+    //  text/plain (der Webhook liest den Rumpf trotzdem als JSON), andere eigene Kopfzeilen fallen weg.
+    let fremd = true; try { fremd = new URL(o.url, location.href).origin !== location.origin; } catch (e) { /* fremd */ }
+    if (fremd) for (const k of Object.keys(h)) { if (/^content-type$/i.test(k)) h[k] = 'text/plain;charset=UTF-8'; else if (!/^(accept|accept-language|content-language)$/i.test(k)) delete h[k]; }
+    fetch(o.url, { method: o.method || 'GET', headers: h, body: o.data, signal: ctl.signal, credentials: (() => { try { return !o.anonymous && new URL(o.url, location.href).origin === location.origin ? 'include' : 'omit'; } catch (e) { return 'omit'; } })() }).then(async (r) => {
       if (fertig) return; fertig = true; clearTimeout(t);
       let response, text = '';
       if (o.responseType === 'blob') response = await r.blob();
