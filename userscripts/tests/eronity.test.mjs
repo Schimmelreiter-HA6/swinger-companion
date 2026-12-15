@@ -404,6 +404,21 @@ test('eroNity 0.18: Nachrichteneditor dunkel, auch Zeilen mit Text', async () =>
   await ctx.close();
 });
 
+// 0.18 (Nutzer 15.12. 11:49/11:55): auch Gruppenbeiträge und Kommentare (Editor kommt später, z. B. im Popup)
+test('eroNity 0.18: später erzeugter Editor (Gruppe, Kommentar) wird dunkel', async () => {
+  const html = '<html><head></head><body id="thebody"><iframe id="ckf"></iframe></body></html>';
+  const { page, ctx } = await openPage(browser, { url: 'https://www.eronity.com/group.php?grid=1', html,
+    init: 'window.__scTest = (SC) => { window.__SC = SC; }; window.__g = []; window.CKEDITOR = { instances: {}, on(n, f) { window.__g.push([n, f]); } };' });
+  await wait(1500);
+  const r = await page.evaluate(async () => { const d = document.getElementById('ckf').contentDocument; d.open(); d.write('<html><head><style>p{background:#fff;color:#000}</style></head><body><p>x</p></body></html>'); d.close();
+    const ed = { document: { $: d }, on() {} }; window.CKEDITOR.instances.k1 = ed;
+    for (const [n, f] of window.__g) if (n === 'instanceReady') f({ editor: ed });
+    await new Promise((x) => setTimeout(x, 200)); const w = d.defaultView, p = d.querySelector('p');
+    return { st: !!d.getElementById('sc-ern-ck'), bg: w.getComputedStyle(p).backgroundColor, fg: w.getComputedStyle(p).color }; });
+  assert.ok(r.st, JSON.stringify(r)); assert.equal(r.bg, 'rgba(0, 0, 0, 0)'); assert.equal(r.fg, 'rgb(228, 228, 231)');
+  await ctx.close();
+});
+
 // 0.18 (Nutzer 15.12. 01:51): Gruppen-Scan auf EroNity – Besitzer und Moderatoren zuverlässig auf die Whitelist; einfache
 //  Mitglieder erfasst „Alle Mitglieder“ (keine Profilaufrufe, keine Mitgliederseiten über die erste hinaus)
 test('eroNity 0.18: Gruppen als Scan-Quelle liest die Leitung', async () => {

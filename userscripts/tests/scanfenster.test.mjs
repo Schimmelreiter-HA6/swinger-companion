@@ -150,6 +150,17 @@ test('poppen: Einstellungen in der gemeinsamen Reihenfolge', async () => {
   // test132: Automatische Whitelist zählen liest die Fickliste nur einmal und merkt sich die Zahl
   const aw = await page.evaluate(async () => { const SC = window.__SC, P = window.__pop; for (let i = 1; i <= 30; i++) P.Members.put({ uid: 'u' + i, nick: 'n' + i, auto: i % 3 ? {} : { friend: 1 } }); await P.Members.flush(); let k = 0; const alt = SC.FL.uidsMitStatus; SC.FL.uidsMitStatus = (...a) => { k++; return alt.apply(SC.FL, a); };
     const n = await window.__pop.autoWhitelistCount(); SC.FL.uidsMitStatus = alt; return { n, k, gemerkt: window.__pop.G.get('autowl_n', null) }; });
+  // test133: Hochrechnung „Mit neuen Einstellungen“ liest Fickliste/Whitelist nur einmal, Ergebnis wie je Mitglied gerechnet
+  const pj = await page.evaluate(async () => { const SC = window.__SC, P = window.__pop;
+    for (let i = 100; i < 700; i++) P.Members.put({ uid: 'p' + i, nick: 'q' + i, g: ['m'], ages: [20 + (i % 70)], seen: { suche: 1 }, blk: i % 4 ? null : { opa: 1, src: 'suche' } });
+    await P.Members.flush();
+    const alt = P.S(), neu = JSON.parse(JSON.stringify(alt)); neu.groups.m.ignore = Object.fromEntries(Object.entries(neu.groups.m.ignore).map(([k, v]) => [k, Array.isArray(v) ? v.map((x) => Math.max(18, x - 10)) : v]));
+    let k = 0; const f = SC.FL.uidsMitStatus; SC.FL.uidsMitStatus = (...a) => { k++; return f.apply(SC.FL, a); };
+    const t0 = performance.now(); const r = await P.projection(alt, neu); const ms = performance.now() - t0; SC.FL.uidsMitStatus = f;
+    // Gegenprobe ohne Vorab: dieselbe Rechnung je Mitglied über classify
+    let add = 0; await P.Members.each((m) => { if (!m.ages || !m.ages.length) return; const b = m.blk && m.blk.opa && !m.unblk; if (!b && P.classify(m, 'suche', neu).ignore && !(m.blk && !m.unblk)) add++; });
+    return { k, ms: Math.round(ms), add: r.add, add2: add, keep: r.keep }; });
+  assert.ok(pj.k <= 2, JSON.stringify(pj)); assert.ok(pj.add > 0, JSON.stringify(pj)); assert.equal(pj.add, pj.add2, JSON.stringify(pj));
   assert.ok(aw.k <= 1, JSON.stringify(aw)); assert.ok(aw.n >= 10, JSON.stringify(aw)); assert.equal(aw.gemerkt, aw.n);
   assert.ok(q.ueber, JSON.stringify(q)); assert.ok(q.breit >= 95, JSON.stringify(q)); assert.equal(q.n, 9); assert.ok(q.minIn >= 48, JSON.stringify(q));
   await ctx.close();

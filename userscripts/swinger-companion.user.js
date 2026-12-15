@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test132
+// @version      0.18.0-test134
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -21563,7 +21563,8 @@ const __scGM = (() => {
 
     // ---------- Whitelist ----------
     // automatische Whitelist: Mitarbeiter, Freunde, Favoriten, Gruppen-Leitungen, verwaltete Gruppen (mit Schonfrist)
-    function autoWhite(m, s = S(), fl = null) {   // 0.18 (test132): s und fl beim Durchzählen einmal vorab
+    let autoVorab = null;   // 0.18 (test133): während einer Hochrechnung einmal vorab gelesen (Einstellungen, Fickliste, Whitelist)
+    function autoWhite(m, s = autoVorab ? autoVorab.s : S(), fl = autoVorab ? autoVorab.fl : null) {   // 0.18 (test132): s und fl beim Durchzählen einmal vorab
       if (!m) return '';
       if (m.pay === 'site_admin') return 'poppen-Mitarbeiter';
       try { if (m.uid && (fl || SC.FL.uidsMitStatus('poppen')).has(String(m.uid))) return 'Fickliste'; } catch (e) { /* ohne Fickliste */ }      // 0.17
@@ -21585,7 +21586,7 @@ const __scGM = (() => {
     }
     // 0.18 (Framework): Reihenfolge und Haushalt/Whitelist/Fickliste im Kern; der Adapter liefert die automatischen Gründe
     SC.Plattform.setzen('poppen', { whitelistAuto: (x) => autoWhite(x.m || x), ersterScanMax: 1000, wartungMin: 15, moppelUnterstufe: 'Plus-Size', haMeldungen: { msg: 'Nachrichten-Zähler', cal: 'Events' } });   // 0.18: erster Scan fest
-    const whiteReason = (m, nick) => R.whitelistGrund({ nick: nick || (m && m.nick), uid: m && m.uid, m }, 'poppen', S());
+    const whiteReason = (m, nick) => (autoVorab && autoVorab.wl ? autoVorab.wl : (x) => R.whitelistGrund(x, 'poppen', S()))({ nick: nick || (m && m.nick), uid: m && m.uid, m });
     // 0.17: Favoriten & Freunde (mit Fickliste): alle auf der Whitelist
     // 0.18 (Nutzer 14.12.): Freundschaftsanfragen (/friends/requests/…) sind keine Freunde – dort keine weißen Ecken
     SC.Karte.alleWhitelistSetzen(() => /^\/(favourite|friends)(\/|$)/.test(location.pathname) && !/^\/friends\/requests(\/|$)/.test(location.pathname) && !/(^|\.)(joyclub|xhamster|eronity)\./.test(location.hostname));
@@ -25571,6 +25572,8 @@ const __scGM = (() => {
         setTimeout(projectLater, 2500);   // das Einlesen kann auch in einem anderen Tab laufen
         return;
       }
+      // 0.18 (test133): ohne Regeländerung bleibt die Zahl, wie sie ist – nichts durchrechnen
+      if (RULE_PATHS(S()) === RULE_PATHS(draft)) { const c0 = G.get('blocked_count', null); e.textContent = c0 == null ? '–' : fmtN(c0); e.title = 'keine Regeländerung'; return; }
       const p = await projection(S(), draft);
       // Basis ist die ganze Blockierliste (auch von Hand Blockierte); verändert wird nur, was die neuen Regeln wegnehmen oder hinzufügen
       const cur = G.get('blocked_count', null);
@@ -25580,17 +25583,20 @@ const __scGM = (() => {
     }, 600); }
 
     // Auswirkungen einer Regeländerung
-    const srcOfMember = (m) => {
+    const srcOfMember = (m, rank = S().expert.rank) => {
       const keys = Object.keys(m.seen || {});
       const ranked = keys.map((k) => srcKeyOf(k)).filter((k) => SRC_KEYS.includes(k));
-      return ranked.sort((a, b) => S().expert.rank.indexOf(a) - S().expert.rank.indexOf(b))[0] || 'suche';
+      return ranked.sort((a, b) => rank.indexOf(a) - rank.indexOf(b))[0] || 'suche';
     };
     async function projection(oldS, newS) {
       const res = { keep: 0, drop: 0, add: 0, notes: 0, unclear: 0, dropList: [], addList: [], noteList: [] };
-      await Members.each((m) => {
+      // 0.18 (test132: Poppen-Einstellungen minutenlang blockiert): Einstellungen, Fickliste und Whitelist einmal vorab statt je Mitglied
+      const rank = S().expert.rank;
+      autoVorab = Object.assign(autoWhiteVorab(), { wl: R.whitelistPruefer('poppen', S()) });
+      try { await Members.each((m) => {
         const blocked = m.blk && m.blk.opa && !m.unblk;
         if (!m.ages || !m.ages.length) { if (blocked) res.keep++; return; }
-        const src = blocked && m.blk.src ? m.blk.src : srcOfMember(m);
+        const src = blocked && m.blk.src ? m.blk.src : srcOfMember(m, rank);
         const ages = m.birth && m.birth.length ? m.birth.map((b) => ageToday(b)) : m.ages;
         const cn = classify({ ...m, ages }, src, newS);
         if (blocked) {
@@ -25599,7 +25605,7 @@ const __scGM = (() => {
           if (cn.ignore || !classify({ ...m, ages }, src, oldS).ignore) { res.keep++; if (cn.ignore && m.blk.note && noteWord(m, newS) !== noteWord(m, oldS)) { res.notes++; res.noteList.push(m); } }
           else { res.drop++; res.dropList.push(m); }
         } else if (cn.ignore && !(m.blk && !m.unblk)) { res.add++; res.addList.push({ ...m, ages, _src: src }); }
-      });
+      }); } finally { autoVorab = null; }
       return res;
     }
     const RULE_PATHS = (s) => JSON.stringify([GROUP_KEYS.map((k) => { const g = s.groups[k]; return [g.ignore, g.types, g.src, g.srcW, g.srcM, g.separate, g.coupleMode, g.sugarDaddy, g.sugarMom, g.labels[4]]; }), s.whitelist, s.expert.limit, !!s.expert.sharedLimits]);
@@ -31690,7 +31696,7 @@ const __scGM = (() => {
             zurueck: async (p, info) => { if (info && info.mod) { await apiPost('group/moderator/promote', { cms_id: PRUEF_GRUPPE(), nickname: p.nick }, { _version: 2 }); return 'wieder Moderator'; } return 'nichts zu tun'; } },
         ],
       });
-      if (typeof W.__scPopTest === 'function') W.__scPopTest({ autoWhitelistCount, readExportFile, tplImport, tplExportPayload, classify, profilDeko, popFeed, feedMark, leafText, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue, renderSettings });   // nur für die Tests
+      if (typeof W.__scPopTest === 'function') W.__scPopTest({ autoWhitelistCount, projection, readExportFile, tplImport, tplExportPayload, classify, profilDeko, popFeed, feedMark, leafText, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue, renderSettings });   // nur für die Tests
       if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits: R.shift, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
       log(`Version ${VERSION} bereit.`);
     }
@@ -37289,6 +37295,20 @@ const __scGM = (() => {
     SC.Karte.alleWhitelistSetzen(() => /eronity\./.test(location.hostname) && /^\/mycontacts\.php$/.test(location.pathname));
     // 0.18 (Framework 53): Textvorlagen und Termine im Nachrichtenfeld (pn.php) wie auf JOYclub, Poppen und xHamster –
     //  fügt nur ein, sendet nie. EroNity ersetzt das Feld durch CKEditor (#ckinputtext), daher dessen insertText.
+    // Nutzer 15.12.: Zeilen in jedem CKEditor (Nachrichten, Gruppenbeiträge, Kommentare …) nicht schwarz auf weiß –
+    //  Stil in das Editor-Dokument (iframe) setzen, auch nach jedem Neuaufbau
+    function ernCkDunkel(ck) {
+      if (!ck || ck.__scDunkel || !ck.on) return; ck.__scDunkel = true;
+      const dunkel = () => { try { const d = ck.document && ck.document.$; if (!d || d.getElementById('sc-ern-ck')) return; const st = d.createElement('style'); st.id = 'sc-ern-ck';
+        st.textContent = 'html,body{background:#26282d!important;color:#e4e4e7!important}body *{background-color:transparent!important;color:inherit!important}'; (d.head || d.documentElement).appendChild(st); } catch (e) {} };
+      dunkel(); ck.on('contentDom', dunkel); ck.on('instanceReady', dunkel); ck.on('mode', dunkel);
+    }
+    {
+      let n = 0;
+      const t = setInterval(() => { const C = SC.W.CKEDITOR; if (C && C.on) { clearInterval(t); try { C.on('instanceReady', (ev) => ernCkDunkel(ev.editor)); } catch (e) {} }
+        if (C && C.instances) for (const k of Object.keys(C.instances)) ernCkDunkel(C.instances[k]);
+        if (++n > 120) clearInterval(t); }, 500);
+    }
     function ernVorlagenKnopf() {
       const ta = document.getElementById('ckinputtext');
       if (!ta || document.getElementById('sc-ern-tpl')) return !!ta;
@@ -37320,10 +37340,7 @@ const __scGM = (() => {
       // Nutzer 15.12.: auch von Hand Eingefügtes (Kopieren und Einfügen) ohne Smileys
       const ckFilter = () => { const ck = SC.W.CKEDITOR && SC.W.CKEDITOR.instances && SC.W.CKEDITOR.instances.ckinputtext; if (!ck || ck.__scSmiley || !ck.on) return !!(ck && ck.__scSmiley);
         ck.__scSmiley = true;
-        // Nutzer 15.12.: Zeilen im Editor nicht schwarz auf weiß – Stil in das Editor-Dokument (iframe) setzen, auch nach jedem Neuaufbau
-        const dunkel = () => { try { const d = ck.document && ck.document.$; if (!d || d.getElementById('sc-ern-ck')) return; const st = d.createElement('style'); st.id = 'sc-ern-ck';
-          st.textContent = 'html,body{background:#26282d!important;color:#e4e4e7!important}body *{background-color:transparent!important;color:inherit!important}'; (d.head || d.documentElement).appendChild(st); } catch (e) {} };
-        dunkel(); ck.on('contentDom', dunkel); ck.on('instanceReady', dunkel); ck.on('mode', dunkel);
+        ernCkDunkel(ck);
         ck.on('paste', (ev) => { try { if (ev.data && typeof ev.data.dataValue === 'string') ev.data.dataValue = ev.data.dataValue.replace(/<img[^>]*>/gi, '').replace(/>([^<]*)</g, (m, x) => '>' + SC.Smileys.ohne(x, { trim: false }) + '<').replace(/^[^<]+/, (x) => SC.Smileys.ohne(x, { trim: false })); } catch (e) { /* egal */ } }); return true; };
       { let n = 0; const t = setInterval(() => { if (ckFilter() || ++n > 30) clearInterval(t); }, 500); }
       ta.addEventListener('paste', (ev) => { try { const x = ev.clipboardData && ev.clipboardData.getData('text/plain'); if (x == null) return; const y = SC.Smileys.ohne(x, { trim: false }); if (y !== x) { ev.preventDefault(); const a = ta.selectionStart, b = ta.selectionEnd; ta.value = ta.value.slice(0, a) + y + ta.value.slice(b); } } catch (e) { /* egal */ } });
