@@ -329,3 +329,25 @@ test('JOY+ 0.19: Profilinfos ziehen ins Gedächtnis um, Neues landet dort', asyn
   assert.equal(r.neu, 'Neu3');
   assert.deepEqual(r.sicherung, ['jaf_pi_111', 'jaf_pi_222', 'jaf_pi_333'], 'Sicherung enthält den aktuellen Stand aus dem Gedächtnis');
 });
+
+// 0.19 (dev6, C3/2): die sechs JOYclub-Listen stehen zusätzlich im gemeinsamen Gedächtnis; der Blockspeicher bleibt Quelle
+test('JOY+ 0.19: Listen werden ins gemeinsame Gedächtnis gespiegelt', async () => {
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/', html: JOY_HTML, api: () => null, gm: { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 } }, init: HOOK });
+  assert.ok(await waitFor(page, () => !!(window.__joy && window.__joy.memReady && window.__joy.memReady())), 'Gedächtnis geladen');
+  const r = await page.evaluate(async () => {
+    const J = window.__joy;
+    J.bigSet('jaf_log', { '/profile/501.eins.html': { name: 'Eins', ts: 1 } });
+    await J.memFlush();
+    const s1 = await J.spiegelStart();
+    J.bigSet('jaf_log', { '/profile/501.eins.html': { name: 'Eins', ts: 1 }, '/profile/502.zwei.html': { name: 'Zwei', ts: 2 } });
+    await J.LISTEN_SPIEGEL.fertig(); await J.LISTEN_MEM.flush();
+    const recs = []; await J.LISTEN_MEM.each((x) => recs.push(x));
+    const s2 = await J.spiegelStart();
+    return { s1, s2, recs: recs.map((x) => x.uid + ':' + Object.keys(x.log || {}).join(',')).sort(), merker: GM_getValue('jaf_mit_v1', 0) > 0 };
+  });
+  await ctx.close();
+  assert.ok(r.s1.voll >= 1, 'erste Übernahme');
+  assert.deepEqual(r.recs, ['501:/profile/501.eins.html', '502:/profile/502.zwei.html']);
+  assert.deepEqual(r.s2, { ok: true });
+  assert.equal(r.merker, true);
+});

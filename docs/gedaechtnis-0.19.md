@@ -65,3 +65,14 @@ Nach C3. Ein Bauplan im Kern (Abschnitte, Zeilen, Art der Bedienelemente, Werte-
   Zwischenspeicher), ein Eintrag je Profil-ID mit Feldern log/ignored/accounts/checked/watch/mem, Rest ohne ID in einem Sammeleintrag;
   Journal, Sperre, Kanal; Rettungsanker über SC.Anker; Bilder-Ablage (BIN) bleibt vorerst im Blockspeicher.
   b) einmalige Übernahme aus „keyval-cache“, alter Bestand bleibt (Rückweg 0.18); umschaltbar über einen Merker.
+
+## dev6 (C3/2a): JOYclub-Listen gespiegelt
+- Neu im Kern: `SC.ListenSpiegel({ mem, felder, idVon, merker })`. Jede Änderung, die der Blockspeicher schreibt
+  (`memDirty`, auch Journal-Nachträge beendeter Tabs), geht zusätzlich in ein `SC.Gedaechtnis`: je Mitglied ein Eintrag
+  (Kennung = Profil-ID, Schlüssel ohne ID im Sammeleintrag `_ohne`), je Liste ein Feld:
+  jaf_log→log, jaf_ignored→ign, jaf_accounts→acc, jaf_checked→chk, jaf_watch→watch, jaf_mem→mem.
+- JOYclub: Tresor `jaf-mit` (Schlüssel `jaf_mit_dbk`), Journal `jaf_mit_j|`, Sperre `jaf-mit-w`, Merker `jaf_mit_v1`.
+- 60 s nach dem Laden (nur Haupttab): beim ersten Mal alles übernehmen, danach Prüfsumme je Liste vergleichen und bei
+  Abweichung neu übernehmen. Alles läuft in einer Kette, damit zwischen Lesen und Schreiben nichts verloren geht.
+- Der Blockspeicher bleibt die Quelle und schreibt weiter im Format von 0.18. Ein Rückweg auf 0.18 verliert also nichts.
+  Umschalten des Lesewegs auf den Spiegel erst, wenn alle Geräte auf 0.19 sind (C3/2b).

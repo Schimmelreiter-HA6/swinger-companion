@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev5
+// @version      0.19.0-dev6
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4381,6 +4381,59 @@ const __scGM = (() => {
     };
   };
 
+  // 0.19 (dev6, Schritt C3/2): Listen eines Blockspeichers zusätzlich im gemeinsamen Gedächtnis führen – je Mitglied ein Eintrag
+  //  (Kennung = Profil-ID, ohne ID: Sammeleintrag „_ohne“), je Liste ein Feld { schlüssel: wert }. Der Blockspeicher bleibt
+  //  vorerst die Quelle und schreibt weiter im Format von 0.18 (Rückweg ohne Verlust); der Spiegel bekommt jede Änderung mit.
+  //  voll(): einmal alles übernehmen; pruefen(): Prüfsumme je Liste vergleichen und bei Abweichung neu übernehmen.
+  SC.ListenSpiegel = function ListenSpiegel({ mem, felder, idVon, merker, gm = SC.gm, gs = SC.gs, warn = (...a) => console.warn('[Swinger Companion] Spiegel', ...a) }) {
+    let kette = Promise.resolve();
+    const OHNE = '_ohne';
+    const hinten = (fn) => { kette = kette.then(fn).catch((e) => warn(e)); return kette; };
+    const fnv = (t) => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+    const summe = (paare) => { let a = 0, n = 0; for (const [k, j] of paare) { a = (a + fnv(k + '\u0001' + j)) >>> 0; n++; } return n + ':' + a; };
+    function aenderung(name, k, v) {
+      const f = felder[name]; if (!f) return;
+      const id = String(idVon(k) || OHNE);
+      hinten(() => mem.update(id, (r) => { const o = r[f] || {}; if (v === undefined) delete o[k]; else o[k] = v; if (Object.keys(o).length) r[f] = o; else delete r[f]; }));
+    }
+    // quelle: [[name, Map(schlüssel → JSON)]]
+    async function _voll(quelle) {
+      const neu = new Map();
+      for (const [name, strs] of quelle) {
+        const f = felder[name]; if (!f) continue;
+        for (const [k, j] of strs) { const id = String(idVon(k) || OHNE); let r = neu.get(id); if (!r) neu.set(id, r = { uid: id }); (r[f] = r[f] || {})[k] = JSON.parse(j); }
+      }
+      const alt = [];
+      await mem.each((r) => { if (!neu.has(String(r.uid))) alt.push(String(r.uid)); });
+      for (const r of neu.values()) mem.put(r);
+      for (const u of alt) mem.put({ uid: u });
+      await mem.flush();
+      if (merker) gs(merker, Date.now());
+      return neu.size;
+    }
+    async function _pruefen(quelle) {
+      await mem.flush();
+      const ist = {};
+      for (const f of Object.values(felder)) ist[f] = [];
+      await mem.each((r) => { for (const f of Object.values(felder)) if (r[f]) for (const [k, v] of Object.entries(r[f])) ist[f].push([k, JSON.stringify(v)]); });
+      const abw = [];
+      for (const [name, strs] of quelle) { const f = felder[name]; if (f && summe(strs) !== summe(ist[f])) abw.push(name); }
+      return abw;
+    }
+    // in der Kette, damit keine Änderung zwischen Lesen und Schreiben verloren geht
+    const inKette = (fn) => new Promise((res, rej) => { kette = kette.then(() => fn().then(res, rej)).catch(() => {}); });
+    const voll = (quelle) => inKette(() => _voll(quelle));
+    const pruefen = (quelle) => inKette(() => _pruefen(quelle));
+    const start = (quelle) => inKette(async () => {
+      if (mem.wiederherstellen) await mem.wiederherstellen();
+      if (!gm(merker, 0)) return { voll: await _voll(quelle) };
+      const abw = await _pruefen(quelle);
+      if (abw.length) { warn('weicht ab, neu übernommen:', abw.join(', ')); return { voll: await _voll(quelle), abw }; }
+      return { ok: true };
+    });
+    return { aenderung, voll, pruefen, start, fertig: () => kette };
+  };
+
   // 0.18 (Framework 22): JOYclubs Gedächtnis-Speicher im Kern (bis 0.17 im JOYclub-Modul, ab 1.98): Listen von Einträgen,
   //  verschlüsselt in der Datenbank der Seite, je Liste 64 Blöcke; Schreib-Journal im Tampermonkey-Speicher, Sperre und
   //  Kanal über die Tabs, Rettungsanker gepackt im Tampermonkey-Speicher, Ablage für große Werte (Bilder/Archiv).
@@ -4432,6 +4485,7 @@ const __scGM = (() => {
     // lokale Änderung vormerken: Journal + Block als „zu schreiben“
     // Journal-Eintrag: { __w, t: Tab, g: Zähler, v | d } – gelöscht wird er nur vom Tab, der ihn (zuletzt) geschrieben hat
     function memDirty(name, k, v, wal = true) {
+      if (o.spiegel && name !== BIN) { try { o.spiegel.aenderung(name, k, v); } catch (e) { /* Spiegel ist nur Kopie */ } }
       const bk = name + '|' + memBucket(k);
       let m = MEM.pend.get(bk); if (!m) MEM.pend.set(bk, m = new Map());
       let stamp = null;
@@ -4624,6 +4678,7 @@ const __scGM = (() => {
           if (live.has('kv-cache-t-' + e.t)) continue;
           const st = memSt(name);
           memPut(st, k, e.d ? undefined : JSON.stringify(e.v));
+          if (o.spiegel) { try { o.spiegel.aenderung(name, k, e.d ? undefined : e.v); } catch (e2) { /* egal */ } }
           const bk = name + '|' + memBucket(k); let m = MEM.pend.get(bk); if (!m) MEM.pend.set(bk, m = new Map());
           m.set(k, { t: e.t, g: e.g });
         }
@@ -4879,7 +4934,8 @@ const __scGM = (() => {
       if (v === undefined) { GM_deleteValue(name + '|' + key); st.strs.delete(key); } else { GM_setValue(name + '|' + key, v); st.strs.set(key, s2); }
       GM_setValue(name + '#v', { ts: Date.now(), tab: STORE_TAB, keys: [key] });
     }
-    return { BIG, BIG_KEYS, BIN, MEM, bigGet, bigGet1, bigLoad, bigSet, bigSet1, binImportFile, idOfKey, memAnchor, memAnchorRestore, memFlush, memInit, memLater, memSetOwner, memStatus, memTotal };
+    const spiegelSetzen = (sp) => { o.spiegel = sp; };   // 0.19 (dev6)
+    return { BIG, BIG_KEYS, BIN, MEM, bigGet, bigGet1, bigLoad, bigSet, bigSet1, binImportFile, idOfKey, spiegelSetzen, memAnchor, memAnchorRestore, memFlush, memInit, memLater, memSetOwner, memStatus, memTotal };
   };
 
   // 0.18 (Framework 23): Rettungsanker im Kern (bis 0.17 Poppens „Spiegel“): gepackte Kopie eines Gedächtnisses im
@@ -7536,6 +7592,16 @@ const __scGM = (() => {
         fragen: (x) => askPopup(x), titel: (t) => opaT(t), melden: (t, ms) => flToast(t, ms), zeit: (ts) => fmtTs(ts), binBereit: (api) => { __jafBin = api; },
       });
       const { BIG, BIG_KEYS, MEM, bigGet, bigGet1, bigLoad, bigSet, bigSet1, binImportFile, idOfKey, memAnchor, memAnchorRestore, memFlush, memInit, memLater, memSetOwner, memStatus, memTotal } = BS;
+      // 0.19 (dev6, C3/2): die sechs Listen zusätzlich im gemeinsamen Gedächtnis (je Mitglied ein Eintrag, ein Feld je Liste).
+      //  Der Blockspeicher bleibt Quelle und schreibt weiter im Format von 0.18.
+      const LISTEN_MEM = location.hostname === 'www.joyclub.de' ? SC.Gedaechtnis({
+        tresor: SC.Tresor({ name: 'jaf-mit', ver: 1, schluessel: 'jaf_mit_dbk', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' } } }), ablage: 'members',
+        journal: SC.gmJournal('jaf_mit_j|'), sperre: 'jaf-mit-w',
+      }) : null;
+      const LISTEN_SPIEGEL = LISTEN_MEM ? SC.ListenSpiegel({ mem: LISTEN_MEM, idVon: idOfKey, merker: 'jaf_mit_v1',
+        felder: { jaf_log: 'log', jaf_ignored: 'ign', jaf_accounts: 'acc', jaf_checked: 'chk', jaf_watch: 'watch', jaf_mem: 'mem' } }) : null;
+      if (LISTEN_SPIEGEL) BS.spiegelSetzen(LISTEN_SPIEGEL);
+      const spiegelStart = () => { if (!LISTEN_SPIEGEL || window.top !== window || MEM.mode !== 'idb' || !MEM.ready) return null; return LISTEN_SPIEGEL.start(BIG_KEYS.map((n) => [n, bigLoad(n).strs])); };
       // Schlüssel zu einer Profil-ID (ohne die ganze Liste zu bauen)
       function bigKeyById(name, id) {
         id = String(id || ''); if (!id) return '';
@@ -20930,6 +20996,7 @@ const __scGM = (() => {
         if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
         // Gedächtnis laden (verschlüsselt, ab 1.98) – vorher läuft nichts, was es braucht
         if (!(await memInit())) return;
+        setTimeout(() => { const p = spiegelStart(); if (p) p.then((r) => { if (r && !r.ok) console.log('[Alter-Filter] Listen im gemeinsamen Gedächtnis:', r.voll, 'Mitglieder übernommen'); }).catch(() => {}); }, 60000);   // 0.19 (dev6)
         let ok = true;
         try { ok = await ownerGate(); } catch (e) { console.warn('[Alter-Filter] Kontobindung', e); }
         if (!ok) return;
@@ -20984,7 +21051,7 @@ const __scGM = (() => {
             } },
         ],
       });
-      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ PI_MEM, piLaden, piGet, piNote, fullBackup, planRules, judge, groupOfType: (t) => groupOfType(t), bigSet, memFlush, memReady: () => MEM.ready, renderSettingsSicher: () => renderSettingsSicher(), tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
+      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ PI_MEM, LISTEN_MEM, LISTEN_SPIEGEL, spiegelStart, piLaden, piGet, piNote, fullBackup, planRules, judge, groupOfType: (t) => groupOfType(t), bigSet, memFlush, memReady: () => MEM.ready, renderSettingsSicher: () => renderSettingsSicher(), tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __jafMain, { once: true });
       else __jafMain();
