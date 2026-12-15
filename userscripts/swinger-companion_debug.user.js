@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test137
+// @version      0.18.0-test138
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -39418,7 +39418,7 @@ const __scGM = (() => {
         #thebody .ern-qu .ern-qu-sort .chip{border:1px solid #3d3d3d;background:#1b1b1b;color:#e8e8e8;border-radius:999px;padding:7px 16px;font-size:14px;font-weight:600;cursor:pointer}
         #thebody .ern-qu .ern-qu-sort .chip.on{background:#c2185b;border-color:#c2185b;color:#fff}
         #thebody .ern-qu .ern-qu-sort .cnt{color:#9a9a9a;font-size:14px;margin-left:auto}
-        #thebody .ern-qu .ern-qu-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px;width:100%}
+        #thebody .ern-qu .ern-qu-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:16px;width:100%}@media (max-width:600px){#thebody .ern-qu .ern-qu-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}}
         #thebody .ern-qu a.ern-qu-karte{position:relative;isolation:isolate;display:flex;flex-direction:column;background:#1f1f1f;border-radius:12px;overflow:hidden;color:#e8e8e8;text-decoration:none}
         #thebody .ern-qu .ern-qu-karte .pic{position:relative;aspect-ratio:1/1;background:#2a2a2a center/cover no-repeat}
         #thebody .ern-qu .ern-qu-karte .tx{padding:8px 10px 10px;min-width:0}
