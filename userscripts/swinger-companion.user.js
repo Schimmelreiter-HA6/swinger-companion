@@ -306,7 +306,7 @@ const __scGM = (() => {
     const aus = () => gm('sc_seiten_aus', {}) || {};
     function starten() {
       for (const s of seiten) {
-        if (!s.passt(location.hostname)) continue;
+        if (!s.passt(window.__scSeiteHost || location.hostname)) continue;   // 0.18: im eingebauten Browser hinter dem Proxy (browser/shim.js)
         const istAus = !!aus()[s.name];
         if (window.top === window) try {
           GM_registerMenuCommand(`Swinger Companion: ${s.titel} ${istAus ? 'einschalten' : 'ausschalten'}`, () => {
@@ -20625,7 +20625,7 @@ const __scGM = (() => {
     const SUB = (() => { const c = window.crypto, s = c && c.subtle; const b = (f) => (s && s[f] ? s[f].bind(s) : null); return { importKey: b('importKey'), deriveKey: b('deriveKey'), encrypt: b('encrypt'), decrypt: b('decrypt'), sign: b('sign'), digest: b('digest'), rnd: c && c.getRandomValues ? c.getRandomValues.bind(c) : null }; })();
     const IDB = (() => { const i = window.indexedDB; return i ? { open: i.open.bind(i), deleteDatabase: i.deleteDatabase.bind(i), databases: i.databases ? i.databases.bind(i) : null } : null; })();
     const IN_FRAME = W.top !== W;
-    const HOST = location.hostname;
+    const HOST = W.__scSeiteHost || location.hostname;   // 0.18: hinter dem Proxy im eingebauten Browser
     const ON_POPPEN = /(^|\.)poppen\.de$/.test(HOST) && !IN_FRAME;    // volle Funktion nur auf Poppen (kein iframe)
 
     // =====================================================================================
