@@ -138,6 +138,9 @@ test('Poppen-Reiterleiste: aktiver Reiter bleibt sichtbar, auch wenn Poppen die 
   await wait(2500);
   const r = await page.evaluate(() => { const a = document.querySelector('.ant-tabs-tab-active').getBoundingClientRect(), w = document.querySelector('.ant-tabs-nav-wrap').getBoundingClientRect(); return { innen: a.left >= w.left - 1 && a.right <= w.right + 1, tf: document.querySelector('.ant-tabs-nav-list').style.transform }; });
   assert.equal(r.innen, true, JSON.stringify(r));
+  // Nutzer 15.12. 03:2x: Poppens Reihenfolge bleibt, die Fickliste steht nach „Freunde“
+  const folge = await page.evaluate(() => [...document.querySelectorAll('.ant-tabs-nav-list > *')].map((x) => [x.getBoundingClientRect().left, (x.querySelector('[data-type="label"]') || {}).textContent]).sort((a, b) => a[0] - b[0]).map((x) => x[1]));
+  assert.deepEqual(folge, ['Freunde', 'Fickliste', 'Favoriten', 'Sparks', 'Likes', 'Besucher']);
   await ctx.close();
 });
 

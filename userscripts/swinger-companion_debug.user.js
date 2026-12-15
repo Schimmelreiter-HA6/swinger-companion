@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test120
+// @version      0.18.0-test121
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -24589,7 +24589,17 @@ const __scGM = (() => {
       } else if (erste && (a.closest('#vaf-fick-nav-z') || a).nextElementSibling !== erste && nav.firstElementChild !== (a.closest('#vaf-fick-nav-z') || a)) nav.insertBefore(a.closest('#vaf-fick-nav-z') || a, nav.firstElementChild);
       // 0.17 (Festlegung 12.12.): Reihenfolge Fickliste · Freunde · Favoriten · Sparks · Likes · Besucher · Fantasy Matches –
       //  per CSS „order“ (DOM-Reihenfolge bleibt Poppens, sonst stolpert React beim Neuzeichnen)
-      {
+      //  0.18 (Nutzer 15.12. 03:2x): in der Reiterleiste (Handy) bleibt Poppens Reihenfolge, die Fickliste steht nach „Freunde“
+      //  (fehlt der Reiter: nach „Favoriten“, sonst am Ende); die linke Leiste am Rechner behält die Festlegung vom 12.12.
+      if (zelle) {
+        const kinder = [...nav.children].filter((c) => c.id !== 'vaf-fick-nav' && c.id !== 'vaf-fick-nav-z');
+        const lab = (u) => norm((u.querySelector('[data-type="label"]') || {}).textContent || '');
+        const anker = kinder.findIndex((u) => lab(u) === 'freunde'), anker2 = kinder.findIndex((u) => lab(u) === 'favoriten');
+        const nach = anker >= 0 ? anker : anker2 >= 0 ? anker2 : kinder.length - 1;
+        kinder.forEach((u, i) => { const o = String(2 * i); if (u.style.order !== o) u.style.order = o; });
+        const eig = document.getElementById('vaf-fick-nav-z') || a;
+        if (eig.style.order !== String(2 * nach + 1)) eig.style.order = String(2 * nach + 1);
+      } else {
         const REIHE = ['fickliste', 'freunde', 'favoriten', 'sparks', 'likes', 'besucher', 'fantasy matches'];
         const cs = getComputedStyle(nav);
         if (!/flex|grid/.test(cs.display)) { nav.style.display = 'flex'; nav.style.flexDirection = 'column'; }
@@ -24613,8 +24623,13 @@ const __scGM = (() => {
         const zA = antZelle(a);
         if (offen && zA) {
           if (ink) { setzStil(ink, 'left', zA.offsetLeft + 'px'); setzStil(ink, 'width', zA.offsetWidth + 'px'); if (ink.dataset.vafInk !== '1') ink.dataset.vafInk = '1'; }
-          // test105: nur beim Öffnen an den Anfang holen, danach darf man die Leiste wischen
-          if (nav.dataset.vafTx !== '1') { if (/translate/.test(nav.style.transform || '') && nav.style.transform !== 'translate(0px, 0px)') nav.style.transform = 'translate(0px, 0px)'; nav.dataset.vafTx = '1'; }
+          // test105: nur beim Öffnen in den sichtbaren Bereich holen, danach darf man die Leiste wischen
+          //  (0.18, Nutzer 15.12.: die Fickliste steht nicht mehr vorn – also so verschieben, dass sie sichtbar ist)
+          if (nav.dataset.vafTx !== '1') {
+            const wrap = nav.parentElement;
+            if (wrap) { const sicht = wrap.clientWidth, max = Math.max(0, nav.scrollWidth - sicht); const x = Math.min(max, Math.max(0, zA.offsetLeft - (sicht - zA.offsetWidth) / 2)); setzStil(nav, 'transform', `translate(${-Math.round(x)}px, 0px)`); }
+            nav.dataset.vafTx = '1';
+          }
         } else if (!offen) {
           // 0.17 (test14/15): ohne offene Fickliste den aktiven Reiter immer sichtbar halten (auch nach direkt geladener Fickliste,
           //  dort rechnet Poppen die Verschiebung mit dem eingeschobenen Reiter falsch)
