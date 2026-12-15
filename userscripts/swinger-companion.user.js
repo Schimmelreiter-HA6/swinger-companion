@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev9
+// @version      0.19.0-dev10
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -5481,6 +5481,18 @@ const __scGM = (() => {
       liste.push(e); if (liste.length > 300) liste.shift();
       try { console.info('[SC-Langsam]', name, e.ms + ' ms', 'bei ' + e.bei); } catch (x) { /* egal */ }
     };
+    // 0.19 (dev10): lange Bilder mit den beteiligten Skripten (Long Animation Frames: Aufrufer, Funktion, Datei und Stelle),
+    //  damit sich lange Tasks einem Programmteil zuordnen lassen – Skript oder Seite (App-Chat dev9: ~2 min nach Kaltstart)
+    try {
+      new PerformanceObserver((l) => {
+        for (const e of l.getEntries()) {
+          if (e.duration < 300) continue;
+          const sk = [...(e.scripts || [])].sort((x, y) => y.duration - x.duration).slice(0, 3)
+            .map((x) => `${x.invokerType || ''}:${String(x.invoker || '').slice(0, 60)} ${x.sourceFunctionName || '?'}@${String(x.sourceURL || '').split('/').pop().slice(-40)}:${x.sourceCharPosition} ${Math.round(x.duration)}ms`);
+          merk('Langes Bild: ' + (sk.join(' | ') || 'ohne Skript (Layout/Zeichnen)'), e.duration, e.startTime);
+        }
+      }).observe({ type: 'long-animation-frame', buffered: true });
+    } catch (e) { /* ältere Browser */ }
     try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (e.duration >= 150) merk('Langer Task (Browser)', e.duration, e.startTime); }).observe({ type: 'longtask', buffered: true }); } catch (e) { /* ohne */ }
     function mess(name, fn, ...a) {
       const t0 = performance.now();
