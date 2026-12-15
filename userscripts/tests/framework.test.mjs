@@ -1255,6 +1255,33 @@ test('SC.Smileys.uebersetzen und zuUnicode', async () => {
   assert.deepEqual(r.lang, ['abc', 'ab', 'a']);
 });
 
+// 0.18 (Framework 56): Datei der Textvorlagen und Kennwort-Verschlüsselung im Kern (vorher je eine Kopie in JOYclub und Poppen)
+test('SC.Vorlagen.dateiSchreiben/dateiLesen und SC.Kennwort', async () => {
+  const r = await page.evaluate(async () => { const SC = window.__SC;
+    const inner = { format: 'fickliste', version: 1, platform: 'poppen', exported: 1, templates: [{ name: 'A', text: 'Hallo' }] };
+    const f = await SC.Vorlagen.dateiSchreiben(inner, 'Mein Nick');
+    const t = JSON.stringify(f);
+    const ok = await SC.Vorlagen.dateiLesen(t);                                     // Nick aus der Datei (account)
+    const fremd = JSON.stringify({ ...f, account: '' });
+    const gefragt = []; const mitFrage = await SC.Vorlagen.dateiLesen(fremd, { nicks: ['falsch'], frage: async (a) => { gefragt.push(a); return gefragt.length < 2 ? 'auch falsch' : 'mein nick'; } });
+    let abbruch = ''; try { await SC.Vorlagen.dateiLesen(fremd, { frage: async () => '' }); } catch (e) { abbruch = e.message; }
+    const offen = await SC.Vorlagen.dateiLesen(JSON.stringify(inner));
+    let kaputt = ''; try { await SC.Vorlagen.dateiLesen('{nein'); } catch (e) { kaputt = e.message; }
+    let leer = ''; try { await SC.Vorlagen.dateiLesen('{"a":1}'); } catch (e) { leer = e.message; }
+    const falsch = await SC.Kennwort.entschluesseln({ salt: f.salt, iv: f.iv, data: f.data }, 'anders');
+    return { kopf: [f.format, f.platform, f.account, f.alg, !!f.salt, !!f.iv, !!f.data, 'templates' in f], ok, gefragt: gefragt.length, mitFrage: mitFrage.templates, abbruch, offen, kaputt, leer, falsch };
+  });
+  assert.deepEqual(r.kopf, ['fickliste-enc', 'poppen', 'Mein Nick', 'AES-GCM/PBKDF2', true, true, true, false]);
+  assert.deepEqual(r.ok, { platform: 'poppen', account: 'Mein Nick', templates: [{ name: 'A', text: 'Hallo' }] });
+  assert.equal(r.gefragt, 2);                                                         // Groß-/Kleinschreibung egal
+  assert.deepEqual(r.mitFrage, [{ name: 'A', text: 'Hallo' }]);
+  assert.equal(r.abbruch, 'Entschlüsseln abgebrochen.');
+  assert.deepEqual(r.offen, { platform: 'poppen', account: '', templates: [{ name: 'A', text: 'Hallo' }] });
+  assert.equal(r.kaputt, 'Keine gültige Datei (JSON).');
+  assert.equal(r.leer, 'Keine Textvorlagen in dieser Datei.');
+  assert.equal(r.falsch, null);
+});
+
 // 0.18 (test88): Party-Scan nach Abbruch/Neuladen ab dem nächsten Event (geräteübergreifend über SC.Fortsetzen)
 test('SC.Eventscan: fortsetzen nach Abbruch', async () => {
   const r = await page.evaluate(async () => {

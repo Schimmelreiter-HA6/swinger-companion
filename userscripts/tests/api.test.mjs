@@ -13,6 +13,7 @@ const POP_HTML = '<html><head></head><body><header><a href="/inbox">Post</a></he
 const POP_GM = { vaf2_owner: { uid: '1001', nick: 'TestNick', seit: 1 } };              // Kontobindung schon erledigt
 const HOOK_POP = 'window.__scPopTest = (x) => { window.__pop = x; };';
 const HOOK_JOY = 'window.__scJoyTest = (x) => { window.__joy = x; };';
+const HOOK_SC = 'window.__scTest = (SC) => { window.__SC = SC; };';
 const waitFor = async (page, expr, ms = 15000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await page.evaluate(expr)) return true; await wait(100); } return false; };
 
 // ---------- poppen.de ----------
@@ -282,6 +283,23 @@ test('JOYclub: Textvorlagen-Import mischt Poppen-Text ein (Smileys übersetzt, L
     return [J.tplMerge('Hallo du', 'Hallo du :heart_eyes:', 'poppen', u), J.tplMerge('Hallo du *g*', 'Hallo du :) \n\nZweiter Absatz 🙏', 'poppen', u), J.tplMerge('', 'Neu 👍', 'poppen', u), J.smToJoy('Link https://x.de/:heart: und :heart:', 'poppen')]; });
   assert.deepEqual(r, [{ text: 'Hallo du', how: 'unverändert' }, { text: 'Hallo du *g*\n\nZweiter Absatz *danke*', how: 'ergänzt' }, { text: 'Neu *top*', how: 'übernommen' }, 'Link https://x.de/:heart: und *herz*']);
   await ctx.close();
+});
+
+// 0.18 (Framework 56): Datei der Textvorlagen – JOYclub liest Poppens Datei und umgekehrt (gemeinsamer Kern)
+test('Textvorlagen-Datei: JOYclub und Poppen lesen die Datei der jeweils anderen Seite', async () => {
+  const mk = (pf) => `(async () => { const f = await window.__SC.Vorlagen.dateiSchreiben({ format: 'fickliste', version: 1, platform: '${pf}', exported: 1, templates: [{ name: 'Gruß', text: 'Hallo :)' }] }, 'Wildschwein_AC'); return JSON.stringify(f); })()`;
+  const html = '<html><head></head><body data-session-user-id="9000"><main></main></body></html>';
+  const j = await openPage(browser, { url: 'https://www.joyclub.de/clubmail/', html, api: joyApi(() => ({ data: null })), init: HOOK_JOY + ' ' + HOOK_SC });
+  assert.ok(await waitFor(j.page, () => !!window.__joy && !!window.__SC));
+  const ausPoppen = await j.page.evaluate(mk('poppen'));
+  const p = await openPage(browser, { url: 'https://www.poppen.de/', html: POP_HTML, gm: POP_GM, api: poppenApi({ 'user/session/info': () => sessionInfo('premium') }), init: HOOK_POP + ' ' + HOOK_SC });
+  assert.ok(await waitFor(p.page, () => !!window.__pop && !!window.__SC));
+  const ausJoy = await p.page.evaluate(mk('joyclub'));
+  const rj = await j.page.evaluate((t) => window.__joy.tplParse(t, async () => ''), ausPoppen);
+  const rp = await p.page.evaluate((t) => window.__pop.readExportFile(t), ausJoy);
+  assert.deepEqual(rj, { platform: 'poppen', account: 'Wildschwein_AC', templates: [{ name: 'Gruß', text: 'Hallo :)' }] });
+  assert.deepEqual(rp, { platform: 'joyclub', account: 'Wildschwein_AC', templates: [{ name: 'Gruß', text: 'Hallo :)' }] });
+  await j.ctx.close(); await p.ctx.close();
 });
 
 test('poppen in der App (kontobindung: false): fremder Besitzer wird still ersetzt, keine Sperre', async () => {

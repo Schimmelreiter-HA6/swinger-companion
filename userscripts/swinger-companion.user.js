@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test115
+// @version      0.18.0-test116
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4962,7 +4962,61 @@ const __scGM = (() => {
       return { vorlagen: tpl, termine: ter };
     },
     terminText: (t) => [t.wann, t.wo, t.was, t.link].filter(Boolean).join(' - '),
+    // 0.18 (Framework 56): Datei der Textvorlagen, gleich für alle Plattformen. Verschlüsselt mit dem eigenen Nick:
+    //  { format: 'fickliste-enc', platform, account, alg, salt, iv, data }; innen { format: 'fickliste', version: 1, platform, exported, templates }.
+    async dateiSchreiben(inner, nick) {
+      const enc = await SC.Kennwort.verschluesseln(inner, nick);
+      return { format: 'fickliste-enc', platform: inner.platform, account: nick, alg: 'AES-GCM/PBKDF2', salt: enc.salt, iv: enc.iv, data: enc.data };
+    },
+    // text: Inhalt der Datei. nicks: weitere Kennwörter (eigener Nick); frage(account) → Nick oder '' (Abbruch)
+    async dateiLesen(text, { nicks = [], frage } = {}) {
+      let d;
+      try { d = JSON.parse(String(text || '').trim()); } catch (e) { throw new Error('Keine gültige Datei (JSON).'); }
+      let account = '', platform = '';
+      if (d && (d.format === 'fickliste-enc' || d.alg)) {
+        account = d.account || ''; platform = d.platform || '';
+        const enc = { salt: d.salt, iv: d.iv, data: d.data };
+        let inner = null;
+        for (const n of [account, ...nicks]) if (!inner && n) inner = await SC.Kennwort.entschluesseln(enc, n);
+        while (!inner) {
+          const n = frage ? await frage(account) : '';
+          if (!n) throw new Error('Entschlüsseln abgebrochen.');
+          inner = await SC.Kennwort.entschluesseln(enc, n);
+        }
+        d = inner;
+      }
+      if (!d || !Array.isArray(d.templates)) throw new Error('Keine Textvorlagen in dieser Datei.');
+      return { platform: d.platform || platform || 'joyclub', account: d.account || account, templates: d.templates };
+    },
   };
+  // 0.18 (Framework 56): Verschlüsselung mit Kennwort (PBKDF2-SHA256, 150.000 Runden → AES-GCM 256) für Dateien und die
+  // Fickliste in der Datensicherung; vorher je eine Kopie in JOYclub (flEncrypt) und Poppen (encryptJSON). Format unverändert.
+  // Die Krypto-Funktionen werden beim Start festgehalten, damit die Seite sie nicht nachträglich austauschen kann.
+  SC.Kennwort = (() => {
+    const c = window.crypto, sb = c && c.subtle;
+    const S = sb ? { importKey: sb.importKey.bind(sb), deriveKey: sb.deriveKey.bind(sb), encrypt: sb.encrypt.bind(sb), decrypt: sb.decrypt.bind(sb), rnd: c.getRandomValues.bind(c) } : null;
+    const nurMit = () => { if (!S) throw new Error('Verschlüsselung in diesem Browser nicht verfügbar.'); };
+    async function schluessel(pass, salt) {
+      const base = await S.importKey('raw', new TextEncoder().encode(SC.norm(pass)), 'PBKDF2', false, ['deriveKey']);
+      return S.deriveKey({ name: 'PBKDF2', salt, iterations: 150000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    }
+    return {
+      async verschluesseln(obj, pass) {
+        nurMit();
+        const salt = S.rnd(new Uint8Array(16)), iv = S.rnd(new Uint8Array(12));
+        const ct = await S.encrypt({ name: 'AES-GCM', iv }, await schluessel(pass, salt), new TextEncoder().encode(JSON.stringify(obj)));
+        return { v: 1, alg: 'AES-GCM/PBKDF2-SHA256', salt: SC.b64(salt), iv: SC.b64(iv), data: SC.b64(ct) };
+      },
+      // falsches Kennwort oder kaputte Daten → null
+      async entschluesseln(enc, pass) {
+        if (!S || !enc) return null;
+        try {
+          const pt = await S.decrypt({ name: 'AES-GCM', iv: SC.unb64(enc.iv) }, await schluessel(pass, SC.unb64(enc.salt)), SC.unb64(enc.data));
+          return JSON.parse(new TextDecoder().decode(pt));
+        } catch (e) { return null; }
+      },
+    };
+  })();
   SC.Termine = (() => {
     const D = '(\\d{1,2})\\.(?:(\\d{1,2})\\.)?(\\d{4}|\\d{2}(?!\\d))?';
     const RE = new RegExp(`^\\s*${D}(?:\\s*[-–]\\s*${D})?(?=\\s*(?:[-–]\\s|$))`);
@@ -18563,23 +18617,8 @@ const __scGM = (() => {
       }
       const b64 = (buf) => { let s = ''; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
       const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-      async function flKey(nick, salt) {
-        const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(norm(nick)), 'PBKDF2', false, ['deriveKey']);
-        return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 150000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-      }
-      async function flEncrypt(obj, nick) {
-        const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
-        const key = await flKey(nick, salt);
-        const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(obj)));
-        return { v: 1, alg: 'AES-GCM/PBKDF2-SHA256', salt: b64(salt), iv: b64(iv), data: b64(ct) };
-      }
-      async function flDecrypt(enc, nick) {
-        try {
-          const key = await flKey(nick, unb64(enc.salt));
-          const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(enc.iv) }, key, unb64(enc.data));
-          return JSON.parse(new TextDecoder().decode(pt));
-        } catch (e) { return null; }
-      }
+      // 0.18 (Framework 56): Verschlüsselung im Kern
+      function flDecrypt(enc, nick) { return SC.Kennwort.entschluesseln(enc, nick); }
       // Inhalte eines Profils (zusätzlich zu flCollect): Beschreibung, Suchkriterien, Vorlieben
       function flDescSections(doc = document) {
         const out = [];
@@ -19442,27 +19481,10 @@ const __scGM = (() => {
         const templates = list.map((n) => { const m = s.meta[String(n.id)]; return m.first ? { id: m.uid, name: n.name, text: n.text } : { id: m.uid, name: n.name, text: n.text, updatedAt: m.at, updatedBy: m.by }; });
         for (const t of s.trash) templates.push({ id: t.uid, name: t.name, text: '', deletedAt: t.deletedAt, updatedBy: t.by });
         const inner = { format: 'fickliste', version: 1, platform: 'joyclub', exported: Date.now(), templates };
-        const enc = await flEncrypt(inner, nick);
-        return { file: { format: 'fickliste-enc', platform: 'joyclub', account: nick, alg: 'AES-GCM/PBKDF2', salt: enc.salt, iv: enc.iv, data: enc.data }, n: list.length };
+        return { file: await SC.Vorlagen.dateiSchreiben(inner, nick), n: list.length };
       }
-      async function tplParse(text, askNick) {
-        let d;
-        try { d = JSON.parse(String(text || '').trim()); } catch (e) { throw new Error('Keine gültige Datei (JSON).'); }
-        let account = '', platform = '';
-        if (d && d.format === 'fickliste-enc') {
-          account = d.account || ''; platform = d.platform || '';
-          let inner = await flDecrypt({ salt: d.salt, iv: d.iv, data: d.data }, account);
-          if (!inner) inner = await flDecrypt({ salt: d.salt, iv: d.iv, data: d.data }, ownNick());
-          while (!inner) {
-            const n = await askNick(account);
-            if (!n) throw new Error('Entschlüsseln abgebrochen.');
-            inner = await flDecrypt({ salt: d.salt, iv: d.iv, data: d.data }, n);
-          }
-          d = inner;
-        }
-        if (!d || d.format !== 'fickliste' || !Array.isArray(d.templates)) throw new Error('Keine Textvorlagen in dieser Datei.');
-        return { platform: d.platform || platform || 'joyclub', account: d.account || account, templates: d.templates };
-      }
+      // 0.18 (Framework 56): Datei lesen im Kern
+      function tplParse(text, askNick) { return SC.Vorlagen.dateiLesen(text, { nicks: [ownNick()], frage: askNick }); }
 
       // ---- Import / Abgleich ----
       // ask(kind, info) → Antwort des Nutzers; Ergebnis: Bericht
@@ -20534,7 +20556,7 @@ const __scGM = (() => {
             } },
         ],
       });
-      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
+      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __jafMain, { once: true });
       else __jafMain();
@@ -25969,24 +25991,8 @@ const __scGM = (() => {
     // =====================================================================================
     const FSTATES = { want: { label: 'Will ich', i: 1 }, done: { label: 'Gefickt', i: 2 }, no: { label: 'Nein, danke!', i: 3 }, never: { label: 'Nie wieder!', i: 4 } };
     const fickIcon = (i, size = 18, red = false) => SC.FL.icon(['', 'will', 'gef', 'nein', 'nie'][i] || '', { size, redGef: red });
-    async function cryptKey(pass, salt) {
-      const base = await SUB.importKey('raw', new TextEncoder().encode(norm(pass)), 'PBKDF2', false, ['deriveKey']);
-      return SUB.deriveKey({ name: 'PBKDF2', salt, iterations: 150000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-    }
     const b64 = SC.b64;
     const unb64 = SC.unb64;
-    async function encryptJSON(obj, pass) {
-      const salt = SUB.rnd(new Uint8Array(16)), iv = SUB.rnd(new Uint8Array(12));
-      const key = await cryptKey(pass, salt);
-      const data = new Uint8Array(await SUB.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(obj))));
-      let bin = ''; for (let i = 0; i < data.length; i += 0x8000) bin += String.fromCharCode(...data.subarray(i, i + 0x8000));
-      return { alg: 'AES-GCM/PBKDF2', salt: b64(salt), iv: b64(iv), data: btoa(bin) };
-    }
-    async function decryptJSON(enc, pass) {
-      const key = await cryptKey(pass, unb64(enc.salt));
-      const plain = await SUB.decrypt({ name: 'AES-GCM', iv: unb64(enc.iv) }, key, unb64(enc.data));
-      return JSON.parse(new TextDecoder().decode(plain));
-    }
     function detailsFrom(doc = document) {
       const h = [...doc.querySelectorAll('main h2, h2')].find((x) => x.textContent.trim().startsWith('Persönliche Details'));
       if (!h) return {};
@@ -27796,8 +27802,7 @@ const __scGM = (() => {
     }
     async function tplExportText() {
       const { payload, nick } = await tplExportPayload();
-      const enc = await encryptJSON(payload, nick);
-      return JSON.stringify({ format: 'fickliste-enc', platform: 'poppen', account: nick, ...enc });
+      return JSON.stringify(await SC.Vorlagen.dateiSchreiben(payload, nick));
     }
     async function tplExportFile() { download(`textvorlagen-poppen-${stamp()}.json`, await tplExportText()); toast('Exportiert.'); }
     async function tplExportClip() { try { await navigator.clipboard.writeText(await tplExportText()); toast('In die Zwischenablage kopiert.'); } catch { toast('Zwischenablage nicht verfügbar.'); } }
@@ -27808,16 +27813,10 @@ const __scGM = (() => {
       });
     }
     // Exportdatei lesen (verschlüsselt mit dem Nick oder offen)
-    async function readExportFile(text) {
-      const j = JSON.parse(text);
-      if (j.format === 'fickliste-enc' || j.alg) {
-        let pass = (Me.get() || {}).nick || '';
-        for (let i = 0; i < 3; i++) {
-          try { return await decryptJSON(j, pass); } catch { pass = W.prompt(`Entschlüsseln fehlgeschlagen. Mit welchem Nick wurde die Datei erstellt?${j.account ? ` (Datei von: ${j.account})` : ''}`, j.account || ''); if (!pass) return null; }
-        }
-        return null;
-      }
-      return j;
+    // 0.18 (Framework 56): Datei lesen im Kern; höchstens dreimal nach dem Nick fragen
+    function readExportFile(text) {
+      let n = 0;
+      return SC.Vorlagen.dateiLesen(text, { nicks: [(Me.get() || {}).nick || ''], frage: (acc) => (n++ < 3 ? W.prompt(`Entschlüsseln fehlgeschlagen. Mit welchem Nick wurde die Datei erstellt?${acc ? ` (Datei von: ${acc})` : ''}`, acc || '') : '') });
     }
     async function tplImport(text, done) {
       if (!text) return;
@@ -31344,7 +31343,7 @@ const __scGM = (() => {
             zurueck: async (p, info) => { if (info && info.mod) { await apiPost('group/moderator/promote', { cms_id: PRUEF_GRUPPE(), nickname: p.nick }, { _version: 2 }); return 'wieder Moderator'; } return 'nichts zu tun'; } },
         ],
       });
-      if (typeof W.__scPopTest === 'function') W.__scPopTest({ classify, profilDeko, popFeed, feedMark, leafText, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue, renderSettings });   // nur für die Tests
+      if (typeof W.__scPopTest === 'function') W.__scPopTest({ readExportFile, classify, profilDeko, popFeed, feedMark, leafText, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue, renderSettings });   // nur für die Tests
       if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits: R.shift, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
       log(`Version ${VERSION} bereit.`);
     }
