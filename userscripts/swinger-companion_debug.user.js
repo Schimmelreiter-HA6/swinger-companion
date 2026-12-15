@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-test135
+// @version      0.18.0-test136
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -36879,7 +36879,7 @@ const __scGM = (() => {
         const ico = document.createElement('span');
         ico.className = 'ern-dd-ico';
         ico.style.cssText = 'display:inline-flex;align-items:center;margin-left:10px;vertical-align:-3px';
-        ico.innerHTML = fl === 'stift' ? SC.einstSymbol('eronity', 18) : fl === 2 ? QU_FIGUR(16) : fl ? FL_SVG(16, true) : OPA_SVG(14, ' style="fill:currentColor"');
+        ico.innerHTML = fl === 'stift' ? SC.einstSymbol('eronity', 18) : fl === 'scan' ? SC.scanSymbol('eronity', 18) : fl === 2 ? QU_FIGUR(16) : fl ? FL_SVG(16, true) : OPA_SVG(14, ' style="fill:currentColor"');
         ico.querySelectorAll('svg').forEach((x) => { x.style.setProperty('margin', '0', 'important'); x.style.setProperty('vertical-align', 'middle', 'important'); });
         a.appendChild(ico);
         a.addEventListener('click', (e) => { e.preventDefault(); me.classList.remove('ern-offen'); tun(); });
@@ -36889,7 +36889,7 @@ const __scGM = (() => {
       const profil = oben.find((a) => /^profil\.php/.test(a.getAttribute('href') || ''));
       const neu = [eintrag('Fickliste', gehe(SEITE_FL), 1)];
       if (moppelAn()) neu.push(eintrag(quallenName() + '-Liste', gehe(SEITE_QU), 2));
-      if (SC.hostErlaubt('massenScans')) neu.push(eintrag(SC.pfPlus('eronity') + '-Scan', opaScanFrage));
+      if (SC.hostErlaubt('massenScans')) neu.push(eintrag(SC.pfPlus('eronity') + '-Scan', opaScanFrage, 'scan'));   // 0.18 (Nutzer 15.12.): Plattform-Symbol mit Lupe wie überall
       if (profil) profil.after(...neu); else dd.prepend(...neu);
       const einst = oben.find((a) => /^settings\.php$/.test(a.getAttribute('href') || ''));
       const esE = SC.einstellungenLink('eronity', SC.pfPlus('eronity') + '-Einstellungen');
@@ -37794,7 +37794,7 @@ const __scGM = (() => {
         p = el('div', { id: 'ern-scan-panel' });
         document.body.append(p);
       }
-      p.replaceChildren(...[el('span', { html: OPA_SVG(20) }), el('span', { text }),
+      p.replaceChildren(...[el('span', { html: SC.scanSymbol('eronity', 20) }), el('span', { text }),
         fertig ? knopf('Treffer', { tun: () => { trefferPopup(); } }) : knopf('Stopp', { tun: () => { scanStopp = true; const st = scanStand(); if (st) { st.running = false; st.why = 'angehalten'; SC.gs(K_SCAN, st); } } }),
         fertig ? el('a', { href: '#', text: '✕', onclick: (e) => { e.preventDefault(); p.remove(); } }) : null].filter(Boolean));
     }
@@ -38481,7 +38481,7 @@ const __scGM = (() => {
       if (lv) { if (!fertig) lv.text(text); return; }
       let p = document.getElementById('ern-scan-panel');
       if (!p) { p = el('div', { id: 'ern-scan-panel' }); document.body.append(p); }
-      p.replaceChildren(...[el('span', { html: OPA_SVG(20) }), el('span', { text }),
+      p.replaceChildren(...[el('span', { html: SC.scanSymbol('eronity', 20) }), el('span', { text }),
         fertig ? el('a', { href: '#', text: '✕', onclick: (e) => { e.preventDefault(); p.remove(); } })
           : knopf('Stopp', { tun: () => { bqStopp = true; const st = SC.gm(K_BST, null); if (st) { st.running = false; st.why = 'angehalten'; SC.gs(K_BST, st); } } })].filter(Boolean));
     }
@@ -39132,6 +39132,7 @@ const __scGM = (() => {
     const SEITEN_CSS = `
       #thebody .content_box > .navi_intern { display: flex !important; flex-wrap: nowrap !important; overflow-x: auto !important; scrollbar-width: none !important; }
       #thebody .content_box > .navi_intern > .navi_intern_link, #thebody .content_box > .navi_intern > .navi_intern_active { flex: none !important; white-space: nowrap !important; }
+      #thebody .ern-seite.ern-breit { max-width: none !important; }
       #thebody .ern-seite { max-width: 980px !important; font: 15px/1.45 Roboto, Arial, sans-serif !important; color: #e4e4e7 !important; padding-bottom: 70px !important; }
       #thebody .ern-seite h1 { font: 700 28px Roboto, Arial, sans-serif !important; margin: 4px 0 2px !important; color: #f1f1f3 !important; display: flex !important; align-items: baseline !important; gap: 12px !important; flex-wrap: wrap !important; }
       #thebody .ern-seite h1 small { font: 14px Roboto, Arial, sans-serif !important; color: #9a9ca3 !important; }
@@ -39288,7 +39289,7 @@ const __scGM = (() => {
 
     // ---- Seite: Fickliste (0.13: Liste des Kerns)
     function seiteFickliste() {
-      const s = el('div', { class: 'ern-seite' });
+      const s = el('div', { class: 'ern-seite ern-breit' });   // 0.18 (Nutzer 15.12.): Karten über die ganze Breite des Hauptbereichs
       setTimeout(() => SC.FL.liste('eronity', s), 0);
       return s;
     }

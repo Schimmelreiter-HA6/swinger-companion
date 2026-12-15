@@ -419,6 +419,18 @@ test('eroNity 0.18: später erzeugter Editor (Gruppe, Kommentar) wird dunkel', a
   await ctx.close();
 });
 
+// 0.18 (Nutzer 15.12. 12:14): Fickliste über die ganze Breite des Hauptbereichs (mehr Karten je Zeile)
+test('eroNity 0.18: Fickliste nutzt die ganze Breite', async () => {
+  const html = '<html><head></head><body id="thebody"><nav class="mobmenu"><a href="profil.php?n=Ich">Mein Profil</a><a href="logout.php?job=logout">Logout</a></nav><div class="content_box" style="width:1800px"><p>Einstellungen</p></div></body></html>';
+  const { page, ctx } = await openPage(browser, { url: 'https://www.eronity.com/settings.php#fickliste', html, gm: { ern_design_on: true }, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  await page.setViewportSize({ width: 1900, height: 900 });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 10000 && !(await page.evaluate(() => !!document.querySelector('.content_box > .ern-seite')))) await wait(150);
+  const w = await page.evaluate(() => Math.round(document.querySelector('.content_box > .ern-seite').getBoundingClientRect().width));
+  assert.ok(w > 1500, 'Breite ' + w);
+  await ctx.close();
+});
+
 // 0.18 (Nutzer 15.12. 01:51): Gruppen-Scan auf EroNity – Besitzer und Moderatoren zuverlässig auf die Whitelist; einfache
 //  Mitglieder erfasst „Alle Mitglieder“ (keine Profilaufrufe, keine Mitgliederseiten über die erste hinaus)
 test('eroNity 0.18: Gruppen als Scan-Quelle liest die Leitung', async () => {
