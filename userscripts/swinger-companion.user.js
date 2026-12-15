@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev8
+// @version      0.19.0-dev9
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4223,7 +4223,8 @@ const __scGM = (() => {
             t.oncomplete = res; t.onerror = () => rej(t.error);
           });
         },
-        // Alle Einträge durchgehen, ohne alles auf einmal zu entschlüsseln (Blöcke zu 2000)
+        // Alle Einträge durchgehen, ohne alles auf einmal zu entschlüsseln (Blöcke zu 500, 0.19 dev9: danach kurz die Seite
+        //  bedienen lassen – vorher je Block ein langer Task von ~0,8 s auf dem Handy)
         async each(store, fn) {
           await Crypt.init();
           const d = await db();
@@ -4233,14 +4234,15 @@ const __scGM = (() => {
               const out = [];
               const range = last == null ? null : IDBKeyRange.lowerBound(last, true);
               const rq = d.transaction(PHYS[store]).objectStore(PHYS[store]).openCursor(range);
-              rq.onsuccess = () => { const c = rq.result; if (!c || out.length >= 2000) return res(out); out.push(c.value); c.continue(); };
+              rq.onsuccess = () => { const c = rq.result; if (!c || out.length >= 500) return res(out); out.push(c.value); c.continue(); };
               rq.onerror = () => rej(rq.error);
             });
             if (!batch.length) break;
             last = batch[batch.length - 1].i;
             const vals = await Promise.all(batch.map(decRec));
             for (const v of vals) { try { fn(v); } catch (e) { warn(e); } }
-            if (batch.length < 2000) break;
+            if (batch.length < 500) break;
+            await new Promise((r) => setTimeout(r, 0));
           }
         },
       };
@@ -4440,6 +4442,9 @@ const __scGM = (() => {
     const start = (quelle) => inKette(async () => {
       if (mem.wiederherstellen) await mem.wiederherstellen();
       if (!gm(merker, 0)) return { voll: await _voll(quelle) };
+      // 0.19 (dev9): Vergleichen liest den ganzen Spiegel – höchstens einmal am Tag (App-Chat dev8: sonst bei jedem Seitenaufruf
+      //  rund eine Minute Last auf dem Handy)
+      { const v = gm(merker, 0); if (v && typeof v === 'object' && Date.now() - Math.max(v.geprueft || 0, v.ts || 0) < 864e5) return { ok: true, spaeter: true }; }
       const abw = await _pruefen(quelle);
       if (abw.length) { warn('weicht ab, neu übernommen:', abw.join(', ')); const n = await _voll(quelle); if (merker) gs(merker, Object.assign({}, gm(merker, {}), { abw, abwTs: Date.now() })); return { voll: n, abw }; }
       if (merker) { const v = gm(merker, 0); gs(merker, Object.assign(typeof v === 'object' && v ? v : { ts: v }, { geprueft: Date.now() })); }
@@ -7634,7 +7639,9 @@ const __scGM = (() => {
       if (LISTEN_SPIEGEL) BS.spiegelSetzen(LISTEN_SPIEGEL);
       // 0.19 (dev8, C3/2b): Lesen aus dem Spiegel – nur mit Schalter jaf_mit_lesen und nach einer vollständigen Übernahme
       //  ohne Abweichung; sonst wie bisher aus den Blöcken. Umgestellt wird erst, wenn alle Geräte auf 0.19 sind.
-      if (LISTEN_MEM) BS.spiegelLesenSetzen(async () => {
+      //  0.19 (dev9): vorerst aus – ein Eintrag je Mitglied heißt beim Start ~100.000 Einzel-Entschlüsselungen (App-Chat dev8, Note10:
+      //  Skript zeigte minutenlang nichts). Lesen aus dem Spiegel braucht erst Blöcke oder bedarfsweises Laden.
+      if (LISTEN_MEM && false) BS.spiegelLesenSetzen(async () => {
         const v = GM_getValue('jaf_mit_v1', 0);
         if (!GM_getValue('jaf_mit_lesen', false) || !v || typeof v !== 'object' || !v.n || (v.abwTs && !(v.geprueft > v.abwTs))) return null;
         const felder = { log: 'jaf_log', ign: 'jaf_ignored', acc: 'jaf_accounts', chk: 'jaf_checked', watch: 'jaf_watch', mem: 'jaf_mem' };

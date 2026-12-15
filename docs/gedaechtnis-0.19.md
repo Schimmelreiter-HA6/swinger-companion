@@ -84,3 +84,8 @@ Nach C3. Ein Bauplan im Kern (Abschnitte, Zeilen, Art der Bedienelemente, Werte-
 ## dev8 (C3/2b vorbereitet): Lesen aus dem Spiegel, abschaltbar
 - `Blockspeicher.spiegelLesenSetzen(fn)`: liefert fn eine Map (Liste → Map(Schlüssel → JSON)), lädt memInit den Stand daraus statt aus den Blöcken (`MEM.ausSpiegel`). Die Blöcke werden weiter geschrieben (Rückweg 0.18).
 - JOYclub: nur mit Schalter `jaf_mit_lesen` (Standard aus) und nur, wenn `jaf_mit_v1` eine vollständige Übernahme ohne offene Abweichung zeigt. Einschalten erst, wenn alle Geräte auf 0.19 sind.
+
+## dev9: Lehre aus dev8
+- Lesen aus dem Spiegel beim Start ist mit einem Eintrag je Mitglied zu langsam (Note10: ~100.000 Einzel-Entschlüsselungen, Skript zeigte minutenlang nichts). Schalter `jaf_mit_lesen` vorerst ohne Wirkung. Für C3/2b braucht der Spiegel Blöcke oder bedarfsweises Laden – offene Frage an den Nutzer.
+- `Tresor.DB.each`: Blöcke zu 500 und nach jedem Block kurz die Seite bedienen (vorher 2000, je ~0,8 s langer Task).
+- `ListenSpiegel.start`: Vergleich höchstens einmal am Tag.

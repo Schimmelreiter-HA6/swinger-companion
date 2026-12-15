@@ -555,18 +555,22 @@ test('0.19 dev6: SC.ListenSpiegel – übernimmt, spiegelt Änderungen, erkennt 
     L.set('/profile/3.c.html', JSON.stringify({ n: 3 })); S.aenderung('L', '/profile/3.c.html', { n: 3 });
     L.delete('/profile/2.b.html'); S.aenderung('L', '/profile/2.b.html', undefined);
     await S.fertig(); await G.flush();
+    const r2a = await S.start(q());   // 0.19 dev9: gerade übernommen → Vergleich erst morgen
+    gmv.m = Object.assign({}, gmv.m, { ts: 1, geprueft: 1 });
     const r2 = await S.start(q());
     // Änderung an der Quelle ohne Spiegel → Abweichung
     C.set('7', JSON.stringify({ t: 1 }));
     const abw = await S.pruefen(q());
+    gmv.m = Object.assign({}, gmv.m, { ts: 1, geprueft: 1 });
     const r3 = await S.start(q());
     const sieben = await T.DB.get('members', '7');
     const zwei = await T.DB.get('members', '2');
-    return { r1, eins, ohne, r2, abw, r3, sieben, zwei, merker: !!gmv.m };
+    return { r1, eins, ohne, r2a, r2, abw, r3, sieben, zwei, merker: !!gmv.m };
   });
   assert.equal(r.r1.voll, 3);
   assert.deepEqual(r.eins, { uid: '1', log: { '/profile/1.a.html': { n: 1 } }, chk: { 1: { t: 5 } } });
   assert.deepEqual(r.ohne.log, { xyz: { n: 9 } });
+  assert.deepEqual(r.r2a, { ok: true, spaeter: true }, 'höchstens einmal am Tag vergleichen');
   assert.deepEqual(r.r2, { ok: true }, 'nach dem Spiegeln keine Abweichung');
   assert.deepEqual(r.abw, ['C']);
   assert.deepEqual(r.r3.abw, ['C']);

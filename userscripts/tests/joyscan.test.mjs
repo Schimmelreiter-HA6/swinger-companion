@@ -342,6 +342,7 @@ test('JOY+ 0.19: Listen werden ins gemeinsame Gedächtnis gespiegelt', async () 
     J.bigSet('jaf_log', { '/profile/501.eins.html': { name: 'Eins', ts: 1 }, '/profile/502.zwei.html': { name: 'Zwei', ts: 2 } });
     await J.LISTEN_SPIEGEL.fertig(); await J.LISTEN_MEM.flush();
     const recs = []; await J.LISTEN_MEM.each((x) => recs.push(x));
+    GM_setValue('jaf_mit_v1', Object.assign({}, GM_getValue('jaf_mit_v1', {}), { ts: 1, geprueft: 1 }));   // dev9: Vergleich sonst erst morgen
     const s2 = await J.spiegelStart();
     return { s1, s2, recs: recs.map((x) => x.uid + ':' + Object.keys(x.log || {}).join(',')).sort(), merker: (GM_getValue('jaf_mit_v1', {}) || {}).n >= 1 && !!GM_getValue('jaf_mit_v1', {}).geprueft, journal: GM_listValues().filter((k) => k.startsWith('jaf_mit_j|')).length };
   });
