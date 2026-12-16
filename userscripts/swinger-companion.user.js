@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev18
+// @version      0.19.0-dev19
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -33962,7 +33962,7 @@ const __scGM = (() => {
         </div>`; },
         scans: () => `<div class="xs-grid">
         ${setRow('Hintergrundscan', `<select class="xs-in" data-k="scanint" style="max-width:240px">${SC.Scans.INTERVALLE.map(([h, t]) => `<option value="${h}"${h === SC.Scans.einstellung('xhamster').intervall ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`, SC.Scans.standText('xhamster', SC.FL.ichFuer('xhamster')))}
-        ${setRow('Tiefenscans auch sichtbar', `${sw('xhsc-set-scansicht', SC.Scans.einstellung('xhamster').sichtbar)}`, 'xHamster hat keinen Unsichtbar-Modus; der Schalter gilt für spätere Funktionen')}
+        ${'' /* 0.19 (Nutzer 16.12.): „Tiefenscans auch sichtbar“ weg – xHamster zeigt keine Profilbesuche; „Länder“ steht an seiner Stelle */}
         ${setRow('Länder', `<input class="xs-in" data-k="cty" value="${esc(gm('xh_oscan_cty', 'de,at,ch'))}">`, 'Kürzel, durch Komma getrennt; leer = alle')}
         ${setRow('Letzter Lauf', lastTxt)}
         </div>`,   // 0.19 (dev16, Nutzer 16.12.): kein Scan-Start in den Einstellungen – gestartet wird über die Seite
@@ -34023,7 +34023,7 @@ const __scGM = (() => {
         const kopf = SC.Ausblenden.abschnitt('xhamster', { titel: '', schalter: xhSchalter, auswahl: xhAuswahl, zeile: xhZeile });
         ziel.before(kopf);
       }
-      q('#xhsc-set-scansicht').onchange = (e) => SC.Scans.setzen('xhamster', { sichtbar: !!e.target.checked });
+      { const x = q('#xhsc-set-scansicht'); if (x) x.onchange = (e) => SC.Scans.setzen('xhamster', { sichtbar: !!e.target.checked }); }
       const mc = q('[data-k=mopcty]'); if (mc) mc.onchange = (e) => gs('xh_mop_cty', e.target.value.trim());
       // 0.18 (Nutzer 14.12.): gespeichert wird mit dem Knopf „Speichern“ (wie EroNity)
       bt('hasave', () => { const i = q('[data-k=ha]'); if (i) { i.onchange({ target: i }); } });

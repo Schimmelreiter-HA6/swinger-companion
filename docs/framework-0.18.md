@@ -508,3 +508,4 @@ Gespeicherte Einstellungen ändern sich dabei nicht (nur der Aufbau der Seite) �
 - Eigene Freundesliste blendet nie aus (JOYclub eigene /profile/friends, xHamster /my/friends und /my/blocked-users, EroNity mycontacts.php; Poppen /friends war schon nur Anzeige).
 - Neu im Kern: Einstellung „Freundschaftsanfragen“ (Ausblenden | Ablehnen). Ablehnen klickt den Ablehnen-Knopf der Zeile, je Zeile einmal. Angebunden: Poppen /friends/requests, xHamster /my/friend-requests. Offen: Seiten der Freundschaftsanfragen auf JOYclub und EroNity (App-Chat sucht).
 - „EroNity-Körperbau“ entfernt (Plattform-Eigenschaft, nichts einzustellen): Vermessen ist immer an.
+- dev19 (App-Auftrag 16.12. 13:38, Nutzer): xHamster ohne „Tiefenscans auch sichtbar“ (keine Profilbesuche sichtbar); „Länder“ steht an seiner Stelle.
