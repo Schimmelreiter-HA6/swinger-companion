@@ -175,3 +175,10 @@ Poppen → Moppel-Stufe auf JOYclub), oder nur angezeigt werden? Standard bis zu
   Einträge direkt – das *sind* die Einträge der Plattform, ein Umweg über den gemeinsamen Aufbau brächte dort nichts und
   hätte jede Einstufung neu geprüft. Der gemeinsame Aufbau ist das Austauschformat für alles, was plattformübergreifend
   liest: Fickliste, HA-Abgleich und die Fremdangaben (D/6).
+- dev9 (D/6, erster Teil, ohne Änderung an HA): Fremdangaben kommen aus dem Format 3 der Fickliste, das HA schon zwischen
+  allen Geräten abgleicht: verknüpfte Konten einer Person (`konto/<id>/person/<p>`), dort Typ, Größe/Gewicht (`fig`) und die
+  Moppel-Einstufung des eigenen Ichs. `SC.Eintrag.fremd(pf, uid, ich)` liefert sie, ohne die eigene Plattform und nur aus
+  Konten, die allein dieser Person gehören. Anzeige: hat ein Konto auf seiner Plattform keine eigene Moppel-Einstufung, zeigt
+  die Karte die des verknüpften Kontos – mit gestricheltem Rand und „laut <Plattform>“ im Titel (`SC.Karte.wissen` →
+  `moppelVon`). Beeinflusst nur die Anzeige, nicht Einstufung oder Ignorieren (Frage 16, Standard).
+  Testnamen Framework 40–43 (30–32 waren doppelt vergeben).

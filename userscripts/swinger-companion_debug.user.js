@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev8
+// @version      0.20.0-dev9
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -962,11 +962,14 @@ const __scGM = (() => {
     // 0.18 (Framework 36): Name der Quallen-Liste für alle Plattformen – Mehrzahl der höchsten Moppel-Stufe (Einstellung),
     //  sonst „Quallen“ (vorher je Plattform eigen, mit „XXL“ oder „Quallen“ als Rückfall)
     function quallenName(s) { try { const l = (((s || SC.Regeln.load()).moppel || {}).labels || [])[5]; return (l && String(l).trim()) || 'Quallen'; } catch (e) { return 'Quallen'; } }
-    function moppelPille(stufe, s = SC.Regeln.load()) {
+    function moppelPille(stufe, s = SC.Regeln.load(), herkunft = '') {
       if (!(stufe >= 1 && stufe <= 3)) return null;
       const lab = ((s.moppel && s.moppel.labels) || []);
       const name = lab[(stufe - 1) * 2] || ['Mollig', 'Mastschwein', 'Qualle'][stufe - 1];
-      return pille(name, MOPPEL[stufe][0], MOPPEL[stufe][1], 'Moppel-Stufe');
+      // 0.20 (D/6): Stufe aus einem verknüpften Konto – gestrichelter Rand, Herkunft im Titel
+      const p = pille(name, MOPPEL[stufe][0], MOPPEL[stufe][1], herkunft ? `Moppel-Stufe laut ${SC.pfPlus ? SC.pfPlus(herkunft).replace(/\+$/, '') : herkunft} (verknüpftes Konto)` : 'Moppel-Stufe');
+      if (herkunft) { p.style.outline = '1.5px dashed currentColor'; p.style.outlineOffset = '-3px'; p.dataset.herkunft = herkunft; }
+      return p;
     }
     function fickPille(st) {
       if (!FICK[st]) return null;
@@ -1038,6 +1041,16 @@ const __scGM = (() => {
         const id = SC.FL.kontoId(pf, uid);
         const m = ich && ((SC.F3.view().ich[ich] || {}).moppel || {})[id];
         if (m && m.s >= 1) out.moppel = m.s;
+        // 0.20 (D/6): ohne eigene Einstufung die eines verknüpften Kontos derselben Person (Fickliste), mit Herkunft
+        else if (!m) {
+          const fr = SC.Eintrag.fremd(pf, uid, ich);
+          for (const pf2 of ['joyclub', 'poppen', 'eronity', 'xhamster']) {
+            const f = fr[pf2];
+            if (!f) continue;
+            const st = f.moppel >= 0 ? f.moppel : f.fig && SC.Scans ? SC.Scans.moppelVon(pf2, { fig: f.fig }) : 0;
+            if (st >= 1) { out.moppel = st; out.moppelVon = pf2; break; }
+          }
+        }
         out.fick = (SC.FL.statusVon(pf, uid) || {})[ich] || '';
       } catch (e) { /* ohne Wissen */ }
       return out;
@@ -1198,7 +1211,7 @@ const __scGM = (() => {
         if (sigEl.__scSig === sig && (!teile || teile.every((t) => t.isConnected && sigEl.contains(t)))) return false;
         sigEl.__scSig = sig;
       }
-      const pillenAus = (inhalt, x) => (inhalt || []).map((k) => (k === 'moppel' ? moppelPille(w.moppel) : k === 'fick' ? fickPille(w.fick)
+      const pillenAus = (inhalt, x) => (inhalt || []).map((k) => (k === 'moppel' ? moppelPille(w.moppel, undefined, w.moppelVon) : k === 'fick' ? fickPille(w.fick)
         : k === 'alter' && farb && x && x.alter ? pille(String(x.alter), farb.alter, farb.alterText, x.alterTitel || '')
         : k === 'wort' && x && x.wort ? pille(String(x.wort), farb ? farb.alter : 'rgba(20,20,22,.85)', farb ? farb.alterText : '#fff', 'Stufe') : null)).filter(Boolean);   // 0.17 (Nutzer): in Altersfarbe   // 0.17: Stufenwort als Pille (xHamster)
       if (d.rahmen) {
@@ -3150,7 +3163,7 @@ const __scGM = (() => {
           const ur = obenRechts ? ul : el('div', { class: 'ecke ur' });
           const k0 = x.ks.find((k) => k.pf === pf && k.uid) || null;
           const w = k0 ? SC.Karte.wissen(pf, k0.uid) : {};
-          const mp = w.moppel ? SC.Karte.moppelPille(w.moppel) : null;
+          const mp = w.moppel ? SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon) : null;
           if (mp) ur.append(mp);
           bild.append(...(obenRechts ? [ul] : [ul, ur]));
           // 0.17 (Entwurf 12.12.): Infozeile „[Plattform ·] Stufe · xx J.“, Rahmen in Altersfarbe mit weißen Ecken (alle auf der Whitelist)
@@ -4458,7 +4471,44 @@ const __scGM = (() => {
       if (gk === 'p' && ps.length === 2 && gs.every(Boolean) && ages.length === 2) x.g = gs;
       return x;
     }
-    return { aus, gruppe, einstufung, plattformen: Object.keys(leser) };
+    // 0.20 (Schritt D/6): Angaben verknüpfter Konten derselben Person (Fickliste, Format 3) – nur wenn der Nutzer die Konten
+    //  ausdrücklich einer Person zugeordnet hat; nie über gleiche Nicks. Nur Konten, die allein dieser Person gehören.
+    //  Ergebnis: { <pf>: { uid, typ, fig, moppel (Einstufung des eigenen Ichs auf jener Plattform) } }, ohne die eigene Plattform
+    const fremdIdx = new WeakMap();
+    function personenIndex(V) {
+      let m = fremdIdx.get(V);
+      if (m) return m;
+      m = new Map();
+      for (const [id, k] of Object.entries(V.konto || {})) {
+        const ps = Object.keys((k && k.person) || {});
+        if (ps.length !== 1) continue;
+        if (!m.has(ps[0])) m.set(ps[0], []);
+        m.get(ps[0]).push(id);
+      }
+      fremdIdx.set(V, m);
+      return m;
+    }
+    function fremd(pf, uid, ich = null, V = null) {
+      const out = {};
+      try {
+        V = V || SC.F3.view();
+        const id = SC.FL.kontoId(pf, uid), k = (V.konto || {})[id];
+        const ps = Object.keys((k && k.person) || {});
+        if (ps.length !== 1) return out;
+        const mop = ich ? (((V.ich || {})[ich] || {}).moppel || {}) : {};
+        for (const id2 of personenIndex(V).get(ps[0]) || []) {
+          const k2 = V.konto[id2] || {}, pf2 = k2.pf || id2.split(':')[0];
+          if (id2 === id || pf2 === pf || out[pf2]) continue;
+          const e = { uid: k2.uid || id2.slice(pf2.length + 1) };
+          if (k2.typ) e.typ = k2.typ;
+          if (k2.fig && Array.isArray(k2.fig.p) && k2.fig.p.length) e.fig = k2.fig;
+          if (mop[id2] && mop[id2].s >= 0) e.moppel = mop[id2].s;
+          if (Object.keys(e).length > 1) out[pf2] = e;
+        }
+      } catch (e) { /* ohne Fremdangaben */ }
+      return out;
+    }
+    return { aus, gruppe, einstufung, fremd, plattformen: Object.keys(leser) };
   })();
 
   SC.Gedaechtnis = function Gedaechtnis(opt) {
@@ -16216,7 +16266,7 @@ const __scGM = (() => {
           meta.before(p);
         }
         // Moppel-Stufe und Ficklisten-Status in der zweiten Zeile vor dem Zähler
-        const mp = [SC.Karte.moppelPille(w.moppel), SC.Karte.fickPille(w.fick)].filter(Boolean);
+        const mp = [SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon), SC.Karte.fickPille(w.fick)].filter(Boolean);
         if (mp.length && z2) {
           const b = document.createElement('span');
           b.className = 'sc-cm-pillen';
@@ -23912,7 +23962,7 @@ const __scGM = (() => {
       }
       if (nameEl) {
         nameEl.parentElement.querySelector(':scope > .sc-inbox-pillen')?.remove();
-        const pl = [SC.Karte.moppelPille(w.moppel), SC.Karte.fickPille(w.fick)].filter(Boolean);
+        const pl = [SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon), SC.Karte.fickPille(w.fick)].filter(Boolean);
         if (pl.length) {
           const g = document.createElement('span');
           g.className = 'sc-inbox-pillen';
@@ -24342,7 +24392,7 @@ const __scGM = (() => {
       const box = rundBild(row && row.querySelector('img'));
       if (box) SC.Karte.ring(box, c.white ? farb.alter : farb.rahmen, { weiss: !!c.white, z: POP_Z.pillen });
       const w = SC.Karte.wissen('poppen', x.uid);
-      const pillen = [SC.Karte.pille(x.ages.join('/'), farb.alter, farb.alterText, c.reason || c.label), SC.Karte.moppelPille(w.moppel), SC.Karte.fickPille(w.fick)].filter(Boolean);
+      const pillen = [SC.Karte.pille(x.ages.join('/'), farb.alter, farb.alterText, c.reason || c.label), SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon), SC.Karte.fickPille(w.fick)].filter(Boolean);
       const g = document.createElement('span');
       g.className = 'sc-notif-pillen';
       g.style.cssText = 'display:inline-flex;gap:4px;margin-left:6px;vertical-align:middle;width:max-content';
@@ -24438,7 +24488,7 @@ const __scGM = (() => {
       SC.Karte.alterImText(zeile, farb, c.reason || c.label || '');
       SC.Karte.wortErsetzen(zeile, visual ? popStufenWort(c, s) : '');
       zeile.parentElement.querySelector(':scope > .sc-chat-pillen')?.remove();
-      const pl = [SC.Karte.moppelPille(w.moppel), SC.Karte.fickPille(w.fick), c.white ? SC.Karte.pille('Whitelist', '#fff', '#000', c.white) : null].filter(Boolean);
+      const pl = [SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon), SC.Karte.fickPille(w.fick), c.white ? SC.Karte.pille('Whitelist', '#fff', '#000', c.white) : null].filter(Boolean);
       if (pl.length) {
         const g = document.createElement('div');
         g.className = 'sc-chat-pillen';
@@ -24512,7 +24562,7 @@ const __scGM = (() => {
       const box = rundBild(img);
       SC.Karte.ring(box, c.white ? farb.alter : farb.rahmen, { weiss: !!c.white, z: POP_Z.pillen, innen: 'auto' });
       const w = SC.Karte.wissen('poppen', m.uid);
-      const p = SC.Karte.fickPille(w.fick) || SC.Karte.moppelPille(w.moppel);
+      const p = SC.Karte.fickPille(w.fick) || SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon);
       if (p) { p.style.setProperty('height', '16px'); p.style.setProperty('padding', '0 6px'); p.style.setProperty('font-size', '11px', 'important'); }
       SC.Karte.stapel(box.parentElement || box, [p], { ecke: 'um', abstand: -6, klasse: 'sc-st-rund', z: POP_Z.pillen });
     }
@@ -24550,7 +24600,7 @@ const __scGM = (() => {
         const metaRoot = meta && (meta.children.length ? meta : meta.parentElement);
         if (meta && row.contains(meta)) { SC.Karte.alterImText(metaRoot, farb, c.reason || c.label || ''); if (visual) SC.Karte.wortErsetzen(metaRoot, popStufenWort(c, s)); }
         else pl.push(SC.Karte.pille(ages.join('/') + ' J.', farb.alter, farb.alterText, c.reason || c.label || ''));
-        pl.push(SC.Karte.moppelPille(w.moppel), SC.Karte.fickPille(w.fick));
+        pl.push(SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon), SC.Karte.fickPille(w.fick));
         const l = pl.filter(Boolean);
         if (!l.length) continue;
         const g = document.createElement('span');
@@ -27190,7 +27240,7 @@ const __scGM = (() => {
       }
       if (nameEl) {
         nameEl.parentElement.querySelector(':scope > .sc-prof-pillen')?.remove();
-        const pl = [SC.Karte.moppelPille(w.moppel), SC.Karte.fickPille(w.fick), c.white ? SC.Karte.pille('Whitelist', '#fff', '#000', c.white) : null].filter(Boolean);
+        const pl = [SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon), SC.Karte.fickPille(w.fick), c.white ? SC.Karte.pille('Whitelist', '#fff', '#000', c.white) : null].filter(Boolean);
         if (pl.length) {
           const g = document.createElement('span');
           g.className = 'sc-prof-pillen';
@@ -33477,7 +33527,7 @@ const __scGM = (() => {
             }
             const nickEl = it.querySelector('.username, a.event-user, div[class*="title-"] a[href*="/users/"]') || a;
             it.querySelector('.sc-xh-pillen')?.remove();
-            const l = [farb && c.stage && p.age != null ? SC.Karte.pille(String(p.age), farb.alter, farb.alterText, c.label || '') : null, SC.Karte.moppelPille(w.moppel), SC.Karte.fickPille(w.fick)].filter(Boolean);
+            const l = [farb && c.stage && p.age != null ? SC.Karte.pille(String(p.age), farb.alter, farb.alterText, c.label || '') : null, SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon), SC.Karte.fickPille(w.fick)].filter(Boolean);
             if (l.length && nickEl) { const b = document.createElement('span'); b.className = 'sc-xh-pillen'; b.style.cssText = 'display:inline-flex;gap:4px;margin:0 6px;vertical-align:middle;flex:none'; b.append(...l); nickEl.after(b); }
           }
           it.style.opacity = c.ignore && !/^\/my\//.test(location.pathname) ? '.35' : '';
@@ -33682,7 +33732,7 @@ const __scGM = (() => {
       if (av) SC.Karte.rahmen(av, farb && farb.rahmen, { radius: getComputedStyle(av).borderRadius || '4px' });
       // Pillen unter „I am“
       // 0.16 (test5): mobil steht der Status in einer eigenen Zeile unter „I am“ – nicht noch einmal im „I am“-Wert
-      const teile = [SC.Karte.moppelPille(w.moppel), document.querySelector('.xh-profile-info') ? null : SC.Karte.fickPille(w.fick)];
+      const teile = [SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon), document.querySelector('.xh-profile-info') ? null : SC.Karte.fickPille(w.fick)];
       if (cl.white && cl.white !== 'ich' && !(w.fick && /fickliste/i.test(cl.white))) teile.push(SC.Karte.pille(cl.white, '#ffffff', '#000', 'ausgenommen'));
       const l = teile.filter(Boolean);
       // links in den Angaben: Ficklisten-Symbol und Status
@@ -38230,7 +38280,7 @@ const __scGM = (() => {
           }
         }
         t.querySelector('.sc-ern-titel')?.remove();
-        const mp = [SC.Karte.moppelPille(wk.moppel), SC.Karte.fickPille(wk.fick)].filter(Boolean);
+        const mp = [SC.Karte.moppelPille(wk.moppel, undefined, wk.moppelVon), SC.Karte.fickPille(wk.fick)].filter(Boolean);
         if (mp.length) { const b = document.createElement('span'); b.className = 'sc-ern-titel'; b.style.cssText = 'display:inline-flex;gap:4px;margin-left:auto'; b.append(...mp); t.appendChild(b); }
       }
       if (!sch) return;
@@ -38260,7 +38310,7 @@ const __scGM = (() => {
         const s = schildFuer(nick0, 'interaktionen');
         // 0.16: gemeinsamer Aufbau – Rahmen um die Nachricht, Alterspille, Moppel/Fickliste hinter dem Nick
         const wk = SC.Karte.wissen('eronity', nk(nick0));
-        const mp = [SC.Karte.moppelPille(wk.moppel), SC.Karte.fickPille(wk.fick)].filter(Boolean);
+        const mp = [SC.Karte.moppelPille(wk.moppel, undefined, wk.moppelVon), SC.Karte.fickPille(wk.fick)].filter(Boolean);
         if (mp.length) { const b = document.createElement('span'); b.className = 'sc-ern-pillen'; b.style.cssText = 'display:inline-flex;gap:4px;margin-left:6px;vertical-align:middle'; b.append(...mp); a.after(b); }
         if (!s) continue;
         const farb = ernFarben(s);

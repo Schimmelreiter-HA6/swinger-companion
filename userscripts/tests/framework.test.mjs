@@ -1584,7 +1584,7 @@ test('0.19 dev15: SC.WerIgnoriert hängt sich neben den Link zur Ignorierliste',
 });
 
 // 0.20 (Schritt D/3): gemeinsamer Eintrag – jeder heutige Eintrag einer Plattform als Superset lesbar, nichts geht verloren
-test('Framework 30: SC.Eintrag.aus – vier Plattformen im gemeinsamen Aufbau', async () => {
+test('Framework 40: SC.Eintrag.aus – vier Plattformen im gemeinsamen Aufbau', async () => {
   const r = await page.evaluate(() => {
     const E = window.__SC.Eintrag;
     const pop = E.aus('poppen', { uid: '77', nl: 'paar_x', nick: 'Paar_X', nicks: ['Alt_X'], g: ['w', 'm'], ages: [44, 47], by: [1982, 0],
@@ -1613,7 +1613,7 @@ test('Framework 30: SC.Eintrag.aus – vier Plattformen im gemeinsamen Aufbau', 
 });
 
 // 0.20 (Schritt D/4): Fickliste liest Alter und Typ eines Kontos über den gemeinsamen Eintrag (eintrag(uid) der Plattform)
-test('Framework 31: SC.FL.kontoDatenVon – Angaben aus dem gemeinsamen Eintrag', async () => {
+test('Framework 41: SC.FL.kontoDatenVon – Angaben aus dem gemeinsamen Eintrag', async () => {
   const r = await page.evaluate(async () => {
     const FL = window.__SC.FL;
     FL.plattform('eronity', { eintrag: () => ({ uid: 'bea', nick: 'Bea', typ: 'Frau', alter: '52' }) });
@@ -1628,7 +1628,7 @@ test('Framework 31: SC.FL.kontoDatenVon – Angaben aus dem gemeinsamen Eintrag'
 });
 
 // 0.20 (D/4 Teil 2): Einstufungs-Eingabe aus dem gemeinsamen Eintrag (Paare mit Geschlecht je Person)
-test('Framework 32: SC.Eintrag.einstufung – Gruppe, Alter, Paarhälften', async () => {
+test('Framework 42: SC.Eintrag.einstufung – Gruppe, Alter, Paarhälften', async () => {
   const r = await page.evaluate(() => {
     const E = window.__SC.Eintrag;
     return {
@@ -1644,4 +1644,24 @@ test('Framework 32: SC.Eintrag.einstufung – Gruppe, Alter, Paarhälften', asyn
   assert.deepEqual(r.joyPaar, { gk: 'p', ages: [40, 45] });
   assert.deepEqual(r.xh, { gk: 'm', ages: [] });
   assert.deepEqual(r.leer, { gk: null, ages: [] });
+});
+
+// 0.20 (Schritt D/6): Angaben verknüpfter Konten derselben Person (nur ausdrücklich verknüpft, eigene Plattform ausgenommen)
+test('Framework 43: SC.Eintrag.fremd und Moppel-Pille mit Herkunft', async () => {
+  const r = await page.evaluate(() => {
+    const SC = window.__SC;
+    const V = { konto: {
+      'joyclub:5': { pf: 'joyclub', uid: '5', person: { 'p:a': true } },
+      'poppen:7': { pf: 'poppen', uid: '7', typ: 'Frau', person: { 'p:a': true }, fig: { at: 1, p: [{ h: 160, w: 95, g: 'w' }] } },
+      'eronity:bea': { pf: 'eronity', uid: 'bea', person: { 'p:a': true, 'p:b': true } },   // Paarkonto: zählt nicht
+      'xhamster:9': { pf: 'xhamster', uid: '9', person: { 'p:z': true }, fig: { at: 1, p: [{ h: 170, w: 120 }] } },   // andere Person
+    }, ich: { 'i:x': { moppel: { 'poppen:7': { s: 2, at: 1 } } } } };
+    return { mitIch: SC.Eintrag.fremd('joyclub', '5', 'i:x', V), ohneIch: SC.Eintrag.fremd('joyclub', '5', null, V), fremdePerson: SC.Eintrag.fremd('xhamster', '9', null, V),
+      pille: (() => { const p = SC.Karte.moppelPille(2, undefined, 'poppen'); return { text: p.textContent, herkunft: p.dataset.herkunft, titel: p.title }; })() };
+  });
+  assert.deepEqual(r.mitIch, { poppen: { uid: '7', typ: 'Frau', fig: { at: 1, p: [{ h: 160, w: 95, g: 'w' }] }, moppel: 2 } });
+  assert.equal(r.ohneIch.poppen.moppel, undefined);
+  assert.deepEqual(r.fremdePerson, {});
+  assert.equal(r.pille.herkunft, 'poppen');
+  assert.match(r.pille.titel, /laut Poppen/);
 });
