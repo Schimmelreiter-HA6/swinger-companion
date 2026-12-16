@@ -472,3 +472,60 @@ Tests: framework.test „SC.Vorlagen.importieren …“ und „Poppen: Textvorla
 - Sync-Daten (Home Assistant, F3-Einheiten, Textvorlagen, Fickliste …) dürfen nicht so verändert werden, dass 0.18 nicht mehr
   arbeiten kann: nur ergänzen, nichts umbenennen oder umdeuten, was 0.18 liest.
 - Neue HA-Integration nur abwärtskompatibel; Neustart dafür erlaubt, dann alle anliegenden Updates mitnehmen (Checkliste).
+
+## Frage 14 (Nutzer 15.12. „ja“, 16.12. erneut „ja“): Einstellungsseiten aus einem gemeinsamen Bauplan
+Stand: Reihenfolge der Abschnitte, Titel, Experten-Abschnitte und die Zeilen von Sicherung, Kontobindung, Betrieb,
+Sperrliste und Home Assistant kommen schon aus dem Kern (SC.Einstellungen). Offen sind die Zeilen der übrigen
+Abschnitte (Moppel, Ausblenden, Grenzen, AWO, Scans & Whitelist, Gruppen, Anzeige) – jede Plattform baut sie selbst.
+
+Plan (Zweig dev, Schritt für Schritt, je Schritt eine dev-Fassung):
+1. Bauplan im Kern: `SC.Einstellungen.ZEILEN[abschnitt] = [{ id, titel, hilfe?, art }]` in fester Reihenfolge, Titel
+   und Kurztext nur dort. Die Plattform liefert je id einen Baustein (`bausteine[id](zeile)`), fehlt er, fällt die Zeile
+   weg (wie bei den Abschnitten). Zeichnen bleibt Sache der Plattform (Look'n'Feel).
+2. Zuerst „Scans & Whitelist“ und „Anzeige“ (überall vorhanden, wenig Plattformlogik), dann „Gruppen“, „AWO“,
+   „Moppel“, „Ausblenden“, zuletzt „Grenzen“ (größter Abschnitt, Profiltypen aus dem PAL).
+3. Danach entfallen die Nachsortierungen per Beschriftung (z. B. ordnenJoy: rang()/verschieben()).
+Gespeicherte Einstellungen ändern sich dabei nicht (nur der Aufbau der Seite) – 0.18 bleibt unberührt.
+
+### Schritt 1 (dev14)
+- `SC.Einstellungen.ZEILEN/zeilenRang/zeilenOrdnen/hilfe`: Reihenfolge der Zeilen und welche Zeilen ihren Erklärtext behalten – „Scans & Whitelist“ auf allen vier Plattformen daraus (vorher viermal eigene Regeln).
+- Nutzer 16.12. 11:38: „Die App soll diesen Bauplan mit ihrem eigenen Aufbau übergehen“ → `window.__scBauplan` (vor dem Skript gesetzt) oder `SC.Einstellungen.bauplanSetzen(plan)`: reihenfolge, experten, zeilen, hilfe; Fehlendes bleibt wie im Kern.
+
+### Schritt 1b (dev15)
+- App-Chat dev14: Abschnitte, die ein App-Bauplan nicht nennt, bleiben dahinter in Kern-Reihenfolge (alle Plattformen gleich, nichts verschwindet).
+- Nutzer 16.12. 12:25 (über den App-Chat): „Wer ignoriert mich?“ nicht in den Einstellungen, sondern neben dem Aufruf der Ignorier-/Blockierliste der Plattform – Kern `SC.WerIgnoriert.einhaengen(pf, { muster, oeffnen })`. JOYclub: Links auf /ignore; Poppen: Eintrag „Wer blockiert mich?“ direkt hinter „Blockierliste“ im Privatsphäre-Menü; xHamster: Links auf /my/blocked-users. EroNity: kann nicht erkennen, wer einen ignoriert – entfällt. Menüeinträge bleiben zusätzlich.
+
+### dev16 (Aufträge des Nutzers über den App-Chat, 16.12. 12:36–12:52)
+- Einheitlich „Ignorierliste“ (Titel, Stand „Ignoriert …“, „Ignorierliste abgleichen“, Hinweise; Menü „Wer ignoriert mich?“). Interne Quellenkennung „Blockierliste“ im Poppen-Gedächtnis bleibt (Daten von 0.18).
+- Kein Scan-Start in den Einstellungen (xHamster „Opas blockieren“ entfernt).
+- „Ausblenden“ heißt „Älteste ausblenden“, ohne Erklärtexte; nur sichtbar, wenn mindestens eine Gruppe die visuelle Einstufung an hat (SC.Einstellungen.sichtbar).
+- „Gemeinsame Grenzen für alle Quellen“ → „Grenzen je Quelle“ (umgekehrt; gespeicherter Wert bleibt) auf JOYclub, Poppen, EroNity.
+- dev17: „Sonstige Listen“ nicht mehr als Zeile (Wert bleibt bis zur Entscheidung des Nutzers); „Höchstens je Lauf blockieren“ (xHamster) entfällt, keine Obergrenze je Lauf.
+
+## dev18 (Nutzer 16.12. 13:34/13:48)
+- Kommentare EroNity: Opa-Kommentare unter Videos und Bildern ausblenden; „Löschen“ nur, wo die Seite es anbietet (eigene Galerien: Formular mit cjob), sonst wie „nur ausblenden“. xHamster: „Löschen“ = „nur ausblenden“; Kommentare unter Videos zählen jetzt als „Kommentare“.
+- Freunde/Abonnenten anderer Profile und Karten auf Profil-, Video- und Startseiten zählen als „Gruppen“ (xHamster, EroNity, JOYclub-Freundeslisten fremder Profile).
+- Eigene Freundesliste blendet nie aus (JOYclub eigene /profile/friends, xHamster /my/friends und /my/blocked-users, EroNity mycontacts.php; Poppen /friends war schon nur Anzeige).
+- Neu im Kern: Einstellung „Freundschaftsanfragen“ (Ausblenden | Ablehnen). Ablehnen klickt den Ablehnen-Knopf der Zeile, je Zeile einmal. Angebunden: Poppen /friends/requests, xHamster /my/friend-requests. Offen: Seiten der Freundschaftsanfragen auf JOYclub und EroNity (App-Chat sucht).
+- „EroNity-Körperbau“ entfernt (Plattform-Eigenschaft, nichts einzustellen): Vermessen ist immer an.
+- dev19 (App-Auftrag 16.12. 13:38, Nutzer): xHamster ohne „Tiefenscans auch sichtbar“ (keine Profilbesuche sichtbar); „Länder“ steht an seiner Stelle.
+- dev20: xHamster lehnt Anfragen über die Schnittstelle ab (friends/friendship decline, wie der Interaktionen-Scan); EroNity ohne Zeile „Freundschaftsanfragen“ (keine Seite dafür). Poppen-Adresse der Anfragen offen (/friends/requests ist 404).
+- dev21 (Nutzer 16.12. 14:59): Abschnitt „Anzeige“ (Party-Termine) steht direkt unter „Home Assistant“, im Experten-Bereich.
+- dev22: xHamster-Anfragezeilen (.friends-block-item) werden bewertet (App-Chat: vorher kein data-sc-ab). Poppen-Anfragenadresse erst bei vorliegender Anfrage ermittelbar.
+
+### Schritt 2 (dev23)
+- `SC.Einstellungen.ZEILEN` jetzt auch für moppel, ausblenden, grenzen, awo, gruppen. Alle vier Plattformen ordnen jeden Abschnitt danach (JOYclub Tabellen, Poppen Karten, xHamster Raster, EroNity Zeilen; Grenzen nur der obere Teil, Gruppen Männer/Frauen/Paare darunter bleiben).
+- `zeilenOrdnen`: label === null hängt ein Element an die Zeile davor (Wertspalte, Unterzeile).
+- Sichtbare Änderungen: JOYclub „Freundschaftsanfragen“ jetzt am Ende von „Älteste ausblenden“ (stand oben), JOYclub „Gruppen“: „Verwaltete Gruppen“ vor „Beim Gruppen-Scan prüfen“ (wie Poppen).
+- Die App übergeht die Zeilenfolge wie bisher mit `bauplanSetzen({ zeilen: { abschnitt: [Muster | null] } })`.
+
+### Schritt 3 (dev24, Nutzer 16.12. „Schritt 3 jetzt“)
+- JOYclub und Poppen bauen jede Zeile gleich im Abschnitt des Kerns (`sec(k)` bzw. `secP(k)`, Titel aus `SC.Einstellungen.titel`). Die alten Sammelabschnitte „Allgemein“, „Scans“ und „Automatik“ entstehen nicht mehr.
+- ordnenJoy/ordnenPop erkennen nur noch Abschnitte an den Kern-Titeln, ordnen sie und sortieren die Zeilen nach `ZEILEN`/`HILFE`. Kein Umhängen von Zeilen nach ihrer Beschriftung mehr (Ausnahme: Poppens Experten-Kasten für Rekorder/Betrieb-Zeilen, die andere Teile des Skripts dort einhängen).
+- xHamster und EroNity bauten schon über `SC.Einstellungen.bauen` je Abschnitt.
+- JOYclub: Die Zeile, die „Freundschaftsanfragen“ nach oben schob (insertBefore), ist entfernt.
+
+## Offene Frage 15 (Nutzer 16.12.: Kopie entfernen) – dev25
+- Kein Spiegel der sechs JOYclub-Listen mehr im gemeinsamen Gedächtnis (LISTEN_MEM/LISTEN_SPIEGEL = null). Die Listen bleiben im Blockspeicher des Kerns (Format von 0.18, unverändert).
+- Einmaliges Aufräumen: IndexedDB „jaf-mit“ gelöscht, GM-Schlüssel jaf_mit_* entfernt, Merker jaf_mit_weg. 0.18 hat beides nie benutzt.
+- SC.ListenSpiegel bleibt im Kern (getestet), wird aber von keiner Plattform mehr benutzt.

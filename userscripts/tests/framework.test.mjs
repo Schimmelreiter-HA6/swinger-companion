@@ -508,6 +508,77 @@ test('Framework 21: SC.Gedaechtnis – update, flush, byNick, Kanal', async () =
   assert.equal(r.n, 1);
 });
 
+// 0.19 (dev4): SC.Gedaechtnis mit Schreib-Journal und Tab-Sperre – Absturz vor dem Schreiben verliert nichts
+test('0.19 dev4: SC.Gedaechtnis – Journal überlebt einen Absturz vor dem Schreiben', async () => {
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC;
+    const T = SC.Tresor({ name: 'sc-test-journal', schluessel: 'sc_test_journal_k', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' } } });
+    const speicher = new Map();
+    const journal = { praefix: 'jt|', get: (k, d) => (speicher.has(k) ? JSON.parse(speicher.get(k)) : d), set: (k, v) => speicher.set(k, JSON.stringify(v)), del: (k) => speicher.delete(k), list: () => [...speicher.keys()] };
+    const G1 = SC.Gedaechtnis({ tresor: T, journal, sperre: 'sc-test-journal-w' });
+    await G1.update('1', (m) => { m.nick = 'Eins'; });
+    await G1.update('2', (m) => { m.nick = 'Zwei'; });
+    const imJournal = [...speicher.keys()].sort();
+    const vorher = await T.DB.count('members');          // „Absturz“: G1 schreibt nie
+    const G2 = SC.Gedaechtnis({ tresor: T, journal, sperre: 'sc-test-journal-w' });
+    const n = await G2.wiederherstellen();
+    const nachher = await T.DB.count('members');
+    const rest = [...speicher.keys()];
+    await G2.update('3', (m) => { m.nick = 'Drei'; }); await G2.flush();
+    return { imJournal, vorher, n, nachher, rest, journalLeer: speicher.size, drei: (await T.DB.get('members', '3')).nick };
+  });
+  assert.deepEqual(r.imJournal, ['jt|1', 'jt|2']);
+  assert.equal(r.vorher, 0);
+  assert.equal(r.n, 2);
+  assert.equal(r.nachher, 2);
+  assert.deepEqual(r.rest, [], 'Journal nach dem Schreiben leer');
+  assert.equal(r.journalLeer, 0);
+  assert.equal(r.drei, 'Drei');
+});
+
+// 0.19 (dev6, C3/2): Listen eines Blockspeichers zusätzlich im gemeinsamen Gedächtnis (je Mitglied ein Eintrag)
+test('0.19 dev6: SC.ListenSpiegel – übernimmt, spiegelt Änderungen, erkennt Abweichungen', async () => {
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC;
+    const T = SC.Tresor({ name: 'sc-test-spiegel', schluessel: 'sc_test_spiegel_k', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' } } });
+    const G = SC.Gedaechtnis({ tresor: T });
+    const gmv = {};
+    const idVon = (k) => (/^\d+$/.test(k) ? k : (String(k).match(/\/profile\/(\d+)\./) || [])[1] || '');
+    const S = SC.ListenSpiegel({ mem: G, idVon, merker: 'm', gm: (k, d) => (k in gmv ? gmv[k] : d), gs: (k, v) => { gmv[k] = v; }, felder: { L: 'log', C: 'chk' } });
+    const L = new Map([['/profile/1.a.html', JSON.stringify({ n: 1 })], ['/profile/2.b.html', JSON.stringify({ n: 2 })], ['xyz', JSON.stringify({ n: 9 })]]);
+    const C = new Map([['1', JSON.stringify({ t: 5 })]]);
+    const q = () => [['L', L], ['C', C]];
+    const r1 = await S.start(q());
+    const eins = await T.DB.get('members', '1');
+    const ohne = await T.DB.get('members', '_ohne');
+    // Änderung über den Spiegel
+    L.set('/profile/3.c.html', JSON.stringify({ n: 3 })); S.aenderung('L', '/profile/3.c.html', { n: 3 });
+    L.delete('/profile/2.b.html'); S.aenderung('L', '/profile/2.b.html', undefined);
+    await S.fertig(); await G.flush();
+    const r2a = await S.start(q());   // 0.19 dev9: gerade übernommen → Vergleich erst morgen
+    gmv.m = Object.assign({}, gmv.m, { ts: 1, geprueft: 1 });
+    const r2 = await S.start(q());
+    // Änderung an der Quelle ohne Spiegel → Abweichung
+    C.set('7', JSON.stringify({ t: 1 }));
+    const abw = await S.pruefen(q());
+    gmv.m = Object.assign({}, gmv.m, { ts: 1, geprueft: 1 });
+    const r3 = await S.start(q());
+    const sieben = await T.DB.get('members', '7');
+    const zwei = await T.DB.get('members', '2');
+    return { r1, eins, ohne, r2a, r2, abw, r3, sieben, zwei, merker: !!gmv.m };
+  });
+  assert.equal(r.r1.voll, 3);
+  assert.deepEqual(r.eins, { uid: '1', log: { '/profile/1.a.html': { n: 1 } }, chk: { 1: { t: 5 } } });
+  assert.deepEqual(r.ohne.log, { xyz: { n: 9 } });
+  assert.deepEqual(r.r2a, { ok: true, spaeter: true }, 'höchstens einmal am Tag vergleichen');
+  assert.deepEqual(r.r2, { ok: true }, 'nach dem Spiegeln keine Abweichung');
+  assert.deepEqual(r.abw, ['C']);
+  assert.deepEqual(r.r3.abw, ['C']);
+  assert.deepEqual(r.sieben.chk, { 7: { t: 1 } });
+  assert.equal(r.zwei.log, undefined, 'gelöschter Eintrag ist aus dem Spiegel weg');
+  assert.equal(r.merker, true);
+});
+
 // 0.18 (Framework 22): JOYclubs Gedächtnis-Speicher aus dem Kern (SC.Blockspeicher) – lädt auf www.joyclub.de in die
 // verschlüsselte Datenbank, schreibt über das Journal und liest nach dem Neuladen dasselbe
 test('Framework 22: SC.Blockspeicher – JOYclub-Gedächtnis schreiben, verschlüsselt ablegen, nach Neuladen lesen', async () => {
@@ -539,6 +610,26 @@ test('Framework 22: SC.Blockspeicher – JOYclub-Gedächtnis schreiben, verschl�
     return BS2.bigGet1('jaf_mem', '/profile/123.testfrau.html');
   });
   assert.deepEqual(r2, { name: 'Testfrau', status: 'blocked', ts: 1 });
+  // 0.19 (dev8, C3/2b): mit spiegelLesen kommt der Stand aus dem Spiegel, die Blöcke bleiben unberührt
+  const r3 = await p.evaluate(async () => {
+    const g = { get: (k, d) => GM_getValue(k, d), set: (k, v) => GM_setValue(k, v), del: (k) => GM_deleteValue(k), list: () => GM_listValues() };
+    const BS3 = window.__SC.Blockspeicher({ namen: ['jaf_log', 'jaf_ignored', 'jaf_accounts', 'jaf_checked', 'jaf_watch', 'jaf_mem'], bin: { name: 'jaf_flbin', re: /^jaf_fl[pait]_/ },
+      idb: true, imRahmen: true, gesperrt: () => false, gm: g, roh: { get: g.get, del: g.del, list: g.list },
+      fragen: async () => 'later', titel: (t) => t, melden: () => {}, zeit: String, binBereit: () => {} });
+    BS3.spiegelLesenSetzen(async () => new Map([['jaf_mem', new Map([['/profile/123.testfrau.html', JSON.stringify({ name: 'Testfrau', status: 'spiegel', ts: 2 })]])], ['jaf_log', new Map([['/profile/7.x.html', JSON.stringify({ n: 7 })]])]]));
+    await BS3.memInit();
+    const BS4 = window.__SC.Blockspeicher({ namen: ['jaf_log', 'jaf_ignored', 'jaf_accounts', 'jaf_checked', 'jaf_watch', 'jaf_mem'], bin: { name: 'jaf_flbin', re: /^jaf_fl[pait]_/ },
+      idb: true, imRahmen: true, gesperrt: () => false, gm: g, roh: { get: g.get, del: g.del, list: g.list },
+      fragen: async () => 'later', titel: (t) => t, melden: () => {}, zeit: String, binBereit: () => {} });
+    BS4.spiegelLesenSetzen(async () => null);
+    await BS4.memInit();
+    return { spiegel: BS3.bigGet1('jaf_mem', '/profile/123.testfrau.html'), log: BS3.bigGet('jaf_log', {}), aus: !!BS3.MEM.ausSpiegel, bloecke: BS4.bigGet1('jaf_mem', '/profile/123.testfrau.html'), aus4: !!BS4.MEM.ausSpiegel };
+  });
+  assert.deepEqual(r3.spiegel, { name: 'Testfrau', status: 'spiegel', ts: 2 });
+  assert.deepEqual(r3.log, { '/profile/7.x.html': { n: 7 } });
+  assert.equal(r3.aus, true);
+  assert.deepEqual(r3.bloecke, { name: 'Testfrau', status: 'blocked', ts: 1 }, 'ohne Schalter weiter aus den Blöcken');
+  assert.equal(r3.aus4, false);
   await k.close(); await c.close(); await b.close();
 });
 
@@ -1220,7 +1311,7 @@ test('SC.Einstellungen.sperrStand und moppelRegler', async () => {
   assert.deepEqual(r.j.zeilen.map((z) => z[0]), ['Ignoriert', 'Vorgemerkt']);
   assert.ok(/1\.200 · davon 3 vom Skript · abgeglichen noch nie/.test(r.j.zeilen[0][1]), r.j.zeilen[0][1]);
   assert.equal(r.j.knopf, 'Ignorierliste abgleichen');
-  assert.equal(r.e.zeilen[0][0], 'Blockiert'); assert.equal(r.e.zeilen[1][1], 'noch nicht verfügbar'); assert.equal(r.e.knopf, 'Ignore-Liste abgleichen');
+  assert.equal(r.e.zeilen[0][0], 'Ignoriert'); assert.equal(r.e.zeilen[1][1], 'noch nicht verfügbar'); assert.equal(r.e.knopf, 'Ignorierliste abgleichen');   // 0.19 (dev16): einheitlich
   assert.deepEqual(r.leg, ['A', 'B', 'C'], 'ohne Plattform-Unterstufe drei Bezeichnungen');
   assert.deepEqual(r.leg2, ['X', 'B', 'C']);
   assert.deepEqual(r.werte, [30, 35, 40]);
@@ -1438,4 +1529,56 @@ test('SC.Sonderseite: Uhrzeit aus dem Wartungstext, Neuladen, nicht gefunden', a
   assert.equal(r.fest, 15);
   assert.deepEqual(r.nf, ['neu', 'halt', 'neu']);
   assert.deepEqual(r.wert, [1000, 'object', 7], 'Merkmalswerte als Wert, nicht als ja/nein');
+});
+
+// 0.19 (dev14, Frage 14): Bauplan der Zeilen im Kern; die App kann ihn mit eigenem Aufbau ersetzen
+test('0.19 dev14: SC.Einstellungen – Zeilen-Bauplan, Erklärtexte, Ersatz durch die App', async () => {
+  const r = await page.evaluate(() => {
+    const E = window.__SC.Einstellungen;
+    const box = document.createElement('div');
+    for (const t of ['Hintergrundscan', 'Limit', 'Warteliste', 'Whitelist bearbeiten', 'Tiefenscans']) { const d = document.createElement('div'); d.textContent = t; box.appendChild(d); }
+    E.zeilenOrdnen('scanwl', box, (el) => el.textContent);
+    const vorher = [...box.children].map((x) => x.textContent);
+    const hilfe = ['Hintergrundscan', 'Warteliste', 'Limit'].map((l) => E.hilfe('scanwl', l));
+    const rf0 = E.REIHENFOLGE.map((x) => x.slice()), ex0 = [...E.EXPERTEN];
+    E.bauplanSetzen({ reihenfolge: [['anzeige', 'Anzeige'], ['moppel', 'Moppel']], experten: ['anzeige'], zeilen: { scanwl: ['^Tiefenscans', null] }, hilfe: { scanwl: null } });
+    E.zeilenOrdnen('scanwl', box, (el) => el.textContent);
+    const nachher = [...box.children].map((x) => x.textContent);
+    const app = { rf: E.REIHENFOLGE.map(([k]) => k), exp: E.istExperte('anzeige'), hilfe: E.hilfe('scanwl', 'Warteliste') };
+    // zurück auf den Kern (andere Tests)
+    E.bauplanSetzen({ reihenfolge: rf0, experten: ex0, zeilen: { scanwl: ['Whitelist', '^Warteliste', null, '^Rangfolge der Quellen|^Limit'] }, hilfe: { scanwl: '^Hintergrundscan|^Rangfolge der Quellen|^Limit' } });
+    return { vorher, hilfe, nachher, app };
+  });
+  assert.deepEqual(r.vorher, ['Whitelist bearbeiten', 'Warteliste', 'Hintergrundscan', 'Tiefenscans', 'Limit']);
+  assert.deepEqual(r.hilfe, [true, false, true]);
+  assert.deepEqual(r.nachher.slice(0, 1), ['Tiefenscans']);
+  assert.deepEqual(r.app.rf.slice(0, 2), ['anzeige', 'moppel']);
+  assert.ok(r.app.rf.includes('grenzen') && r.app.rf.includes('sicherung'), 'nicht genannte Abschnitte bleiben dahinter (dev15)');
+  assert.equal(r.app.rf.indexOf('grenzen') < r.app.rf.indexOf('sicherung'), true, 'in Kern-Reihenfolge');
+  assert.equal(r.app.rf.includes('werIgnoriert'), false, 'Wer ignoriert mich? ist kein Abschnitt mehr (dev15)');
+  assert.equal(r.app.exp, true); assert.equal(r.app.hilfe, true);
+});
+
+// 0.19 (dev15): „Wer ignoriert mich?“ neben dem Aufruf der Ignorierliste der Plattform
+test('0.19 dev15: SC.WerIgnoriert hängt sich neben den Link zur Ignorierliste', async () => {
+  const r = await page.evaluate(async () => {
+    const box = document.createElement('div');
+    box.innerHTML = '<ul><li><a class="x" href="/ignore">Ignorierliste</a></li><li><a href="/andere">Andere</a></li></ul><p><a class="y" href="/ignore/">Ignoriert</a> <a href="/z">z</a></p>';
+    document.body.appendChild(box);
+    let auf = 0;
+    const lauf = window.__SC.WerIgnoriert.einhaengen('joyclub', { muster: /^\/ignore\/?$/, oeffnen: () => { auf++; } });
+    const n2 = lauf();   // zweiter Durchgang hängt nichts doppelt an
+    lauf.stop();
+    const links = [...box.querySelectorAll('[data-sc-wim-link]')];
+    links[0].click();
+    const lis = [...box.querySelectorAll('li')].map((l) => l.textContent);
+    box.remove();
+    return { n: links.length, n2, auf, lis, cls: links.map((a) => a.className), txt: links[0].textContent };
+  });
+  assert.equal(r.n, 2);
+  assert.equal(r.n2, 0);
+  assert.equal(r.auf, 1);
+  assert.deepEqual(r.lis, ['Ignorierliste', 'Wer ignoriert mich?', 'Andere']);
+  assert.deepEqual(r.cls, ['x', 'y']);
+  assert.equal(r.txt, 'Wer ignoriert mich?');
 });

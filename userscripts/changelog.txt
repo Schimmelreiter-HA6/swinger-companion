@@ -1,6 +1,19 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.19.0 (16.12.2026)
+- Gedächtnis: Mitglieder aller vier Plattformen im verschlüsselten Speicher des Kerns (IndexedDB) mit Schreib-Journal
+  und Tab-Sperre statt in Einzelschlüsseln des Tampermonkey-Speichers; alte Einträge werden kopiert, nicht gelöscht,
+  sodass 0.18 auf anderen Geräten weiterläuft.
+- Einstellungen: Zeilen und Abschnitte aus einem gemeinsamen Bauplan des Kerns, auf allen Plattformen in derselben
+  Reihenfolge; die App kann ihn durch ihren eigenen Aufbau ersetzen. „Anzeige“ unter „Home Assistant“ in den
+  Experten-Einstellungen. Ignorierliste einheitlich, „Älteste ausblenden“, Grenzen je Quelle.
+- Ausblenden: Freundeslisten nie; Freundschaftsanfragen wahlweise ablehnen oder ausblenden (JOYclub, Poppen, xHamster);
+  Freunde und Abonnenten fremder Profile zählen als Gruppen. EroNity: Kommentare bewerten, in eigenen Galerien löschen.
+  xHamster: „Löschen“ blendet aus, Anfragen werden über die Schnittstelle abgelehnt.
+- JOYclub: Kartenansichten flüssiger (Konten- und Sperrlisten nicht mehr jede Runde neu, Zeitbudget je Runde).
+- Ohne „Tiefenscans auch sichtbar“ (xHamster), ohne „EroNity-Körperbau“ (Vermessen immer an).
+
 0.17.0 (12.12.2026)
 - Kern: eine Einstufung und ein Kartenaufbau für alle Plattformen; Seiten, auf denen alle Einträge Whitelist sind
   (Freunde, Favoriten, Matches, Fickliste), zeigen den Rahmen in Altersfarbe mit weißen Ecken. Unsinnige Alter

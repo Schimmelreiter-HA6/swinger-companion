@@ -228,8 +228,8 @@ test('JOYclub: Einstellungen in der gemeinsamen Reihenfolge', async () => {
   while (Date.now() - t0 < 15000 && !(await page.evaluate(() => document.querySelectorAll('#c > .h2').length > 3))) await wait(200);
   const r = await page.evaluate(() => ({ titel: [...document.querySelectorAll('#c > .h2')].map((h) => (h.querySelector('h2') || h).textContent.trim()), R: window.__SC.Einstellungen.REIHENFOLGE.map(([, t]) => t) }));
   const haupt = r.titel.filter((t) => !['Männer', 'Frauen', 'Paare'].includes(t));
-  const rang = (t) => r.R.indexOf(t === 'Ignorierliste' ? 'Ignorierliste / Blockierliste' : t);
-  const EX = ['Home Assistant', 'Abgleich mit den anderen Seiten', 'Kontobindung', 'Prüflauf', 'Betrieb', 'API-Rekorder'];
+  const rang = (t) => r.R.indexOf(t);
+  const EX = ['Home Assistant', 'Anzeige', 'Abgleich mit den anderen Seiten', 'Kontobindung', 'Prüflauf', 'Betrieb', 'API-Rekorder'];
   const raenge = haupt.filter((t) => !EX.includes(t)).map(rang);
   const exR = haupt.filter((t) => EX.includes(t)).map(rang);
   assert.deepEqual(exR, [...exR].sort((a, b) => a - b), 'Experten unter sich geordnet');
@@ -306,7 +306,40 @@ test('JOYclub: Experten-Einstellungen klappen auf und zu', async () => {
   const auf = await sichtbar();
   const pfeil = await page.evaluate(() => document.querySelector('.jaf-exp-toggle').textContent.trim()[0]);
   assert.deepEqual(zu, []);
-  assert.deepEqual(auf, ['Home Assistant', 'Kontobindung', 'Betrieb'], 'aufgeklappt');
+  assert.deepEqual(auf, ['Home Assistant', 'Anzeige', 'Kontobindung', 'Betrieb'], 'aufgeklappt');
   assert.equal(pfeil, '▾');
   await ctx.close();
+});
+
+// 0.19 (dev3): JOYclub-Profilinfos (jaf_pi_<id>) im Gedächtnis des Kerns; alter Stand übernommen und liegen gelassen
+test('JOY+ 0.19: Profilinfos ziehen ins Gedächtnis um, Neues landet dort', async () => {
+  const gm = { jaf_pi_111: { nick: 'Alt1', nicks: [], type: 'Mann', ages: [70], ts: 5 }, jaf_pi_222: { nick: 'Alt2', nicks: [], type: 'Frau', ages: [30], ts: 6 } };
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/', html: JOY_HTML, api: () => null, gm, init: HOOK });
+  assert.ok(await waitFor(page, () => !!window.__joy), 'gestartet');
+  const r = await page.evaluate(async () => { const J = window.__joy; await J.piLaden;
+    const vorher = [J.piGet('111') && J.piGet('111').nick, J.piGet('222') && J.piGet('222').ages[0]];
+    J.piNote([{ id: '333', name: 'Neu3', type: 'Paar', ages: [40, 41] }], false, false); await J.PI_MEM.flush();
+    const ids = []; await J.PI_MEM.each((x) => ids.push(x.uid + ':' + x.nick));
+    const b = J.fullBackup ? J.fullBackup() : null;
+    return { vorher, ids: ids.sort(), neu: J.piGet('333') && J.piGet('333').nick, sicherung: b ? Object.keys(b.data).filter((k) => /^jaf_pi_\d+$/.test(k)).sort() : null };
+  });
+  await ctx.close();
+  assert.deepEqual(r.vorher, ['Alt1', 30]);
+  assert.deepEqual(r.ids, ['111:Alt1', '222:Alt2', '333:Neu3']);
+  assert.equal(r.neu, 'Neu3');
+  assert.deepEqual(r.sicherung, ['jaf_pi_111', 'jaf_pi_222', 'jaf_pi_333'], 'Sicherung enthält den aktuellen Stand aus dem Gedächtnis');
+});
+
+// 0.19 (dev25, offene Frage 15): kein Spiegel der Listen mehr; was dev6–dev24 geschrieben haben, wird einmal gelöscht
+test('JOY+ 0.19: Listen-Spiegel entfernt, Altbestand aufgeräumt', async () => {
+  const gm = { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 }, jaf_mit_v1: { n: 5, ts: 1 }, jaf_mit_dbk: 'x', 'jaf_mit_j|1': 'y', jaf_log: 'bleibt' };
+  const { page, ctx, store } = await openPage(browser, { url: 'https://www.joyclub.de/', html: JOY_HTML, api: () => null, gm, init: HOOK });
+  assert.ok(await waitFor(page, () => !!window.__joy), 'JOY+ gestartet');
+  const t0 = Date.now();
+  while (Date.now() - t0 < 8000 && !store.jaf_mit_weg) await wait(100);
+  const r = await page.evaluate(() => ({ spiegel: window.__joy.LISTEN_SPIEGEL, mem: window.__joy.LISTEN_MEM, start: window.__joy.spiegelStart() }));
+  await ctx.close();
+  assert.deepEqual(r, { spiegel: null, mem: null, start: null });
+  assert.ok(store.jaf_mit_weg, 'aufgeräumt vermerkt');
+  assert.deepEqual(Object.keys(store).filter((k) => /^jaf_mit_(?!weg)/.test(k)), [], 'Merker gelöscht');
 });

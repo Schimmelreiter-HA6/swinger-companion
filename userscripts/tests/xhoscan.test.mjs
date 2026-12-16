@@ -59,8 +59,8 @@ test('xHamster: Seitenliste Desktop, mobil und nicht gefunden', async () => {
 // 0.18 (Nutzer 14.12.): Einstellungen in der gemeinsamen Reihenfolge des Kerns
 test('xHamster: Einstellungen in der gemeinsamen Reihenfolge', async () => {
   const r = await page.evaluate(() => { const d = document.createElement('div'); d.innerHTML = window.__xh.setPanelHtml(); return { alle: [...d.querySelectorAll('section > h3')].map((h) => h.textContent), ex: [...d.querySelectorAll('details.xs-exp section > h3')].map((h) => h.textContent), zu: !d.querySelector('details.xs-exp').open }; });
-  assert.deepEqual(r.alle, ['Moppel-Liebhaber', 'Ausblenden', 'Grenzen und Blockieren', 'Scans & Whitelist', 'Blockierliste', 'Anzeige', 'Sicherung', 'Home Assistant', 'Kontobindung', 'Betrieb']);
-  assert.deepEqual(r.ex, ['Home Assistant', 'Kontobindung', 'Betrieb'], 'unter „Experten-Einstellungen“ (Home Assistant zuoberst, Nutzer 14.12.; Betrieb wie JOYclub)');
+  assert.deepEqual(r.alle, ['Moppel-Liebhaber', 'Grenzen und Blockieren', 'Scans & Whitelist', 'Ignorierliste', 'Sicherung', 'Home Assistant', 'Anzeige', 'Kontobindung', 'Betrieb']);
+  assert.deepEqual(r.ex, ['Home Assistant', 'Anzeige', 'Kontobindung', 'Betrieb'], 'unter „Experten-Einstellungen“ (Home Assistant zuoberst, Nutzer 14.12.; Betrieb wie JOYclub)');
   assert.equal(r.zu, true, 'zugeklappt');
 });
 
@@ -142,4 +142,26 @@ test('xHamster: Warteliste abarbeiten über SC.Blockieren.lauf', async () => {
   assert.equal(n, 1, 'einer blockiert'); assert.equal(rest, 0, 'Warteliste leer (Treffer, Nicht-mehr-Treffer und Fehler raus)');
   assert.ok(posts.includes('1') && posts.includes('3') && !posts.includes('2'), JSON.stringify(posts));
   await m.ctx.close();
+});
+
+// 0.19 (dev2): Kennungs-Tabellen (xh_nicks, xh_body, xh_blockinfo, xh_byme, xh_type_hist) im Gedächtnis des Kerns;
+//  der alte Stand wird übernommen und bleibt liegen, gm/gs funktionieren wie vorher, Löschen kommt an
+test('xHamster 0.19: Kennungs-Tabellen ziehen ins Gedächtnis um', async () => {
+  const gm = { xh_body: { 11: 'Large', 12: 'Slim' }, xh_byme: { 11: { nick: 'Alter', bday: '1950-01-01', g: 'male', at: 1 } }, xh_nicks: { 11: { n: 'Alter', t: 1 } } };
+  const m = await openPage(browser, { url: 'https://xhamster.com/', gm, init: 'window.__scXhTest = (x) => { window.__xh = x; };' });
+  for (let i = 0; i < 80 && !(await m.page.evaluate(() => !!window.__xh)); i++) await wait(100);
+  const r = await m.page.evaluate(async () => { const X = window.__xh; await X.XH_UMZUG.fertig;
+    const vorher = { body: { ...X.XH_UMZUG.gm('xh_body', {}) }, byme: Object.keys(X.XH_UMZUG.gm('xh_byme', {})), merker: window.__SC ? null : null };
+    const b = X.XH_UMZUG.gm('xh_body', {}); b[13] = 'BBW'; delete b[12]; X.XH_UMZUG.gs('xh_body', b);
+    await new Promise((res) => setTimeout(res, 2200));
+    const rec = {}; await X.XH_MEM.each((x) => { rec[x.uid] = { body: x.body, byme: !!x.byme, xnick: x.xnick && x.xnick.n }; });
+    return { vorher, rec, andere: X.XH_UMZUG.gm('xh_aufr', 'nichts') };
+  });
+  await m.ctx.close();
+  assert.deepEqual(r.vorher.body, { 11: 'Large', 12: 'Slim' });
+  assert.deepEqual(r.vorher.byme, ['11']);
+  assert.deepEqual(r.rec['11'], { body: 'Large', byme: true, xnick: 'Alter' });
+  assert.equal(r.rec['12'] && r.rec['12'].body, undefined, 'gelöscht');
+  assert.equal(r.rec['13'].body, 'BBW');
+  assert.equal(r.andere, 'nichts', 'andere Schlüssel unverändert über den Tampermonkey-Speicher');
 });

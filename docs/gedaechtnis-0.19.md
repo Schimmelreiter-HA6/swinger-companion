@@ -1,0 +1,112 @@
+# 0.19 (Zweig dev): gemeinsames Mitglieder-Gedächtnis
+
+Ziel: alle vier Plattformen führen ihr Mitglieder-Gedächtnis über denselben Kern (SC.Tresor + SC.Gedaechtnis, IndexedDB je
+Seite, verschlüsselt) statt über eigene Speicher. Lokal je Herkunft (IndexedDB ist je Seite getrennt) – „gemeinsam“ heißt:
+gleicher Kern, gleiche Schnittstelle, gleicher Eintragsaufbau, wo sinnvoll.
+
+Regeln (Nutzer 15.12.): nur Note9/Note10 testen; Sync-Daten (HA, F3) nicht so ändern, dass 0.18 hängt – das Gedächtnis ist
+lokal, berührt HA nicht. Alte Stände werden übernommen, aber nicht gelöscht (Rückweg zu 0.18 auf demselben Gerät);
+Aufräumen erst nach Freigabe von 0.19.
+
+| Schritt | Plattform | bisher | Stand |
+|---|---|---|---|
+| A | EroNity | `ern_mitglieder` (ein Objekt im Tampermonkey-Speicher, bei jeder Änderung ganz neu geschrieben) | dev1: IndexedDB „ern-cache“ (Schlüssel `ern_dbk`), einmal übernommen (`ern_mit_v2`), Lesen synchron aus dem Zwischenspeicher |
+| B | xHamster | Kennungs-Tabellen im Tampermonkey-Speicher: xh_nicks, xh_body (bis 20.000), xh_blockinfo, xh_byme, xh_type_hist | dev2: IndexedDB „xh-cache“ (Schlüssel `xh_dbk`), Felder xnick/body/binfo/byme/typ je Eintrag; Kern `SC.GmUmzug` (gm/gs bleiben, einmal übernommen, Merker `xh_mem_v2`). xh_pinfo bleibt (nach Nick, höchstens 400) |
+| C | JOYclub | SC.Blockspeicher (64 verschlüsselte Blöcke, auf www.joyclub.de schon in IndexedDB; Tampermonkey nur als Rückfall) | Plan siehe unten |
+| D | gemeinsamer Eintragsaufbau (Poppens Members als Vorlage) | – | – |
+| E | Aufräumen der alten Stände (nach Freigabe 0.19) | – | – |
+
+## Stand dev2 (App-Chat 15.12. 15:35)
+- dev1 EroNity: Zahl „Mitglieder mit bekanntem Alter“ unverändert (Note9 25.764, Note10 5.990).
+- dev2 xHamster: „xh-cache“ Note9 642 Einträge (Vereinigung aus 439 Nicks + 275 Blockierlisten-Angaben), Note10 2.327.
+
+## Plan Schritt C (JOYclub)
+JOYclubs Listen (jaf_log, jaf_ignored, jaf_accounts, jaf_checked, jaf_watch, jaf_mem) liegen auf www.joyclub.de schon in IndexedDB
+(SC.Blockspeicher). Der Umzug auf SC.Gedaechtnis bringt dort keinen Speichergewinn, nur Einheitlichkeit – und betrifft das
+größte, am meisten genutzte Gedächtnis. Deshalb zuerst, was wirklich auf das Tampermonkey-Limit (64 MB) drückt (Stand 13.12.):
+1. `sc_f3_units` (gemeinsames F3-Gedächtnis, ≈22,6 MB): **schon in 0.18 erledigt** (test25: gzip „z1:“ + Journal, ≈5 MB). Poppens Rettungsanker ist ebenfalls gepackt.
+2. JOYclub-Profil-Zwischenspeicher `jaf_pi_<id>` (≈4,7 MB, bis 20.000 Einzelschlüssel) – **dev3**: IndexedDB „jaf-pi“ (Schlüssel `jaf_pi_dbk`), Lesen synchron aus dem Zwischenspeicher, einmal übernommen (`jaf_pi_v2`), alte Schlüssel bleiben; Index `jaf_pi_idx`/`jaf_pi_nick` bleiben im Tampermonkey-Speicher (klein).
+3. Danach erst die Listen des Blockspeichers auf SC.Gedaechtnis (Format der Einträge wie Poppens Members).
+
+## Offene Frage an den Nutzer (blockiert nichts)
+- Schritt C3 (JOYclub-Listen von SC.Blockspeicher auf SC.Gedaechtnis) bringt keinen Speicherplatz – sie liegen schon in
+  IndexedDB – nur einheitlichen Code; es ist das meistgenutzte Gedächtnis (Risiko). Bis zur Antwort: zurückgestellt,
+  weiter mit den anderen offenen Punkten (Vormerkliste/„Lauf zurücksetzen“ für EroNity und xHamster, Textvorlagen-Papierkorb).
+
+## Antworten Nutzer 15.12. 20:09: 13 ja, 14 ja
+
+### Schritt C3 (JOYclub-Listen) – Entwurf
+Bestand: `SC.Blockspeicher` (≈500 Zeilen) – je Liste 64 verschlüsselte Blöcke in IndexedDB „keyval-cache“, Schreib-Journal im
+Tampermonkey-Speicher, Browser-Sperre über Tabs, BroadcastChannel, Rettungsanker (gepackte Blöcke), Bilder-Ablage (BIN), Besitzer-
+Sperre (Kontobindung). `SC.Gedaechtnis` (Poppen, EroNity, xHamster, JOYclub-Profilinfos) – ein verschlüsselter Datensatz je
+Mitglied in IndexedDB, Zwischenspeicher, gesammeltes Schreiben; **ohne** Journal, Tab-Sperre und Kanal.
+Richtung: nicht JOYclub auf das einfachere Gedächtnis zurückstufen, sondern das Gedächtnis um das erweitern, was JOYclub braucht,
+und dann beide Wege auf eine Schnittstelle bringen:
+1. SC.Gedaechtnis bekommt optional Journal (Absturzsicherheit), Tab-Sperre beim Schreiben und Kanal (andere Tabs aktualisieren) –
+   davon profitieren Poppen/EroNity/xHamster gleich mit (dort heute „letzter Tab gewinnt“).
+2. JOYclubs Listen (jaf_log, jaf_ignored, jaf_accounts, jaf_checked, jaf_watch, jaf_mem) als Felder eines Eintrags je Profil
+   (Schlüssel = Profil-ID; Einträge ohne ID bleiben in einer Restliste) – wie xHamster mit SC.GmUmzug, aber über BS-Schnittstelle
+   (bigGet/bigSet bleiben, darunter das Gedächtnis).
+3. Rettungsanker und Kontobindung (Besitzer) als Kern-Funktionen des Gedächtnisses für alle Plattformen.
+4. Altbestand „keyval-cache“ bleibt bis zur Freigabe von 0.19 liegen (Rückweg 0.18).
+Reihenfolge: 1 → 3 → 2; jeder Teil als eigene dev-Fassung mit Tests (Mehrere Tabs, Absturz mitten im Schreiben, Rückweg).
+
+### Frage 14 (Einstellungen aus einem gemeinsamen Bauplan)
+Nach C3. Ein Bauplan im Kern (Abschnitte, Zeilen, Art der Bedienelemente, Werte-Pfade) – die Plattform zeichnet nur noch
+(Look'n'Feel), wie vom Nutzer am 14.12. beschrieben (BuildSettings/DrawSettings).
+
+## Stand 15.12. 21:00
+- dev4: SC.Gedaechtnis mit Schreib-Journal (`journal`, SC.gmJournal) und Tab-Sperre (`sperre`) – Poppen, EroNity, xHamster, JOYclub-Profilinfos.
+- dev5: JOYclub-Sicherung („Alle Daten“) nimmt die Profilinfos aus dem Gedächtnis (seit dev3 standen dort nur noch die alten Schlüssel).
+- C3/3: Rettungsanker (SC.Anker) und Kontobindung (SC.Kontobindung) sind für JOYclub und Poppen schon im Kern. xHamster
+  (`xh_owner` mit mehreren eigenen Konten) und EroNity (`ern_owner`, synchron beim Start) behalten vorerst ihre eigene, an das
+  0.18-Format gebundene Fassung; Umstellung nur mit Anpassern an das alte Format (Rückweg 0.18).
+- C3/2 (JOYclub-Listen) Plan: a) Anpasser „BigStore auf dem Gedächtnis“ mit bigGet/bigSet/bigGet1/bigSet1/bigLoad (synchron aus dem
+  Zwischenspeicher), ein Eintrag je Profil-ID mit Feldern log/ignored/accounts/checked/watch/mem, Rest ohne ID in einem Sammeleintrag;
+  Journal, Sperre, Kanal; Rettungsanker über SC.Anker; Bilder-Ablage (BIN) bleibt vorerst im Blockspeicher.
+  b) einmalige Übernahme aus „keyval-cache“, alter Bestand bleibt (Rückweg 0.18); umschaltbar über einen Merker.
+
+## dev6 (C3/2a): JOYclub-Listen gespiegelt
+- Neu im Kern: `SC.ListenSpiegel({ mem, felder, idVon, merker })`. Jede Änderung, die der Blockspeicher schreibt
+  (`memDirty`, auch Journal-Nachträge beendeter Tabs), geht zusätzlich in ein `SC.Gedaechtnis`: je Mitglied ein Eintrag
+  (Kennung = Profil-ID, Schlüssel ohne ID im Sammeleintrag `_ohne`), je Liste ein Feld:
+  jaf_log→log, jaf_ignored→ign, jaf_accounts→acc, jaf_checked→chk, jaf_watch→watch, jaf_mem→mem.
+- JOYclub: Tresor `jaf-mit` (Schlüssel `jaf_mit_dbk`), Journal `jaf_mit_j|`, Sperre `jaf-mit-w`, Merker `jaf_mit_v1`.
+- 60 s nach dem Laden (nur Haupttab): beim ersten Mal alles übernehmen, danach Prüfsumme je Liste vergleichen und bei
+  Abweichung neu übernehmen. Alles läuft in einer Kette, damit zwischen Lesen und Schreiben nichts verloren geht.
+- Der Blockspeicher bleibt die Quelle und schreibt weiter im Format von 0.18. Ein Rückweg auf 0.18 verliert also nichts.
+  Umschalten des Lesewegs auf den Spiegel erst, wenn alle Geräte auf 0.19 sind (C3/2b).
+
+## dev7: Übernahme schonender
+- `SC.Gedaechtnis.schreibeViele(liste)`: Blöcke zu 500, direkt in die Datenbank, ohne Journal und Zwischenspeicher, 15 ms Pause je Block. `ListenSpiegel` nutzt das für die Übernahme (App-Chat dev6: bis 102.842 Journal-Schlüssel gleichzeitig, Seite hing).
+- Merker `jaf_mit_v1` ist jetzt ein Objekt `{ ts, n, geprueft, abw?, abwTs? }`, damit die Übernahme ohne Konsole nachprüfbar ist.
+
+## dev8 (C3/2b vorbereitet): Lesen aus dem Spiegel, abschaltbar
+- `Blockspeicher.spiegelLesenSetzen(fn)`: liefert fn eine Map (Liste → Map(Schlüssel → JSON)), lädt memInit den Stand daraus statt aus den Blöcken (`MEM.ausSpiegel`). Die Blöcke werden weiter geschrieben (Rückweg 0.18).
+- JOYclub: nur mit Schalter `jaf_mit_lesen` (Standard aus) und nur, wenn `jaf_mit_v1` eine vollständige Übernahme ohne offene Abweichung zeigt. Einschalten erst, wenn alle Geräte auf 0.19 sind.
+
+## dev9: Lehre aus dev8
+- Lesen aus dem Spiegel beim Start ist mit einem Eintrag je Mitglied zu langsam (Note10: ~100.000 Einzel-Entschlüsselungen, Skript zeigte minutenlang nichts). Schalter `jaf_mit_lesen` vorerst ohne Wirkung. Für C3/2b braucht der Spiegel Blöcke oder bedarfsweises Laden – offene Frage an den Nutzer.
+- `Tresor.DB.each`: Blöcke zu 500 und nach jedem Block kurz die Seite bedienen (vorher 2000, je ~0,8 s langer Task).
+- `ListenSpiegel.start`: Vergleich höchstens einmal am Tag.
+
+## dev11: Ursache der langen Tasks (App-Chat dev10)
+- 235 von 266 langen Bildern auf JOYclub: ein 1,5-s-Intervall, je ~0,5 s. Die Kartenansichten (u. a. decorateMyJoy) bauten bei jeder Runde die ganze Kontenliste (Note10: 3,8 Mio. Zeichen) und die Sperrkarte aus Ignorierliste + Protokoll neu.
+- Konten nur noch einzeln nachschlagen (`accLookup()`), Sperrkarte nur bei geändertem Speicher (`MEM.gen`) neu bauen.
+- Jede Runde der JOYclub-Intervalle wird mit Namen gemessen (`SC.Langsam.mess`).
+
+## dev12: Whitelist-Prüfung je Karte
+- App-Chat dev11: Note10 gut (myJoyTick Median 74 ms), Note9 weiter ~364 ms. Je Karte liefen whiteIds() und SC.Regeln.whitelistGrund() einzeln. `isWhiteMember` nutzt jetzt einen vorab gebauten Prüfer (höchstens 2 s alt, neu bei jeder Änderung der JOYclub-Whitelist).
+
+## dev13: Zeitbudget der JOYclub-Kartenansicht
+- App-Chat dev12: Note9 halbiert (myJoyTick Median 265 ms), läuft aber >= 4 min. decorateMyJoy prüft jetzt neue Karten sofort, schon gezeichnete reihum mit ~40 ms je Runde.
+
+## fix3
+Die Kartenansicht-Fixe aus dev11–dev13 (ohne Messwrapper) sind als 0.18.0-fix3 auf v0.18/main; dev enthält sie schon.
+
+## Schritt D – Vorgaben des Nutzers (16.12. 18:24)
+- **Vorlage ist das Superset aller Plattformen:** ein Eintragsaufbau, der jede Angabe aufnehmen kann, die irgendeine Plattform liefert (Maximum an Information). Was eine Plattform nicht kennt, bleibt leer.
+- **Jede Plattform speichert für sich.** Keine Zusammenführung von Gedächtnissen über Plattformen hinweg, insbesondere **nie** aufgrund gleicher Nicks oder anderer schwacher Mutmaßungen.
+- **Einzige Ausnahme – Fickliste:** Hat der Nutzer Einträge über die Fickliste eindeutig als dieselbe Person verknüpft, fügt die HA-Seite die Einzelangaben der verknüpften Profile **zusätzlich** in das Gedächtnis der anderen Plattformen ein, jeweils **mit Herkunft gekennzeichnet** (z. B. JOYclub-Profil mit Gewicht „von Poppen“). Die eigenen Angaben der Plattform bleiben unverändert und haben Vorrang in der Anzeige ihrer Plattform; Fremdangaben stehen daneben, nie an ihrer Stelle.
+- Folgen für den Entwurf: Feld `fremd: { <pf>: { <angabe>: wert, at } }` je Eintrag; befüllt nur aus der Fickliste-Verknüpfung (HA), nie lokal erraten. Sync mit HA nur additiv (0.18 darf nicht hängen).
+- dev25 bestätigt (App-Chat 16.12. 19:18): jaf-mit (N9 116.919 / N10 102.842 Einträge) gelöscht, jaf_mit_weg gesetzt, Einstellungen unverändert. Start N10 grob +2,5 s gemessen, im Code kein Grund (Streuung vermutet).

@@ -326,8 +326,8 @@ test('eroNity 0.18: Einstellungsseite in der gemeinsamen Reihenfolge', async () 
   while (Date.now() - t0 < 8000 && !(await page.evaluate(() => !!window.__ero))) await wait(100);
   const r = await page.evaluate(() => { const s = window.__ero.seiteOpaEcht(); const k = (x) => x.querySelector(':scope > .ern-s-kopf > span').textContent;
     return { alle: [...s.querySelectorAll(':scope > .ern-s-sec')].map(k), ex: [...s.querySelectorAll(':scope > .ern-s-sec[data-sc-experte]')].map(k), schalter: !!s.querySelector('.ern-s-exp') }; });
-  assert.deepEqual(r.alle, ['Moppel-Liebhaber', 'Ausblenden', 'Grenzen und Blockieren', 'AWO-Faktor', 'Scans & Whitelist', 'Gruppen', 'Ignore-Liste', 'Anzeige', 'Sicherung', 'Home Assistant', 'Kontobindung', 'Betrieb']);
-  assert.deepEqual(r.ex, ['Home Assistant', 'Kontobindung', 'Betrieb'], 'Home Assistant zuoberst unter „Experten-Einstellungen“ (Nutzer 14.12.; Betrieb wie JOYclub)');
+  assert.deepEqual(r.alle, ['Moppel-Liebhaber', 'Grenzen und Blockieren', 'AWO-Faktor', 'Scans & Whitelist', 'Gruppen', 'Ignorierliste', 'Sicherung', 'Home Assistant', 'Anzeige', 'Kontobindung', 'Betrieb']);
+  assert.deepEqual(r.ex, ['Home Assistant', 'Anzeige', 'Kontobindung', 'Betrieb'], 'Home Assistant zuoberst unter „Experten-Einstellungen“ (Nutzer 14.12.; Betrieb wie JOYclub)');
   assert.ok(r.schalter);
   // Framework 57: Kontobindung aus dem Kern (ohne Besitzer nur „Daten gehören zu“, mit Besitzer dazu „Übergeben …“)
   { const kb = await page.evaluate(() => { GM_setValue('ern_owner', { uid: '5', nick: 'Ich', seit: 1 }); const s = window.__ero.seiteOpaEcht();
@@ -337,9 +337,9 @@ test('eroNity 0.18: Einstellungsseite in der gemeinsamen Reihenfolge', async () 
   // Framework 51: Ignore-Liste wie xHamster, Vorgemerkt mit Zahl aus der Vormerkliste (Alter zählt seit dem Vormerken weiter)
   const ig = await page.evaluate(() => {
     GM_setValue('ern_vorm', { opa1: { n: 'Opa1', t: 'm', a: '40', at: Date.now() - 40 * 365.25 * 864e5 }, jung: { n: 'Jung', t: 'm', a: '30', at: Date.now() } });
-    const s = window.__ero.seiteOpaEcht(); const sec = [...s.querySelectorAll(':scope > .ern-s-sec')].find((x) => x.querySelector(':scope > .ern-s-kopf > span').textContent === 'Ignore-Liste');
+    const s = window.__ero.seiteOpaEcht(); const sec = [...s.querySelectorAll(':scope > .ern-s-sec')].find((x) => x.querySelector(':scope > .ern-s-kopf > span').textContent === 'Ignorierliste');
     return sec.innerText; });
-  assert.match(ig, /Vorgemerkt/); assert.match(ig, /2 kurz vor der Grenze · \d+ inzwischen drüber/); assert.match(ig, /Ignore-Liste abgleichen/);
+  assert.match(ig, /Vorgemerkt/); assert.match(ig, /2 kurz vor der Grenze · \d+ inzwischen drüber/); assert.match(ig, /Ignorierliste abgleichen/);   // 0.19 (dev16): einheitlich; „Älteste ausblenden“ ohne visuelle Einstufung nicht gezeigt
   await ctx.close();
 });
 
@@ -433,6 +433,24 @@ test('eroNity 0.18: Fickliste nutzt die ganze Breite', async () => {
   while (Date.now() - t0 < 10000 && !(await page.evaluate(() => !!document.querySelector('.content_box > .ern-seite')))) await wait(150);
   const w = await page.evaluate(() => Math.round(document.querySelector('.content_box > .ern-seite').getBoundingClientRect().width));
   assert.ok(w > 1500, 'Breite ' + w);
+  await ctx.close();
+});
+
+// 0.19 (dev1): EroNity-Mitglieder im Gedächtnis des Kerns (IndexedDB) statt im Tampermonkey-Speicher; alter Stand wird übernommen und bleibt
+test('eroNity 0.19: Mitglieder-Gedächtnis übernimmt ern_mitglieder, merkt Neues in IndexedDB', async () => {
+  const html = '<html><head></head><body id="thebody"><nav class="mobmenu"><a href="profil.php?n=Ich">Mein Profil</a><a href="logout.php?job=logout">Logout</a></nav><div class="content_box"></div></body></html>';
+  const tag = Math.floor(Date.now() / 864e5) - 10;
+  const gm = { ern_design_on: true, ern_mitglieder: { anna: ['w', '40', tag, 'Anna'], paarx: ['p', '50/48', tag, 'PaarX'] } };
+  const { page, ctx, gmDump } = await openPage(browser, { url: 'https://www.eronity.com/start.php', html, gm, init: 'window.__scEroTest = (E) => { window.__ero = E; };' });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 10000 && !(await page.evaluate(() => !!window.__ero))) await wait(150);
+  const r = await page.evaluate(async () => { const E = window.__ero; await E.memLaden;
+    E.merken('Neu1', 'm', '33'); await E.ErnMem.flush();
+    let n = 0; const ids = []; await E.ErnMem.each((x) => { n++; ids.push(x.uid + ':' + x.alter); });
+    return { n, ids: ids.sort(), anna: E.wissen('Anna'), neu: E.wissen('neu1') }; });
+  const g = await page.evaluate(() => (window.__gmDump ? window.__gmDump() : null));
+  assert.equal(r.n, 3, JSON.stringify(r)); assert.deepEqual(r.ids, ['anna:40', 'neu1:33', 'paarx:50/48']);
+  assert.equal(r.anna.typ, 'w'); assert.equal(r.neu.typ, 'm');
   await ctx.close();
 });
 
@@ -535,4 +553,31 @@ test('eroNity 0.18: Vorlauf – unsichtbar bis zum Umbau, ausgeschaltet sofort s
   const sichtbar = await b.page.evaluate(() => document.documentElement.classList.contains('ern-bereit'));
   assert.equal(sichtbar, true, 'ausgeschaltet: nicht 3 s dunkel');
   await b.ctx.close();
+});
+
+// 0.19 (Nutzer 16.12.): Kommentare – Opa-Kommentar ausblenden; unter eigener Galerie (Formular mit cjob) bei „Löschen“ löschen,
+//  unter Videos ohne Löschformular nur ausblenden; Kontakte nie, Profil-/Videoseiten = „Gruppen“
+test('eroNity 0.19: Kommentare ausblenden/löschen, Kontakte nie, sonst Gruppen', async () => {
+  const gm = { vaf2_settings: { on: { v: true, src: false }, 'groups.m.visual': { v: true, src: false }, 'ausblenden.eronity.kommentare': { v: 'loeschen', src: 'ausblenden' } } };
+  const zeile = (nick, form) => `<div class="changebg row"><div class="row comment"><div class="col-xs-2"><a class="commentrclink" href="profil.php?n=${nick}"><img></a></div>
+    <div class="col-xs-10"><div class="comments_right">${form ? '<div class="showedit_trigger"><div class="showedit_menu"><form action="gallery.php" method="post"><input name="id" type="hidden" value="5"><input name="cid" type="hidden" value="9"><input name="cjob" type="hidden" value="k"><input name="csrf_token" type="hidden" value="t"><button type="submit" class="linkb glyphicons-bin">entfernen</button></form></div></div>' : ''}<div><span class="userinputcomment">x</span></div></div></div></div></div>`;
+  const html = `<html><body><div class="container-fluid">${zeile('AlterMann', true)}${zeile('JungerMann', true)}${zeile('AlterMann', false)}</div></body></html>`;
+  const { page, ctx, calls } = await openPage(browser, { url: 'https://www.eronity.com/gallery.php?id=5', html, gm, api: (p, r) => (p === '/gallery.php' && r.method === 'POST' ? { contentType: 'text/html', body: 'ok' } : null),
+    init: 'window.__scEroTest = (x) => { window.__ero = x; }; window.__scTest = (SC) => { window.__SC = SC; };' });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 8000 && !(await page.evaluate(() => !!window.__ero && !!window.__SC))) await wait(100);
+  await page.evaluate(() => { window.__ero.merken('AlterMann', 'm', '72'); window.__ero.merken('JungerMann', 'm', '25'); window.__ero.ernKommentare(); });
+  await wait(600);
+  const r = await page.evaluate(() => ({
+    rest: [...document.querySelectorAll('.changebg')].map((e) => e.style.display === 'none' ? 'weg' : 'da'),
+    leiste: !!document.getElementById('sc-ab-kommentare'),
+    kat: window.__ero.ernKat(),
+  }));
+  assert.deepEqual(r.rest, ['da', 'weg'], JSON.stringify(r) + JSON.stringify(calls.filter((c) => c.method === 'POST').map((c) => c.path)));   // gelöschte Zeile entfernt, Video-artige Zeile ohne Formular ausgeblendet
+  assert.ok(r.leiste);
+  assert.equal(r.kat, 'gruppen');
+  const post = calls.filter((c) => c.method === 'POST' && c.path === '/gallery.php');
+  assert.equal(post.length, 1);
+  assert.match(typeof post[0].body === 'string' ? post[0].body : JSON.stringify(post[0].body), /cjob/);
+  await ctx.close();
 });

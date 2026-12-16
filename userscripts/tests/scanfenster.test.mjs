@@ -100,7 +100,7 @@ test('poppen: Einstellungen in der gemeinsamen Reihenfolge', async () => {
     const h = [...d.querySelectorAll('#vaf-set-body > h2')].find((x) => x.textContent.trim() === 'Scans & Whitelist');
     const sw = h ? [...h.nextElementSibling.children].map((r) => ({ l: (r.querySelector('.vaf-l') || r).textContent.trim(), d: !!r.querySelector('.vaf-d') })) : null;
     const inAbschnitt = (l) => { const r = [...d.querySelectorAll('.vaf-r')].find((x) => (x.querySelector('.vaf-l') || x).textContent.trim() === l); if (!r) return null; let h = r.parentElement.previousElementSibling; return h && h.tagName === 'H2' ? h.textContent.trim() : '?'; };
-    const ex = Object.fromEntries(['Debug-Ausgaben', 'Testlauf', 'Erster Scan', 'Lauf zurücksetzen', 'API-Rekorder', 'Gemeinsame Grenzen für alle Quellen'].map((l) => [l, inAbschnitt(l)]));
+    const ex = Object.fromEntries(['Debug-Ausgaben', 'Testlauf', 'Erster Scan', 'Lauf zurücksetzen', 'API-Rekorder', 'Grenzen je Quelle'].map((l) => [l, inAbschnitt(l)]));
     const betrieb = (() => { const h = [...d.querySelectorAll('#vaf-set-body > h2')].find((x) => x.textContent.trim() === 'Betrieb'); return h ? [...h.nextElementSibling.children].map((r) => (r.querySelector('.vaf-l') || r).textContent.trim()) : []; })();
     const kb = (() => { const h = [...d.querySelectorAll('#vaf-set-body > h2')].find((x) => x.textContent.trim() === 'Kontobindung'); return h ? [...h.nextElementSibling.children].map((r) => r.innerText.replace(/\s+/g, ' ').trim()) : []; })();
     return { titel, R, sw, ex, betrieb, kb };
@@ -111,12 +111,12 @@ test('poppen: Einstellungen in der gemeinsamen Reihenfolge', async () => {
   assert.match(r.kb[0], /^Daten gehören zu ?TestNick, seit /); assert.match(r.kb[1], /^Daten an anderes Konto übergeben ?Übergeben …$/);
   // Nutzer 14.12. 18:53: Experten wie auf JOYclub in Abschnitten
   // Nutzer 14.12. 18:58/18:59: Debug-Ausgaben, Testlauf, Prüflauf, API-Rekorder und Erster Scan nicht mehr in den Einstellungen
-  assert.deepEqual(r.ex, { 'Debug-Ausgaben': null, Testlauf: null, 'Erster Scan': null, 'Lauf zurücksetzen': 'Betrieb', 'API-Rekorder': null, 'Gemeinsame Grenzen für alle Quellen': 'Grenzen und Blockieren' });
+  assert.deepEqual(r.ex, { 'Debug-Ausgaben': null, Testlauf: null, 'Erster Scan': null, 'Lauf zurücksetzen': 'Betrieb', 'API-Rekorder': null, 'Grenzen je Quelle': 'Grenzen und Blockieren' });   // 0.19 (dev16): umbenannt und umgekehrt
   assert.ok(!r.titel.includes('Prüflauf') && !r.titel.includes('API-Rekorder'), r.titel.join(' | '));
-  const rang = (t) => { const i = r.R.indexOf(t === 'Blockierliste' ? 'Ignorierliste / Blockierliste' : t); return i < 0 ? -1 : i; };
+  const rang = (t) => { const i = r.R.indexOf(t === 'Blockierliste' ? 'Ignorierliste' : t); return i < 0 ? -1 : i; };
   const haupt = r.titel.filter((t) => !['Männer', 'Frauen', 'Paare'].includes(t));
   assert.equal(haupt[0], 'Moppel-Liebhaber', haupt.join(' | '));
-  const EX = ['Home Assistant', 'Abgleich mit den anderen Seiten', 'Kontobindung', 'Prüflauf', 'Betrieb', 'API-Rekorder'];
+  const EX = ['Home Assistant', 'Anzeige', 'Abgleich mit den anderen Seiten', 'Kontobindung', 'Prüflauf', 'Betrieb', 'API-Rekorder'];
   const raenge = haupt.filter((t) => !EX.includes(t)).map(rang);
   const exR = haupt.filter((t) => EX.includes(t)).map(rang);
   assert.deepEqual(exR, [...exR].sort((a, b) => a - b), 'Experten unter sich geordnet');
