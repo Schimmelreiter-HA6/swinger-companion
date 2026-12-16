@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev21
+// @version      0.19.0-dev22
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -33162,7 +33162,8 @@ const __scGM = (() => {
           if (r && !r.closest('.notifications-row')) r.classList.add('xhsc-noti');
         }
       }
-      const items = document.querySelectorAll('.item.friend, [class*="card"], [class*="Card"], li, .notifications-row, .xhsc-noti');
+      // 0.19 (dev22): Freundschaftsanfragen stehen in .friends-block-item (App-Chat 16.12.: wurden nicht bewertet)
+      const items = document.querySelectorAll('.item.friend, .friends-block-item, [class*="card"], [class*="Card"], li, .notifications-row, .xhsc-noti');
       for (const it of items) {
         if (it.querySelector('.xhsc-badge') || it.closest('#xhsc-box, header, .user-dropdown, [data-role="header"], .xhsc-fl-list')) continue;
         // 0.2.0: in der Dating-Suche ist die Karte selbst der Link
@@ -33175,7 +33176,7 @@ const __scGM = (() => {
         if (!p && un) p = People.byNick.get(xhTx(un).trim().toLowerCase()) || null;
         if (!p) continue;
         // nur die kleinste passende Karte schmücken
-        if (!it.matches('.xhsc-noti') && [...it.querySelectorAll('.item.friend, [class*="card"], [class*="Card"], li')].some((c) => c.querySelector('a[href*="/users/"]'))) continue;
+        if (!it.matches('.xhsc-noti') && [...it.querySelectorAll('.item.friend, .friends-block-item, [class*="card"], [class*="Card"], li')].some((c) => c.querySelector('a[href*="/users/"]'))) continue;
         if (it.closest('.xhsc-noti') && it !== it.closest('.xhsc-noti')) continue;
         const c = classify(p, src);
         vmAdd(p, c);

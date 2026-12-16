@@ -511,3 +511,4 @@ Gespeicherte Einstellungen ändern sich dabei nicht (nur der Aufbau der Seite) �
 - dev19 (App-Auftrag 16.12. 13:38, Nutzer): xHamster ohne „Tiefenscans auch sichtbar“ (keine Profilbesuche sichtbar); „Länder“ steht an seiner Stelle.
 - dev20: xHamster lehnt Anfragen über die Schnittstelle ab (friends/friendship decline, wie der Interaktionen-Scan); EroNity ohne Zeile „Freundschaftsanfragen“ (keine Seite dafür). Poppen-Adresse der Anfragen offen (/friends/requests ist 404).
 - dev21 (Nutzer 16.12. 14:59): Abschnitt „Anzeige“ (Party-Termine) steht direkt unter „Home Assistant“, im Experten-Bereich.
+- dev22: xHamster-Anfragezeilen (.friends-block-item) werden bewertet (App-Chat: vorher kein data-sc-ab). Poppen-Anfragenadresse erst bei vorliegender Anfrage ermittelbar.
