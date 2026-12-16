@@ -94,3 +94,6 @@ Nach C3. Ein Bauplan im Kern (Abschnitte, Zeilen, Art der Bedienelemente, Werte-
 - 235 von 266 langen Bildern auf JOYclub: ein 1,5-s-Intervall, je ~0,5 s. Die Kartenansichten (u. a. decorateMyJoy) bauten bei jeder Runde die ganze Kontenliste (Note10: 3,8 Mio. Zeichen) und die Sperrkarte aus Ignorierliste + Protokoll neu.
 - Konten nur noch einzeln nachschlagen (`accLookup()`), Sperrkarte nur bei geändertem Speicher (`MEM.gen`) neu bauen.
 - Jede Runde der JOYclub-Intervalle wird mit Namen gemessen (`SC.Langsam.mess`).
+
+## dev12: Whitelist-Prüfung je Karte
+- App-Chat dev11: Note10 gut (myJoyTick Median 74 ms), Note9 weiter ~364 ms. Je Karte liefen whiteIds() und SC.Regeln.whitelistGrund() einzeln. `isWhiteMember` nutzt jetzt einen vorab gebauten Prüfer (höchstens 2 s alt, neu bei jeder Änderung der JOYclub-Whitelist).

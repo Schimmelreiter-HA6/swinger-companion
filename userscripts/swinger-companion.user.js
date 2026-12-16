@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev11
+// @version      0.19.0-dev12
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -7676,7 +7676,7 @@ const __scGM = (() => {
       // 0.15.1: über SC.gm/SC.gs – je Task zwischengespeichert (siehe dort)
       const gmGet = (k, d) => (BIG_KEYS.includes(k) ? bigGet(k, d) : SC.gm(k, d));
       let _dwIdx = null;   // 0.18 (test118): Nachschlage-Index der automatischen Whitelist (siehe dynWhiteIndex)
-      const gmSet = (k, v) => { if (k === 'jaf_whitelist') _dwIdx = null; return BIG_KEYS.includes(k) ? bigSet(k, v) : SC.gs(k, v); };
+      const gmSet = (k, v) => { if (k === 'jaf_whitelist' || k === 'jaf_white_urls') { _dwIdx = null; gmSet.weissGen = (gmSet.weissGen || 0) + 1; } return BIG_KEYS.includes(k) ? bigSet(k, v) : SC.gs(k, v); };
       // ---------- Login-Seite (identity.joyclub.com): „Angemeldet bleiben“ setzen, nur mit vom Browser ausgefüllten Feldern klicken,
       // automatisch höchstens 1× je 30 min (gemeinsam mit dem Login aus einem laufenden Scan) ----------
       if (location.hostname === 'identity.joyclub.com') {
@@ -8461,8 +8461,11 @@ const __scGM = (() => {
       // 0.17: Fickliste zählt als Whitelist
       // 0.18 (Framework): Haushalt, eigene JOYclub-Whitelist und Fickliste aus dem Kern (Whitelist je Plattform);
       //  die automatischen JOYclub-Gründe liefert der Adapter
-      const isWhiteMember = (c, white = whiteList()) => white.includes(norm(c.name)) || whiteIds().has(idOf(c.path || c.url))
-        || !!SC.Regeln.whitelistGrund({ nick: c.name, uid: idOf(c.path || c.url) }, 'joyclub');
+      // 0.19 (dev12): App-Chat dev11 – je Karte und Runde liefen whiteIds() und whitelistGrund() einzeln (Note9 ~0,36 s je Runde
+      //  der Kartenansicht). Jetzt ein vorab gebauter Prüfer, höchstens 2 s alt; eine übergebene Namensliste zählt zusätzlich.
+      let weissP = null, weissPTs = 0, weissPGen = -1;
+      const weissPruefer = () => { const t = Date.now(), g = gmSet.weissGen || 0; if (!weissP || t - weissPTs > 2000 || g !== weissPGen) { weissP = whitePruefer(); weissPTs = t; weissPGen = g; } return weissP; };
+      const isWhiteMember = (c, white = null) => (!!white && white.includes(norm(c.name))) || weissPruefer()(c);
       // 0.18 (test124): für Massenprüfungen (planRules) – alles einmal vorab, gleiches Ergebnis wie isWhiteMember
       function whitePruefer() {
         const namen = new Set(whiteList()), ids = new Set(whiteIds()), grund = SC.Regeln.whitelistPruefer('joyclub');
