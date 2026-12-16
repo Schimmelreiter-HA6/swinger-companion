@@ -428,10 +428,13 @@ class EventsCoordinator(DataUpdateCoordinator[dict[str, Termin]]):
         if d.club_url or d.extra.get("page_read") or not d.extra.get("graph") or d.start is None:
             return
         title, location = d.title or card.title, d.location_name or card.city
-        if parser.end_from_description(d.description, d.start) or parser.end_from_description(d.ics_description, d.start):
-            return
-        if self.konto._regeln().get(parser.rule_key(title, location)):
-            return
+        # 0.18.0-fix3: ohne Ortsnamen (private Partys: GraphQL nennt nur die Stadt) die Event-Seite lesen – sie nennt den Club,
+        #  sonst fehlt die Zone („Termine ohne Zone“)
+        if d.location_name:
+            if parser.end_from_description(d.description, d.start) or parser.end_from_description(d.ics_description, d.start):
+                return
+            if self.konto._regeln().get(parser.rule_key(title, location)):
+                return
         try:
             await self.konto.client.add_event_page(card, d)
         except JoyclubAuthError:

@@ -18,7 +18,8 @@ STATUS_WAITLIST = "waitlist"
 STATUS_BOOKMARKED = "bookmarked"
 
 _CARD_RE = re.compile(
-    r'<div\s+class="card-list-ui-list-item event-card-ui[^"]*"[^>]*data-element-id="(\d+)"',
+    # 0.18.0-fix3: private Partys heißen „private-card-ui“ (fehlten sonst: kein Ort/Club aus der Event-Seite)
+    r'<div\s+class="card-list-ui-list-item (?:event|private)-card-ui[^"]*"[^>]*data-element-id="(\d+)"',
 )
 _SECTION_RE = re.compile(r'<section[^>]*data-date="([^"]*)"')
 _DATE_RE = re.compile(r"(\d{2})\.(\d{2})\.(\d{4})")
