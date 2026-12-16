@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev1
+// @version      0.20.0-dev2
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -8758,7 +8758,7 @@ const __scGM = (() => {
         return false;
       }
       // members: [{ path?, id?, url?, day? }] – day je Mitglied überschreibt das allgemeine Datum
-      function noteSighting(members, source, day = null) {
+      function noteSighting(members, source, day = null, opts = {}) {
         if (!source || !members || !members.length) return 0;
         const l = getLog();
         const acc = getAccounts();
@@ -8770,6 +8770,9 @@ const __scGM = (() => {
           const k = (m.path && l[m.path] ? m.path : null) || byId[m.id || idOf(m.path || m.url)];
           const e = k && l[k];
           if (e && !e.unblocked && applySighting(e, source, d, 'source', 'seen')) { lc = true; n++; }
+          // 0.20 (Nutzer 16.12.): letzte Sichtung als Gast einer physischen Party (Online-Events zählen nicht)
+          const phys = source === 'Party' && d && opts.online !== true;
+          if (phys && e && !e.unblocked && (!e.partyPhys || d > e.partyPhys)) { e.partyPhys = d; lc = true; }
           const ak = m.path && acc[m.path] ? m.path : (k && acc[k] ? k : null);
           if (ak) {
             const a = Object.assign({}, acc[ak]);
@@ -8777,6 +8780,7 @@ const __scGM = (() => {
             // je Quelle: zuletzt gesehen (für die Werte beim Ansehen und das Gedächtnis)
             const sr = Object.assign({}, a.srcs || {});
             if (!(source in sr) || (d && (!sr[source] || d > sr[source]))) { sr[source] = d || sr[source] || ''; a.srcs = sr; ch = true; }
+            if (phys && (!a.partyPhys || d > a.partyPhys)) { a.partyPhys = d; ch = true; }
             if (ch) { acc[ak] = a; ac = true; }
           }
         }
@@ -10754,14 +10758,18 @@ const __scGM = (() => {
       function eventInfo(doc = document) {
         const h = doc.querySelector('h1.event_name') || doc.querySelector('h1');
         const name = h ? h.textContent.trim() : '';
-        let start = '';
+        let start = '', online = false;
         for (const sc of doc.querySelectorAll('script')) {
-          const m = (sc.textContent || '').match(/"startDate"\s*:\s*"([^"]+)"/);
-          if (m) { start = m[1]; break; }
+          const t = sc.textContent || '';
+          // 0.20 (Nutzer 16.12.): Online-Events (Streams) zählen nicht als Party-Sichtung für den Verfall
+          if (/OnlineEventAttendanceMode|VirtualLocation/.test(t)) online = true;
+          const m = t.match(/"startDate"\s*:\s*"([^"]+)"/);
+          if (m && !start) start = m[1];
         }
+        if (!online) { const ort = doc.querySelector('.event_location, .event_address, .event_place'); if (ort && /^\s*(online|livestream|stream)\b/i.test(ort.textContent || '')) online = true; }
         let id = eventIdOf(location.pathname);
         if (doc !== document) { const can = doc.querySelector('link[rel="canonical"]'); try { id = eventIdOf(new URL(can.getAttribute('href'), location.origin).pathname) || id; } catch (e) { /* egal */ } }
-        return { id, name, start, date: start ? fmtDay(Date.parse(start)) : '' };
+        return { id, name, start, online, date: start ? fmtDay(Date.parse(start)) : '' };
       }
 
       // Veranstalter einer Party: Eigentümer der Event-Seite (body[data-my-user-id]), der Link unter „Veranstalter:“
@@ -10860,7 +10868,7 @@ const __scGM = (() => {
         if (window.__jafGuestSeen !== sigKey) {
           window.__jafGuestSeen = sigKey;
           const day = (ctx.ev.start && isoDay(new Date(Date.parse(ctx.ev.start)))) || dayOfDE(ctx.ev.date) || null;
-          try { noteSighting([...panes].map(parseGuest).filter((g) => g.id), 'Party', day); } catch (e) { /* egal */ }
+          try { noteSighting([...panes].map(parseGuest).filter((g) => g.id), 'Party', day, { online: ctx.ev.online }); } catch (e) { /* egal */ }
         }
         panes.forEach((li) => {
           const g = parseGuest(li);
@@ -12677,8 +12685,8 @@ const __scGM = (() => {
         if (why) { log(why); return; }
         if (!(await visGuard())) { log('Abgebrochen.'); return; }
         if (!(await acquireLock(opaT('Opa-Scan Partys')))) { log('Ein anderer Tab hat gerade begonnen zu arbeiten. Bitte später erneut versuchen.'); return; }
-        const list = await scanEventList((n) => log(`Lade alle Eventanmeldungen … ${n}`));
-        if (!list.length) { log('Keine Eventanmeldungen gefunden.'); return; }
+        const list = await nurAngemeldet(await scanEventList((n) => log(`Lade alle Eventanmeldungen … ${n}`)), log);
+        if (!list.length) { log('Keine Party, auf der eines der eigenen Konten angemeldet ist.'); return; }
         saveEventsFromList(list);
         const events = orderEvents(list).map((e) => ({ id: e.id, url: e.url, date: e.date, name: (getEvents()[e.id] || {}).name || e.slugName }));
         setEv({ running: true, phase: 'event', events, ei: 0, ownerTab: TAB_ID, returnUrl: location.href, stats: { events: 0, vip: 0, guests: 0, hits: 0 }, log: [] });
@@ -12784,7 +12792,7 @@ const __scGM = (() => {
         await syncIgnoreList(true);
         const guests = guestItems.map(parseGuest);
         const pDay = (info.start && isoDay(new Date(Date.parse(info.start)))) || dayOfDE(party.date) || null;
-        noteSighting(guests.filter((g) => g.id), 'Party', pDay);
+        noteSighting(guests.filter((g) => g.id), 'Party', pDay, { online: !!info.online });
         const ctx = { white: whiteList(), blocked: blockedIdMap(), acc: accLookup() };
         const cnt = { anon: 0, extern: 0, white: 0, blocked: 0, coupleHit: 0, coupleSkip: 0, verify: 0, knownSkip: 0, checked: 0 };
         const seen = new Set();
@@ -14799,6 +14807,8 @@ const __scGM = (() => {
       }
       // emb = true: als Teil des Opa-Scans (Hamburger-Menü) – Popup, Sperre und Abbruch gehören dem Aufrufer; Rückgabe: Statistik
       async function bgEvRun(list, emb = false) {
+        list = await nurAngemeldet(list, (t) => log(t));
+        if (!list.length) { if (!emb) bgUi('Keine Party', 'Keines der eigenen Konten ist auf einer der Partys angemeldet.', null, ''); return emb ? { error: 'kein eigenes Konto auf einer Party angemeldet' } : undefined; }
         if (!emb) {
           if (bgScan && bgScan.running) return;
           const why = scanBlockedReason();
@@ -14882,7 +14892,7 @@ const __scGM = (() => {
                 }
                 updateEventBadges();
               }
-              noteSighting(guests.filter((g) => g.id), 'Party', partyDay);
+              noteSighting(guests.filter((g) => g.id), 'Party', partyDay, { online: !!info.online });
               const ctx = { white: whiteList(), blocked: blockedIdMap(), acc: accLookup() };
               const known = seenGuests(e.id);
               const seen = new Set(); const items = [];
@@ -17400,6 +17410,40 @@ const __scGM = (() => {
           (past(a) && past(b) ? (b.seen || '').localeCompare(a.seen || '') : 0) || (b.d || 0) - (a.d || 0);
       }
       // Was würden die Einstellungen cfg bewirken? (ohne etwas zu ändern)
+      // 0.20 (Nutzer 16.12.): Wer nur als Partygast ignoriert wurde, belegt keinen Platz mehr, wenn er 6 Monate lang auf keiner
+      //  physischen Party (kein Online-Event) mehr als Gast gesehen wurde. Ohne bekanntes Datum: kein Verfall.
+      const PARTY_VERFALL_TAGE = 183;
+      function partyZuletzt(a, e) {
+        const t = [a && a.partyPhys, e && e.partyPhys, a && a.srcs && a.srcs.Party, e && e.source === 'Party' && e.seen].filter((x) => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}/.test(x));
+        return t.length ? t.sort().pop() : '';
+      }
+      function partyVerfallen(a, e, heute = isoDay(new Date())) {
+        const z = partyZuletzt(a, e);
+        if (!z) return false;
+        return (Date.parse(heute) - Date.parse(z.slice(0, 10))) / 864e5 > PARTY_VERFALL_TAGE;
+      }
+      // täglich: abgelaufene Partygäste entsperren (nur vom Skript ignorierte, deren übrige Quellen die Regeln nicht erfüllen)
+      async function partyVerfallLauf() {
+        if (IN_FRAME || Date.now() - (gmGet('jaf_partyverfall_at', 0) || 0) < 864e5) return;
+        gmSet('jaf_partyverfall_at', Date.now());
+        const plan = planRules();
+        const acc = getAccounts(), log_ = getLog(), heute = isoDay(new Date());
+        const faellig = plan.removed.filter((p) => { const e = log_[p]; return e && (e.source === 'Party' || (acc[p] && acc[p].srcs && 'Party' in acc[p].srcs)) && partyVerfallen(acc[p], e, heute); });
+        let n = 0;
+        for (const p of faellig.slice(0, 60)) {
+          const e = log_[p];
+          if (CONFIG.DRY_RUN) { console.log('[Alter-Filter] Testlauf: würde entsperren (Partygast verfallen)', e.name); continue; }
+          try {
+            const r = await bgUnignore(idOf(p));
+            if (!r || !r.ok) continue;
+            markUnblocked(p, e, `entsperrt: seit 6 Monaten auf keiner Party mehr gesehen (zuletzt ${partyZuletzt(acc[p], e)})`);
+            try { await actJob({ path: p, url: e.url || location.origin + p, name: e.name, action: 'clean' }, 'Partyverfall'); } catch (err) { if (err.fatal) throw err; }
+            n++;
+            await sleep(rand(800, 1600));
+          } catch (err) { if (err && err.fatal) break; }
+        }
+        if (n) console.log('[Alter-Filter] Partygäste verfallen, entsperrt:', n);
+      }
       function planRules(cfg = CONFIG) {
         // 0.18 (test124): Teilzeiten messen (App-Chat: Aufbau der Einstellungen friert auf dem Handy weiter 5 min ein)
         // test125: Teilzeiten nur noch grob (je Eintrag messen kostete selbst rund 2 s bei 100 000 Einträgen)
@@ -17414,6 +17458,7 @@ const __scGM = (() => {
         };
         const acc = getAccounts(), log_ = getLog(), ign = getIgnored(), mem = getMem();
         T.lesen = performance.now() - tA;
+        const heuteTag = isoDay(new Date());
         const istWeiss = whitePruefer();
         const ignIds = new Set(Object.keys(ign).map(idOf));
         const managed = new Map();
@@ -17431,7 +17476,10 @@ const __scGM = (() => {
           const name = (a && a.name) || (e && e.name) || (m && m.name) || '';
           if (!type || istWeiss({ name, path: p })) continue;
           const ages = agesNow(p, acc, e, m);
-          const srcs = quellen(a, e, m);
+          const srcs0 = quellen(a, e, m);
+          // 0.20 (Nutzer 16.12.): Partygast seit 6 Monaten auf keiner physischen Party mehr gesehen → Party zählt nicht mehr
+          const srcs = srcs0.filter((q) => !(q === 'Party' && partyVerfallen(a, e, heuteTag)));
+          if (srcs0.length && !srcs.length) continue;
           const c = { type, ages, name, path: p };
           const bs = bestSource(c, srcs.length ? srcs : [ALTBESTAND], cfg);
           const seen = (e && e.seen) || (a && a.seen) || '';
@@ -19886,6 +19934,7 @@ const __scGM = (() => {
         cfgHaInit();
         autoWhiteInit();
         try { ignByCheck(); } catch (e) { console.warn('[Alter-Filter] Wer ignoriert mich', e); }
+        setTimeout(() => { partyVerfallLauf().catch((e) => console.warn('[Alter-Filter] Partyverfall', e)); }, 20000);
         if (!IN_FRAME) try { SC.WerIgnoriert.einhaengen('joyclub', { muster: new RegExp('^' + CONFIG.IGNORE_PAGE_PATH + '/?$'), oeffnen: werIgnoriertOeffnen }); } catch (e) { /* egal */ }   // 0.19 (dev15)
         if (isSettingsPage()) { await waitFor(() => document.getElementById('c'), 10000); renderSettingsSicher(); }
         await peekInit();
@@ -21183,6 +21232,34 @@ const __scGM = (() => {
       // 0.13.6: eigene Events laut GraphQL (getProfileEvents) – nur diese kommen in den Kalender; null = nicht lesbar
       const EIGENE_EVENTS_Q = `query GetEventsOfUserQuery($userId: Int!, $ageRestriction: EventAgeRestriction!, $timezone: String!) { eventAttendeeAdministration {
         getProfileEvents(guestId: $userId, ageRestriction: $ageRestriction, timezone: $timezone) { __typename ... on ProfileEventList { list { eventId title startDate: start isBookmarked onGuestlist onWaitinglist } } } } }`;
+      // 0.20 (Nutzer 16.12.): Partygäste werden nur ignoriert, wenn eines der eigenen Konten auf der Party angemeldet ist
+      //  (Gästeliste oder Warteliste); bloßes Merken genügt nicht, Altlasten der Seite „Eventanmeldungen“ auch nicht.
+      //  Quelle: getProfileEvents je eigenem Konto (eingeloggtes + bekannte Zweitkonten). Ist das nicht lesbar, zählen
+      //  nur Partys, die die Seite selbst als angemeldet zeigt (Status A).
+      const ANGEMELDET_Q = `query GetEventsOfUserQuery($userId: Int!, $ageRestriction: EventAgeRestriction!, $timezone: String!) { eventAttendeeAdministration {
+        getProfileEvents(guestId: $userId, ageRestriction: $ageRestriction, timezone: $timezone) { __typename ... on ProfileEventList { list { eventId onGuestlist onWaitinglist } } } } }`;
+      async function angemeldeteEventIds() {
+        const ids = new Set();
+        let gelesen = false;
+        for (const uid of ownIds()) {
+          try {
+            const r = await api2('POST', '/graph/', { operationName: 'GetEventsOfUserQuery', query: ANGEMELDET_Q, variables: { userId: Number(uid), ageRestriction: 'FSK18', timezone: 'Europe/Berlin' } });
+            const l = r && r.data && r.data.eventAttendeeAdministration && r.data.eventAttendeeAdministration.getProfileEvents;
+            if (!l || l.__typename !== 'ProfileEventList' || !Array.isArray(l.list)) continue;
+            gelesen = true;
+            for (const e of l.list) if (e.onGuestlist || e.onWaitinglist) ids.add(String(e.eventId));
+          } catch (e) { /* nächstes Konto */ }
+        }
+        return gelesen ? ids : null;
+      }
+      async function nurAngemeldet(list, melde = () => {}) {
+        if (!list || !list.length) return list || [];
+        const ids = await angemeldeteEventIds();
+        const raus = [];
+        const bleibt = list.filter((e) => { const ok = ids ? ids.has(String(e.id)) : e.status === 'A'; if (!ok) raus.push(e); return ok; });
+        if (raus.length) melde(`${raus.length} Party/Partys ausgelassen: kein eigenes Konto angemeldet (nur gemerkt oder Altlast)${ids ? '' : ' – Anmeldungen nur von dieser Seite gelesen'}.`);
+        return bleibt;
+      }
       async function jcEigeneEvents(uid) {
         const r = await api2('POST', '/graph/', { operationName: 'GetEventsOfUserQuery', query: EIGENE_EVENTS_Q, variables: { userId: Number(uid), ageRestriction: 'FSK18', timezone: 'Europe/Berlin' } });
         const l = r && r.data && r.data.eventAttendeeAdministration && r.data.eventAttendeeAdministration.getProfileEvents;
@@ -21335,7 +21412,7 @@ const __scGM = (() => {
             } },
         ],
       });
-      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ PI_MEM, LISTEN_MEM, LISTEN_SPIEGEL, spiegelStart, piLaden, piGet, piNote, fullBackup, planRules, judge, groupOfType: (t) => groupOfType(t), bigSet, memFlush, memReady: () => MEM.ready, renderSettingsSicher: () => renderSettingsSicher(), tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
+      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ nurAngemeldet, readRegistrations, partyVerfallen, PI_MEM, LISTEN_MEM, LISTEN_SPIEGEL, spiegelStart, piLaden, piGet, piNote, fullBackup, planRules, judge, groupOfType: (t) => groupOfType(t), bigSet, memFlush, memReady: () => MEM.ready, renderSettingsSicher: () => renderSettingsSicher(), tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __jafMain, { once: true });
       else __jafMain();
