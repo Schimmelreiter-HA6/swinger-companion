@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev10
+// @version      0.19.0-dev11
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -7785,7 +7785,9 @@ const __scGM = (() => {
       // im Hintergrund-Frame keine Dauer-Timer (Markieren, Wächter …)
       // 0.18 (13.12.): während JOYclubs Sperre („Ungewöhnlicher Zugriff“) ruhen alle Intervalle des Moduls
       function intervallPause() { try { const g = SC.gm('jaf_gate', null); return !!(g && g.sperre && g.until && g.until > Date.now()); } catch (e) { return false; } }
-      const setInterval = BG_FRAME ? (() => 0) : (fn, ms, ...a) => globalThis.setInterval(() => { if (!OWNER_BLOCK && (MEM.mode !== 'idb' || MEM.ready) && !intervallPause()) fn(...a); }, ms);
+      // 0.19 (dev11): jede Runde gemessen (ab 50 ms in __scLangsam mit Namen), damit lange Tasks zuzuordnen sind
+      const intervallName = (fn) => 'JOYclub-Intervall ' + (fn.name || String(fn).replace(/\s+/g, ' ').slice(0, 70));
+      const setInterval = BG_FRAME ? (() => 0) : (fn, ms, ...a) => { const nm = intervallName(fn); return globalThis.setInterval(() => { if (!OWNER_BLOCK && (MEM.mode !== 'idb' || MEM.ready) && !intervallPause()) SC.Langsam.mess(nm, fn, ...a); }, ms); };
 
       // ===================== EINSTELLUNGEN =====================
       const CONFIG = {
@@ -10419,7 +10421,18 @@ const __scGM = (() => {
         return doc2.getElementById('user_ignore_stop_' + id) ? { ok: true, msg: 'ignoriert' } : { ok: false, msg: 'Ignorieren fehlgeschlagen' };
       }
       // ID-basiert: steht dieses Profil auf der Ignorierliste (JOYclub oder Skript, ohne Entblockte)?
+      // 0.19 (dev11): App-Chat dev10 – Kartenansichten bauten alle 1,5 s die ganze Konten-, Ignorier- und Protokollliste neu
+      //  zusammen (Note10: ~0,5 s je Mal, minutenlang). Konten jetzt nur noch einzeln nachschlagen, die Sperrkarte nur neu bauen,
+      //  wenn sich der Speicher geändert hat (MEM.gen) – höchstens 3 s alt, falls der Speicher ohne Zähler läuft.
+      function accLookup() { return new Proxy({}, { get: (t, k) => (typeof k === 'string' && k ? bigGet1(K_ACCOUNTS, k) : undefined) }); }
+      let bimCache = null, bimGen = -1, bimTs = 0;
       function blockedIdMap() {
+        const jetzt = Date.now();
+        if (bimCache && ((MEM.mode === 'idb' && MEM.ready && MEM.gen === bimGen) || jetzt - bimTs < 3000)) return bimCache;
+        bimCache = blockedIdMapNeu(); bimGen = MEM.gen; bimTs = jetzt;
+        return bimCache;
+      }
+      function blockedIdMapNeu() {
         const m = new Map();
         for (const [p, e] of Object.entries(getIgnored())) m.set(idOf(p), { joy: true, name: e.name });
         for (const [p, e] of Object.entries(getLog())) {
@@ -10650,7 +10663,7 @@ const __scGM = (() => {
       function decorateGuests() {
         const panes = document.querySelectorAll('#guest_list li.date_card');
         if (!panes.length) return;
-        const ctx = { white: whiteList(), acc: getAccounts(), blocked: blockedIdMap(), ev: eventInfo() };
+        const ctx = { white: whiteList(), acc: accLookup(), blocked: blockedIdMap(), ev: eventInfo() };
         // schon beim Ansehen: „zuletzt gesehen“ = Partydatum (nur bekannte Mitglieder, nur gleich- oder höherrangig)
         const sigKey = `${ctx.ev.id}|${panes.length}`;
         if (window.__jafGuestSeen !== sigKey) {
@@ -10986,7 +10999,7 @@ const __scGM = (() => {
           hint('Gleiche die Ignorierliste ab …');
           await syncIgnoreList(true);
           const guests = allItems.map(parseGuest);
-          const ctx = { white: whiteList(), acc: getAccounts(), blocked: blockedIdMap(), ignoreWhite: true };
+          const ctx = { white: whiteList(), acc: accLookup(), blocked: blockedIdMap(), ignoreWhite: true };
           const seen = new Set();
           const items = [];
           for (const g of guests) {
@@ -12581,7 +12594,7 @@ const __scGM = (() => {
         const guests = guestItems.map(parseGuest);
         const pDay = (info.start && isoDay(new Date(Date.parse(info.start)))) || dayOfDE(party.date) || null;
         noteSighting(guests.filter((g) => g.id), 'Party', pDay);
-        const ctx = { white: whiteList(), blocked: blockedIdMap(), acc: getAccounts() };
+        const ctx = { white: whiteList(), blocked: blockedIdMap(), acc: accLookup() };
         const cnt = { anon: 0, extern: 0, white: 0, blocked: 0, coupleHit: 0, coupleSkip: 0, verify: 0, knownSkip: 0, checked: 0 };
         const seen = new Set();
         const items = [];
@@ -14679,7 +14692,7 @@ const __scGM = (() => {
                 updateEventBadges();
               }
               noteSighting(guests.filter((g) => g.id), 'Party', partyDay);
-              const ctx = { white: whiteList(), blocked: blockedIdMap(), acc: getAccounts() };
+              const ctx = { white: whiteList(), blocked: blockedIdMap(), acc: accLookup() };
               const known = seenGuests(e.id);
               const seen = new Set(); const items = [];
               let skippedKnown = 0;
@@ -14873,7 +14886,7 @@ const __scGM = (() => {
         quKopf();
         const cards = readCards();
         if (!cards.length) return;
-        const ctx = { white: whiteList(), acc: getAccounts(), blocked: blockedIdMap() };
+        const ctx = { white: whiteList(), acc: accLookup(), blocked: blockedIdMap() };
         const qu = quSeite();
         const azRang = qu && quSort() === 'az' ? new Map(cards.slice().sort((x, y) => (x.name || '').localeCompare(y.name || '', 'de', { sensitivity: 'base' })).map((c, i) => [c.a, i])) : null;
         for (const c of cards) {
@@ -15842,7 +15855,7 @@ const __scGM = (() => {
         const cards = readMyJoyCards(document, { eigene: true });
         if (!cards.length) return;
         const fremd = cards.filter((c) => !c.eigen);
-        const ctx = { white: whiteList(), acc: getAccounts(), blocked: blockedIdMap() };
+        const ctx = { white: whiteList(), acc: accLookup(), blocked: blockedIdMap() };
         // schon beim Ansehen: „zuletzt gesehen“ = Datum am Abzeichen (bekannte Mitglieder)
         const sigKey = `${pg.src}|${cards.length}`;
         if (window.__jafMjSeen !== sigKey) {

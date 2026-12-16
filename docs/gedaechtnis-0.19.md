@@ -89,3 +89,8 @@ Nach C3. Ein Bauplan im Kern (Abschnitte, Zeilen, Art der Bedienelemente, Werte-
 - Lesen aus dem Spiegel beim Start ist mit einem Eintrag je Mitglied zu langsam (Note10: ~100.000 Einzel-Entschlüsselungen, Skript zeigte minutenlang nichts). Schalter `jaf_mit_lesen` vorerst ohne Wirkung. Für C3/2b braucht der Spiegel Blöcke oder bedarfsweises Laden – offene Frage an den Nutzer.
 - `Tresor.DB.each`: Blöcke zu 500 und nach jedem Block kurz die Seite bedienen (vorher 2000, je ~0,8 s langer Task).
 - `ListenSpiegel.start`: Vergleich höchstens einmal am Tag.
+
+## dev11: Ursache der langen Tasks (App-Chat dev10)
+- 235 von 266 langen Bildern auf JOYclub: ein 1,5-s-Intervall, je ~0,5 s. Die Kartenansichten (u. a. decorateMyJoy) bauten bei jeder Runde die ganze Kontenliste (Note10: 3,8 Mio. Zeichen) und die Sperrkarte aus Ignorierliste + Protokoll neu.
+- Konten nur noch einzeln nachschlagen (`accLookup()`), Sperrkarte nur bei geändertem Speicher (`MEM.gen`) neu bauen.
+- Jede Runde der JOYclub-Intervalle wird mit Namen gemessen (`SC.Langsam.mess`).
