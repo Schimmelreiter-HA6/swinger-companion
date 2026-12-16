@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev9
+// @version      0.20.0-dev10
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -1041,8 +1041,8 @@ const __scGM = (() => {
         const id = SC.FL.kontoId(pf, uid);
         const m = ich && ((SC.F3.view().ich[ich] || {}).moppel || {})[id];
         if (m && m.s >= 1) out.moppel = m.s;
-        // 0.20 (D/6): ohne eigene Einstufung die eines verknüpften Kontos derselben Person (Fickliste), mit Herkunft
-        else if (!m) {
+        // 0.20 (D/6): ohne eigene Einstufung (oder nur „0“ ohne Messwert) die eines verknüpften Kontos derselben Person, mit Herkunft
+        else if (!m || (m.s === 0 && !m.bmi)) {
           const fr = SC.Eintrag.fremd(pf, uid, ich);
           for (const pf2 of ['joyclub', 'poppen', 'eronity', 'xhamster']) {
             const f = fr[pf2];
@@ -3163,6 +3163,9 @@ const __scGM = (() => {
           const ur = obenRechts ? ul : el('div', { class: 'ecke ur' });
           const k0 = x.ks.find((k) => k.pf === pf && k.uid) || null;
           const w = k0 ? SC.Karte.wissen(pf, k0.uid) : {};
+          // 0.20 (D/6): ohne eigenes Konto oder ohne dessen Einstufung die eines anderen Kontos dieser Person (nur Konten allein
+          //  dieser Person), mit Herkunft
+          if (!w.moppel) { const mo = moppelAusKonten(x.ks, pf); if (mo) { w.moppel = mo.s; w.moppelVon = mo.pf; } }
           const mp = w.moppel ? SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon) : null;
           if (mp) ur.append(mp);
           bild.append(...(obenRechts ? [ul] : [ul, ur]));
@@ -3261,6 +3264,22 @@ const __scGM = (() => {
     // Angaben einer Person aus allen ihren Konten (Festlegung: kein Hauptkonto): Reihenfolge eigene Plattform, dann
     //  JOYclub → Poppen → EroNity → xHamster; je Angabe (Typ, Alter) das erste Konto, das sie hat; Einstufung nach den Regeln
     //  der Plattform, auf der die Karte steht. extra: { ages, gk } aus dem Speicher der eigenen Plattform
+    function moppelAusKonten(ks, pf) {
+      try {
+        const V = SC.F3.view();
+        const reihe = (ks || []).filter((k) => k && k.uid && k.pf !== pf && (k.personen || []).length <= 1)
+          .sort((a, b) => (PF_RANG.indexOf(a.pf) + 1 || 99) - (PF_RANG.indexOf(b.pf) + 1 || 99));
+        for (const k of reihe) {
+          const ich2 = ichFuer(k.pf), id = kontoId(k.pf, k.uid);
+          const m = ich2 && ((V.ich[ich2] || {}).moppel || {})[id];
+          if (m && m.s >= 1) return { s: m.s, pf: k.pf };
+          const kk = V.konto[id];
+          const st = kk && kk.fig && SC.Scans ? SC.Scans.moppelVon(k.pf, { fig: kk.fig }) : 0;
+          if (st >= 1) return { s: st, pf: k.pf };
+        }
+      } catch (e) { /* ohne */ }
+      return null;
+    }
     function personAngaben(ks, pf, extra = null) {
       // Typ und Alter nur aus Konten, die allein dieser Person gehören: ein Paarkonto beschreibt zwei Menschen und
       //  darf die Angaben einer Einzelperson nicht überschreiben (test20: Frauenprofil bekam Paar-Alter)
