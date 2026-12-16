@@ -100,3 +100,6 @@ Nach C3. Ein Bauplan im Kern (Abschnitte, Zeilen, Art der Bedienelemente, Werte-
 
 ## dev13: Zeitbudget der JOYclub-Kartenansicht
 - App-Chat dev12: Note9 halbiert (myJoyTick Median 265 ms), läuft aber >= 4 min. decorateMyJoy prüft jetzt neue Karten sofort, schon gezeichnete reihum mit ~40 ms je Runde.
+
+## fix3
+Die Kartenansicht-Fixe aus dev11–dev13 (ohne Messwrapper) sind als 0.18.0-fix3 auf v0.18/main; dev enthält sie schon.
