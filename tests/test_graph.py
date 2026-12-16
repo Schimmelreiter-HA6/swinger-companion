@@ -165,16 +165,20 @@ async def test_details_fallback_and_club_page(hass: HomeAssistant) -> None:
     co = _coordinator(hass, client)
     assert await co._details(parser.Card("1")) is page
     # GraphQL: the end is in the description, no event page needed
-    d = parser.EventDetails(start=start, description="21.00 Uhr bis 04.00 Uhr", extra={"graph": True})
+    d = parser.EventDetails(start=start, description="21.00 Uhr bis 04.00 Uhr", location_name="Club X", extra={"graph": True})
     client.event_details_graph.side_effect, client.event_details_graph.return_value = None, d
     assert await co._details(parser.Card("1")) is d
     await co._club_page_if_needed(parser.Card("1"), d)
     client.add_event_page.assert_not_awaited()
     # no end known: the event page is read for the club's opening hours
-    d2 = parser.EventDetails(start=start, description="Party", extra={"graph": True})
+    d2 = parser.EventDetails(start=start, description="Party", location_name="Club X", extra={"graph": True})
     await co._club_page_if_needed(parser.Card("2"), d2)
     client.add_event_page.assert_awaited_once()
-    assert co.konto.zaehler_summe() == {"details_rueckfall": 1, "details_graph": 1, "club_seite": 1}
+    # 0.18.0-fix3: private Party – Ende bekannt, aber kein Ortsname: die Event-Seite nennt den Club
+    d3 = parser.EventDetails(start=start, description="21.00 Uhr bis 04.00 Uhr", extra={"graph": True})
+    await co._club_page_if_needed(parser.Card("3"), d3)
+    assert client.add_event_page.await_count == 2
+    assert co.konto.zaehler_summe() == {"details_rueckfall": 1, "details_graph": 1, "club_seite": 2}
 
 
 def test_counters_keep_30_days(hass: HomeAssistant) -> None:
