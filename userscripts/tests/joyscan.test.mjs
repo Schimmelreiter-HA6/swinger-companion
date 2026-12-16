@@ -229,7 +229,7 @@ test('JOYclub: Einstellungen in der gemeinsamen Reihenfolge', async () => {
   const r = await page.evaluate(() => ({ titel: [...document.querySelectorAll('#c > .h2')].map((h) => (h.querySelector('h2') || h).textContent.trim()), R: window.__SC.Einstellungen.REIHENFOLGE.map(([, t]) => t) }));
   const haupt = r.titel.filter((t) => !['Männer', 'Frauen', 'Paare'].includes(t));
   const rang = (t) => r.R.indexOf(t);
-  const EX = ['Home Assistant', 'Abgleich mit den anderen Seiten', 'Kontobindung', 'Prüflauf', 'Betrieb', 'API-Rekorder'];
+  const EX = ['Home Assistant', 'Anzeige', 'Abgleich mit den anderen Seiten', 'Kontobindung', 'Prüflauf', 'Betrieb', 'API-Rekorder'];
   const raenge = haupt.filter((t) => !EX.includes(t)).map(rang);
   const exR = haupt.filter((t) => EX.includes(t)).map(rang);
   assert.deepEqual(exR, [...exR].sort((a, b) => a - b), 'Experten unter sich geordnet');
@@ -306,7 +306,7 @@ test('JOYclub: Experten-Einstellungen klappen auf und zu', async () => {
   const auf = await sichtbar();
   const pfeil = await page.evaluate(() => document.querySelector('.jaf-exp-toggle').textContent.trim()[0]);
   assert.deepEqual(zu, []);
-  assert.deepEqual(auf, ['Home Assistant', 'Kontobindung', 'Betrieb'], 'aufgeklappt');
+  assert.deepEqual(auf, ['Home Assistant', 'Anzeige', 'Kontobindung', 'Betrieb'], 'aufgeklappt');
   assert.equal(pfeil, '▾');
   await ctx.close();
 });

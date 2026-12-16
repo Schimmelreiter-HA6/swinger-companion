@@ -116,7 +116,7 @@ test('poppen: Einstellungen in der gemeinsamen Reihenfolge', async () => {
   const rang = (t) => { const i = r.R.indexOf(t === 'Blockierliste' ? 'Ignorierliste' : t); return i < 0 ? -1 : i; };
   const haupt = r.titel.filter((t) => !['Männer', 'Frauen', 'Paare'].includes(t));
   assert.equal(haupt[0], 'Moppel-Liebhaber', haupt.join(' | '));
-  const EX = ['Home Assistant', 'Abgleich mit den anderen Seiten', 'Kontobindung', 'Prüflauf', 'Betrieb', 'API-Rekorder'];
+  const EX = ['Home Assistant', 'Anzeige', 'Abgleich mit den anderen Seiten', 'Kontobindung', 'Prüflauf', 'Betrieb', 'API-Rekorder'];
   const raenge = haupt.filter((t) => !EX.includes(t)).map(rang);
   const exR = haupt.filter((t) => EX.includes(t)).map(rang);
   assert.deepEqual(exR, [...exR].sort((a, b) => a - b), 'Experten unter sich geordnet');

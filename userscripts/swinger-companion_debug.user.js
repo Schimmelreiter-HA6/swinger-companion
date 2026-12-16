@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev20
+// @version      0.19.0-dev21
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3699,7 +3699,8 @@ const __scGM = (() => {
       ['grenzen', 'Grenzen und Blockieren'], ['awo', 'AWO-Faktor'],
       ['scanwl', 'Scans & Whitelist'], ['gruppen', 'Gruppen'], ['interaktionen', 'Interaktionen'],
       // 0.19 (dev15, Nutzer 16.12.): „Wer ignoriert mich?“ gehört nicht in die Einstellungen (SC.WerIgnoriert)
-      ['sperrliste', 'Ignorierliste'], ['anzeige', 'Anzeige'], ['ha', 'Home Assistant'],
+      // 0.19 (dev21, Nutzer 16.12. 14:59): „Anzeige“ (Party-Termine) steht unter „Home Assistant“
+      ['sperrliste', 'Ignorierliste'], ['ha', 'Home Assistant'], ['anzeige', 'Anzeige'],
       ['abgleich', 'Abgleich mit den anderen Seiten'], ['kontobindung', 'Kontobindung'], ['sicherung', 'Sicherung'], ['pruef', 'Prüflauf'],
       ['betrieb', 'Betrieb'], ['rekorder', 'API-Rekorder'],
     ];
@@ -3814,7 +3815,7 @@ const __scGM = (() => {
     }
     // 0.18 (Nutzer 14.12.): diese Abschnitte stehen auf allen Plattformen unter „Experten-Einstellungen“ (zugeklappt)
     // 0.18 (Nutzer 14.12. 19:01): „Home Assistant“ ist die oberste Experteneinstellung (in REIHENFOLGE direkt vor „Abgleich“)
-    const EXPERTEN = new Set(['ha', 'abgleich', 'kontobindung', 'pruef', 'betrieb', 'rekorder']);
+    const EXPERTEN = new Set(['ha', 'anzeige', 'abgleich', 'kontobindung', 'pruef', 'betrieb', 'rekorder']);
     // fertige Abschnitte einer Seite nachträglich ordnen: teile = [{ k, knoten: [Elemente] }]; Unbekanntes bleibt hinten.
     //  experten = { schalter: Element, offen } → Experten-Abschnitte hinter den Schalter, zugeklappt unsichtbar
     function ordnen(wurzel, teile, rest = [], experten = null, pf = '') {

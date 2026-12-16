@@ -510,3 +510,4 @@ Gespeicherte Einstellungen ändern sich dabei nicht (nur der Aufbau der Seite) �
 - „EroNity-Körperbau“ entfernt (Plattform-Eigenschaft, nichts einzustellen): Vermessen ist immer an.
 - dev19 (App-Auftrag 16.12. 13:38, Nutzer): xHamster ohne „Tiefenscans auch sichtbar“ (keine Profilbesuche sichtbar); „Länder“ steht an seiner Stelle.
 - dev20: xHamster lehnt Anfragen über die Schnittstelle ab (friends/friendship decline, wie der Interaktionen-Scan); EroNity ohne Zeile „Freundschaftsanfragen“ (keine Seite dafür). Poppen-Adresse der Anfragen offen (/friends/requests ist 404).
+- dev21 (Nutzer 16.12. 14:59): Abschnitt „Anzeige“ (Party-Termine) steht direkt unter „Home Assistant“, im Experten-Bereich.
