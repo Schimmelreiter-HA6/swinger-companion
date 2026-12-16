@@ -57,6 +57,7 @@ test('judge: Kern-Rechnung = bisherige JOYclub-Rechnung (Typen, Alter, Paare, Su
     for (const shared of [true, false]) for (const any of ['any', 'all']) for (const sd of [true, false]) for (const ign of [true, false]) {
       const cfg = JSON.parse(JSON.stringify(basis));
       cfg.SHARED = shared;
+      for (const g of ['m', 'f', 'p']) delete cfg.GROUPS[g].src.global;   // 0.19.0-fix1: ohne eigene gemeinsame Zeile gilt die erste Quelle
       for (const g of ['m', 'f', 'p']) {
         cfg.GROUPS[g].ignore = ign;
         for (const [i, q] of ['Likes', 'Besucher', 'Party', 'Gruppen', 'Suche'].entries()) {
@@ -117,6 +118,7 @@ test('guestStage (Anzeige-Stufe): Kern-Rechnung = bisherige JOYclub-Rechnung', a
     for (const shared of [true, false]) for (const any of ['any', 'all']) for (const sd of [true, false]) {
       const cfg = JSON.parse(JSON.stringify(basis));
       cfg.SHARED = shared;
+      for (const g of ['m', 'f', 'p']) delete cfg.GROUPS[g].src.global;   // 0.19.0-fix1: ohne eigene gemeinsame Zeile gilt die erste Quelle
       for (const g of ['m', 'f', 'p']) for (const [i, q] of ['Likes', 'Besucher', 'Party', 'Gruppen', 'Suche'].entries()) cfg.GROUPS[g].src[q] = g === 'p' ? { f: [25 + i, 40 + i, 47 + i], m: [30 + i, 49 + i, 55 + i] } : [28 + i, 45 + i, 50 + i];
       cfg.GROUPS.p.coupleMode = any; cfg.GROUPS.p.sd = { on: sd, gap: 15 }; cfg.GROUPS.p.sm = { on: !sd, gap: 12 };
       for (const [type, grp] of [['Mann', 'm'], ['Frau', 'f'], ['Paar', 'p'], ['Männer-Paar', 'p'], ['Frauen-Paar', 'p']])

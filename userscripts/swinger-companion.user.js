@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0
+// @version      0.19.0-fix1
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -8239,8 +8239,10 @@ const __scGM = (() => {
           x.ageVisual = !!gs.ageVisual; x.ageIgnore = !!gs.ageIgnore;
           if (own) continue;
           x.visual = !!gs.visual; x.ignore = !!gs.ignore;
-          const lim = (set, q) => [...((s.expert.sharedLimits ? set.global : set[QKEY[q]]) || set.interaktionen)];
-          for (const q of SCAN_SOURCES) {
+          // 0.19.0-fix1 (Nutzer 16.12.): Quellen-Zeilen immer aus ihren eigenen Werten, gemeinsame Grenzen in einer eigenen
+          //  Zeile „global“ – so bleiben die Werte je Quelle erhalten, wenn „Grenzen je Quelle“ aus- und wieder eingeschaltet wird
+          const lim = (set, q) => [...((q === 'global' ? set.global : set[QKEY[q]]) || set.interaktionen)];
+          for (const q of [...SCAN_SOURCES, 'global']) {
             if (g === 'p') x.src[q] = { f: lim(gs.separate ? gs.srcW : gs.src, q), m: lim(gs.separate ? gs.srcM : gs.src, q) };
             else x.src[q] = lim(gs.src, q);
           }
@@ -8269,7 +8271,7 @@ const __scGM = (() => {
             else ch[`groups.${gk}.src.${k}`] = [...v];
           }
           // gemeinsame Grenzen: die erste Zeile (Interaktionen) gilt als „Global“
-          const f = x.src.Likes;
+          const f = x.src.global || x.src.Likes;
           if (f) { if (g === 'p') { ch['groups.p.srcW.global'] = [...f.f]; ch['groups.p.srcM.global'] = [...f.m]; ch['groups.p.src.global'] = [...f.f]; } else ch[`groups.${gk}.src.global`] = [...f]; }
           if (g === 'p') {
             ch['groups.p.separate'] = !!x.split; ch['groups.p.coupleMode'] = x.coupleMode === 'all' ? 'all' : 'any';
@@ -8922,7 +8924,7 @@ const __scGM = (() => {
       }
       const vals = (g, src, who, cfg = CONFIG) => {
         // 0.8.0: gemeinsame Grenzen → erste Zeile (Interaktionen) für alle Quellen; „Ignorieren ab“ 100 = aus
-        const row = cfg.GROUPS[g].src[cfg.SHARED ? 'Likes' : srcKey(src, cfg)] || cfg.GROUPS[g].src[srcKey(src, cfg)];
+        const row = (cfg.SHARED && (cfg.GROUPS[g].src.global || cfg.GROUPS[g].src.Likes)) || cfg.GROUPS[g].src[srcKey(src, cfg)];
         const v = g === 'p' ? row[who || 'm'] : row;
         return [v[0], v[1], SC.Regeln.ignTop(v[2])];
       };
@@ -8941,7 +8943,7 @@ const __scGM = (() => {
         const zeilen = (g, wer) => {
           const out = {};
           for (const q of SCAN_SOURCES) { const v = G[g].src[q]; if (!v) continue; const z = g === 'p' ? v[wer] : v; if (z) out[QKEY[q]] = [...z]; }
-          const erste = G[g].src.Likes; if (erste) out.global = [...(g === 'p' ? erste[wer] : erste)];
+          const erste = G[g].src.global || G[g].src.Likes; if (erste) out.global = [...(g === 'p' ? erste[wer] : erste)];
           return out;
         };
         const gruppe = (g) => {
@@ -17914,7 +17916,8 @@ const __scGM = (() => {
           hd.children[2].title = 'Ignorieren = Sperren mit Notiz, rotes X.';
           t.appendChild(hd);
           // 0.8.0: gemeinsame Grenzen → nur eine Zeile „Alle Quellen“ (gilt für jede Quelle)
-          for (const q of d.SHARED ? [SCAN_SOURCES[0]] : SCAN_SOURCES) {
+          if (d.SHARED && !G.src.global) G.src.global = cloneJ(G.src[SCAN_SOURCES[0]]);
+          for (const q of d.SHARED ? ['global'] : SCAN_SOURCES) {
             for (const who of g === 'p' ? ['f', 'm'] : [null]) {
               const tr = document.createElement('tr');
               tr.innerHTML = '<td></td><td class="v"></td><td class="i"></td>';
@@ -17936,7 +17939,6 @@ const __scGM = (() => {
                   const os = sliders[g][`${q}|${ow}`];
                   if (os) { os.vis.set([o[0], o[1]]); os.ign.set([o[2]]); }
                 }
-                if (d.SHARED) for (const q2 of SCAN_SOURCES.slice(1)) G.src[q2] = cloneJ(G.src[q]);
                 settingsDirty = true;
                 if (q === 'Party' || d.SHARED) updAwo();
                 refresh();
@@ -18260,10 +18262,10 @@ const __scGM = (() => {
               changed();
             }));
           // 0.19 (dev16, Nutzer 16.12.): „Grenzen je Quelle“, umgekehrt zu SHARED (gespeicherter Wert bleibt)
-          r('Grenzen je Quelle', '', mkToggle(!d.SHARED, 'eigene Zeile für Profilbesucher, Interaktionen, Partygäste, Gruppen und Mitgliedersuche', (jeQuelle) => {
+          r('Grenzen je Quelle', '', mkToggle(!d.SHARED, '', (jeQuelle) => {
             const on = !jeQuelle;
             d.SHARED = on;
-            if (on) for (const g of GROUP_KEYS) for (const q of SCAN_SOURCES.slice(1)) d.GROUPS[g].src[q] = cloneJ(d.GROUPS[g].src[SCAN_SOURCES[0]]);
+            if (on) for (const g of GROUP_KEYS) if (!d.GROUPS[g].src.global) d.GROUPS[g].src.global = cloneJ(d.GROUPS[g].src[SCAN_SOURCES[0]]);
             changed();
           }));
           const wy = document.createElement('input'); wy.type = 'number'; wy.min = '0'; wy.max = '10'; wy.className = 'form-control'; wy.style.cssText = 'display:inline-block;width:80px';
@@ -25879,7 +25881,7 @@ const __scGM = (() => {
         const ce = document.createElement('div'); ce.className = 'vaf-card'; ce.style.display = 'none'; body.appendChild(ce);
         exp.addEventListener('click', () => { const open = ce.style.display === 'none'; ce.style.display = open ? '' : 'none'; exp.textContent = (open ? '▾' : '▸') + ' Experten-Einstellungen'; });
         const x = draft.expert;
-        row(secP('grenzen'), lab('Grenzen je Quelle', 'expert.sharedLimits'), 'eigene Zeile für Profilbesucher, Interaktionen, Partygäste, Gruppen und Mitgliedersuche', sw(!x.sharedLimits, (v) => { x.sharedLimits = !v; rerender(); touch(); }));   // 0.19 (dev16): umgekehrt
+        row(secP('grenzen'), lab('Grenzen je Quelle', 'expert.sharedLimits'), '', sw(!x.sharedLimits, (v) => { x.sharedLimits = !v; rerender(); touch(); }));   // 0.19 (dev16): umgekehrt
         const rank = document.createElement('div'); rank.className = 'vaf-rank';
         rank.title = 'Bestimmt, welche Quelle in der Notiz steht und wer auf der Warteliste zuerst drankommt';
         const drawRank = () => {
@@ -39365,7 +39367,7 @@ const __scGM = (() => {
           SC.Ausblenden.abschnitt('eronity', { titel: '', einleitung: false, draft: d, touch: neu, schalter: (an, fn) => schalter(an, '', fn), auswahl: ernAuswahl, zeile: (l, ctl, h) => gA.zeile(l, h, ctl) });
         },
         grenzen: (g) => {
-          g.zeile('Grenzen je Quelle', '', schalter(!(d.expert && d.expert.sharedLimits), 'eigene Zeile für Profilbesucher, Interaktionen, Partygäste, Gruppen und Mitgliedersuche', (v) => { d.expert.sharedLimits = !v; zeichneGruppen(); }));   // 0.19 (dev16): umgekehrt
+          g.zeile('Grenzen je Quelle', '', schalter(!(d.expert && d.expert.sharedLimits), '', (v) => { d.expert.sharedLimits = !v; zeichneGruppen(); }));   // 0.19 (dev16): umgekehrt
           g.zeile('Warnalter', 'kurz vor der Grenze vormerken und später automatisch sperren', [zahlE(d.warnYears, (v) => { d.warnYears = v; }), el('span', { text: 'Jahr(e) vor „Ignorieren ab“' }), schalter(d.watch !== false, 'vormerken', (v) => { d.watch = v; })]);
           const gruppenBox = el('div');
           g.append(gruppenBox);
