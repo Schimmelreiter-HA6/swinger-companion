@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev14
+// @version      0.19.0-dev15
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3697,10 +3697,12 @@ const __scGM = (() => {
     const REIHENFOLGE = [
       ['moppel', 'Moppel-Liebhaber'], ['ausblenden', 'Ausblenden'], ['grenzen', 'Grenzen und Blockieren'], ['awo', 'AWO-Faktor'],
       ['scanwl', 'Scans & Whitelist'], ['gruppen', 'Gruppen'], ['interaktionen', 'Interaktionen'],
-      ['sperrliste', 'Ignorierliste / Blockierliste'], ['werIgnoriert', 'Wer ignoriert mich?'], ['anzeige', 'Anzeige'], ['ha', 'Home Assistant'],
+      // 0.19 (dev15, Nutzer 16.12.): „Wer ignoriert mich?“ gehört nicht in die Einstellungen (SC.WerIgnoriert)
+      ['sperrliste', 'Ignorierliste / Blockierliste'], ['anzeige', 'Anzeige'], ['ha', 'Home Assistant'],
       ['abgleich', 'Abgleich mit den anderen Seiten'], ['kontobindung', 'Kontobindung'], ['sicherung', 'Sicherung'], ['pruef', 'Prüflauf'],
       ['betrieb', 'Betrieb'], ['rekorder', 'API-Rekorder'],
     ];
+    const KERN_REIHENFOLGE = REIHENFOLGE.map((x) => x.slice());
     // 0.18 (Nutzer 14.12. 14:18): Scans und Whitelist sind ein Abschnitt; Teile mit den alten Schlüsseln landen darin (Scans zuerst)
     // 0.18 (Nutzer 14.12. 16:47): Reihenfolge im Abschnitt: Whitelist(en), Warteliste (ehemals „Automatik“), Scan-Einstellungen
     const ZUSAMMEN = { whitelist: 'scanwl', automatik: 'scanwl', scans: 'scanwl' };
@@ -3773,7 +3775,12 @@ const __scGM = (() => {
     function bauplanSetzen(plan) {
       if (!plan || typeof plan !== 'object') return false;
       const re = (x) => (x == null ? null : x instanceof RegExp ? x : new RegExp(String(x)));
-      if (Array.isArray(plan.reihenfolge) && plan.reihenfolge.length) REIHENFOLGE.splice(0, REIHENFOLGE.length, ...plan.reihenfolge.filter((x) => Array.isArray(x) && x[0]).map(([k, t]) => [String(k), String(t || k)]));
+      // 0.19 (dev15, App-Chat dev14): nicht genannte Abschnitte bleiben – dahinter in der Reihenfolge des Kerns; nichts verschwindet
+      if (Array.isArray(plan.reihenfolge) && plan.reihenfolge.length) {
+        const vorn = plan.reihenfolge.filter((x) => Array.isArray(x) && x[0]).map(([k, t]) => [String(k), String(t || k)]);
+        const rest = KERN_REIHENFOLGE.filter(([k]) => !vorn.some(([v]) => v === k));
+        REIHENFOLGE.splice(0, REIHENFOLGE.length, ...vorn, ...rest);
+      }
       if (Array.isArray(plan.experten)) { EXPERTEN.clear(); for (const k of plan.experten) EXPERTEN.add(String(k)); }
       if (plan.zeilen && typeof plan.zeilen === 'object') for (const [k, v] of Object.entries(plan.zeilen)) { if (Array.isArray(v)) ZEILEN[k] = v.map(re); else delete ZEILEN[k]; }
       if (plan.hilfe && typeof plan.hilfe === 'object') for (const [k, v] of Object.entries(plan.hilfe)) { if (v == null) delete HILFE[k]; else HILFE[k] = re(v); }
@@ -3866,6 +3873,43 @@ const __scGM = (() => {
     return Object.freeze({ REIHENFOLGE, EXPERTEN, ZUSAMMEN, haupt, titel, bauen, ordnen, sicherung, kontobindung, betrieb, sperrStand, moppelRegler, MOP_FARBEN, REGLER_FARBEN, HA, haStand, istExperte: (k) => EXPERTEN.has(haupt(k)), ZEILEN, zeilenRang, zeilenOrdnen, hilfe, bauplanSetzen });
   })();
   try { const pl = (typeof unsafeWindow !== 'undefined' ? unsafeWindow : window).__scBauplan; if (pl) SC.Einstellungen.bauplanSetzen(pl); } catch (e) { /* ohne App */ }
+  // 0.19 (dev15, Nutzer 16.12. 12:25): „Wer ignoriert mich?“ gehört nicht in die Einstellungen, sondern auf jeder Plattform
+  //  direkt neben den Aufruf ihrer eigenen Ignorier-/Blockierliste. einhaengen(pf, { muster, oeffnen, text? }): jeder Link,
+  //  dessen Adresse zu muster passt, bekommt dahinter einen gleich gestalteten Link, der oeffnen() aufruft.
+  SC.WerIgnoriert = (() => {
+    const TEXT = { joyclub: 'Wer ignoriert mich?', eronity: 'Wer ignoriert mich?', poppen: 'Wer blockiert mich?', xhamster: 'Wer blockiert mich?' };
+    function anhaengen(a, pf, oeffnen, text) {
+      if (a.dataset.scWim || (a.nextElementSibling && a.nextElementSibling.dataset && a.nextElementSibling.dataset.scWimLink)) return false;
+      a.dataset.scWim = '1';
+      const b = document.createElement(a.tagName === 'A' ? 'a' : 'span');
+      if (b.tagName === 'A') b.href = '#';
+      b.className = a.className; b.dataset.scWimLink = '1';
+      b.textContent = text || TEXT[pf] || 'Wer ignoriert mich?';
+      b.style.cssText = 'cursor:pointer';
+      b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); try { oeffnen(); } catch (er) { console.warn('[Swinger Companion] Wer ignoriert mich', er); } });
+      // in Listen (li) als eigener Eintrag, sonst direkt hinter dem Link
+      const li = a.closest('li');
+      if (li && li.parentElement && li.querySelectorAll('a').length === 1) { const l2 = li.cloneNode(false); l2.appendChild(b); li.after(l2); }
+      else a.after(document.createTextNode(' · '), b);
+      return true;
+    }
+    function einhaengen(pf, { muster, oeffnen, text } = {}) {
+      if (!(muster instanceof RegExp) || typeof oeffnen !== 'function') return () => 0;
+      const lauf = () => {
+        let n = 0;
+        for (const a of document.querySelectorAll('a[href]:not([data-sc-wim]):not([data-sc-wim-link])')) {
+          let pfad = '';
+          try { pfad = new URL(a.getAttribute('href'), location.href).pathname; } catch (e) { continue; }
+          if (muster.test(pfad) && anhaengen(a, pf, oeffnen, text)) n++;
+        }
+        return n;
+      };
+      lauf();
+      const t = setInterval(lauf, 2000);
+      return lauf.stop = () => clearInterval(t), lauf;
+    }
+    return Object.freeze({ einhaengen, TEXT });
+  })();
 
   // 0.18 (Nutzer 14.12., „DoMemberScan“): ein Mitglieder-Scan für alle Plattformen. Der Kern blättert die Suchschritte,
   //  bewertet und blockiert; die Plattform liefert nur die Teile (A = Adapter des Laufs, alles außer holen/person/urteil
@@ -17041,11 +17085,7 @@ const __scGM = (() => {
           }
           if (!menu.querySelector('.jaf-menu-ignby')) {
             // 0.18 (Nutzer 14.12.): „Wer ignoriert mich?“ als Menüeintrag wie auf Poppen – öffnet die Liste, kein Scan
-            const li = menuLi('jaf-menu-ignby', opaIconSvg(18), 'Wer ignoriert mich?', '#', () => { closeMainMenu();
-              const box = document.createElement('div'); const zeig = () => box.replaceChildren(ignByControl(zeig)); zeig();
-              const det = box.querySelector('details'); if (det) det.open = true;
-              askPopup({ title: 'Wer ignoriert mich?', lines: [box], buttons: [{ label: 'Schließen', value: 'ok', focus: true }] });
-            });
+            const li = menuLi('jaf-menu-ignby', opaIconSvg(18), 'Wer ignoriert mich?', '#', () => { closeMainMenu(); werIgnoriertOeffnen(); });
             const scan0 = menu.querySelector('.jaf-menu-scan');
             if (scan0) scan0.after(li); else { const t = menu.querySelector('li.menu_title'); if (t) t.after(li); else menu.prepend(li); }
           }
@@ -19727,6 +19767,7 @@ const __scGM = (() => {
         cfgHaInit();
         autoWhiteInit();
         try { ignByCheck(); } catch (e) { console.warn('[Alter-Filter] Wer ignoriert mich', e); }
+        if (!IN_FRAME) try { SC.WerIgnoriert.einhaengen('joyclub', { muster: new RegExp('^' + CONFIG.IGNORE_PAGE_PATH + '/?$'), oeffnen: werIgnoriertOeffnen }); } catch (e) { /* egal */ }   // 0.19 (dev15)
         if (isSettingsPage()) { await waitFor(() => document.getElementById('c'), 10000); renderSettingsSicher(); }
         await peekInit();
         if (await noteJobInit()) return;
@@ -19828,6 +19869,12 @@ const __scGM = (() => {
         }
       }
       const ignByActive = () => Object.values(getIgnBy()).filter((e) => e && !e.ended);
+      // 0.19 (dev15): auch neben dem Aufruf von JOYclubs Ignorierliste (SC.WerIgnoriert)
+      function werIgnoriertOeffnen() {
+        const box = document.createElement('div'); const zeig = () => box.replaceChildren(ignByControl(zeig)); zeig();
+        const det = box.querySelector('details'); if (det) det.open = true;
+        askPopup({ title: 'Wer ignoriert mich?', lines: [box], buttons: [{ label: 'Schließen', value: 'ok', focus: true }] });
+      }
       function ignByControl(rerender) {
         const w = document.createElement('div');
         const l = getIgnBy();
@@ -28677,18 +28724,20 @@ const __scGM = (() => {
     const PRIVACY_HOME = '/setting/privacy/home';
 
     // Menüeintrag „Blockierende Popsters“ vor „Wer kann was sehen“ einhängen
+    // 0.19 (dev15, Nutzer 16.12.): direkt hinter Poppens eigener Blockierliste (SC.WerIgnoriert), Titel wie auf allen Plattformen
     function privacyHomeLink() {
-      const vis = document.querySelector(`a[href="${PRIVACY_HOME.replace('/home', '/visible')}"]`);
+      const ign = document.querySelector('a[href*="/setting/privacy/ignore-list"]');
+      const vis = ign || document.querySelector(`a[href="${PRIVACY_HOME.replace('/home', '/visible')}"]`);
       const li = vis && vis.closest('li');
       if (!li || document.getElementById('vaf-blk-link')) return;
       const mine = li.cloneNode(true);
       mine.id = 'vaf-blk-link';
       const a = mine.querySelector('a') || mine;
       a.setAttribute('href', PRIVACY_HOME + '#' + BLK_HASH);
-      const t = mine.querySelector('.ant-list-item-meta-title'); if (t) t.textContent = 'Blockierende Popsters';
-      const d = mine.querySelector('.ant-list-item-meta-description'); if (d) d.textContent = 'Popsters, die mich ignorieren';
+      const t = mine.querySelector('.ant-list-item-meta-title'); if (t) t.textContent = SC.WerIgnoriert.TEXT.poppen;
+      const d = mine.querySelector('.ant-list-item-meta-description'); if (d) d.textContent = 'Popsters, die mich blockieren';
       a.addEventListener('click', (e) => { e.preventDefault(); if (location.hash !== '#' + BLK_HASH) location.hash = BLK_HASH; else blkShow(); });
-      li.before(mine);
+      if (ign) li.after(mine); else li.before(mine);
     }
 
     // eigener Bereich im Hauptinhalt (unabhängig von der Opa-Schutz-Ansicht)
@@ -35449,6 +35498,9 @@ const __scGM = (() => {
     const XH_SKIP_FEST = new Set(['unter der Grenze', 'ohne Alter', 'anderes Land', 'gelöscht', 'schon blockiert', 'Block abgelehnt']);
     const xhZahlen = (st) => SC.Scans.zahlen({ gesehen: st.seen, treffer: (st.hits || 0) + (st.schon || 0), schon: st.schon, blockiert: st.done, probe: st.mode === 'dry',
       weiss: Object.entries(st.skip || {}).filter(([k]) => !XH_SKIP_FEST.has(k)).reduce((a, [, v]) => a + v, 0) });
+    // 0.19 (dev15): auch direkt neben dem Aufruf von xHamsters Blockierliste (SC.WerIgnoriert)
+    function xhWerBlockiertMich() { const b = Object.values(gm('xh_blocks_me', {}) || {}); uiToast(`<b>Wer blockiert mich? ${b.length}</b>${b.length ? '<br>' + b.sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 40).map((x) => `${esc(x.nick || '?')} · seit ${esc(new Date(x.at).toLocaleDateString('de-DE'))}`).join('<br>') : '<br>noch niemand erkannt'}`); }
+    if (window.top === window) try { SC.WerIgnoriert.einhaengen('xhamster', { muster: /^\/my\/blocked-users\/?$/, oeffnen: () => xhWerBlockiertMich() }); } catch (e) { /* egal */ }
     const ACTIONS = [
       { g: 'fl', icon: 'fick', label: () => 'Fickliste', fn: flOpen },
       // 0.8.15: „Quallen-Liste“ (Moppel-Suche) direkt hinter der Fickliste, nur für Moppel-Liebhaber
@@ -35457,7 +35509,7 @@ const __scGM = (() => {
       { g: 'fl', icon: 'xhscan', label: () => SC.pfPlus('xhamster') + '-Scan', fn: scanWahl, dd: () => SC.hostErlaubt('massenScans') },   // 0.18: auch während eines Laufs – holt dann sein Fenster nach vorn
       { g: 'fl', icon: 'figurStift', label: () => SC.einstellungenLink('xhamster', SC.pfPlus('xhamster') + '-Einstellungen').label, ddLabel: () => SC.einstellungenLink('xhamster', SC.pfPlus('xhamster') + '-Einstellungen').label, fn: () => (SC.einstellungenLink('xhamster', '').oeffnen || setOpen)() },
       // 0.18 (Nutzer 14.12.): „Wer ignoriert mich?“ wie auf Poppen und JOYclub – zeigt die erkannten Profile (aus den Nachrichten-Antworten)
-      { g: 'fl', icon: 'figur', label: () => 'Wer blockiert mich?', fn: () => { const b = Object.values(gm('xh_blocks_me', {}) || {}); uiToast(`<b>Wer blockiert mich? ${b.length}</b>${b.length ? '<br>' + b.sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 40).map((x) => `${esc(x.nick || '?')} · seit ${esc(new Date(x.at).toLocaleDateString('de-DE'))}`).join('<br>') : '<br>noch niemand erkannt'}`); } },
+      { g: 'fl', icon: 'figur', label: () => 'Wer blockiert mich?', fn: () => xhWerBlockiertMich() },
       { g: 'fl', icon: 'schutz', label: () => `${OW()}-Schutz ${mainOn() ? 'aktiv' : 'aus'}`, fn: () => { R.setOn(!mainOn()); rulesCache = null; uiToast(`${OW()}-Schutz ${mainOn() ? 'aktiv' : 'aus – nichts wird automatisch blockiert'}`); }, tm: false },
       { g: 'fl', icon: 'stop', label: () => `■ Anhalten (${OW()}-Scan, Scan-Lauf, Aktionstest)`, ddLabel: () => 'Anhalten', fn: stopAll, dd: running },
       { g: 'opa', icon: 'figur', label: () => `${OW()}-Schutz ${mainOn() ? 'aktiv ✓ (ausschalten)' : 'aus (einschalten)'}`, fn: () => { R.setOn(!mainOn()); rulesCache = null; uiToast(`${OW()}-Schutz ${mainOn() ? 'aktiv' : 'aus – nichts wird automatisch blockiert'}`); }, tm: false },

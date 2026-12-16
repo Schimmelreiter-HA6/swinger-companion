@@ -1552,5 +1552,33 @@ test('0.19 dev14: SC.Einstellungen – Zeilen-Bauplan, Erklärtexte, Ersatz durc
   assert.deepEqual(r.vorher, ['Whitelist bearbeiten', 'Warteliste', 'Hintergrundscan', 'Tiefenscans', 'Limit']);
   assert.deepEqual(r.hilfe, [true, false, true]);
   assert.deepEqual(r.nachher.slice(0, 1), ['Tiefenscans']);
-  assert.deepEqual(r.app, { rf: ['anzeige', 'moppel'], exp: true, hilfe: true });
+  assert.deepEqual(r.app.rf.slice(0, 2), ['anzeige', 'moppel']);
+  assert.ok(r.app.rf.includes('grenzen') && r.app.rf.includes('sicherung'), 'nicht genannte Abschnitte bleiben dahinter (dev15)');
+  assert.equal(r.app.rf.indexOf('grenzen') < r.app.rf.indexOf('sicherung'), true, 'in Kern-Reihenfolge');
+  assert.equal(r.app.rf.includes('werIgnoriert'), false, 'Wer ignoriert mich? ist kein Abschnitt mehr (dev15)');
+  assert.equal(r.app.exp, true); assert.equal(r.app.hilfe, true);
+});
+
+// 0.19 (dev15): „Wer ignoriert mich?“ neben dem Aufruf der Ignorierliste der Plattform
+test('0.19 dev15: SC.WerIgnoriert hängt sich neben den Link zur Ignorierliste', async () => {
+  const r = await page.evaluate(async () => {
+    const box = document.createElement('div');
+    box.innerHTML = '<ul><li><a class="x" href="/ignore">Ignorierliste</a></li><li><a href="/andere">Andere</a></li></ul><p><a class="y" href="/ignore/">Ignoriert</a> <a href="/z">z</a></p>';
+    document.body.appendChild(box);
+    let auf = 0;
+    const lauf = window.__SC.WerIgnoriert.einhaengen('joyclub', { muster: /^\/ignore\/?$/, oeffnen: () => { auf++; } });
+    const n2 = lauf();   // zweiter Durchgang hängt nichts doppelt an
+    lauf.stop();
+    const links = [...box.querySelectorAll('[data-sc-wim-link]')];
+    links[0].click();
+    const lis = [...box.querySelectorAll('li')].map((l) => l.textContent);
+    box.remove();
+    return { n: links.length, n2, auf, lis, cls: links.map((a) => a.className), txt: links[0].textContent };
+  });
+  assert.equal(r.n, 2);
+  assert.equal(r.n2, 0);
+  assert.equal(r.auf, 1);
+  assert.deepEqual(r.lis, ['Ignorierliste', 'Wer ignoriert mich?', 'Andere']);
+  assert.deepEqual(r.cls, ['x', 'y']);
+  assert.equal(r.txt, 'Wer ignoriert mich?');
 });

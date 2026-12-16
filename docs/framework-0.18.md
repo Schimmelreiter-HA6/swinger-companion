@@ -490,3 +490,7 @@ Gespeicherte Einstellungen ändern sich dabei nicht (nur der Aufbau der Seite) �
 ### Schritt 1 (dev14)
 - `SC.Einstellungen.ZEILEN/zeilenRang/zeilenOrdnen/hilfe`: Reihenfolge der Zeilen und welche Zeilen ihren Erklärtext behalten – „Scans & Whitelist“ auf allen vier Plattformen daraus (vorher viermal eigene Regeln).
 - Nutzer 16.12. 11:38: „Die App soll diesen Bauplan mit ihrem eigenen Aufbau übergehen“ → `window.__scBauplan` (vor dem Skript gesetzt) oder `SC.Einstellungen.bauplanSetzen(plan)`: reihenfolge, experten, zeilen, hilfe; Fehlendes bleibt wie im Kern.
+
+### Schritt 1b (dev15)
+- App-Chat dev14: Abschnitte, die ein App-Bauplan nicht nennt, bleiben dahinter in Kern-Reihenfolge (alle Plattformen gleich, nichts verschwindet).
+- Nutzer 16.12. 12:25 (über den App-Chat): „Wer ignoriert mich?“ nicht in den Einstellungen, sondern neben dem Aufruf der Ignorier-/Blockierliste der Plattform – Kern `SC.WerIgnoriert.einhaengen(pf, { muster, oeffnen })`. JOYclub: Links auf /ignore; Poppen: Eintrag „Wer blockiert mich?“ direkt hinter „Blockierliste“ im Privatsphäre-Menü; xHamster: Links auf /my/blocked-users. EroNity: kann nicht erkennen, wer einen ignoriert – entfällt. Menüeinträge bleiben zusätzlich.
