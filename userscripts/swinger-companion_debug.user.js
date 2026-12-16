@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix7
+// @version      0.19.0-fix8
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -21069,6 +21069,9 @@ const __scGM = (() => {
         try {
           const init = !st.v;
           st = Object.assign({ v: 1, seq: 0, off: 0, units: {}, pend: {} }, st);
+          // 0.19.0-fix8: Einheiten mit Leerzeichen hat HA nie angenommen (seit fix6 als ~2) – alte Einträge still verwerfen
+          for (const u of Object.keys(st.units)) if (/\s/.test(u)) { delete st.units[u]; delete st.pend[u]; }
+          for (const u of Object.keys(st.pend)) if (/\s/.test(u)) delete st.pend[u];
           // 1. eigene Änderungen erkennen (neu, geändert, gelöscht)
           const t0 = Date.now();
           let cur = syCollect();
