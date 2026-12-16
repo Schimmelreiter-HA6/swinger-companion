@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev5
+// @version      0.20.0-dev6
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4468,7 +4468,11 @@ const __scGM = (() => {
       const vals = ids.map((u) => cache.get(u)).filter(Boolean);
       try {
         await unterSperre(() => DB.putMany(A, vals));
-        if (J) for (const m of vals) { try { const j = J.get(jKey(m.uid), null); if (j && JSON.stringify(j) === JSON.stringify(m)) J.del(jKey(m.uid)); } catch (e) { /* egal */ } }
+        if (J) for (let i = 0; i < vals.length; i++) {
+          const m = vals[i];
+          try { const j = J.get(jKey(m.uid), null); if (j && JSON.stringify(j) === JSON.stringify(m)) J.del(jKey(m.uid)); } catch (e) { /* egal */ }
+          if (i % 500 === 499) await new Promise((r) => setTimeout(r, 0));   // 0.19.0-fix7: Seite bleibt bedienbar
+        }
         if (o.kanal) o.kanal.post({ t: 'm', u: ids });
       }
       catch (e) { warn('Speichern fehlgeschlagen', e); ids.forEach((u) => dirty.add(u)); }
@@ -4476,12 +4480,15 @@ const __scGM = (() => {
     async function wiederherstellen() {
       if (!J) return 0;
       let n = 0;
-      for (const k of J.list()) {
-        if (!String(k).startsWith(J.praefix)) continue;
+      // 0.19.0-fix7: in Blöcken mit Pausen – nach einem abgebrochenen großen Lauf stehen viele Einträge im Journal
+      const keys = J.list().filter((k) => String(k).startsWith(J.praefix));
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
         const m = J.get(k, null);
         if (m && m.uid != null) { cache.set(String(m.uid), m); dirty.add(String(m.uid)); n++; } else { try { J.del(k); } catch (e) { /* egal */ } }
+        if (dirty.size >= 500) { await flush(); await new Promise((r) => setTimeout(r, 15)); }
       }
-      if (n) await flush();
+      if (dirty.size) await flush();
       return n;
     }
     try { o.fenster.addEventListener('pagehide', () => { flush(); }); } catch (e) { /* egal */ }
@@ -37782,8 +37789,11 @@ const __scGM = (() => {
         await ErnMem.wiederherstellen();   // 0.19 (dev4)
         const m = mitglieder();
         if (!SC.gm(K_MIT_V2, false)) {
-          for (const [k, e] of Object.entries(m)) if (Array.isArray(e)) ErnMem.put({ uid: k, nick: e[3] || k, nl: k, typ: e[0], alter: String(e[1]), tag: e[2] });
-          await ErnMem.flush();
+          // 0.19.0-fix7: in Blöcken ohne Schreib-Journal (je Eintrag ein Tampermonkey-Schlüssel blockierte die Seite minutenlang,
+          //  und ein abgebrochener Lauf begann beim nächsten Aufruf von vorn)
+          const liste = [];
+          for (const [k, e] of Object.entries(m)) if (Array.isArray(e)) liste.push({ uid: k, nick: e[3] || k, nl: k, typ: e[0], alter: String(e[1]), tag: e[2] });
+          await ErnMem.schreibeViele(liste);
           SC.gs(K_MIT_V2, true);
         }
         await ErnMem.each((r) => { const a = m[r.uid]; if (!a || (r.tag || 0) >= (a[2] || 0)) m[r.uid] = [r.typ, r.alter, r.tag, r.nick]; });
