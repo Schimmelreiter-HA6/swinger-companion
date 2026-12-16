@@ -97,3 +97,6 @@ Nach C3. Ein Bauplan im Kern (Abschnitte, Zeilen, Art der Bedienelemente, Werte-
 
 ## dev12: Whitelist-Prüfung je Karte
 - App-Chat dev11: Note10 gut (myJoyTick Median 74 ms), Note9 weiter ~364 ms. Je Karte liefen whiteIds() und SC.Regeln.whitelistGrund() einzeln. `isWhiteMember` nutzt jetzt einen vorab gebauten Prüfer (höchstens 2 s alt, neu bei jeder Änderung der JOYclub-Whitelist).
+
+## dev13: Zeitbudget der JOYclub-Kartenansicht
+- App-Chat dev12: Note9 halbiert (myJoyTick Median 265 ms), läuft aber >= 4 min. decorateMyJoy prüft jetzt neue Karten sofort, schon gezeichnete reihum mit ~40 ms je Runde.

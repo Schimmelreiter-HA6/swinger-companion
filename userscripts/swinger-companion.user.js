@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev12
+// @version      0.19.0-dev13
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -15867,7 +15867,18 @@ const __scGM = (() => {
           try { piNote(fremd.filter((c) => c.path && c.gender).map((c) => ({ id: c.id || idOf(c.path), name: c.name, type: c.type, ages: c.ages, el: c.card })), pg.src === 'Likes'); } catch (e) { /* egal */ }
         }
         mjFillAges(cards);
-        for (const c of cards) {
+        // 0.19 (dev13): Zeitbudget je Runde (App-Chat dev12: Note9 ~0,27 s je Runde bei vielen Karten). Noch nie gezeichnete
+        //  Karten immer sofort, schon gezeichnete reihum ab der Stelle der letzten Runde; nach ~40 ms geht es in der nächsten Runde weiter.
+        const neu = [], alt = [];
+        for (const c of cards) (c.card && c.card.__jafSig ? alt : neu).push(c);
+        const ab = alt.length ? (window.__jafMjPos || 0) % alt.length : 0;
+        const reihe = neu.map((c) => [c, -1]).concat(alt.map((c, i) => [c, i]).slice(ab), alt.map((c, i) => [c, i]).slice(0, ab));
+        const t0 = performance.now();
+        let erledigt = 0;
+        for (const [c, ai] of reihe) {
+          if (ai >= 0 && erledigt >= 8 && performance.now() - t0 > 40) break;   // neue Karten immer sofort
+          erledigt++;
+          if (ai >= 0) window.__jafMjPos = ai + 1;
           // Clubs, Veranstalter usw. bleiben ungefärbt; 0.16 (test5): Whitelist/Haushalt auch ohne Geschlechtssymbol (weißer Rahmen)
           if (!c.path || (!c.gender && !isWhiteMember(c, ctx.white))) continue;
           const g = Object.assign({}, c);
