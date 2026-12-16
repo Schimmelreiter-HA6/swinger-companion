@@ -110,3 +110,51 @@ Die Kartenansicht-Fixe aus dev11–dev13 (ohne Messwrapper) sind als 0.18.0-fix3
 - **Einzige Ausnahme – Fickliste:** Hat der Nutzer Einträge über die Fickliste eindeutig als dieselbe Person verknüpft, fügt die HA-Seite die Einzelangaben der verknüpften Profile **zusätzlich** in das Gedächtnis der anderen Plattformen ein, jeweils **mit Herkunft gekennzeichnet** (z. B. JOYclub-Profil mit Gewicht „von Poppen“). Die eigenen Angaben der Plattform bleiben unverändert und haben Vorrang in der Anzeige ihrer Plattform; Fremdangaben stehen daneben, nie an ihrer Stelle.
 - Folgen für den Entwurf: Feld `fremd: { <pf>: { <angabe>: wert, at } }` je Eintrag; befüllt nur aus der Fickliste-Verknüpfung (HA), nie lokal erraten. Sync mit HA nur additiv (0.18 darf nicht hängen).
 - dev25 bestätigt (App-Chat 16.12. 19:18): jaf-mit (N9 116.919 / N10 102.842 Einträge) gelöscht, jaf_mit_weg gesetzt, Einstellungen unverändert. Start N10 grob +2,5 s gemessen, im Code kein Grund (Streuung vermutet).
+
+## Schritt D/1 – Bestandsaufnahme (16.12. abends, Stand 0.19.0)
+Was je Mitglied heute gespeichert wird (Gedächtnis des Kerns, `SC.Gedaechtnis`, Schlüssel `uid`, Index `nl`):
+
+| Angabe | Poppen (`Members`, Tresor poppen) | JOYclub (`jaf-pi`) | xHamster (`xh-cache` + GM) | EroNity (`ern-cache` + GM) |
+|---|---|---|---|---|
+| Kennung | `uid` (Poppen-ID) | `uid` (JOY-ID) | `uid` (xH-ID) | `uid` = Nick klein (keine ID) |
+| Nick, frühere Nicks | `nick`, `nicks[]` | `nick`, `nicks[]` | `xnick{n,t}`; `xh_pinfo` nach Nick | `nick` |
+| Profiltyp / Geschlechter | `g[]` (je Person), `typeHist[]`, `typeChanged` | `type` (Text), `typeHist[]` | `typ` (Typwechsel), `byme.g`/`binfo.g`, pinfo `gender` | `typ` |
+| Alter | `ages[]`, `ageAt`, `birth[]` (Geburtszeiträume), `by[]` (Jahre) | `ages[]`, `agesTs` | `byme.bday`/`binfo.bday`, pinfo `birthday` | `alter` (Text), `tag` |
+| Körper | `body[]` je Person `{h, wlo, whi, bmi, at, src, fig}`, `bodyS` (Paar, Zuordnung unklar), `bodyUnk`, `figc[]` | – (nur in Listen/Quallen) | `body` (Körpertyp-Wort, z. B. „Large“) | `ern_quallen` (GM, nach Nick): `kb`, `bmi`, `vm`, `paar` |
+| Ort / Entfernung | `city`, `dist{km,at}` | – | pinfo `geo.city` | `ern_quallen.ort` |
+| Bild | `avatar`, `avatarPh`, `avatarNew`, `img` (Zeit), `avTry` | `img`, `imgKey` | pinfo `thumbURL` | `ern_quallen.img`, `ern_avatar` (eigenes) |
+| Sperre / Listen | `blk{at,src,note,opa}`, `unblk`, `del`, `friend`, `kicked{}`, `auto{}` | (Listen in eigenen Blöcken, nicht je Eintrag) | `byme{nick,bday,g,at}`, `binfo{…,retired}` | `ern_ignoriert`, `ern_block_queue` (GM) |
+| Profil sonst | `pay`, `fake`, `secret`, `lastLogin`, `signup`, `rel{single,cats}`, `tr{smoker,sex,zodiac,eth}`, `zod`, `lf[]`, `interested[]`, `msg{}`, `pstate` | – | pinfo `retired`, `pageURL` | – |
+| Verlauf | `first`, `last`, `seen{quelle:zeit}` | `ts` | `xnick.t`, pinfo `at` | `tag` |
+
+Befund: Die vier Einträge haben dieselbe Hülle (`uid`, `nick`, `nl`), sonst eigene Feldnamen. Körperdaten liegen auf EroNity und
+xHamster teils noch außerhalb des Gedächtnisses (GM, nach Nick).
+
+## Schritt D/2 – Entwurf des gemeinsamen Eintrags (Superset)
+Gespeichert wird weiter je Plattform; neu ist ein **gemeinsamer Aufbau**, den jede Plattform schreibt und den der Kern versteht.
+Felder (alle wahlweise, `pf` = Plattform des Eintrags):
+
+```
+{ uid, pf, nick, nl, nicks[],
+  personen: [ { g: 'm'|'w'|'d', alter, geburt: {von, bis}, jahr,
+                koerper: { h, wlo, whi, bmi, wort, figur, quelle, at } } ],   // je Person; Paare: zwei
+  typ, typVerlauf[], koerperPaar,                                             // Paar-Werte ohne Zuordnung
+  ort, entfernung: {km, at}, bild: {url, platzhalter, at, schluessel},
+  sperre: {at, quelle, notiz, opa}, entsperrt, durchMich: {at},              // durchMich: vom Skript gesperrt
+  status: { freund, geloescht, rausgeworfen{}, bezahlt, echt, geheim, letzterLogin, angemeldet, single, sucht[], interessiert[] },
+  merkmale: { raucher, sex, sternzeichen, ethnie },
+  verlauf: { erst, zuletzt, gesehen: {quelle: zeit} },
+  roh: { … plattformeigene Felder, die nicht ins Schema passen },
+  fremd: { <pf>: { <angabe>: wert, at, uid } } }                            // nur aus der Fickliste-Verknüpfung (HA)
+```
+
+Umsetzung in Schritten, jeder für 0.18 und ältere Stände unschädlich:
+1. **D/3 Übersetzer im Kern** (`SC.Eintrag.aus(pf, alt)` / `SC.Eintrag.nach(pf, neu)`): liest jeden heutigen Eintrag als
+   gemeinsamen Aufbau und schreibt ihn zurück, ohne die gespeicherte Form zu ändern. Tests mit je einem Beispiel je Plattform.
+2. **D/4 Lesen über den Übersetzer:** Einstufung, Karten, Fickliste lesen nur noch den gemeinsamen Aufbau.
+3. **D/5 Speichern im gemeinsamen Aufbau** je Plattform, alte Form wird beim Lesen weiter verstanden; die GM-Reste
+   (xH `xh_pinfo`/`xh_body`, ERN `ern_quallen`) ziehen ins Gedächtnis (kopiert, nicht gelöscht).
+4. **D/6 `fremd`:** HA liefert für verknüpfte Fickliste-Personen die Angaben der anderen Plattform; Anzeige mit Herkunft.
+
+Offene Frage (blockiert nichts, Standard gesetzt): Soll eine Fremdangabe auch die **Einstufung** beeinflussen (z. B. Gewicht von
+Poppen → Moppel-Stufe auf JOYclub), oder nur angezeigt werden? Standard bis zur Antwort: nur anzeigen.
