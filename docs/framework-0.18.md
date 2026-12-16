@@ -500,3 +500,4 @@ Gespeicherte Einstellungen ändern sich dabei nicht (nur der Aufbau der Seite) �
 - Kein Scan-Start in den Einstellungen (xHamster „Opas blockieren“ entfernt).
 - „Ausblenden“ heißt „Älteste ausblenden“, ohne Erklärtexte; nur sichtbar, wenn mindestens eine Gruppe die visuelle Einstufung an hat (SC.Einstellungen.sichtbar).
 - „Gemeinsame Grenzen für alle Quellen“ → „Grenzen je Quelle“ (umgekehrt; gespeicherter Wert bleibt) auf JOYclub, Poppen, EroNity.
+- dev17: „Sonstige Listen“ nicht mehr als Zeile (Wert bleibt bis zur Entscheidung des Nutzers); „Höchstens je Lauf blockieren“ (xHamster) entfällt, keine Obergrenze je Lauf.

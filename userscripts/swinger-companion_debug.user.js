@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev16
+// @version      0.19.0-dev17
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -7265,6 +7265,7 @@ const __scGM = (() => {
       kopf.innerHTML = `${titel ? `<b style="font-size:16px">${SC.esc(titel)}</b>` : ''}${einleitung ? `<div style="opacity:.7;font-size:12.5px;margin:2px 0 6px">${SC.esc(EINLEITUNG)}</div>` : ''}`;
       box.appendChild(kopf);
       for (const [k, t] of KATS) {
+        if (k === 'sonst') continue;   // 0.19 (dev16, Nutzer 16.12.): „Sonstige Listen“ nicht mehr als Zeile (Einordnung entscheidet der Nutzer)
         if (k === 'nachrichten' || k === 'kommentare') {
           const opts = (k === 'nachrichten' ? NACHRICHT : KOMMENTAR).map(([v, txt]) => {
             const a = aktion(pf, v);
@@ -33932,7 +33933,6 @@ const __scGM = (() => {
         ${setRow('Hintergrundscan', `<select class="xs-in" data-k="scanint" style="max-width:240px">${SC.Scans.INTERVALLE.map(([h, t]) => `<option value="${h}"${h === SC.Scans.einstellung('xhamster').intervall ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`, SC.Scans.standText('xhamster', SC.FL.ichFuer('xhamster')))}
         ${setRow('Tiefenscans auch sichtbar', `${sw('xhsc-set-scansicht', SC.Scans.einstellung('xhamster').sichtbar)}`, 'xHamster hat keinen Unsichtbar-Modus; der Schalter gilt für spätere Funktionen')}
         ${setRow('Länder', `<input class="xs-in" data-k="cty" value="${esc(gm('xh_oscan_cty', 'de,at,ch'))}">`, 'Kürzel, durch Komma getrennt; leer = alle')}
-        ${setRow('Höchstens je Lauf blockieren', `<input class="xs-in" data-k="max" type="number" min="1" value="${esc(gm('xh_oscan_max', 200))}" style="max-width:120px">`)}
         ${setRow('Letzter Lauf', lastTxt)}
         </div>`,   // 0.19 (dev16, Nutzer 16.12.): kein Scan-Start in den Einstellungen – gestartet wird über die Seite
         // 0.18 (Nutzer 14.12.): kein eigener Abschnitt „Interaktionen“ – sie laufen im xHamster+-Scan mit
@@ -33993,7 +33993,6 @@ const __scGM = (() => {
         ziel.before(kopf);
       }
       q('#xhsc-set-scansicht').onchange = (e) => SC.Scans.setzen('xhamster', { sichtbar: !!e.target.checked });
-      q('[data-k=max]').onchange = (e) => gs('xh_oscan_max', Math.max(1, parseInt(e.target.value, 10) || 200));
       const mc = q('[data-k=mopcty]'); if (mc) mc.onchange = (e) => gs('xh_mop_cty', e.target.value.trim());
       // 0.18 (Nutzer 14.12.): gespeichert wird mit dem Knopf „Speichern“ (wie EroNity)
       bt('hasave', () => { const i = q('[data-k=ha]'); if (i) { i.onchange({ target: i }); } });
@@ -35011,12 +35010,8 @@ const __scGM = (() => {
       const cty = quiet ? gm('xh_oscan_cty', 'de,at,ch') : prompt('Länder (Kürzel, durch Komma getrennt; leer = alle):', gm('xh_oscan_cty', 'de,at,ch'));
       if (cty == null) return;
       gs('xh_oscan_cty', cty);
-      let max = 0;
-      if (mode === 'block') {
-        const v = quiet ? String(gm('xh_oscan_max', 200)) : prompt('Höchstens so viele in diesem Lauf blockieren:', String(gm('xh_oscan_max', 200)));
-        if (v == null) return;
-        max = Math.max(1, parseInt(v, 10) || 200); gs('xh_oscan_max', max);
-      }
+      // 0.19 (dev16, Nutzer 16.12.): keine Obergrenze je Lauf mehr („Höchstens je Lauf blockieren“ entfällt)
+      const max = Number.MAX_SAFE_INTEGER;
       // 0.14.2: kein Probelauf mehr vorab; bei inaktivem Opa-Schutz liest der Scan nur ein
       if (mode === 'block' && !mainOn()) mode = 'dry';
       const countries = cty.split(/[,; ]+/).map((x) => x.trim().toLowerCase()).filter((x) => /^[a-z]{2}$/.test(x));
@@ -35479,7 +35474,7 @@ const __scGM = (() => {
           { k: 'opa', titel: `${OW()}-Scan`, sub: 'Dating-Suche nach den Regeln', an: sel.opa !== false },
           { k: 'aufr', titel: 'Aufräumen', sub: `gelöschte Videos aus den Favoriten, stillgelegte Konten aus allen Listen, Anfragen von ${OWs()} ablehnen, Freunde und Abos abgleichen${au ? ` · zuletzt ${new Date(au.at).toLocaleString('de-DE')}` : ''}`, an: sel.aufr !== false },
         ],
-        hinweis: mainOn() ? `Treffer werden gleich blockiert (höchstens ${gm('xh_oscan_max', 200)} je Lauf).` : `${OW()}-Schutz inaktiv: der Scan liest nur ein, blockiert wird nichts.`,
+        hinweis: mainOn() ? 'Treffer werden gleich blockiert.' : `${OW()}-Schutz inaktiv: der Scan liest nur ein, blockiert wird nichts.`,
         start: SC.pfPlus('xhamster') + '-Scan starten',
         onChange: (k, an) => { const x = Object.assign({}, gm('xh_scan_sel', {}) || {}); x[k] = an; gs('xh_scan_sel', x); },
         onStart: async () => {
