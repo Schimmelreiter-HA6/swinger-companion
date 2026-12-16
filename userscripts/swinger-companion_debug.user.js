@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev15
+// @version      0.20.0-dev16
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3972,7 +3972,11 @@ const __scGM = (() => {
         let n = 0;
         for (const a of document.querySelectorAll('a[href]:not([data-sc-wim]):not([data-sc-wim-link])')) {
           let pfad = '';
-          try { pfad = new URL(a.getAttribute('href'), location.href).pathname; } catch (e) { continue; }
+          // 0.19.0-fix13 (Nutzer 17.12.): Links ohne eigenes Ziel (#, leer, javascript:) zeigen auf die aktuelle Seite – auf
+          //  der Ignorierliste selbst bekam sonst jeder Menüeintrag ein „Wer ignoriert mich?“
+          const roh = (a.getAttribute('href') || '').trim();
+          if (!roh || roh.startsWith('#') || /^javascript:/i.test(roh)) continue;
+          try { pfad = new URL(roh, location.href).pathname; } catch (e) { continue; }
           if (muster.test(pfad) && anhaengen(a, pf, oeffnen, text)) n++;
         }
         return n;
