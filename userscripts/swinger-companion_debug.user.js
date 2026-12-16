@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix8
+// @version      0.19.0-fix9
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -17504,7 +17504,7 @@ const __scGM = (() => {
             plan = planRules();
             for (let i = 0; i < plan.unclear.length && !bgScan.stop; i++) {
               const p = plan.unclear[i];
-              bgUi('Unklare Mitglieder prüfen', `${i + 1}/${plan.unclear.length}`, 0.05 + 0.25 * i / plan.unclear.length, stats());
+              bgUi('Unklare Mitglieder prüfen', `${i + 1}/${plan.unclear.length}`, (i + 1) / plan.unclear.length, stats());
               try {
                 await visEnforce();
                 await sleep(rand(600, 1300));
@@ -17521,12 +17521,13 @@ const __scGM = (() => {
           if ((mode === 'all' || mode === 'unblock') && !bgScan.stop) {
             for (let i = 0; i < plan.removed.length && !bgScan.stop; i++) {
               const p = plan.removed[i], e = log_[p] || {};
-              bgUi('Entsperren', `${i + 1}/${plan.removed.length} · ${e.name || p}`, 0.3 + 0.2 * i / plan.removed.length, stats());
+              // 0.19.0-fix9 (Nutzer 17.12.): der Balken zeigt den Fortschritt des Schritts (vorher Anteil am ganzen Lauf – 950/975 stand bei 50 %)
+              bgUi('Entsperren', `${i + 1}/${plan.removed.length} · ${e.name || p}`, (i + 1) / plan.removed.length, stats());
               if (CONFIG.DRY_RUN) { st.unblocked++; continue; }
               // 0.18 (13.12.): rund 1.000 Entsperrungen ohne Pause lösten JOYclubs Sperre „Ungewöhnlicher Zugriff“ aus –
               //  Pause wie beim Sperren, nach je 25 eine längere; eine gemerkte Sperre abwarten
               if (i) await sleep(rand(CONFIG.IGNORE_DELAY_MIN_MS, CONFIG.IGNORE_DELAY_MAX_MS));
-              if (i && i % 25 === 0) { bgUi('Entsperren', `${i}/${plan.removed.length} · kurze Pause (JOYclub mag keine Eile)`, 0.3 + 0.2 * i / plan.removed.length, stats()); await sleep(rand(45000, 90000)); }
+              if (i && i % 25 === 0) { bgUi('Entsperren', `${i}/${plan.removed.length} · kurze Pause (JOYclub mag keine Eile)`, (i + 1) / plan.removed.length, stats()); await sleep(rand(45000, 90000)); }
               await gateWaitStored();
               let r;
               try { r = await bgUnignore(idOf(p)); } catch (err) { if (err.fatal) throw err; r = { ok: false }; }
@@ -17556,7 +17557,7 @@ const __scGM = (() => {
             await primeVerify(add.map((w) => ({ path: w.path, type: w.type, name: w.name, verify: true })));
             for (let i = 0; i < add.length && !bgScan.stop; i++) {
               const w = add[i];
-              bgUi('Sperren', `${i + 1}/${add.length} · ${w.name}`, 0.5 + 0.3 * i / add.length, stats());
+              bgUi('Sperren', `${i + 1}/${add.length} · ${w.name}`, (i + 1) / add.length, stats());
               const it = { path: w.path, url: w.url, name: w.name, ages: w.ages, type: w.type, kind: w.kind, source: w.src, seen: w.seen, verify: true };
               let r;
               try { r = await blockItem(it, w.src, st); } catch (err) { if (err.fatal) throw err; r = { result: 'failed' }; }
@@ -17568,7 +17569,7 @@ const __scGM = (() => {
           if (mode === 'all' && CONFIG.WRITE_NOTE && !bgScan.stop) {
             for (let i = 0; i < plan.notes.length && !bgScan.stop; i++) {
               const p = plan.notes[i], e = log_[p] || {}, w = plan.want.get(p);
-              bgUi('Notizen', `${i + 1}/${plan.notes.length} · ${e.name || p}`, 0.8 + 0.1 * i / plan.notes.length, stats());
+              bgUi('Notizen', `${i + 1}/${plan.notes.length} · ${e.name || p}`, (i + 1) / plan.notes.length, stats());
               if (CONFIG.DRY_RUN) { st.notes++; continue; }
               let r;
               try { r = await actJob({ path: p, url: e.url || location.origin + p, name: e.name, action: 'sync', kind: w.kind, source: e.source || w.src, ts: e.ts || Date.now(), block: false }, 'Einstellungen'); }
