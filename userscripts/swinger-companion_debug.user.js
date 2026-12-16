@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev23
+// @version      0.19.0-dev24
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3762,7 +3762,7 @@ const __scGM = (() => {
     const ZEILEN = {
       scanwl: [/Whitelist/, /^Warteliste/, null, /^Rangfolge der Quellen|^Limit/],   // Nutzer 14.12. 16:47 und 14.12. (Rangfolge/Limit ans Ende)
       // 0.19 (dev23, Frage 14 Schritt 2): gleiche Zeilenfolge auf allen Plattformen
-      moppel: [/^Moppel-Liebhaber/, /^Bezeichnungen/, /^Suchradius|^Länder für/, /XXL zuerst/, /^Profiltypen/, null],
+      moppel: [/^Moppel-Liebhaber|^Benutzer ist Moppel-Liebhaber/, /^Bezeichnungen/, /^Suchradius|^Länder für/, /XXL zuerst/, /^Profiltypen/, null],
       ausblenden: [/^Profilbesucher/, /^Likes/, /^Suchen/, /^Gästelisten/, /^Gruppen/, /^Nachrichten/, /^Kommentare/, /^Freundschaftsanfragen/, null],
       grenzen: [/^Eigene Grenzen/, /^Grenzen je Quelle/, /^Warnalter/, null],
       awo: [/^Anwesenheitsquote/, /^Gewichtung/, null],
@@ -18126,13 +18126,12 @@ const __scGM = (() => {
       //  „Grenzen und Blockieren“, „Allgemein“ und „Sicherung“ wandern in ihre eigenen Abschnitte. Der Schalter
       //  „Experten-Einstellungen“ steht am Ende; geöffnet reihen sich seine Abschnitte an ihrer Stelle ein.
       function ordnenJoy(c, exp = null, expOpen = false) {
-        const T = (k) => SC.Einstellungen.titel(k, 'joyclub');
-        const KEY = { 'Grenzen und Blockieren': 'grenzen', Scans: 'scans', Ausblenden: 'ausblenden', 'AWO-Faktor': 'awo', Allgemein: 'allgemein', Sicherung: 'sicherung',
-          'Wer ignoriert mich?': 'werIgnoriert', Ignorierliste: 'sperrliste', 'API-Rekorder': 'rekorder', 'Abgleich mit den anderen Seiten': 'abgleich', Betrieb: 'betrieb', Kontobindung: 'kontobindung' };
-        const kopf = (k) => { const h = document.createElement('div'); h.className = 'h2'; h.innerHTML = '<h2 class="m0"></h2>'; h.querySelector('h2').textContent = T(k);
-          const t = document.createElement('table'); t.className = 'table_row_xs'; t.innerHTML = '<tbody></tbody>'; return { h, t, tb: t.querySelector('tbody') }; };
-        const teile = [], rest = [], neu = {};
-        const ziel = (k) => { if (!neu[k]) { neu[k] = kopf(k); teile.push({ k, knoten: [neu[k].h, neu[k].t] }); } return neu[k].tb; };
+        // 0.19 (dev24, Frage 14 Schritt 3): Zeilen entstehen schon im richtigen Abschnitt (sec(k)); hier werden nur noch die
+        //  Abschnitte erkannt (Titel aus dem Kern, dazu die eigenen Titel der Seite), geordnet und ihre Zeilen nach dem Bauplan sortiert
+        const KEY = { 'Grenzen und Blockieren': 'grenzen', Ausblenden: 'ausblenden', 'AWO-Faktor': 'awo', Sicherung: 'sicherung', Ignorierliste: 'sperrliste',
+          'API-Rekorder': 'rekorder', 'Abgleich mit den anderen Seiten': 'abgleich', Betrieb: 'betrieb', Kontobindung: 'kontobindung' };
+        for (const [k] of SC.Einstellungen.REIHENFOLGE) KEY[SC.Einstellungen.titel(k, 'joyclub')] = k;
+        const teile = [], rest = [];
         const label = (tr) => ((tr.querySelector('th') || tr.querySelector('td') || {}).textContent || '').trim();
         const kids = [...c.children];
         let i = 0;
@@ -18148,34 +18147,23 @@ const __scGM = (() => {
           const k = KEY[titel];
           if (!k) { rest.push(...block); continue; }
           const tb = block[1] && block[1].querySelector && block[1].querySelector('tbody');
-          const verschieben = (wohin) => { if (!tb) return; for (const tr of [...tb.children]) { const z = wohin(label(tr)); if (z) ziel(z).appendChild(tr); } };
-          if (k === 'grenzen') {
-            verschieben((l) => (/^Warteliste/.test(l) ? 'scanwl' : /^Beim Gruppen-Scan|^Verwaltete Gruppen/.test(l) ? 'gruppen' : /^Moppel-Liebhaber|^Bezeichnungen.*Oben Einzahl/.test(l) ? 'moppel' : ''));
-            grenzenTeil = { k, knoten: block }; teile.push(grenzenTeil); continue;
-          }
-          if (k === 'scans') { verschieben(() => 'scanwl'); block.forEach((n) => n.remove()); continue; }   // 0.18: „Scan & Whitelist“
-          if (k === 'allgemein') {
-            verschieben((l) => (/Whitelist/.test(l) ? 'scanwl' : /^Home Assistant|^Adresse|^Stand der Meldungen/.test(l) ? 'ha' : 'anzeige'));
-            block.forEach((n) => n.remove());
-            continue;   // „Allgemein“ gibt es nicht mehr
-          }
-          if (k === 'sicherung') verschieben((l) => (/^Prüflauf/.test(l) ? 'pruef' : ''));
-          if (k === 'sperrliste') verschieben((l) => (/^Rangfolge der Quellen|^Limit/.test(l) ? 'scanwl' : ''));   // 0.18 (Nutzer 14.12.): ans Ende von „Scans & Whitelist“
-          if (k === 'sperrliste' && tb && !tb.children.length) { block.forEach((n) => n.remove()); continue; }
-          if (k === 'ausblenden') { const h2 = h.querySelector('h2') || h; h2.textContent = T(k); }   // 0.19 (dev16): „Älteste ausblenden“
+          if (tb && !tb.children.length && k !== 'grenzen') { block.forEach((n) => n.remove()); continue; }   // leerer Abschnitt (z. B. Ignorierliste ohne Zeilen)
+          if (k === 'grenzen' && !grenzenTeil) { grenzenTeil = { k, knoten: block }; teile.push(grenzenTeil); continue; }
+          if (k === 'ausblenden') { const h2 = h.querySelector('h2') || h; h2.textContent = SC.Einstellungen.titel(k, 'joyclub'); }   // 0.19 (dev16): „Älteste ausblenden“
           teile.push({ k, knoten: block });
         }
         // die Gruppen (Männer, Frauen, Paare) stehen unter „Grenzen und Blockieren“
         if (grenzenTeil) { const gr = teile.filter((t) => t.k === 'grenzen' && t !== grenzenTeil); for (const t of gr) teile.splice(teile.indexOf(t), 1); grenzenTeil.knoten.push(...gr.flatMap((t) => t.knoten)); }
-        // 0.18 (Nutzer 14.12.): in „Scans & Whitelist“ keine Erklärtexte (nur der Stand des Hintergrundscans bleibt);
-        //  Reihenfolge: Whitelist(en), Warteliste, Scan-Einstellungen
-        // 0.19 (dev23, Frage 14 Schritt 2): Zeilenfolge jedes Abschnitts aus dem Bauplan des Kerns (Grenzen: nur die erste Tabelle,
-        //  darunter stehen die Gruppen Männer/Frauen/Paare)
+        // 0.19 (dev23, Frage 14 Schritt 2): Zeilenfolge und Erklärtexte jedes Abschnitts aus dem Bauplan des Kerns
+        //  (Grenzen: nur die erste Tabelle, darunter stehen die Gruppen Männer/Frauen/Paare)
         for (const t of teile) {
           const tabs = t.knoten.flatMap((n) => (n && n.matches ? (n.matches('table') ? [n] : [...n.querySelectorAll(':scope > table')]) : []));
-          for (const tab of (t.k === 'grenzen' ? tabs.slice(0, 1) : tabs)) { const tb = tab.querySelector('tbody'); if (tb) SC.Einstellungen.zeilenOrdnen(t.k, tb, label); }
+          for (const tab of (t.k === 'grenzen' ? tabs.slice(0, 1) : tabs)) {
+            const tb = tab.querySelector('tbody'); if (!tb) continue;
+            SC.Einstellungen.zeilenOrdnen(t.k, tb, label);
+            for (const tr of tb.children) if (!SC.Einstellungen.hilfe(t.k, label(tr))) tr.querySelectorAll('.jaf-desc').forEach((x) => x.remove());
+          }
         }
-        if (neu.scanwl) for (const tr of neu.scanwl.tb.children) if (!SC.Einstellungen.hilfe('scanwl', label(tr))) tr.querySelectorAll('.jaf-desc').forEach((x) => x.remove());
         SC.Einstellungen.ordnen(c, teile, rest, exp ? { schalter: exp, offen: expOpen } : null, 'joyclub');
       }
       let jafExpOffen = false;
@@ -18244,17 +18232,27 @@ const __scGM = (() => {
         const changed = () => { settingsDirty = true; renderSettingsSicher(); };
         ensureSetCss();
         const refreshInfo = renderSetInfo(c, d);
+        // 0.19 (dev24, Frage 14 Schritt 3): Zeilen entstehen gleich im Abschnitt des Kerns (Schlüssel wie SC.Einstellungen.REIHENFOLGE);
+        //  ordnenJoy bringt nur noch die Abschnitte in Reihenfolge, statt Zeilen nach ihrer Beschriftung umzuhängen
+        const secJoy = new Map();
+        const sec = (k) => {
+          if (secJoy.has(k)) return secJoy.get(k);
+          const h = document.createElement('div'); h.className = 'h2'; h.innerHTML = '<h2 class="m0"></h2>'; h.querySelector('h2').textContent = SC.Einstellungen.titel(k, 'joyclub'); c.appendChild(h);
+          const t = document.createElement('table'); t.className = 'table_row_xs'; t.innerHTML = '<tbody></tbody>'; c.appendChild(t);
+          const tbx = t.querySelector('tbody'); secJoy.set(k, tbx); return tbx;
+        };
         // ---- 0.8.0: eigene Grenzen für JOYclub oder globale Werte ----
         {
           const h = document.createElement('div'); h.className = 'h2'; h.innerHTML = '<h2 class="m0">Grenzen und Blockieren</h2>'; c.appendChild(h);
           const t = document.createElement('table'); t.className = 'table_row_xs'; t.innerHTML = '<tbody></tbody>'; c.appendChild(t);
           const tb = t.querySelector('tbody');
-          const r = (label, desc, ...els) => {
+          const rIn = (tbx) => (label, desc, ...els) => {
             const tr = document.createElement('tr'); const th = document.createElement('th'); th.className = 'td_fh top'; th.textContent = label;
             if (desc) { const sp = document.createElement('span'); sp.className = 'jaf-desc'; sp.textContent = desc; th.appendChild(sp); }
             const td = document.createElement('td'); td.className = 'td_fc'; const w = document.createElement('div'); w.className = 'jaf-row2'; els.forEach((e) => w.append(e)); td.appendChild(w);
-            tr.append(th, td); tb.appendChild(tr);
+            tr.append(th, td); tbx.appendChild(tr);
           };
+          const r = rIn(tb);
           r('Eigene Grenzen und Blockiereinstellungen', '',
             mkToggle(!!d.OWN, d.OWN ? 'eigene Werte für JOYclub' : 'aus', (on) => {
               d.OWN = on;
@@ -18296,7 +18294,7 @@ const __scGM = (() => {
               l.append(ch, document.createTextNode(name)); box.appendChild(l);
             }
             if (!box.children.length) box.textContent = opaT('Noch keine Gruppen bekannt – einmal den Opa-Scan der Gruppen starten oder /groups/ öffnen.');
-            r('Beim Gruppen-Scan prüfen', 'Haken weg = Gruppe auslassen (sofort wirksam)', box);
+            rIn(sec('gruppen'))('Beim Gruppen-Scan prüfen', 'Haken weg = Gruppe auslassen (sofort wirksam)', box);
           }
           // 0.18 (Nutzer 14.12., Punkt 6): „Verwaltete Gruppen“ wie auf Poppen – Gruppen, in denen ich Moderator bin; ihre Mitglieder
           //  stehen nach dem Gruppen-Scan auf der automatischen Whitelist (Haken weg = nicht schützen)
@@ -18310,7 +18308,7 @@ const __scGM = (() => {
               l.append(ch, document.createTextNode(`${x.name}${x.n ? ` (${x.n} Mitglieder)` : ''} – Mitglieder whitelisten`)); box.appendChild(l);
             }
             if (!box.children.length) box.textContent = 'keine – der Gruppen-Scan hat Dich noch in keiner Gruppe als Moderator gefunden';
-            r('Verwaltete Gruppen', '', box);
+            rIn(sec('gruppen'))('Verwaltete Gruppen', '', box);
           }
           {
             // 0.8.0: Moppel-Liebhaber global (alle Plattformen): Bezeichnungen und BMI-Stufen, sofort wirksam
@@ -18326,11 +18324,11 @@ const __scGM = (() => {
             for (const k of [0, 1]) for (let i = 0; i < 3; i++) box.appendChild(mk(lb[i * 2 + k], (v) => { lb[i * 2 + k] = v.trim().slice(0, 30) || lb[i * 2 + k]; mreg.setLabels(lb); }, `Stufe ${i + 1}, ${k ? 'Mehrzahl' : 'Einzahl'}`));
             // 0.8.15: Stufen nur bei eingeschaltetem Moppel-Liebhaber
             const moAn = mo.on === true;
-            r('Moppel-Liebhaber', '', mkToggle(moAn, moAn ? 'an' : 'aus', (on) => { SC.Regeln.patch({ 'moppel.on': on }); renderSettingsSicher(); }), ...(moAn ? [mreg] : []));
-            if (moAn) r('Bezeichnungen', 'Oben Einzahl, unten Mehrzahl', box);
+            rIn(sec('moppel'))('Moppel-Liebhaber', '', mkToggle(moAn, moAn ? 'an' : 'aus', (on) => { SC.Regeln.patch({ 'moppel.on': on }); renderSettingsSicher(); }), ...(moAn ? [mreg] : []));
+            if (moAn) rIn(sec('moppel'))('Bezeichnungen', 'Oben Einzahl, unten Mehrzahl', box);
           }
           const qn = document.createElement('span'); qn.textContent = `${Queue.all().length} Mitglieder`;
-          r('Warteliste', 'wird im Hintergrund abgearbeitet (Notiz + Ignorieren)', qn, btn('Anzeigen', queuePopup),
+          rIn(sec('scanwl'))('Warteliste', 'wird im Hintergrund abgearbeitet (Notiz + Ignorieren)', qn, btn('Anzeigen', queuePopup),
             btn(qBusy ? 'Anhalten' : 'Jetzt abarbeiten', () => { if (qBusy) { qStop = true; } else queueRun(true).then(() => renderSettingsSicher()); }),
             btn('Leeren', () => { Queue.clear(); renderSettingsSicher(); }));
         }
@@ -18423,7 +18421,7 @@ const __scGM = (() => {
         const txt = (t, cls) => { const sp = document.createElement('span'); sp.textContent = t; if (cls) sp.className = cls; return sp; };
         // ---- 0.14: Scans (Hintergrundscan je Plattform, SC.Scans) ----
         {
-          const tbS = section('Scans');
+          const tbS = sec('scanwl');
           const cfg = SC.Scans.einstellung('joyclub');
           const sel = document.createElement('select');
           sel.className = 'form-control jaf-scan-int';
@@ -18436,7 +18434,7 @@ const __scGM = (() => {
         }
         // ---- 0.14.1: Ausblenden (SC.Ausblenden) ----
         {
-          const tbA = section('Ausblenden');
+          const tbA = sec('ausblenden');
           // 0.14.2: Zeilen, Schalter und Klapplisten wie im übrigen JOYclub+-Einstellungsbereich
           const joySchalter = (an, fn) => mkToggle(an, an ? 'an' : 'aus', (v) => { fn(v); renderSettingsSicher(); });
           const joyAuswahl = (opts, wert, fn) => {
@@ -18448,11 +18446,10 @@ const __scGM = (() => {
           };
           const ab = SC.Ausblenden.abschnitt('joyclub', { titel: '', einleitung: false, schalter: joySchalter, auswahl: joyAuswahl, zeile: (l, ctl, h) => row2(tbA, l, h, ctl) });
           void ab;   // 0.18 (Nutzer 14.12.): Zeile „Höchste Altersstufe ausblenden“ entfällt überall
-          tbA.insertBefore(tbA.lastElementChild, tbA.firstElementChild);
           // 0.18: die Stelle bestimmt jetzt die gemeinsame Reihenfolge (ordnenJoy)
         }
         // ---- Allgemein: Whitelist, Automatische Whitelist, Party-Termine ----
-        tb2 = section('Allgemein');
+        tb2 = sec('scanwl');
         const ownN = Object.values(d.WHITELIST).reduce((n, l) => n + l.length, 0);
         const autoN = Object.keys(getDynWhite()).filter((k) => !d.autoDel.includes(k)).length;
         const wlBtn = jb('Whitelist bearbeiten', () => whitelistPopup());
@@ -18470,7 +18467,7 @@ const __scGM = (() => {
           };
           const showT = async () => { let h = null; try { h = await tplHandle(); } catch (e) { h = null; } st.textContent = `${h && h.name ? h.name : 'keine Datei gewählt'} · Format: Wann - Wo - Was - Link`; };
           showT();
-          row2(tb2, 'Party-Termine', 'Werden in Textvorlage umgewandelt', txt('Textdatei mit Terminen', 'jaf-val'), jb('Datei wählen …', pickT), st);
+          row2(sec('anzeige'), 'Party-Termine', 'Werden in Textvorlage umgewandelt', txt('Textdatei mit Terminen', 'jaf-val'), jb('Datei wählen …', pickT), st);
         }
         {
           // Home Assistant (Integration „Swinger Companion“): Adresse samt Schlüssel nach „#“
@@ -18496,8 +18493,8 @@ const __scGM = (() => {
           const standEl = document.createElement('div'); standEl.style.cssText = 'display:flex;flex-direction:column;gap:2px';
           const standF = () => { standEl.replaceChildren(...SC.Einstellungen.haStand('joyclub').map((x) => { const d = document.createElement('span'); d.textContent = `${x.titel}: ${x.text}`; if (x.art === 'err') d.style.color = '#ff6b6b'; return d; })); };
           standF(); const standT = setInterval(() => { if (!standEl.isConnected) { clearInterval(standT); return; } standF(); }, 30000);
-          row2(tb2, SC.Einstellungen.HA.adresse[0], SC.Einstellungen.HA.adresse[1], inp, jb('Speichern', async () => { await save(); standF(); if (st.textContent && !/^Gleiche ab/.test(st.textContent) && /keine vollständige/.test(st.textContent)) flToast(st.textContent, 6000); }));   // 0.18: wie EroNity
-          row2(tb2, SC.Einstellungen.HA.stand[0], SC.Einstellungen.HA.stand[1], standEl);
+          row2(sec('ha'), SC.Einstellungen.HA.adresse[0], SC.Einstellungen.HA.adresse[1], inp, jb('Speichern', async () => { await save(); standF(); if (st.textContent && !/^Gleiche ab/.test(st.textContent) && /keine vollständige/.test(st.textContent)) flToast(st.textContent, 6000); }));   // 0.18: wie EroNity
+          row2(sec('ha'), SC.Einstellungen.HA.stand[0], SC.Einstellungen.HA.stand[1], standEl);
         }
         // ---- AWO-Faktor ----
         renderAwoSettings(d, section, row, grpRefs);
@@ -18580,14 +18577,14 @@ const __scGM = (() => {
             if (i === d.SOURCE_RANK.length - 1) li.querySelector('.jaf-dn').style.visibility = 'hidden';
             rk.appendChild(li);
           });
-          if (SC.Plattform.merkmal('joyclub', 'sperrlisteBegrenzt')) rowE(tb2, 'Rangfolge der Quellen', 'Eine niedrigere Quelle verdrängt nie eine höhere', rk, 'Gilt ab dem Speichern für alle künftigen Entscheidungen; bestehende Sperren bleiben unverändert. Maus über eine Quelle zeigt die Erklärung.', { key: 'SOURCE_RANK' });
+          if (SC.Plattform.merkmal('joyclub', 'sperrlisteBegrenzt')) rowE(sec('scanwl'), 'Rangfolge der Quellen', 'Eine niedrigere Quelle verdrängt nie eine höhere', rk, 'Gilt ab dem Speichern für alle künftigen Entscheidungen; bestehende Sperren bleiben unverändert. Maus über eine Quelle zeigt die Erklärung.', { key: 'SOURCE_RANK' });
           {
             const lim = num('IGNORE_LIMIT', 'Einträge', 10, 100000);
             const red = document.createElement('span');
             red.className = 'jaf-lim-hint';
             red.textContent = `(JOYclub behält nur die letzten ${Number(d.IGNORE_LIMIT).toLocaleString('de-DE')} Sperren)`;
             lim.appendChild(red);
-            if (SC.Plattform.merkmal('joyclub', 'sperrlisteBegrenzt')) rowE(tb2, 'Limit', '', lim, '', { key: 'IGNORE_LIMIT' });
+            if (SC.Plattform.merkmal('joyclub', 'sperrlisteBegrenzt')) rowE(sec('scanwl'), 'Limit', '', lim, '', { key: 'IGNORE_LIMIT' });
           }
           // 0.18 (Nutzer 14.12.): „Abgleich mit den anderen Seiten“ entfällt – die Anzeige braucht niemand
           // 0.18 (Framework 57): Zeilen aus dem Kern
@@ -25508,61 +25505,31 @@ const __scGM = (() => {
       //  „Allgemein“ und „Sicherung“ wandern in ihre eigenen Abschnitte
       function ordnenPop() {
         const T = (k) => SC.Einstellungen.titel(k, 'poppen');
-        const KEY = { Gruppen: 'gruppen', Automatik: 'automatik', 'Moppel-Liebhaber': 'moppel', Scans: 'scans', Ausblenden: 'ausblenden', 'AWO-Faktor': 'awo', Sicherung: 'sicherung' };
+        // 0.19 (dev24, Frage 14 Schritt 3): Zeilen stehen schon im richtigen Abschnitt (secP in build); hier nur Abschnitte erkennen
+        const KEY = { Gruppen: 'gruppen', Ausblenden: 'ausblenden', Sicherung: 'sicherung' };
+        for (const [k] of SC.Einstellungen.REIHENFOLGE) KEY[T(k)] = k;
         const teile = [], rest = [];
         const neuC = {};
         const neu = (k) => { if (neuC[k]) return neuC[k]; const h = document.createElement('h2'); h.textContent = T(k); const c = document.createElement('div'); c.className = 'vaf-card'; teile.push({ k, knoten: [h, c] }); return (neuC[k] = c); };
         const kids = [...body.children];
-        let grenzen = null;
         for (let i = 0; i < kids.length; i++) {
           const h = kids[i], c = kids[i + 1];
           if (h.tagName !== 'H2' || !c || !c.classList.contains('vaf-card')) { if (!teile.some((t) => t.knoten.includes(h))) rest.push(h); continue; }
           i++;
           const titel = (h.childNodes[0] && h.childNodes[0].textContent || h.textContent).trim();
           if (Object.values(GROUP_NAMES).includes(titel)) {
-            if (!grenzen) grenzen = neu('grenzen');
             h.style.fontSize = '16px';                       // Männer/Frauen/Paare als Unterabschnitte
             teile.push({ k: 'grenzen', knoten: [h, c] });
             continue;
           }
-          const zeilen = [...c.children];
-          const finde = (t) => zeilen.find((r) => (r.textContent || '').trim().startsWith(t));
-          if (titel === 'Allgemein') {
-            const g = grenzen || (grenzen = neu('grenzen')); const w = neu('scanwl'), a = neu('anzeige');
-            const warn = finde('Warnalter'); if (warn) g.appendChild(warn);
-            for (const t of ['Whitelist', 'Automatische Whitelist']) { const r = finde(t); if (r) w.appendChild(r); }
-            for (const r of [...c.children]) a.appendChild(r);          // Party-Termine
-            h.remove(); c.remove();
-            continue;
-          }
-          if (titel === 'Automatik') {   // 0.18 (Nutzer 14.12.): Automatik läuft immer; übrig ist die Wartungsseite → Betrieb
-            const b = neu('betrieb'); zeilen.forEach((r) => b.appendChild(r)); h.remove(); c.remove(); continue;
-          }
-          if (titel === 'Scans') {   // 0.18 (Nutzer 14.12.): „Scans & Whitelist“
-            const w = neu('scanwl'); zeilen.reverse().forEach((r) => w.prepend(r)); h.remove(); c.remove(); continue;
-          }
-          if (titel === 'Sicherung') {
-            const pr = finde('Prüflauf'), lz = finde('Lauf zurücksetzen');
-            if (pr) neu('pruef').appendChild(pr);
-            if (lz) neu('betrieb').appendChild(lz);
-            for (const t of ['Adresse', 'Stand der Meldungen']) { const ha = finde(t); if (ha) neu('ha').appendChild(ha); }
-          }
           const k = KEY[titel];
-          if (k) { h.firstChild && h.firstChild.nodeType === 3 ? (h.firstChild.textContent = T(k)) : null; teile.push({ k, knoten: [h, c] }); } else rest.push(h, c);
+          if (k && !c.children.length && k !== 'grenzen') { h.remove(); c.remove(); continue; }   // leerer Abschnitt
+          if (k) { if (k !== 'grenzen') neuC[k] = neuC[k] || c; h.firstChild && h.firstChild.nodeType === 3 ? (h.firstChild.textContent = T(k)) : null; teile.push({ k, knoten: [h, c] }); } else rest.push(h, c);
         }
         // Experten-Einstellungen: Poppens eigener Kasten direkt unter dem Schalter, Prüflauf und Betrieb dahinter, alles zusammen auf- und zugeklappt
         const exp = [...body.children].find((x) => x.classList.contains('vaf-exp'));
         const ce = exp && exp.nextElementSibling;
         const offen = !!(ce && ce.style.display !== 'none');
-        // 0.18 (Nutzer 14.12.): in „Scan & Whitelist“ keine Erklärtexte (nur der Stand des Hintergrundscans bleibt)
-        if (neuC.scanwl) {
-          // Warteliste aus Poppens Experten-Kasten hierher; Reihenfolge: Whitelist(en), Warteliste, Scan-Einstellungen
-          const wl = [...body.querySelectorAll('.vaf-r')].find((r) => { const l = r.querySelector('.vaf-l'); return l && /^Warteliste$/.test(l.textContent.trim()) && !neuC.scanwl.contains(r); });
-          if (wl) neuC.scanwl.appendChild(wl);
-          const lab0 = (r) => ((r.querySelector('.vaf-l') || r).textContent || '').trim();
-          SC.Einstellungen.zeilenOrdnen('scanwl', neuC.scanwl, lab0);   // 0.19 (dev14): Bauplan im Kern
-          for (const r of neuC.scanwl.children) { const l = r.querySelector('.vaf-l'); if (!l || !SC.Einstellungen.hilfe('scanwl', l.textContent)) r.querySelectorAll('.vaf-d').forEach((x) => x.remove()); }
-        }
         // 0.18 (Nutzer 14.12.): Poppens eigener Experten-Kasten verteilt sich auf die gemeinsamen Abschnitte wie auf JOYclub
         //  (Kontobindung, Betrieb, API-Rekorder); „Gemeinsame Grenzen“ gehört zu „Grenzen und Blockieren“
         let ceRest = ce;
@@ -25592,10 +25559,14 @@ const __scGM = (() => {
         }
         // 0.19 (dev23, Frage 14 Schritt 2): Zeilenfolge jedes Abschnitts aus dem Bauplan des Kerns (Grenzen: nur die erste Karte)
         {
-          const labP = (r) => (r.classList && r.classList.contains('vaf-r') ? ((r.querySelector('.vaf-l') || r).textContent || '').trim() : '');
+          // Beschriftung: .vaf-l, sonst die erste Bezeichnung (data-path); ohne beides hängt das Element an der Zeile davor (Regler, Legende)
+          const labP = (r) => { const l = r.querySelector && (r.querySelector('.vaf-l') || r.querySelector('[data-path]')); return l ? (l.textContent || '').trim() : null; };
           for (const t of teile) {
             const karten = t.knoten.filter((n) => n && n.classList && n.classList.contains('vaf-card'));
-            for (const kc of (t.k === 'grenzen' ? karten.slice(0, 1) : karten)) SC.Einstellungen.zeilenOrdnen(t.k, kc, labP);
+            for (const kc of (t.k === 'grenzen' ? karten.slice(0, 1) : karten)) {
+              SC.Einstellungen.zeilenOrdnen(t.k, kc, labP);
+              for (const r of kc.children) { const l = labP(r); if (l && !SC.Einstellungen.hilfe(t.k, l)) r.querySelectorAll('.vaf-d').forEach((x) => x.remove()); }
+            }
           }
         }
         SC.Einstellungen.ordnen(body, teile, rest, exp ? { schalter: exp, offen, dazu: ceRest ? [ceRest] : [] } : null, 'poppen');
@@ -25619,6 +25590,10 @@ const __scGM = (() => {
       }
 
       function build() {
+        // 0.19 (dev24, Frage 14 Schritt 3): Zeilen entstehen gleich im Abschnitt des Kerns; ordnenPop ordnet nur noch Abschnitte
+        const sP = {};
+        const secP = (k) => sP[k] || (sP[k] = card(body, esc(SC.Einstellungen.titel(k, 'poppen'))));
+        secP('grenzen');   // Kopf „Grenzen und Blockieren“ vor Männer/Frauen/Paare
         // ---- Gruppen ----
         // Gemeinsame Grenzen (Experten-Schalter): nur die Zeile „Global“, volle Breite; Quellen-Spalte entfällt.
         const shared = !!draft.expert.sharedLimits;
@@ -25722,8 +25697,8 @@ const __scGM = (() => {
         }
 
         // ---- Allgemein ----
-        const ca = card(body, 'Allgemein');
-        row(ca, lab('Warnalter', 'warnYears'), 'so viele Jahre vor „Ignorieren ab“: dunkelorange und vormerken', numIn(draft.warnYears, (x) => { draft.warnYears = x; touch(); }, 0, 10), 'Jahr(e)',
+        const ca = secP('scanwl');
+        row(secP('grenzen'), lab('Warnalter', 'warnYears'), 'so viele Jahre vor „Ignorieren ab“: dunkelorange und vormerken', numIn(draft.warnYears, (x) => { draft.warnYears = x; touch(); }, 0, 10), 'Jahr(e)',
           sw(draft.watch, (v) => { draft.watch = v; touch(); }), lab('vormerken', 'watch'));
         const wl = draft.whitelist;
         // 0.18 (test1 F2): nur Poppen-Einträge (Whitelist je Plattform); Einzahl/Mehrzahl
@@ -25742,7 +25717,7 @@ const __scGM = (() => {
         termHandle().then((h) => { tSt.textContent = !termSupported() ? 'nur in Chrome/Edge' : h ? `Datei: ${h.name}` : 'keine Datei gewählt'; });
         const tB = document.createElement('button'); tB.type = 'button'; tB.className = 'vaf-btn'; tB.textContent = 'Datei wählen …';
         tB.addEventListener('click', async () => { const h = await pickTermFile(); if (h) tSt.textContent = `Datei: ${h.name}`; });
-        row(ca, 'Party-Termine', 'Textdatei „wann - wo - was - Link“; die nächsten 5 Termine stehen im Messenger unter „Termine“', tB, tSt);
+        row(secP('anzeige'), 'Party-Termine', 'Textdatei „wann - wo - was - Link“; die nächsten 5 Termine stehen im Messenger unter „Termine“', tB, tSt);
         autoWhitelistCount().then((n) => { const e = el.querySelector('#vaf-autowl'); if (e) e.textContent = `${fmtN(n)} Mitglieder`; });
 
         // ---- Gruppen ----
@@ -25772,14 +25747,13 @@ const __scGM = (() => {
 
         // ---- Automatik ----
         // 0.18 (Nutzer 14.12.): die Automatik läuft immer – keine Schalter mehr; die Wartungsseite gehört zu „Betrieb“
-        const cu = card(body, 'Automatik');
         // 0.8.0: „Automatisch anmelden“ ist fest an (wie JOYclub), höchstens alle 30 Minuten
-        void cu;   // 0.18 (Nutzer 14.12.): „Wartungsseite“ ist keine Einstellung mehr – fester Wert der Plattform (PAL wartungMin)
+        // 0.18 (Nutzer 14.12.): „Wartungsseite“ ist keine Einstellung mehr – fester Wert der Plattform (PAL wartungMin)
 
         // ---- Moppel-Liebhaber ----
         {
           const mp = draft.moppel;
-          const cm = card(body, 'Moppel-Liebhaber');
+          const cm = secP('moppel');
           const r0 = document.createElement('div'); r0.className = 'vaf-srcgrid shared';
           // alles unter dem Schalter nur bei „Benutzer ist Moppel-Liebhaber“
           const mopVis = () => { [...cm.children].slice(1).forEach((e) => { e.style.display = mp.on ? '' : 'none'; }); r0.classList.toggle('vaf-last', !mp.on); };
@@ -25819,7 +25793,7 @@ const __scGM = (() => {
         // ---- 0.14: Scans (Hintergrundscan, SC.Scans) ----
         {
           const sc = ((draft.scans || (draft.scans = {})).poppen || (draft.scans.poppen = { intervall: 6, sichtbar: false }));
-          const cs = card(body, 'Scans');
+          const cs = secP('scanwl');
           const row = (labHtml, desc, ...ctl) => { const r = document.createElement('div'); r.className = 'vaf-srcgrid vaf-grow shared'; const l = document.createElement('div'); l.className = 'vaf-glab'; l.innerHTML = `<span class="vaf-l">${labHtml}</span>${desc ? `<div class="vaf-d">${esc(desc)}</div>` : ''}`; const k = document.createElement('div'); k.className = 'vaf-gctl'; ctl.forEach((x) => k.append(x)); r.append(l, k); cs.appendChild(r); return r; };
           row('Hintergrundscan', SC.Scans.standText('poppen', SC.FL.ichFuer('poppen')),
             pkSelect(SC.Scans.INTERVALLE.map(([h, t]) => [String(h), t]), String(SC.Scans.einstellung('poppen', draft).intervall), (v) => { sc.intervall = Number(v); touch(); }));
@@ -25827,7 +25801,7 @@ const __scGM = (() => {
         }
         // ---- 0.14.1: Ausblenden (SC.Ausblenden; mit „Speichern“) ----
         {
-          const ca = card(body, 'Ausblenden');
+          const ca = secP('ausblenden');
           const ab = SC.Ausblenden.abschnitt('poppen', { titel: '', draft, touch, auswahl: (opts, wert, fn) => pkSelect(opts, wert, fn), schalter: (an, fn) => sw(an, fn) });
           ab.style.padding = '4px 16px 12px';
           ca.appendChild(ab);
@@ -25837,7 +25811,7 @@ const __scGM = (() => {
         // ---- AWO-Faktor (Events) ----
         {
           const aw = draft.awo;
-          const ca = card(body, 'AWO-Faktor');
+          const ca = secP('awo');
           const names = { m: 'Männer', w: 'Frauen', p: 'Paare' };
           // 0.18 (Nutzer 14.12.): wie auf JOYclub – ein Raster Männer/Frauen/Paare × Stufe 1–3
           const grid = document.createElement('div'); grid.style.cssText = 'display:grid;grid-template-columns:auto repeat(3,minmax(0,1fr));gap:4px 8px;align-items:center;width:100%;min-width:0;max-width:420px';
@@ -25887,8 +25861,8 @@ const __scGM = (() => {
           // 0.18 (Nutzer 14.12.): zwei Zeilen – Adresse, Stand der Meldungen (Kern)
           const pStand = () => SC.Einstellungen.haStand('poppen').map((x) => `<span class="vaf-mini" style="display:block${x.art === 'err' ? ';color:#ff6b6b' : ''}">${esc(x.titel)}: ${esc(x.text)}</span>`).join('');
           void hst;
-          row(cs, SC.Einstellungen.HA.adresse[0], SC.Einstellungen.HA.adresse[1], inp, btnS('Speichern', () => inp.dispatchEvent(new Event('change'))));   // 0.18: wie EroNity
-          const zs = row(cs, SC.Einstellungen.HA.stand[0], SC.Einstellungen.HA.stand[1], `<span class="sc-ha-stand" style="display:flex;flex-direction:column;gap:2px">${pStand()}</span>`);
+          row(secP('ha'), SC.Einstellungen.HA.adresse[0], SC.Einstellungen.HA.adresse[1], inp, btnS('Speichern', () => inp.dispatchEvent(new Event('change'))));   // 0.18: wie EroNity
+          const zs = row(secP('ha'), SC.Einstellungen.HA.stand[0], SC.Einstellungen.HA.stand[1], `<span class="sc-ha-stand" style="display:flex;flex-direction:column;gap:2px">${pStand()}</span>`);
           inp.addEventListener('change', () => setTimeout(() => { const e2 = zs.querySelector('.sc-ha-stand'); if (e2) e2.innerHTML = pStand(); }, 1500));
         }
         {   // 0.18 (Nutzer 14.12.): Aufbau aus dem Kern (SC.Einstellungen.sicherung) – gleich auf allen Plattformen
@@ -25904,7 +25878,7 @@ const __scGM = (() => {
           });
           zeilenPop(cs, zeilen);
         }
-        zeilenPop(cs, SC.Einstellungen.betrieb({ zuruecksetzen: () => resetRuns() }));   // 0.18 (Framework 57): Zeilen aus dem Kern
+        zeilenPop(secP('betrieb'), SC.Einstellungen.betrieb({ zuruecksetzen: () => resetRuns() }));   // 0.18 (Framework 57): Zeilen aus dem Kern
 
         // ---- Experten ----
         const exp = document.createElement('div'); exp.className = 'vaf-exp'; exp.textContent = '▸ Experten-Einstellungen';
@@ -25912,7 +25886,7 @@ const __scGM = (() => {
         const ce = document.createElement('div'); ce.className = 'vaf-card'; ce.style.display = 'none'; body.appendChild(ce);
         exp.addEventListener('click', () => { const open = ce.style.display === 'none'; ce.style.display = open ? '' : 'none'; exp.textContent = (open ? '▾' : '▸') + ' Experten-Einstellungen'; });
         const x = draft.expert;
-        row(ce, lab('Grenzen je Quelle', 'expert.sharedLimits'), 'eigene Zeile für Profilbesucher, Interaktionen, Partygäste, Gruppen und Mitgliedersuche', sw(!x.sharedLimits, (v) => { x.sharedLimits = !v; rerender(); touch(); }));   // 0.19 (dev16): umgekehrt
+        row(secP('grenzen'), lab('Grenzen je Quelle', 'expert.sharedLimits'), 'eigene Zeile für Profilbesucher, Interaktionen, Partygäste, Gruppen und Mitgliedersuche', sw(!x.sharedLimits, (v) => { x.sharedLimits = !v; rerender(); touch(); }));   // 0.19 (dev16): umgekehrt
         const rank = document.createElement('div'); rank.className = 'vaf-rank';
         rank.title = 'Bestimmt, welche Quelle in der Notiz steht und wer auf der Warteliste zuerst drankommt';
         const drawRank = () => {
@@ -25931,16 +25905,16 @@ const __scGM = (() => {
         drawRank();
         // 0.18 (Nutzer 14.12.): Rangfolge und Limit gibt es nur, wo die Sperrliste begrenzt ist (JOYclub) – Poppens Liste ist
         //  unbegrenzt, also ohne diesen Block (gespeicherte Rangfolge bleibt unverändert)
-        if (SC.Plattform.merkmal('poppen', 'sperrlisteBegrenzt')) row(ce, lab('Rangfolge der Quellen', 'expert.rank'), 'oben = wichtigste', rank);
+        if (SC.Plattform.merkmal('poppen', 'sperrlisteBegrenzt')) row(secP('scanwl'), lab('Rangfolge der Quellen', 'expert.rank'), 'oben = wichtigste', rank);
 
         // Daten
         const btn = (t, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'vaf-btn'; b.textContent = t; b.addEventListener('click', fn); return b; };
         // 0.18 (Framework 57): Kontobindung – Zeilen aus dem Kern (wie JOYclub, xHamster, EroNity)
-        if (SC.hostErlaubt('kontobindung')) zeilenPop(ce, SC.Einstellungen.kontobindung(Owner.get(), { uebergeben: (an) => (an ? Owner.handover() : Owner.cancelHandover()) }), rerender);
+        if (SC.hostErlaubt('kontobindung')) zeilenPop(secP('kontobindung'), SC.Einstellungen.kontobindung(Owner.get(), { uebergeben: (an) => (an ? Owner.handover() : Owner.cancelHandover()) }), rerender);
 
         const work = btn('Jetzt abarbeiten', () => workQueue(work));
         if (Etappe.running && Etappe.manual) work.textContent = 'Anhalten';
-        row(ce, 'Warteliste', 'Blockiert wird im Hintergrund; „Jetzt abarbeiten“ arbeitet die Warteliste auch bei ausgeschaltetem Schalter einmal ganz ab', btn('Anzeigen', showQueue), work, btn('Leeren', async () => { if (W.confirm('Warteliste leeren?')) { await Queue.clear(); updateCounts(); } }));
+        row(secP('scanwl'), 'Warteliste', 'Blockiert wird im Hintergrund; „Jetzt abarbeiten“ arbeitet die Warteliste auch bei ausgeschaltetem Schalter einmal ganz ab', btn('Anzeigen', showQueue), work, btn('Leeren', async () => { if (W.confirm('Warteliste leeren?')) { await Queue.clear(); updateCounts(); } }));
 
 
         // ---- Fuß ----

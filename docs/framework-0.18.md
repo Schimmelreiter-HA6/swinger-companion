@@ -518,3 +518,9 @@ Gespeicherte Einstellungen ändern sich dabei nicht (nur der Aufbau der Seite) �
 - `zeilenOrdnen`: label === null hängt ein Element an die Zeile davor (Wertspalte, Unterzeile).
 - Sichtbare Änderungen: JOYclub „Freundschaftsanfragen“ jetzt am Ende von „Älteste ausblenden“ (stand oben), JOYclub „Gruppen“: „Verwaltete Gruppen“ vor „Beim Gruppen-Scan prüfen“ (wie Poppen).
 - Die App übergeht die Zeilenfolge wie bisher mit `bauplanSetzen({ zeilen: { abschnitt: [Muster | null] } })`.
+
+### Schritt 3 (dev24, Nutzer 16.12. „Schritt 3 jetzt“)
+- JOYclub und Poppen bauen jede Zeile gleich im Abschnitt des Kerns (`sec(k)` bzw. `secP(k)`, Titel aus `SC.Einstellungen.titel`). Die alten Sammelabschnitte „Allgemein“, „Scans“ und „Automatik“ entstehen nicht mehr.
+- ordnenJoy/ordnenPop erkennen nur noch Abschnitte an den Kern-Titeln, ordnen sie und sortieren die Zeilen nach `ZEILEN`/`HILFE`. Kein Umhängen von Zeilen nach ihrer Beschriftung mehr (Ausnahme: Poppens Experten-Kasten für Rekorder/Betrieb-Zeilen, die andere Teile des Skripts dort einhängen).
+- xHamster und EroNity bauten schon über `SC.Einstellungen.bauen` je Abschnitt.
+- JOYclub: Die Zeile, die „Freundschaftsanfragen“ nach oben schob (insertBefore), ist entfernt.
