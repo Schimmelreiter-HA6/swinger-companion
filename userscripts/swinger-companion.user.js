@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.18.0-fix2
+// @version      0.18.0-fix3
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -7475,7 +7475,7 @@ const __scGM = (() => {
       // 0.15.1: über SC.gm/SC.gs – je Task zwischengespeichert (siehe dort)
       const gmGet = (k, d) => (BIG_KEYS.includes(k) ? bigGet(k, d) : SC.gm(k, d));
       let _dwIdx = null;   // 0.18 (test118): Nachschlage-Index der automatischen Whitelist (siehe dynWhiteIndex)
-      const gmSet = (k, v) => { if (k === 'jaf_whitelist') _dwIdx = null; return BIG_KEYS.includes(k) ? bigSet(k, v) : SC.gs(k, v); };
+      const gmSet = (k, v) => { if (k === 'jaf_whitelist' || k === 'jaf_white_urls') { _dwIdx = null; gmSet.weissGen = (gmSet.weissGen || 0) + 1; } return BIG_KEYS.includes(k) ? bigSet(k, v) : SC.gs(k, v); };
       // ---------- Login-Seite (identity.joyclub.com): „Angemeldet bleiben“ setzen, nur mit vom Browser ausgefüllten Feldern klicken,
       // automatisch höchstens 1× je 30 min (gemeinsam mit dem Login aus einem laufenden Scan) ----------
       if (location.hostname === 'identity.joyclub.com') {
@@ -8258,8 +8258,11 @@ const __scGM = (() => {
       // 0.17: Fickliste zählt als Whitelist
       // 0.18 (Framework): Haushalt, eigene JOYclub-Whitelist und Fickliste aus dem Kern (Whitelist je Plattform);
       //  die automatischen JOYclub-Gründe liefert der Adapter
-      const isWhiteMember = (c, white = whiteList()) => white.includes(norm(c.name)) || whiteIds().has(idOf(c.path || c.url))
-        || !!SC.Regeln.whitelistGrund({ nick: c.name, uid: idOf(c.path || c.url) }, 'joyclub');
+      // 0.18.0-fix3: je Karte und Runde liefen whiteIds() und whitelistGrund() einzeln. Jetzt ein vorab gebauter Prüfer, höchstens
+      //  2 s alt und neu bei jeder Änderung der JOYclub-Whitelist; eine übergebene Namensliste zählt zusätzlich.
+      let weissP = null, weissPTs = 0, weissPGen = -1;
+      const weissPruefer = () => { const t = Date.now(), g = gmSet.weissGen || 0; if (!weissP || t - weissPTs > 2000 || g !== weissPGen) { weissP = whitePruefer(); weissPTs = t; weissPGen = g; } return weissP; };
+      const isWhiteMember = (c, white = null) => (!!white && white.includes(norm(c.name))) || weissPruefer()(c);
       // 0.18 (test124): für Massenprüfungen (planRules) – alles einmal vorab, gleiches Ergebnis wie isWhiteMember
       function whitePruefer() {
         const namen = new Set(whiteList()), ids = new Set(whiteIds()), grund = SC.Regeln.whitelistPruefer('joyclub');
@@ -10216,7 +10219,18 @@ const __scGM = (() => {
         return doc2.getElementById('user_ignore_stop_' + id) ? { ok: true, msg: 'ignoriert' } : { ok: false, msg: 'Ignorieren fehlgeschlagen' };
       }
       // ID-basiert: steht dieses Profil auf der Ignorierliste (JOYclub oder Skript, ohne Entblockte)?
+      // 0.18.0-fix3: Kartenansichten bauten alle 1,5 s die ganze Konten-, Ignorier- und Protokollliste neu zusammen (Handy:
+      //  bis ~0,5 s je Mal, minutenlang). Konten jetzt einzeln nachschlagen, die Sperrkarte nur bei geändertem Speicher (MEM.gen)
+      //  neu bauen – höchstens 3 s alt, falls der Speicher ohne Zähler läuft.
+      function accLookup() { return new Proxy({}, { get: (t, k) => (typeof k === 'string' && k ? bigGet1(K_ACCOUNTS, k) : undefined) }); }
+      let bimCache = null, bimGen = -1, bimTs = 0;
       function blockedIdMap() {
+        const jetzt = Date.now();
+        if (bimCache && ((MEM.mode === 'idb' && MEM.ready && MEM.gen === bimGen) || jetzt - bimTs < 3000)) return bimCache;
+        bimCache = blockedIdMapNeu(); bimGen = MEM.gen; bimTs = jetzt;
+        return bimCache;
+      }
+      function blockedIdMapNeu() {
         const m = new Map();
         for (const [p, e] of Object.entries(getIgnored())) m.set(idOf(p), { joy: true, name: e.name });
         for (const [p, e] of Object.entries(getLog())) {
@@ -10447,7 +10461,7 @@ const __scGM = (() => {
       function decorateGuests() {
         const panes = document.querySelectorAll('#guest_list li.date_card');
         if (!panes.length) return;
-        const ctx = { white: whiteList(), acc: getAccounts(), blocked: blockedIdMap(), ev: eventInfo() };
+        const ctx = { white: whiteList(), acc: accLookup(), blocked: blockedIdMap(), ev: eventInfo() };
         // schon beim Ansehen: „zuletzt gesehen“ = Partydatum (nur bekannte Mitglieder, nur gleich- oder höherrangig)
         const sigKey = `${ctx.ev.id}|${panes.length}`;
         if (window.__jafGuestSeen !== sigKey) {
@@ -10783,7 +10797,7 @@ const __scGM = (() => {
           hint('Gleiche die Ignorierliste ab …');
           await syncIgnoreList(true);
           const guests = allItems.map(parseGuest);
-          const ctx = { white: whiteList(), acc: getAccounts(), blocked: blockedIdMap(), ignoreWhite: true };
+          const ctx = { white: whiteList(), acc: accLookup(), blocked: blockedIdMap(), ignoreWhite: true };
           const seen = new Set();
           const items = [];
           for (const g of guests) {
@@ -12378,7 +12392,7 @@ const __scGM = (() => {
         const guests = guestItems.map(parseGuest);
         const pDay = (info.start && isoDay(new Date(Date.parse(info.start)))) || dayOfDE(party.date) || null;
         noteSighting(guests.filter((g) => g.id), 'Party', pDay);
-        const ctx = { white: whiteList(), blocked: blockedIdMap(), acc: getAccounts() };
+        const ctx = { white: whiteList(), blocked: blockedIdMap(), acc: accLookup() };
         const cnt = { anon: 0, extern: 0, white: 0, blocked: 0, coupleHit: 0, coupleSkip: 0, verify: 0, knownSkip: 0, checked: 0 };
         const seen = new Set();
         const items = [];
@@ -14448,7 +14462,7 @@ const __scGM = (() => {
                 updateEventBadges();
               }
               noteSighting(guests.filter((g) => g.id), 'Party', partyDay);
-              const ctx = { white: whiteList(), blocked: blockedIdMap(), acc: getAccounts() };
+              const ctx = { white: whiteList(), blocked: blockedIdMap(), acc: accLookup() };
               const known = seenGuests(e.id);
               const seen = new Set(); const items = [];
               let skippedKnown = 0;
@@ -14642,7 +14656,7 @@ const __scGM = (() => {
         quKopf();
         const cards = readCards();
         if (!cards.length) return;
-        const ctx = { white: whiteList(), acc: getAccounts(), blocked: blockedIdMap() };
+        const ctx = { white: whiteList(), acc: accLookup(), blocked: blockedIdMap() };
         const qu = quSeite();
         const azRang = qu && quSort() === 'az' ? new Map(cards.slice().sort((x, y) => (x.name || '').localeCompare(y.name || '', 'de', { sensitivity: 'base' })).map((c, i) => [c.a, i])) : null;
         for (const c of cards) {
@@ -15611,7 +15625,7 @@ const __scGM = (() => {
         const cards = readMyJoyCards(document, { eigene: true });
         if (!cards.length) return;
         const fremd = cards.filter((c) => !c.eigen);
-        const ctx = { white: whiteList(), acc: getAccounts(), blocked: blockedIdMap() };
+        const ctx = { white: whiteList(), acc: accLookup(), blocked: blockedIdMap() };
         // schon beim Ansehen: „zuletzt gesehen“ = Datum am Abzeichen (bekannte Mitglieder)
         const sigKey = `${pg.src}|${cards.length}`;
         if (window.__jafMjSeen !== sigKey) {
@@ -15620,7 +15634,18 @@ const __scGM = (() => {
           try { piNote(fremd.filter((c) => c.path && c.gender).map((c) => ({ id: c.id || idOf(c.path), name: c.name, type: c.type, ages: c.ages, el: c.card })), pg.src === 'Likes'); } catch (e) { /* egal */ }
         }
         mjFillAges(cards);
-        for (const c of cards) {
+        // 0.18.0-fix3: Zeitbudget je Runde – noch nie gezeichnete Karten immer sofort, schon gezeichnete reihum ab der Stelle der
+        //  letzten Runde; nach ~40 ms geht es in der nächsten Runde weiter
+        const neu = [], alt = [];
+        for (const c of cards) (c.card && c.card.__jafSig ? alt : neu).push(c);
+        const ab = alt.length ? (window.__jafMjPos || 0) % alt.length : 0;
+        const reihe = neu.map((c) => [c, -1]).concat(alt.map((c, i) => [c, i]).slice(ab), alt.map((c, i) => [c, i]).slice(0, ab));
+        const t0 = performance.now();
+        let erledigt = 0;
+        for (const [c, ai] of reihe) {
+          if (ai >= 0 && erledigt >= 8 && performance.now() - t0 > 40) break;   // neue Karten immer sofort
+          erledigt++;
+          if (ai >= 0) window.__jafMjPos = ai + 1;
           // Clubs, Veranstalter usw. bleiben ungefärbt; 0.16 (test5): Whitelist/Haushalt auch ohne Geschlechtssymbol (weißer Rahmen)
           if (!c.path || (!c.gender && !isWhiteMember(c, ctx.white))) continue;
           const g = Object.assign({}, c);
