@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev13
+// @version      0.19.0-dev14
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3752,6 +3752,38 @@ const __scGM = (() => {
       wrap.werte = () => v.slice();
       return wrap;
     }
+    // 0.19 (dev14, Frage 14 „Bauplan“): Zeilen innerhalb eines Abschnitts – Reihenfolge und welche Zeilen ihren Erklärtext
+    //  behalten, für alle Plattformen an einer Stelle. ZEILEN[k] = Muster der Beschriftung in Reihenfolge; null = alle übrigen.
+    //  HILFE[k] = Muster der Zeilen, die ihren Erklärtext behalten (fehlt k: alle behalten ihn).
+    const ZEILEN = {
+      scanwl: [/Whitelist/, /^Warteliste/, null, /^Rangfolge der Quellen|^Limit/],   // Nutzer 14.12. 16:47 und 14.12. (Rangfolge/Limit ans Ende)
+    };
+    const HILFE = { scanwl: /^Hintergrundscan|^Rangfolge der Quellen|^Limit/ };   // Nutzer 14.12.: in „Scans & Whitelist“ keine Erklärtexte
+    function zeilenRang(k, label) {
+      const z = ZEILEN[haupt(k)]; if (!z) return 0;
+      const l = String(label || '').trim();
+      const i = z.findIndex((m) => m && m.test(l));
+      return i >= 0 ? i : Math.max(0, z.indexOf(null));
+    }
+    const hilfe = (k, label) => { const h = HILFE[haupt(k)]; return !h || h.test(String(label || '').trim()); };
+    // 0.19 (dev14, Nutzer 16.12.: „Die App soll diesen Bauplan mit ihrem eigenen Aufbau übergehen“): Die App kann den Bauplan
+    //  ersetzen – vor dem Skript als window.__scBauplan oder später mit SC.Einstellungen.bauplanSetzen(plan).
+    //  plan = { reihenfolge?: [[schlüssel, titel]], experten?: [schlüssel], zeilen?: { abschnitt: [Muster als Text | null] },
+    //           hilfe?: { abschnitt: Muster als Text | null } }. Was fehlt, bleibt wie im Kern; Einstellungswerte ändern sich nicht.
+    function bauplanSetzen(plan) {
+      if (!plan || typeof plan !== 'object') return false;
+      const re = (x) => (x == null ? null : x instanceof RegExp ? x : new RegExp(String(x)));
+      if (Array.isArray(plan.reihenfolge) && plan.reihenfolge.length) REIHENFOLGE.splice(0, REIHENFOLGE.length, ...plan.reihenfolge.filter((x) => Array.isArray(x) && x[0]).map(([k, t]) => [String(k), String(t || k)]));
+      if (Array.isArray(plan.experten)) { EXPERTEN.clear(); for (const k of plan.experten) EXPERTEN.add(String(k)); }
+      if (plan.zeilen && typeof plan.zeilen === 'object') for (const [k, v] of Object.entries(plan.zeilen)) { if (Array.isArray(v)) ZEILEN[k] = v.map(re); else delete ZEILEN[k]; }
+      if (plan.hilfe && typeof plan.hilfe === 'object') for (const [k, v] of Object.entries(plan.hilfe)) { if (v == null) delete HILFE[k]; else HILFE[k] = re(v); }
+      return true;
+    }
+    // Zeilen-Elemente eines Abschnitts in die Reihenfolge des Bauplans bringen (stabil); label(el) liefert die Beschriftung
+    function zeilenOrdnen(k, behaelter, label) {
+      const z = [...behaelter.children].map((el, i) => ({ el, i, r: zeilenRang(k, label(el)) })).sort((a, b) => a.r - b.r || a.i - b.i);
+      for (const { el } of z) behaelter.appendChild(el);
+    }
     // → Abschnitte in fester Reihenfolge (die Plattform hängt sie in ihre Seite)
     function bauen(pf, { sektion, teile }) {
       const out = [];
@@ -3831,8 +3863,9 @@ const __scGM = (() => {
       try { for (const x of SC.haStatus(pf, Object.keys(m))) out.push({ titel: m[x.kind] || x.kind, art: x.art, text: x.text }); } catch (e) { /* egal */ }
       return out;
     }
-    return Object.freeze({ REIHENFOLGE, EXPERTEN, ZUSAMMEN, haupt, titel, bauen, ordnen, sicherung, kontobindung, betrieb, sperrStand, moppelRegler, MOP_FARBEN, REGLER_FARBEN, HA, haStand, istExperte: (k) => EXPERTEN.has(haupt(k)) });
+    return Object.freeze({ REIHENFOLGE, EXPERTEN, ZUSAMMEN, haupt, titel, bauen, ordnen, sicherung, kontobindung, betrieb, sperrStand, moppelRegler, MOP_FARBEN, REGLER_FARBEN, HA, haStand, istExperte: (k) => EXPERTEN.has(haupt(k)), ZEILEN, zeilenRang, zeilenOrdnen, hilfe, bauplanSetzen });
   })();
+  try { const pl = (typeof unsafeWindow !== 'undefined' ? unsafeWindow : window).__scBauplan; if (pl) SC.Einstellungen.bauplanSetzen(pl); } catch (e) { /* ohne App */ }
 
   // 0.18 (Nutzer 14.12., „DoMemberScan“): ein Mitglieder-Scan für alle Plattformen. Der Kern blättert die Suchschritte,
   //  bewertet und blockiert; die Plattform liefert nur die Teile (A = Adapter des Laufs, alles außer holen/person/urteil
@@ -18048,10 +18081,8 @@ const __scGM = (() => {
         // 0.18 (Nutzer 14.12.): in „Scans & Whitelist“ keine Erklärtexte (nur der Stand des Hintergrundscans bleibt);
         //  Reihenfolge: Whitelist(en), Warteliste, Scan-Einstellungen
         if (neu.scanwl) {
-          const rang = (tr) => { const l = label(tr); return /^Rangfolge der Quellen|^Limit/.test(l) ? 3 : /Whitelist/.test(l) ? 0 : /^Warteliste/.test(l) ? 1 : 2; };
-          const zeilen = [...neu.scanwl.tb.children].map((tr, i) => ({ tr, i })).sort((a, b) => rang(a.tr) - rang(b.tr) || a.i - b.i);
-          for (const { tr } of zeilen) neu.scanwl.tb.appendChild(tr);
-          for (const tr of neu.scanwl.tb.children) if (!/^Hintergrundscan|^Rangfolge der Quellen|^Limit/.test(label(tr))) tr.querySelectorAll('.jaf-desc').forEach((x) => x.remove());
+          SC.Einstellungen.zeilenOrdnen('scanwl', neu.scanwl.tb, label);   // 0.19 (dev14): Bauplan im Kern
+          for (const tr of neu.scanwl.tb.children) if (!SC.Einstellungen.hilfe('scanwl', label(tr))) tr.querySelectorAll('.jaf-desc').forEach((x) => x.remove());
         }
         SC.Einstellungen.ordnen(c, teile, rest, exp ? { schalter: exp, offen: expOpen } : null);
       }
@@ -25426,10 +25457,8 @@ const __scGM = (() => {
           const wl = [...body.querySelectorAll('.vaf-r')].find((r) => { const l = r.querySelector('.vaf-l'); return l && /^Warteliste$/.test(l.textContent.trim()) && !neuC.scanwl.contains(r); });
           if (wl) neuC.scanwl.appendChild(wl);
           const lab0 = (r) => ((r.querySelector('.vaf-l') || r).textContent || '').trim();
-          const rang = (r) => (/Whitelist/.test(lab0(r)) ? 0 : /^Warteliste/.test(lab0(r)) ? 1 : 2);
-          const zeilen = [...neuC.scanwl.children].map((r, i) => ({ r, i })).sort((a, b) => rang(a.r) - rang(b.r) || a.i - b.i);
-          for (const { r } of zeilen) neuC.scanwl.appendChild(r);
-          for (const r of neuC.scanwl.children) { const l = r.querySelector('.vaf-l'); if (!l || !/^Hintergrundscan/.test(l.textContent.trim())) r.querySelectorAll('.vaf-d').forEach((x) => x.remove()); }
+          SC.Einstellungen.zeilenOrdnen('scanwl', neuC.scanwl, lab0);   // 0.19 (dev14): Bauplan im Kern
+          for (const r of neuC.scanwl.children) { const l = r.querySelector('.vaf-l'); if (!l || !SC.Einstellungen.hilfe('scanwl', l.textContent)) r.querySelectorAll('.vaf-d').forEach((x) => x.remove()); }
         }
         // 0.18 (Nutzer 14.12.): Poppens eigener Experten-Kasten verteilt sich auf die gemeinsamen Abschnitte wie auf JOYclub
         //  (Kontobindung, Betrieb, API-Rekorder); „Gemeinsame Grenzen“ gehört zu „Grenzen und Blockieren“
@@ -33870,7 +33899,7 @@ const __scGM = (() => {
       for (const x of secs) {
         let inhalt = x.h.join('\n');
         // 0.18 (Nutzer 14.12.): in „Scan & Whitelist“ keine Erklärtexte (nur der Stand des Hintergrundscans bleibt)
-        if (x.k === 'scanwl') inhalt = inhalt.replace(/(<div class="xs-k">)([^<]*)<small>[\s\S]*?<\/small>/g, (m, a, l) => (l === 'Hintergrundscan' ? m : a + l));
+        if (x.k === 'scanwl') inhalt = inhalt.replace(/(<div class="xs-k">)([^<]*)<small>[\s\S]*?<\/small>/g, (m, a, l) => (SC.Einstellungen.hilfe('scanwl', l) ? m : a + l));   // 0.19 (dev14): Bauplan im Kern
         (SC.Einstellungen.EXPERTEN.has(x.k) ? ex : html).push(`<section><h3>${esc(x.t)}</h3>${inhalt}</section>`);
       }
       // 0.18 (Nutzer 14.12.): Abgleich, Kontobindung, Prüflauf, Betrieb, API-Rekorder unter „Experten-Einstellungen“ (zugeklappt)
@@ -39381,7 +39410,7 @@ const __scGM = (() => {
       };
       // 0.18 (Nutzer 14.12.): in „Scan & Whitelist“ keine Erklärtexte (nur der Stand des Hintergrundscans bleibt)
       // 0.18 (Nutzer 14.12. 19:01): Experten-Einstellungen (Home Assistant zuoberst) zugeklappt wie auf den anderen Plattformen
-      const secs = SC.Einstellungen.bauen('eronity', { sektion: (t, k) => { const x = sektion(t); x.dataset.scK = k; if (k === 'scanwl') { const z = x.zeile; x.zeile = (l, d, ...r) => z(l, l === 'Hintergrundscan' ? d : '', ...r); } return x; }, teile });
+      const secs = SC.Einstellungen.bauen('eronity', { sektion: (t, k) => { const x = sektion(t); x.dataset.scK = k; if (k === 'scanwl') { const z = x.zeile; x.zeile = (l, d, ...r) => z(l, SC.Einstellungen.hilfe('scanwl', l) ? d : '', ...r); } return x; }, teile });
       const ex = secs.filter((x) => SC.Einstellungen.istExperte(x.dataset.scK));
       s.append(...secs.filter((x) => !ex.includes(x)));
       if (ex.length) {

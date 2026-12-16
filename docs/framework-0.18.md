@@ -486,3 +486,7 @@ Plan (Zweig dev, Schritt für Schritt, je Schritt eine dev-Fassung):
    „Moppel“, „Ausblenden“, zuletzt „Grenzen“ (größter Abschnitt, Profiltypen aus dem PAL).
 3. Danach entfallen die Nachsortierungen per Beschriftung (z. B. ordnenJoy: rang()/verschieben()).
 Gespeicherte Einstellungen ändern sich dabei nicht (nur der Aufbau der Seite) – 0.18 bleibt unberührt.
+
+### Schritt 1 (dev14)
+- `SC.Einstellungen.ZEILEN/zeilenRang/zeilenOrdnen/hilfe`: Reihenfolge der Zeilen und welche Zeilen ihren Erklärtext behalten – „Scans & Whitelist“ auf allen vier Plattformen daraus (vorher viermal eigene Regeln).
+- Nutzer 16.12. 11:38: „Die App soll diesen Bauplan mit ihrem eigenen Aufbau übergehen“ → `window.__scBauplan` (vor dem Skript gesetzt) oder `SC.Einstellungen.bauplanSetzen(plan)`: reihenfolge, experten, zeilen, hilfe; Fehlendes bleibt wie im Kern.

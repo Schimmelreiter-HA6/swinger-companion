@@ -1530,3 +1530,27 @@ test('SC.Sonderseite: Uhrzeit aus dem Wartungstext, Neuladen, nicht gefunden', a
   assert.deepEqual(r.nf, ['neu', 'halt', 'neu']);
   assert.deepEqual(r.wert, [1000, 'object', 7], 'Merkmalswerte als Wert, nicht als ja/nein');
 });
+
+// 0.19 (dev14, Frage 14): Bauplan der Zeilen im Kern; die App kann ihn mit eigenem Aufbau ersetzen
+test('0.19 dev14: SC.Einstellungen – Zeilen-Bauplan, Erklärtexte, Ersatz durch die App', async () => {
+  const r = await page.evaluate(() => {
+    const E = window.__SC.Einstellungen;
+    const box = document.createElement('div');
+    for (const t of ['Hintergrundscan', 'Limit', 'Warteliste', 'Whitelist bearbeiten', 'Tiefenscans']) { const d = document.createElement('div'); d.textContent = t; box.appendChild(d); }
+    E.zeilenOrdnen('scanwl', box, (el) => el.textContent);
+    const vorher = [...box.children].map((x) => x.textContent);
+    const hilfe = ['Hintergrundscan', 'Warteliste', 'Limit'].map((l) => E.hilfe('scanwl', l));
+    const rf0 = E.REIHENFOLGE.map((x) => x.slice()), ex0 = [...E.EXPERTEN];
+    E.bauplanSetzen({ reihenfolge: [['anzeige', 'Anzeige'], ['moppel', 'Moppel']], experten: ['anzeige'], zeilen: { scanwl: ['^Tiefenscans', null] }, hilfe: { scanwl: null } });
+    E.zeilenOrdnen('scanwl', box, (el) => el.textContent);
+    const nachher = [...box.children].map((x) => x.textContent);
+    const app = { rf: E.REIHENFOLGE.map(([k]) => k), exp: E.istExperte('anzeige'), hilfe: E.hilfe('scanwl', 'Warteliste') };
+    // zurück auf den Kern (andere Tests)
+    E.bauplanSetzen({ reihenfolge: rf0, experten: ex0, zeilen: { scanwl: ['Whitelist', '^Warteliste', null, '^Rangfolge der Quellen|^Limit'] }, hilfe: { scanwl: '^Hintergrundscan|^Rangfolge der Quellen|^Limit' } });
+    return { vorher, hilfe, nachher, app };
+  });
+  assert.deepEqual(r.vorher, ['Whitelist bearbeiten', 'Warteliste', 'Hintergrundscan', 'Tiefenscans', 'Limit']);
+  assert.deepEqual(r.hilfe, [true, false, true]);
+  assert.deepEqual(r.nachher.slice(0, 1), ['Tiefenscans']);
+  assert.deepEqual(r.app, { rf: ['anzeige', 'moppel'], exp: true, hilfe: true });
+});
