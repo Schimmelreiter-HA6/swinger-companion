@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix1
+// @version      0.19.0-fix2
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -18112,7 +18112,10 @@ const __scGM = (() => {
           const el = box.querySelector('.jaf-i-new');
           el.textContent = `${p.total.toLocaleString('de-DE')}${p.unclear.length ? '+' : ''} / ${lim.toLocaleString('de-DE')}`;
           el.style.color = p.total > lim ? '#e53935' : lim - p.total < 50 ? '#ffb020' : '';
-          el.title = `kommen dazu: ${p.added.length} · fallen weg: ${p.removed.length} · unklar: ${p.unclear.length} · von Hand gesperrt: ${p.hand}`;
+          // 0.19.0-fix2 (Nutzer 16.12.): woher die Treffer kommen – je Quelle und je Typ
+          const zaehl = (f) => { const z = {}; for (const it of p.want.values()) { const k = f(it) || '?'; z[k] = (z[k] || 0) + 1; } return Object.entries(z).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n.toLocaleString('de-DE')}`).join(', '); };
+          el.title = `kommen dazu: ${p.added.length} · fallen weg: ${p.removed.length} · unklar: ${p.unclear.length} · von Hand gesperrt: ${p.hand}`
+            + `\nTreffer je Quelle: ${zaehl((it) => SOURCE_LABELS[it.src] || it.src)}\nTreffer je Typ: ${zaehl((it) => it.type)}\nTreffer je Art: ${zaehl((it) => kindLabel(it.kind, d))}`;
         };
         upd();
         return () => { clearTimeout(_infoTimer); _infoTimer = setTimeout(() => { try { upd(); } catch (e) { /* egal */ } }, 250); };
