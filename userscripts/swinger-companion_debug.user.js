@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev19
+// @version      0.19.0-dev20
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -7286,6 +7286,7 @@ const __scGM = (() => {
       box.appendChild(kopf);
       for (const [k, t] of KATS) {
         if (k === 'sonst') continue;   // 0.19 (dev16, Nutzer 16.12.): „Sonstige Listen“ nicht mehr als Zeile (Einordnung entscheidet der Nutzer)
+        if (k === 'anfragen' && pf === 'eronity') continue;   // 0.19 (dev20): EroNity hat keine Seite mit Freundschaftsanfragen (App-Chat 16.12.)
         if (k === 'nachrichten' || k === 'kommentare' || k === 'anfragen') {
           const opts = (k === 'nachrichten' ? NACHRICHT : k === 'anfragen' ? ANFRAGE : KOMMENTAR).map(([v, txt]) => {
             const a = aktion(pf, v);
@@ -33180,6 +33181,7 @@ const __scGM = (() => {
         // 0.14.1: Ausblenden (höchste Stufe, visuelle Einstufung an; Whitelist und Fickliste bleiben)
         const ab = !!(c.visual && c.stage === 3 && !c.white && !(p.id && SC.FL.uidsMitStatus('xhamster').has(String(p.id))));
         it.dataset.scAb = ab ? c.gk : '-';
+        if (p.id) it.dataset.scUid = String(p.id);   // 0.19: Anfragen ablehnen über die Schnittstelle
         // 0.16: Karten der Dating-Suche im gemeinsamen Aufbau – Rahmen um die Karte, Pillen unten rechts im Bild
         // (Alter in der Stufenfarbe, Moppel-Stufe, Ficklisten-Status)
         if (it.matches('a[class*="userCard-"]')) {
@@ -33254,7 +33256,15 @@ const __scGM = (() => {
           if (!je.has(kat)) je.set(kat, []);
           je.get(kat).push({ el, gk: el.dataset.scAb !== '-' ? el.dataset.scAb : null, weg: el.dataset.scAb !== '-' });
         }
-        for (const [kat, ein] of je) SC.Ausblenden.liste('xhamster', kat, ein, { ort: ein[0].el.parentElement });
+        // 0.19 (dev20): Anfragen ablehnen wie der Interaktionen-Scan (friends/friendship decline, Benachrichtigung ausblenden)
+        const ablehnen = async (el) => {
+          const id = Number(el.dataset.scUid); if (!id) throw new Error('ohne id');
+          const r = await apiFront('friends/friendship', { userId: id, action: 'decline' });
+          if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
+          await apiFront('notifications/hide', { modelName: 'inviteModel', entityId: id }).catch(() => null);
+          recEvent('Anfrage abgelehnt (Einstellung)', { info: String(id) });
+        };
+        for (const [kat, ein] of je) SC.Ausblenden.liste('xhamster', kat, ein, { ort: ein[0].el.parentElement, ablehnen: kat === 'anfragen' ? ablehnen : null });
       }
     }
     // 0.5.1: Benachrichtigungen tragen keine Steckbriefe – Profile der Absender nachladen (zwischengespeichert,
