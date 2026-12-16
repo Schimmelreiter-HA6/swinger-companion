@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev12
+// @version      0.20.0-dev13
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -17718,7 +17718,7 @@ const __scGM = (() => {
         bgButtons([bgHintergrundButton(), bgStopButton()]);
         const st = { checked: 0, unblocked: 0, ignored: 0, notes: 0, displaced: 0, limitHit: 0, failed: 0, trimmed: 0 };
         const stats = () => `Profile nachgelesen: ${st.checked} · entsperrt: ${st.unblocked} · gesperrt: ${st.ignored} · Notizen angepasst: ${st.notes}\n` +
-          `verdrängt: ${st.displaced} · Limit erreicht: ${st.limitHit} · Limit verringert, entsperrt: ${st.trimmed} · fehlgeschlagen: ${st.failed}\n${fillText()}` +
+          `verdrängt: ${st.displaced} · Limit erreicht: ${st.limitHit} · Limit verringert, entsperrt: ${st.trimmed} · fehlgeschlagen: ${st.failed}${st.skipped ? ` · übersprungen: ${st.skipped}` : ''}\n${fillText()}` +
           (CONFIG.DRY_RUN ? '\nTestmodus: auf JOYclub wird nichts verändert' : '');
         try {
           bgUi('Ignorierliste', 'Lese die Ignorierliste …', 0, stats());
@@ -17855,16 +17855,21 @@ const __scGM = (() => {
         return { missing, present, hand, free, less };
       }
       async function runRepair(rp, st, stats) {
+        // 0.19.0-fix11 (Nutzer 17.12.): nur wieder sperren, wen die jetzigen Regeln sperren würden; die übrigen fehlenden
+        //  werden nur als entsperrt vermerkt (vorher: Sperrversuch, „übersprungen“ und als Fehlschlag gezählt)
+        let want = null;
+        try { want = planRules().want; } catch (e) { want = null; }
         for (let i = 0; i < rp.missing.length && !bgScan.stop; i++) {
           const m = rp.missing[i];
-          bgUi('Reparieren', `${i + 1}/${rp.missing.length} · ${m.name}`, 0.9 + 0.1 * i / rp.missing.length, stats());
+          bgUi('Reparieren', `${i + 1}/${rp.missing.length} · ${m.name}`, (i + 1) / rp.missing.length, stats());
           const e = getLog()[m.path] || {};
+          if (want && !want.has(m.path)) { markUnblocked(m.path, e, 'fehlte auf JOYclub, nach den Regeln nicht mehr zu sperren'); st.skipped = (st.skipped || 0) + 1; continue; }
           markUnblocked(m.path, e, 'von JOYclub entfernt (Überlauf)');
           if (CONFIG.DRY_RUN) continue;
           const it = { path: m.path, url: m.url, name: m.name, ages: m.ages, type: m.type, kind: m.kind, source: m.src === ALTBESTAND ? '' : m.src, seen: m.seen };
           let r;
           try { r = await blockItem(it, it.source, st); } catch (err) { if (err.fatal) throw err; r = { result: 'failed' }; }
-          if (r.result === 'ignored') { st.ignored++; st.repaired = (st.repaired || 0) + 1; } else if (r.result !== 'limit') st.failed++;
+          if (r.result === 'ignored') { st.ignored++; st.repaired = (st.repaired || 0) + 1; } else if (r.result === 'skipped') st.skipped = (st.skipped || 0) + 1; else if (r.result !== 'limit') st.failed++;
           await sleep(rand(CONFIG.DELAY_MIN_MS, CONFIG.DELAY_MAX_MS));
         }
       }
