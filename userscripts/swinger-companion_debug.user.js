@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev2
+// @version      0.20.0-dev3
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -2054,6 +2054,28 @@ const __scGM = (() => {
     // ---------- Plattformen ----------
     const PF = {};
     function plattform(pf, adapter) { PF[pf] = adapter; }
+    // 0.20 (Schritt D/4): Angaben eines Kontos aus dem Gedächtnis der Plattform – über den gemeinsamen Eintrag (SC.Eintrag);
+    //  eine Plattform liefert dafür nur eintrag(uid) (ihr gespeicherter Eintrag), kontoDaten(uid) bleibt als Vorrang möglich
+    const gkVon = (e) => {
+      const ps = (e && e.personen) || [];
+      if (ps.length > 1) return 'p';
+      const g = String((ps[0] && ps[0].g) || '').toLowerCase(), t = String((e && e.typ) || '').toLowerCase();
+      if (/paar|couple/.test(t)) return 'p';
+      if (/^(w|f)$|frau|female|woman/.test(g) || /frau|female|woman/.test(t)) return 'w';
+      if (/^m$|^male|mann/.test(g) || /mann|^male/.test(t)) return 'm';
+      return null;
+    };
+    const hatKontoDaten = (pf) => !!(PF[pf] && (typeof PF[pf].kontoDaten === 'function' || typeof PF[pf].eintrag === 'function'));
+    async function kontoDatenVon(pf, uid) {
+      const A = PF[pf];
+      if (!A) return null;
+      if (typeof A.kontoDaten === 'function') return A.kontoDaten(uid);
+      if (typeof A.eintrag !== 'function') return null;
+      const roh = await A.eintrag(uid);
+      const e = roh ? SC.Eintrag.aus(pf, roh) : null;
+      if (!e) return null;
+      return { ages: (e.personen || []).map((x) => x.alter).filter((a) => a > 0), gk: gkVon(e), eintrag: e };
+    }
     const pfHier = () => Object.keys(PF).find((pf) => PF[pf].aktiv === undefined || PF[pf].aktiv()) || '';
     const kontoId = (pf, uid) => `${pf}:${String(uid).trim()}`.slice(0, 140);
 
@@ -3167,9 +3189,9 @@ const __scGM = (() => {
             el('button', { class: 'stift', title: 'Eintrag bearbeiten', html: STIFT_SVG, onclick: (ev) => { ev.preventDefault(); ev.stopPropagation(); eintragDialog({ ich, p: x.e.person, pf }); } }));
           malenInfo(ang);
           const eigenK = x.ks.find((k) => k.pf === pf && k.uid && (k.personen || []).length <= 1);
-          if (!(ang.e && ang.e.stage) && eigenK && PF[pf] && typeof PF[pf].kontoDaten === 'function') {
+          if (!(ang.e && ang.e.stage) && eigenK && hatKontoDaten(pf)) {
             // 0.17 (test18): der Speicher der Plattform ist nach „Zurück“ oft noch nicht bereit – bis zu dreimal nachfragen
-            const frag = (n) => Promise.resolve(PF[pf].kontoDaten(eigenK.uid)).then((d) => {
+            const frag = (n) => Promise.resolve(kontoDatenVon(pf, eigenK.uid)).then((d) => {
               const a2 = d ? personAngaben(x.ks, pf, d) : null;
               if (a2 && a2.e && a2.e.stage) { malenInfo(a2); kurzPruefen(); } else if (n < 3) setTimeout(() => frag(n + 1), 1000 * (n + 1));
             }).catch(() => { if (n < 3) setTimeout(() => frag(n + 1), 1000 * (n + 1)); });
@@ -3531,7 +3553,7 @@ const __scGM = (() => {
       setInterval(tick, alle);
     }
 
-    return Object.freeze({ oeffnen, kontoAngaben, lebendWaechter, seitenKopie, archivOeffnen, standAblegen, profilLinks, kontoUrl, historie, partyVorschlag, exportieren, importieren, vermerk, treffenEintragen, setzeStatus, kontoTot, ST, ORDER, PF_NAME, icon, statusIcon, plattform, ichFuer, ichAktiv, lage, menu, menuEintraege, waehle, schliessen, pfHier, personAngaben, eintragDialog, bezugDialog, bezugSetzen, statusSetzen, liste, toast, kontoAusEingabe, kontoId, schale, uidsMitStatus, statusVon, profilBesucht });
+    return Object.freeze({ oeffnen, kontoAngaben, kontoDatenVon, lebendWaechter, seitenKopie, archivOeffnen, standAblegen, profilLinks, kontoUrl, historie, partyVorschlag, exportieren, importieren, vermerk, treffenEintragen, setzeStatus, kontoTot, ST, ORDER, PF_NAME, icon, statusIcon, plattform, ichFuer, ichAktiv, lage, menu, menuEintraege, waehle, schliessen, pfHier, personAngaben, eintragDialog, bezugDialog, bezugSetzen, statusSetzen, liste, toast, kontoAusEingabe, kontoId, schale, uidsMitStatus, statusVon, profilBesucht });
   })();
 
   SC.Warteliste = (schluessel, feld, eintrag) => {
@@ -18905,6 +18927,7 @@ const __scGM = (() => {
       }
       SC.FL.plattform('joyclub', {
         name: 'JOYclub',
+        eintrag: (uid) => { const r = uid ? piGet(String(uid)) : null; return r ? Object.assign({ uid: String(uid) }, r) : null; },   // 0.20 (D/4)
         akzent: '#c71b1b',
         // 0.18 (Nutzer 12.12.: „so wie besprochen“): Karten wie Poppens freigegebene Fickliste, kein eigenes Fenster und kein
         //  Schließen-Knopf; Pillen wie auf JOYclubs Matches-Karten oben rechts im Bild, aktive Sortierung in JOYclubs Rot
@@ -26960,7 +26983,7 @@ const __scGM = (() => {
       selbstOeffnen: true,   // 0.17 (test16): #sc-fickliste öffnet fickOeffnen(), sobald Poppens Liste steht
       oeffnen: () => fickOeffnen(), eigeneSeite: () => fickSeiteHier(),   // 0.18: Menü und Neuladen auf fremden Seiten → „Favoriten & Freunde“
       // 0.17 (test14): Typ und Alter aus Poppens Mitgliederspeicher, wenn das Archiv der Fickliste kein Alter hat
-      kontoDaten: async (uid) => { try { const m = uid ? await Members.get(String(uid)) : null; if (!m) return null; const g = m.g || []; return { ages: m.ages || [], gk: g.length > 1 ? 'p' : g[0] || null }; } catch (e) { return null; } },
+      eintrag: async (uid) => { try { return uid ? await Members.get(String(uid)) : null; } catch (e) { return null; } },   // 0.20 (D/4): Angaben über SC.Eintrag
       // 0.17 (test9, Fire TV): die Liste bleibt in Poppens Seitenrahmen – Ziel ist der Behälter der Kartenliste, solange er
       //  die Leiste mit den Einträgen nicht mit enthält (sonst verschwände sie beim Ausblenden); sonst der Hauptbereich
       listeZiel: () => {
@@ -33793,6 +33816,7 @@ const __scGM = (() => {
     const xhProfilSeite = () => /^\/users\/(profiles\/)?[^/]+\/?$/.test(location.pathname);
     SC.FL.plattform('xhamster', {
       name: 'xHamster',
+      eintrag: async (uid) => { try { return uid ? await XH_MEM.get(String(uid)) : null; } catch (e) { return null; } },   // 0.20 (D/4)
       // 0.18 (Nutzer 15.12.): Karten wie auf JOYclub, Poppen und EroNity statt der Zeilenliste
       akzent: '#5c5c5c', listeKarten: true, sortAkzent: true,
       listeRand: () => { const z = document.querySelector('.center-column') ? null : document.querySelector('div.main-wrap'); if (!z) return ''; const r = z.getBoundingClientRect(); return r.left < 4 ? '0 10px' : ''; },   // 0.18.0-fix1 (test141): mobil stieß die Liste links an den Rand
@@ -39302,6 +39326,7 @@ const __scGM = (() => {
     const ernProfilSeite = () => /\/profil\.php$/.test(location.pathname) && !!new URLSearchParams(location.search).get('n');
     SC.FL.plattform('eronity', {
       name: 'EroNity',
+      eintrag: async (uid) => { try { return uid ? await ErnMem.get(nk(uid)) : null; } catch (e) { return null; } },   // 0.20 (D/4)
       // 0.18 (Nutzer 15.12.): Karten wie auf JOYclub und Poppen statt der schlichten Zeilenliste
       akzent: '#faa900', listeKarten: true, sortAkzent: true,
       listeZiel: () => document.querySelector('.content_box'),

@@ -158,3 +158,12 @@ Umsetzung in Schritten, jeder für 0.18 und ältere Stände unschädlich:
 
 Offene Frage (blockiert nichts, Standard gesetzt): Soll eine Fremdangabe auch die **Einstufung** beeinflussen (z. B. Gewicht von
 Poppen → Moppel-Stufe auf JOYclub), oder nur angezeigt werden? Standard bis zur Antwort: nur anzeigen.
+
+## dev1–dev3 (0.20)
+- dev1: `SC.Eintrag.aus(pf, eintrag)` (D/3), Test Framework 30.
+- dev2: Party-Scan nur auf Partys mit eigener Anmeldung (auch als 0.19.0-fix3 auf main), Partygast-Verfall nach 6 Monaten
+  ohne physische Party (nur dev); fix4 (einmaliges Vergessen der Partygast-Sichtungen) aus main übernommen.
+- dev3 (D/4, erster Teil): Die Fickliste liest Alter und Typ eines Kontos über den gemeinsamen Eintrag. Jede Plattform liefert
+  nur `eintrag(uid)` (Poppen `Members`, JOYclub Profilinfos, xHamster `XH_MEM`, EroNity `ErnMem`), der Kern rechnet daraus
+  `{ ages, gk }` (`SC.FL.kontoDatenVon`). Poppens bisheriges `kontoDaten` entfällt. Neu: JOYclub, xHamster und EroNity liefern
+  damit überhaupt Angaben aus ihrem Gedächtnis. Test Framework 31. Nächster Teil: Einstufung und Karten.

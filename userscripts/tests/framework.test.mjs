@@ -1611,3 +1611,18 @@ test('Framework 30: SC.Eintrag.aus – vier Plattformen im gemeinsamen Aufbau', 
   assert.deepEqual(r.ern.personen, [{ alter: 52 }]);
   assert.equal(r.unbekannt, null);
 });
+
+// 0.20 (Schritt D/4): Fickliste liest Alter und Typ eines Kontos über den gemeinsamen Eintrag (eintrag(uid) der Plattform)
+test('Framework 31: SC.FL.kontoDatenVon – Angaben aus dem gemeinsamen Eintrag', async () => {
+  const r = await page.evaluate(async () => {
+    const FL = window.__SC.FL;
+    FL.plattform('eronity', { eintrag: () => ({ uid: 'bea', nick: 'Bea', typ: 'Frau', alter: '52' }) });
+    FL.plattform('poppen', { eintrag: async () => ({ uid: '7', g: ['w', 'm'], ages: [44, 47] }) });
+    FL.plattform('xhamster', { eintrag: async () => null });
+    const a = await FL.kontoDatenVon('eronity', 'bea'), b = await FL.kontoDatenVon('poppen', '7'), c = await FL.kontoDatenVon('xhamster', '9');
+    return { a: { ages: a.ages, gk: a.gk }, b: { ages: b.ages, gk: b.gk }, c };
+  });
+  assert.deepEqual(r.a, { ages: [52], gk: 'w' });
+  assert.deepEqual(r.b, { ages: [44, 47], gk: 'p' });
+  assert.equal(r.c, null);
+});
