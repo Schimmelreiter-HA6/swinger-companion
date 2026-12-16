@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev4
+// @version      0.20.0-dev5
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -21113,8 +21113,9 @@ const __scGM = (() => {
       // geändert hat (auch Löschen). HA antwortet je Einheit; ein jüngerer Stand aus HA (anderer Browser, JOY+) wird übernommen.
       const K_SYNC = 'jaf_sync'; // { v, seq, off, units: { unit: [fingerabdruck | '-', ts] }, pend: { unit: ts }, at, err, lock, legacy }
       const SY_OWN = /^(cfg\/|ign\/joyclub\/|white\/joyclub\/)/;
-      const syEsc = (k) => String(k).replace(/~/g, '~0').replace(/\//g, '~1');
-      const syUnesc = (k) => String(k).replace(/~1/g, '/').replace(/~0/g, '~');
+      // 0.19.0-fix6: Leerzeichen als ~2 – HA nimmt keine Einheit mit Leerzeichen an (Whitelist-Namen wie „Club X p3“)
+      const syEsc = (k) => String(k).replace(/~/g, '~0').replace(/\//g, '~1').replace(/\s/g, '~2');
+      const syUnesc = (k) => String(k).replace(/~1/g, '/').replace(/~2/g, ' ').replace(/~0/g, '~');
       function syFlat(v, prefix, out) {
         if (v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length) { for (const [k, x] of Object.entries(v)) syFlat(x, prefix + '/' + syEsc(k), out); }
         else out[prefix] = v === undefined ? null : cJ(v);
