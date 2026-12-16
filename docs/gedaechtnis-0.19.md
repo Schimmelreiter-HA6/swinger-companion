@@ -103,3 +103,9 @@ Nach C3. Ein Bauplan im Kern (Abschnitte, Zeilen, Art der Bedienelemente, Werte-
 
 ## fix3
 Die Kartenansicht-Fixe aus dev11–dev13 (ohne Messwrapper) sind als 0.18.0-fix3 auf v0.18/main; dev enthält sie schon.
+
+## Schritt D – Vorgaben des Nutzers (16.12. 18:24)
+- **Vorlage ist das Superset aller Plattformen:** ein Eintragsaufbau, der jede Angabe aufnehmen kann, die irgendeine Plattform liefert (Maximum an Information). Was eine Plattform nicht kennt, bleibt leer.
+- **Jede Plattform speichert für sich.** Keine Zusammenführung von Gedächtnissen über Plattformen hinweg, insbesondere **nie** aufgrund gleicher Nicks oder anderer schwacher Mutmaßungen.
+- **Einzige Ausnahme – Fickliste:** Hat der Nutzer Einträge über die Fickliste eindeutig als dieselbe Person verknüpft, fügt die HA-Seite die Einzelangaben der verknüpften Profile **zusätzlich** in das Gedächtnis der anderen Plattformen ein, jeweils **mit Herkunft gekennzeichnet** (z. B. JOYclub-Profil mit Gewicht „von Poppen“). Die eigenen Angaben der Plattform bleiben unverändert und haben Vorrang in der Anzeige ihrer Plattform; Fremdangaben stehen daneben, nie an ihrer Stelle.
+- Folgen für den Entwurf: Feld `fremd: { <pf>: { <angabe>: wert, at } }` je Eintrag; befüllt nur aus der Fickliste-Verknüpfung (HA), nie lokal erraten. Sync mit HA nur additiv (0.18 darf nicht hängen).
