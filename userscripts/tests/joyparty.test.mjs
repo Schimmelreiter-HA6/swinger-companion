@@ -43,14 +43,15 @@ test('JOYclub: unterbrochener Party-Scan (Hintergrund) läuft im wartenden Tab s
   await ctx.close();
 });
 
-// 0.20 (Nutzer 16.12.): gescannt werden nur Partys, auf denen ein eigenes Konto angemeldet ist – nicht gemerkte, nicht Altlasten
-test('JOYclub: Party-Scan lässt gemerkte Partys aus', { timeout: 60000 }, async () => {
+// 0.19.0-fix3 (Nutzer 16.12.): gescannt werden nur Partys, auf denen ein eigenes Konto angemeldet ist – nicht gemerkte, nicht Altlasten
+test('JOYclub: Party-Scan ignoriert nur auf angemeldeten Partys', { timeout: 60000 }, async () => {
   const karte = (id, knopf) => `<section data-date="20.12.2026"><div class="card-list-ui-list-item event-card-ui" data-element-id="${id}"><a class="card-ui-link" href="/event/${id}.p${id}.html">x</a><div class="card-ui-detail-btn-container">${knopf}</div></div></section>`;
   const html = `<html><head><meta charset="utf-8"></head><body data-session-user-id="9000">${karte(601, '<j-button>Angemeldet</j-button>')}${karte(602, '<span class="event_bookmark_btn">Gemerkt</span>')}${karte(603, '<j-button>Warteliste</j-button>')}</body></html>`;
   const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/dates_partys/events/registrations/', html, gm: { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 } }, api: () => null, init: HOOK_JOY });
   assert.ok(await waitFor(page, () => !!(window.__joy && window.__joy.nurAngemeldet)), 'JOYclub-Modul gestartet');
-  const ids = await page.evaluate(async () => (await window.__joy.nurAngemeldet(window.__joy.readRegistrations())).map((e) => e.id));
-  assert.deepEqual(ids.sort(), ['601', '603']);
+  const l = await page.evaluate(async () => (await window.__joy.nurAngemeldet(window.__joy.readRegistrations())).map((e) => [e.id, e.ang]));
+  // 0.19.0-fix5: alle Partys bleiben (gelesen für AWO), ignoriert wird nur, wo ang
+  assert.deepEqual(l.sort(), [['601', true], ['602', false], ['603', true]]);
   // Partygast-Verfall: 6 Monate ohne physische Party; ohne bekanntes Datum kein Verfall
   const v = await page.evaluate(() => { const f = window.__joy.partyVerfallen; return [
     f({ partyPhys: '2026-05-01' }, null, '2026-12-16'), f({ partyPhys: '2026-07-01' }, null, '2026-12-16'),
