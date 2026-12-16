@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev24
+// @version      0.19.0-dev25
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -7763,28 +7763,21 @@ const __scGM = (() => {
         fragen: (x) => askPopup(x), titel: (t) => opaT(t), melden: (t, ms) => flToast(t, ms), zeit: (ts) => fmtTs(ts), binBereit: (api) => { __jafBin = api; },
       });
       const { BIG, BIG_KEYS, MEM, bigGet, bigGet1, bigLoad, bigSet, bigSet1, binImportFile, idOfKey, memAnchor, memAnchorRestore, memFlush, memInit, memLater, memSetOwner, memStatus, memTotal } = BS;
-      // 0.19 (dev6, C3/2): die sechs Listen zusätzlich im gemeinsamen Gedächtnis (je Mitglied ein Eintrag, ein Feld je Liste).
-      //  Der Blockspeicher bleibt Quelle und schreibt weiter im Format von 0.18.
-      const LISTEN_MEM = location.hostname === 'www.joyclub.de' ? SC.Gedaechtnis({
-        tresor: SC.Tresor({ name: 'jaf-mit', ver: 1, schluessel: 'jaf_mit_dbk', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' } } }), ablage: 'members',
-        journal: SC.gmJournal('jaf_mit_j|'), sperre: 'jaf-mit-w',
-      }) : null;
-      const LISTEN_SPIEGEL = LISTEN_MEM ? SC.ListenSpiegel({ mem: LISTEN_MEM, idVon: idOfKey, merker: 'jaf_mit_v1',
-        felder: { jaf_log: 'log', jaf_ignored: 'ign', jaf_accounts: 'acc', jaf_checked: 'chk', jaf_watch: 'watch', jaf_mem: 'mem' } }) : null;
-      if (LISTEN_SPIEGEL) BS.spiegelSetzen(LISTEN_SPIEGEL);
-      // 0.19 (dev8, C3/2b): Lesen aus dem Spiegel – nur mit Schalter jaf_mit_lesen und nach einer vollständigen Übernahme
-      //  ohne Abweichung; sonst wie bisher aus den Blöcken. Umgestellt wird erst, wenn alle Geräte auf 0.19 sind.
-      //  0.19 (dev9): vorerst aus – ein Eintrag je Mitglied heißt beim Start ~100.000 Einzel-Entschlüsselungen (App-Chat dev8, Note10:
-      //  Skript zeigte minutenlang nichts). Lesen aus dem Spiegel braucht erst Blöcke oder bedarfsweises Laden.
-      if (LISTEN_MEM && false) BS.spiegelLesenSetzen(async () => {
-        const v = GM_getValue('jaf_mit_v1', 0);
-        if (!GM_getValue('jaf_mit_lesen', false) || !v || typeof v !== 'object' || !v.n || (v.abwTs && !(v.geprueft > v.abwTs))) return null;
-        const felder = { log: 'jaf_log', ign: 'jaf_ignored', acc: 'jaf_accounts', chk: 'jaf_checked', watch: 'jaf_watch', mem: 'jaf_mem' };
-        const q = new Map(Object.values(felder).map((n) => [n, new Map()]));
-        await LISTEN_MEM.each((r) => { for (const [f, n] of Object.entries(felder)) if (r[f]) for (const [k, x] of Object.entries(r[f])) q.get(n).set(k, JSON.stringify(x)); });
-        return q;
-      });
-      const spiegelStart = () => { if (!LISTEN_SPIEGEL || window.top !== window || MEM.mode !== 'idb' || !MEM.ready) return null; return LISTEN_SPIEGEL.start(BIG_KEYS.map((n) => [n, bigLoad(n).strs])); };
+      // 0.19 (dev25, Nutzer 16.12., offene Frage 15): kein Spiegel der sechs Listen im gemeinsamen Gedächtnis mehr – ein Eintrag je
+      //  Mitglied war beim Start zu langsam (Note10 ~100.000 Einträge), die Listen bleiben im Blockspeicher des Kerns. Was dev6–dev24
+      //  geschrieben haben (Datenbank „jaf-mit“, Merker jaf_mit_*), wird einmal gelöscht; 0.18 hat es nie benutzt.
+      const LISTEN_MEM = null, LISTEN_SPIEGEL = null;
+      const spiegelStart = () => null;
+      if (location.hostname === 'www.joyclub.de' && window.top === window && !GM_getValue('jaf_mit_weg', 0)) {
+        try {
+          const req = indexedDB.deleteDatabase('jaf-mit');
+          const fertig = () => {
+            for (const k of GM_listValues()) if (/^jaf_mit_/.test(k) || /^jaf_mit_j\|/.test(k)) GM_deleteValue(k);
+            GM_setValue('jaf_mit_weg', Date.now());
+          };
+          req.onsuccess = fertig; req.onerror = () => { /* nächster Start versucht es wieder */ }; req.onblocked = () => { /* anderer Tab offen: später */ };
+        } catch (e) { /* egal */ }
+      }
       // Schlüssel zu einer Profil-ID (ohne die ganze Liste zu bauen)
       function bigKeyById(name, id) {
         id = String(id || ''); if (!id) return '';

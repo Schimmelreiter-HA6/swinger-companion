@@ -524,3 +524,8 @@ Gespeicherte Einstellungen ändern sich dabei nicht (nur der Aufbau der Seite) �
 - ordnenJoy/ordnenPop erkennen nur noch Abschnitte an den Kern-Titeln, ordnen sie und sortieren die Zeilen nach `ZEILEN`/`HILFE`. Kein Umhängen von Zeilen nach ihrer Beschriftung mehr (Ausnahme: Poppens Experten-Kasten für Rekorder/Betrieb-Zeilen, die andere Teile des Skripts dort einhängen).
 - xHamster und EroNity bauten schon über `SC.Einstellungen.bauen` je Abschnitt.
 - JOYclub: Die Zeile, die „Freundschaftsanfragen“ nach oben schob (insertBefore), ist entfernt.
+
+## Offene Frage 15 (Nutzer 16.12.: Kopie entfernen) – dev25
+- Kein Spiegel der sechs JOYclub-Listen mehr im gemeinsamen Gedächtnis (LISTEN_MEM/LISTEN_SPIEGEL = null). Die Listen bleiben im Blockspeicher des Kerns (Format von 0.18, unverändert).
+- Einmaliges Aufräumen: IndexedDB „jaf-mit“ gelöscht, GM-Schlüssel jaf_mit_* entfernt, Merker jaf_mit_weg. 0.18 hat beides nie benutzt.
+- SC.ListenSpiegel bleibt im Kern (getestet), wird aber von keiner Plattform mehr benutzt.
