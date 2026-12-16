@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev14
+// @version      0.20.0-dev15
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -18856,7 +18856,11 @@ const __scGM = (() => {
         save.innerHTML = '<span class="glyphicons glyphicons-floppy-disk" aria-hidden="true"></span>Speichern';
         save.addEventListener('click', (e) => {
           e.preventDefault(); e.stopPropagation();
-          if (rulesRelevantChange(d)) { saveRulesPopup(); return; }
+          // 0.19.0-fix12 (Nutzer 17.12.): auch ohne geänderte Regeln anbieten, wenn die Ignorierliste nicht zu den gespeicherten
+          //  Regeln passt (z. B. ein früherer Lauf mit anderen Einstellungen) – sonst gab es keinen Weg, sie anzugleichen
+          let abweichend = false;
+          try { const pl = planRules(d); abweichend = pl.removed.length > 0 || pl.added.length > 0; } catch (err) { abweichend = false; }
+          if (rulesRelevantChange(d) || abweichend) { saveRulesPopup(); return; }
           commitSettings();
           try { sessionStorage.setItem('jaf_settings_saved', '1'); } catch (err) { /* egal */ }
           location.reload();
