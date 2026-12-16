@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix4
+// @version      0.19.0-fix5
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -10790,7 +10790,7 @@ const __scGM = (() => {
         if (window.__jafGuestSeen !== sigKey) {
           window.__jafGuestSeen = sigKey;
           const day = (ctx.ev.start && isoDay(new Date(Date.parse(ctx.ev.start)))) || dayOfDE(ctx.ev.date) || null;
-          try { noteSighting([...panes].map(parseGuest).filter((g) => g.id), 'Party', day); } catch (e) { /* egal */ }
+          if (angemeldetBekannt(ctx.ev.id)) try { noteSighting([...panes].map(parseGuest).filter((g) => g.id), 'Party', day); } catch (e) { /* egal */ }   // 0.19.0-fix5
         }
         panes.forEach((li) => {
           const g = parseGuest(li);
@@ -12608,9 +12608,9 @@ const __scGM = (() => {
         if (!(await visGuard())) { log('Abgebrochen.'); return; }
         if (!(await acquireLock(opaT('Opa-Scan Partys')))) { log('Ein anderer Tab hat gerade begonnen zu arbeiten. Bitte später erneut versuchen.'); return; }
         const list = await nurAngemeldet(await scanEventList((n) => log(`Lade alle Eventanmeldungen … ${n}`)), log);
-        if (!list.length) { log('Keine Party, auf der eines der eigenen Konten angemeldet ist.'); return; }
+        if (!list.length) { log('Keine Eventanmeldungen gefunden.'); return; }
         saveEventsFromList(list);
-        const events = orderEvents(list).map((e) => ({ id: e.id, url: e.url, date: e.date, name: (getEvents()[e.id] || {}).name || e.slugName }));
+        const events = orderEvents(list).map((e) => ({ id: e.id, url: e.url, date: e.date, ang: e.ang !== false, name: (getEvents()[e.id] || {}).name || e.slugName }));
         setEv({ running: true, phase: 'event', events, ei: 0, ownerTab: TAB_ID, returnUrl: location.href, stats: { events: 0, vip: 0, guests: 0, hits: 0 }, log: [] });
         evLog(`${events.length} Partys, Reihenfolge: ${events.map((e) => e.date).join(', ')}`);
         evStep();
@@ -12714,6 +12714,10 @@ const __scGM = (() => {
         await syncIgnoreList(true);
         const guests = guestItems.map(parseGuest);
         const pDay = (info.start && isoDay(new Date(Date.parse(info.start)))) || dayOfDE(party.date) || null;
+        if (e && e.ang === false) {   // 0.19.0-fix5: nur gelesen, niemand ignoriert, keine Sichtung
+          evLog(`${party.name}: kein eigenes Konto angemeldet – nur gelesen, niemand ignoriert.`);
+          o = getEv(); o.cur = party; o.curComplete = true; o.phase = 'next'; setEv(o); return evStep();
+        }
         noteSighting(guests.filter((g) => g.id), 'Party', pDay);
         const ctx = { white: whiteList(), blocked: blockedIdMap(), acc: accLookup() };
         const cnt = { anon: 0, extern: 0, white: 0, blocked: 0, coupleHit: 0, coupleSkip: 0, verify: 0, knownSkip: 0, checked: 0 };
@@ -14730,7 +14734,6 @@ const __scGM = (() => {
       // emb = true: als Teil des Opa-Scans (Hamburger-Menü) – Popup, Sperre und Abbruch gehören dem Aufrufer; Rückgabe: Statistik
       async function bgEvRun(list, emb = false) {
         list = await nurAngemeldet(list, (t) => log(t));
-        if (!list.length) { if (!emb) bgUi('Keine Party', 'Keines der eigenen Konten ist auf einer der Partys angemeldet.', null, ''); return emb ? { error: 'kein eigenes Konto auf einer Party angemeldet' } : undefined; }
         if (!emb) {
           if (bgScan && bgScan.running) return;
           const why = scanBlockedReason();
@@ -14740,7 +14743,7 @@ const __scGM = (() => {
           bgButtons([bgHintergrundButton(), bgStopButton()]);
         }
         saveEventsFromList(list);
-        const events = orderEvents(list).map((e) => ({ id: e.id, url: e.url, date: e.date, name: (getEvents()[e.id] || {}).name || e.slugName }));
+        const events = orderEvents(list).map((e) => ({ id: e.id, url: e.url, date: e.date, ang: e.ang !== false, name: (getEvents()[e.id] || {}).name || e.slugName }));
         if (!emb) bgScan = { stop: false, running: true };
         let fallback = false;
         if (!emb) { window.__jafBgBusy = true; window.addEventListener('beforeunload', beforeUnloadGuard); }
@@ -14813,6 +14816,11 @@ const __scGM = (() => {
                   note(`${party.name}: ${awo.value == null ? 'AWO –' : SC.Awo.text(awo.value * 100)}`);
                 }
                 updateEventBadges();
+              }
+              if (e.ang === false) {   // 0.19.0-fix5: nur gelesen (AWO, Veranstalter/VIP), niemand ignoriert, keine Sichtung
+                note(`${party.name}: kein eigenes Konto angemeldet – nur gelesen, niemand ignoriert`);
+                st.done++; updateEventBadges(); bgUi(null, `${party.name}: gelesen`, (ei + 1) / events.length, stats());
+                return;
               }
               noteSighting(guests.filter((g) => g.id), 'Party', partyDay);
               const ctx = { white: whiteList(), blocked: blockedIdMap(), acc: accLookup() };
@@ -19836,7 +19844,7 @@ const __scGM = (() => {
         if (nm) gmSet(K_MEM, mem);
         if (ne) gmSet(K_EVENTS, ev);
         GM_setValue('jaf_party_bereinigt', Date.now());
-        console.log('[Alter-Filter] Partygast-Sichtungen vergessen:', { konten: na, protokoll: nl, gedaechtnis: nm, partysNeu: ne });
+        console.log('[Alter-Filter] Partygast-Sichtungen vergessen: ' + JSON.stringify({ konten: na, protokoll: nl, gedaechtnis: nm, partysNeu: ne }));
       }
       async function regionInit() {
         try {
@@ -21179,14 +21187,19 @@ const __scGM = (() => {
         }
         return gelesen ? ids : null;
       }
+      // 0.19.0-fix5 (Nutzer 16.12.): alle Partys werden gelesen (Gästeliste, AWO-Faktor), ignoriert wird nur auf Partys mit
+      //  eigener Anmeldung (ang); Gäste der übrigen zählen auch nicht als Sichtung „Partygast“
       async function nurAngemeldet(list, melde = () => {}) {
         if (!list || !list.length) return list || [];
         const ids = await angemeldeteEventIds();
-        const raus = [];
-        const bleibt = list.filter((e) => { const ok = ids ? ids.has(String(e.id)) : e.status === 'A'; if (!ok) raus.push(e); return ok; });
-        if (raus.length) melde(`${raus.length} Party/Partys ausgelassen: kein eigenes Konto angemeldet (nur gemerkt oder Altlast)${ids ? '' : ' – Anmeldungen nur von dieser Seite gelesen'}.`);
-        return bleibt;
+        try { if (ids) gmSet('jaf_angemeldet', { at: Date.now(), ids: [...ids] }); } catch (e) { /* egal */ }
+        let n = 0;
+        const out = list.map((e) => { const ang = ids ? ids.has(String(e.id)) : e.status === 'A'; if (!ang) n++; return Object.assign({}, e, { ang }); });
+        if (n) melde(`${n} Party/Partys nur gelesen (AWO), niemand wird ignoriert: kein eigenes Konto angemeldet (nur gemerkt oder Altlast)${ids ? '' : ' – Anmeldungen nur von dieser Seite gelesen'}.`);
+        return out;
       }
+      // beim Ansehen einer Event-Seite: zuletzt bekannte Anmeldungen (null = unbekannt)
+      const angemeldetBekannt = (id) => { const c = gmGet('jaf_angemeldet', null); return c && Array.isArray(c.ids) ? c.ids.includes(String(id)) : null; };
       async function jcEigeneEvents(uid) {
         const r = await api2('POST', '/graph/', { operationName: 'GetEventsOfUserQuery', query: EIGENE_EVENTS_Q, variables: { userId: Number(uid), ageRestriction: 'FSK18', timezone: 'Europe/Berlin' } });
         const l = r && r.data && r.data.eventAttendeeAdministration && r.data.eventAttendeeAdministration.getProfileEvents;
