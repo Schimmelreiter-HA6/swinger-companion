@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev13
+// @version      0.20.0-dev14
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -967,7 +967,7 @@ const __scGM = (() => {
       const lab = ((s.moppel && s.moppel.labels) || []);
       const name = lab[(stufe - 1) * 2] || ['Mollig', 'Mastschwein', 'Qualle'][stufe - 1];
       // 0.20 (D/6): Stufe aus einem verknüpften Konto – gestrichelter Rand, Herkunft im Titel
-      const p = pille(name, MOPPEL[stufe][0], MOPPEL[stufe][1], herkunft ? `Moppel-Stufe laut ${SC.pfPlus ? SC.pfPlus(herkunft).replace(/\+$/, '') : herkunft} (verknüpftes Konto)` : 'Moppel-Stufe');
+      const p = pille(name, MOPPEL[stufe][0], MOPPEL[stufe][1], herkunft ? `Moppel-Stufe laut ${({ joyclub: 'JOYclub', poppen: 'Poppen', xhamster: 'xHamster', eronity: 'EroNity' })[herkunft] || herkunft} (verknüpftes Konto)` : 'Moppel-Stufe');
       if (herkunft) { p.style.outline = '1.5px dashed currentColor'; p.style.outlineOffset = '-3px'; p.dataset.herkunft = herkunft; }
       return p;
     }
