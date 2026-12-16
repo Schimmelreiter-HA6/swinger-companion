@@ -30,14 +30,26 @@ function poppenApi(over = {}) {
 
 // 0.18 (Nutzer 14.12.): lief im anderen Tab der Party-Scan im Hintergrund, läuft er hier selbst weiter, sobald der Tab weg ist
 // (lädt die Anmeldungsliste wie die Seite: drei leere Nachlade-Runden à 5 s – daher länger)
+// 0.19.0-fix3: Party ist angemeldet (nur angemeldete Partys werden gescannt)
 test('JOYclub: unterbrochener Party-Scan (Hintergrund) läuft im wartenden Tab selbst weiter', { timeout: 120000 }, async () => {
   const gm = { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 }, jaf_lock: { tab: 'andererTab', ts: Date.now(), info: 'Opa-Scan Partys (Hintergrund)' } };
-  const karte = '<section data-date="20.12.2026"><div class="card-list-ui-list-item event-card-ui" data-element-id="555"><a class="card-ui-link" href="/event/555.testparty.html">x</a><div class="card-ui-information-headline">Testparty</div></div></section>';
+  const karte = '<section data-date="20.12.2026"><div class="card-list-ui-list-item event-card-ui" data-element-id="555"><a class="card-ui-link" href="/event/555.testparty.html">x</a><div class="card-ui-detail-btn-container"><j-button>Angemeldet</j-button></div><div class="card-ui-information-headline">Testparty</div></div></section>';
   const html = `<html><head><meta charset="utf-8"></head><body data-session-user-id="9000"><button class="button_past_events">x</button>${karte}</body></html>`;
   const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/dates_partys/events/registrations/', html, gm, api: () => null, init: HOOK_JOY + ' window.__scTest = (SC) => { window.__SC = SC; };' });
   assert.ok(await waitFor(page, () => !!(window.__joy && window.__SC)), 'JOYclub-Modul gestartet');
   await page.evaluate(() => window.__joy.bgEvStart());
   await page.evaluate(() => window.__SC.gs('jaf_lock', { tab: 'andererTab', ts: Date.now() - 60000, info: 'alt' }));
   assert.ok(await waitFor(page, () => { const l = window.__SC.gm('jaf_lock', null); return !!(l && l.tab === window.__SC.TAB_ID && /Partys \(Hintergrund\)/.test(l.info || '')); }, 60000), 'Scan läuft hier weiter');
+  await ctx.close();
+});
+
+// 0.19.0-fix3 (Nutzer 16.12.): gescannt werden nur Partys, auf denen ein eigenes Konto angemeldet ist – nicht gemerkte, nicht Altlasten
+test('JOYclub: Party-Scan lässt gemerkte Partys aus', { timeout: 60000 }, async () => {
+  const karte = (id, knopf) => `<section data-date="20.12.2026"><div class="card-list-ui-list-item event-card-ui" data-element-id="${id}"><a class="card-ui-link" href="/event/${id}.p${id}.html">x</a><div class="card-ui-detail-btn-container">${knopf}</div></div></section>`;
+  const html = `<html><head><meta charset="utf-8"></head><body data-session-user-id="9000">${karte(601, '<j-button>Angemeldet</j-button>')}${karte(602, '<span class="event_bookmark_btn">Gemerkt</span>')}${karte(603, '<j-button>Warteliste</j-button>')}</body></html>`;
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/dates_partys/events/registrations/', html, gm: { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 } }, api: () => null, init: HOOK_JOY });
+  assert.ok(await waitFor(page, () => !!(window.__joy && window.__joy.nurAngemeldet)), 'JOYclub-Modul gestartet');
+  const ids = await page.evaluate(async () => (await window.__joy.nurAngemeldet(window.__joy.readRegistrations())).map((e) => e.id));
+  assert.deepEqual(ids.sort(), ['601', '603']);
   await ctx.close();
 });

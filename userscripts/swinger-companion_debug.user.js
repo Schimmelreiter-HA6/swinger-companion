@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix2
+// @version      0.19.0-fix3
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -12607,8 +12607,8 @@ const __scGM = (() => {
         if (why) { log(why); return; }
         if (!(await visGuard())) { log('Abgebrochen.'); return; }
         if (!(await acquireLock(opaT('Opa-Scan Partys')))) { log('Ein anderer Tab hat gerade begonnen zu arbeiten. Bitte später erneut versuchen.'); return; }
-        const list = await scanEventList((n) => log(`Lade alle Eventanmeldungen … ${n}`));
-        if (!list.length) { log('Keine Eventanmeldungen gefunden.'); return; }
+        const list = await nurAngemeldet(await scanEventList((n) => log(`Lade alle Eventanmeldungen … ${n}`)), log);
+        if (!list.length) { log('Keine Party, auf der eines der eigenen Konten angemeldet ist.'); return; }
         saveEventsFromList(list);
         const events = orderEvents(list).map((e) => ({ id: e.id, url: e.url, date: e.date, name: (getEvents()[e.id] || {}).name || e.slugName }));
         setEv({ running: true, phase: 'event', events, ei: 0, ownerTab: TAB_ID, returnUrl: location.href, stats: { events: 0, vip: 0, guests: 0, hits: 0 }, log: [] });
@@ -14729,6 +14729,8 @@ const __scGM = (() => {
       }
       // emb = true: als Teil des Opa-Scans (Hamburger-Menü) – Popup, Sperre und Abbruch gehören dem Aufrufer; Rückgabe: Statistik
       async function bgEvRun(list, emb = false) {
+        list = await nurAngemeldet(list, (t) => log(t));
+        if (!list.length) { if (!emb) bgUi('Keine Party', 'Keines der eigenen Konten ist auf einer der Partys angemeldet.', null, ''); return emb ? { error: 'kein eigenes Konto auf einer Party angemeldet' } : undefined; }
         if (!emb) {
           if (bgScan && bgScan.running) return;
           const why = scanBlockedReason();
@@ -21113,6 +21115,34 @@ const __scGM = (() => {
       // 0.13.6: eigene Events laut GraphQL (getProfileEvents) – nur diese kommen in den Kalender; null = nicht lesbar
       const EIGENE_EVENTS_Q = `query GetEventsOfUserQuery($userId: Int!, $ageRestriction: EventAgeRestriction!, $timezone: String!) { eventAttendeeAdministration {
         getProfileEvents(guestId: $userId, ageRestriction: $ageRestriction, timezone: $timezone) { __typename ... on ProfileEventList { list { eventId title startDate: start isBookmarked onGuestlist onWaitinglist } } } } }`;
+      // 0.19.0-fix3 (Nutzer 16.12.): Partygäste werden nur ignoriert, wenn eines der eigenen Konten auf der Party angemeldet
+      //  ist (Gästeliste oder Warteliste); bloßes Merken genügt nicht, Altlasten der Seite „Eventanmeldungen“ auch nicht.
+      //  Quelle: getProfileEvents je eigenem Konto (eingeloggtes + bekannte Zweitkonten). Ist das nicht lesbar, zählen
+      //  nur Partys, die die Seite selbst als angemeldet zeigt (Status A).
+      const ANGEMELDET_Q = `query GetEventsOfUserQuery($userId: Int!, $ageRestriction: EventAgeRestriction!, $timezone: String!) { eventAttendeeAdministration {
+        getProfileEvents(guestId: $userId, ageRestriction: $ageRestriction, timezone: $timezone) { __typename ... on ProfileEventList { list { eventId onGuestlist onWaitinglist } } } } }`;
+      async function angemeldeteEventIds() {
+        const ids = new Set();
+        let gelesen = false;
+        for (const uid of ownIds()) {
+          try {
+            const r = await api2('POST', '/graph/', { operationName: 'GetEventsOfUserQuery', query: ANGEMELDET_Q, variables: { userId: Number(uid), ageRestriction: 'FSK18', timezone: 'Europe/Berlin' } });
+            const l = r && r.data && r.data.eventAttendeeAdministration && r.data.eventAttendeeAdministration.getProfileEvents;
+            if (!l || l.__typename !== 'ProfileEventList' || !Array.isArray(l.list)) continue;
+            gelesen = true;
+            for (const e of l.list) if (e.onGuestlist || e.onWaitinglist) ids.add(String(e.eventId));
+          } catch (e) { /* nächstes Konto */ }
+        }
+        return gelesen ? ids : null;
+      }
+      async function nurAngemeldet(list, melde = () => {}) {
+        if (!list || !list.length) return list || [];
+        const ids = await angemeldeteEventIds();
+        const raus = [];
+        const bleibt = list.filter((e) => { const ok = ids ? ids.has(String(e.id)) : e.status === 'A'; if (!ok) raus.push(e); return ok; });
+        if (raus.length) melde(`${raus.length} Party/Partys ausgelassen: kein eigenes Konto angemeldet (nur gemerkt oder Altlast)${ids ? '' : ' – Anmeldungen nur von dieser Seite gelesen'}.`);
+        return bleibt;
+      }
       async function jcEigeneEvents(uid) {
         const r = await api2('POST', '/graph/', { operationName: 'GetEventsOfUserQuery', query: EIGENE_EVENTS_Q, variables: { userId: Number(uid), ageRestriction: 'FSK18', timezone: 'Europe/Berlin' } });
         const l = r && r.data && r.data.eventAttendeeAdministration && r.data.eventAttendeeAdministration.getProfileEvents;
@@ -21265,7 +21295,7 @@ const __scGM = (() => {
             } },
         ],
       });
-      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ PI_MEM, LISTEN_MEM, LISTEN_SPIEGEL, spiegelStart, piLaden, piGet, piNote, fullBackup, planRules, judge, groupOfType: (t) => groupOfType(t), bigSet, memFlush, memReady: () => MEM.ready, renderSettingsSicher: () => renderSettingsSicher(), tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
+      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ nurAngemeldet, readRegistrations, PI_MEM, LISTEN_MEM, LISTEN_SPIEGEL, spiegelStart, piLaden, piGet, piNote, fullBackup, planRules, judge, groupOfType: (t) => groupOfType(t), bigSet, memFlush, memReady: () => MEM.ready, renderSettingsSicher: () => renderSettingsSicher(), tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __jafMain, { once: true });
       else __jafMain();
