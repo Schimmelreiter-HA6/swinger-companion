@@ -167,3 +167,11 @@ Poppen → Moppel-Stufe auf JOYclub), oder nur angezeigt werden? Standard bis zu
   nur `eintrag(uid)` (Poppen `Members`, JOYclub Profilinfos, xHamster `XH_MEM`, EroNity `ErnMem`), der Kern rechnet daraus
   `{ ages, gk }` (`SC.FL.kontoDatenVon`). Poppens bisheriges `kontoDaten` entfällt. Neu: JOYclub, xHamster und EroNity liefern
   damit überhaupt Angaben aus ihrem Gedächtnis. Test Framework 31. Nächster Teil: Einstufung und Karten.
+- dev4–dev7: fix5–fix8 aus main übernommen (Party-Scan liest alle Partys, ignoriert nur auf angemeldeten; Abgleich mit
+  Leerzeichen; EroNity-Übernahme in Blöcken).
+- dev8 (D/4, Teil 2): `SC.Eintrag.gruppe(e)` und `SC.Eintrag.einstufung(e)` (Eingabe für `SC.Regeln.einstufen`, bei Paaren mit
+  Geschlecht je Person). Die Fickliste stuft Paarkonten damit je Person ein (vorher ohne Zuordnung). Test Framework 32.
+  **Entscheidung:** Die Einstufung auf der eigenen Plattform (Poppen `classify`, JOYclub `judge`, …) liest weiter ihre eigenen
+  Einträge direkt – das *sind* die Einträge der Plattform, ein Umweg über den gemeinsamen Aufbau brächte dort nichts und
+  hätte jede Einstufung neu geprüft. Der gemeinsame Aufbau ist das Austauschformat für alles, was plattformübergreifend
+  liest: Fickliste, HA-Abgleich und die Fremdangaben (D/6).

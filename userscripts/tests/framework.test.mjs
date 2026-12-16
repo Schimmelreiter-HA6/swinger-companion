@@ -1626,3 +1626,22 @@ test('Framework 31: SC.FL.kontoDatenVon – Angaben aus dem gemeinsamen Eintrag'
   assert.deepEqual(r.b, { ages: [44, 47], gk: 'p' });
   assert.equal(r.c, null);
 });
+
+// 0.20 (D/4 Teil 2): Einstufungs-Eingabe aus dem gemeinsamen Eintrag (Paare mit Geschlecht je Person)
+test('Framework 32: SC.Eintrag.einstufung – Gruppe, Alter, Paarhälften', async () => {
+  const r = await page.evaluate(() => {
+    const E = window.__SC.Eintrag;
+    return {
+      paar: E.einstufung(E.aus('poppen', { uid: '1', g: ['w', 'm'], ages: [44, 47] })),
+      frau: E.einstufung(E.aus('eronity', { uid: 'b', typ: 'Frau', alter: '52' })),
+      joyPaar: E.einstufung(E.aus('joyclub', { uid: '5', type: 'Paar', ages: ['40', '45'] })),
+      xh: E.einstufung(E.aus('xhamster', { uid: '9', byme: { g: 'male' } })),
+      leer: E.einstufung(null),
+    };
+  });
+  assert.deepEqual(r.paar, { gk: 'p', ages: [44, 47], g: ['w', 'm'] });
+  assert.deepEqual(r.frau, { gk: 'w', ages: [52] });
+  assert.deepEqual(r.joyPaar, { gk: 'p', ages: [40, 45] });
+  assert.deepEqual(r.xh, { gk: 'm', ages: [] });
+  assert.deepEqual(r.leer, { gk: null, ages: [] });
+});

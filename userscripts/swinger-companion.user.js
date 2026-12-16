@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev7
+// @version      0.20.0-dev8
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -2056,15 +2056,7 @@ const __scGM = (() => {
     function plattform(pf, adapter) { PF[pf] = adapter; }
     // 0.20 (Schritt D/4): Angaben eines Kontos aus dem Gedächtnis der Plattform – über den gemeinsamen Eintrag (SC.Eintrag);
     //  eine Plattform liefert dafür nur eintrag(uid) (ihr gespeicherter Eintrag), kontoDaten(uid) bleibt als Vorrang möglich
-    const gkVon = (e) => {
-      const ps = (e && e.personen) || [];
-      if (ps.length > 1) return 'p';
-      const g = String((ps[0] && ps[0].g) || '').toLowerCase(), t = String((e && e.typ) || '').toLowerCase();
-      if (/paar|couple/.test(t)) return 'p';
-      if (/^(w|f)$|frau|female|woman/.test(g) || /frau|female|woman/.test(t)) return 'w';
-      if (/^m$|^male|mann/.test(g) || /mann|^male/.test(t)) return 'm';
-      return null;
-    };
+    const gkVon = (e) => SC.Eintrag.gruppe(e);
     const hatKontoDaten = (pf) => !!(PF[pf] && (typeof PF[pf].kontoDaten === 'function' || typeof PF[pf].eintrag === 'function'));
     async function kontoDatenVon(pf, uid) {
       const A = PF[pf];
@@ -3297,7 +3289,10 @@ const __scGM = (() => {
       // 0.18 (Rückfall-Runde 1): auch englische Wörter fremder Plattformen (xHamster „female“) nie roh zeigen
       out.typWort = { w: 'Frau', f: 'Frau', m: 'Mann', p: 'Paar' }[t] || { w: 'Frau', m: 'Mann', p: 'Paar' }[gk] || typ;
       out.alterText = roh.length ? roh.map((a) => (a >= 18 && a <= 99 ? String(a) : '?')).join('/') + ' Jahre' : '';
-      if (gk) { try { out.e = SC.Regeln.einstufen({ gk, ages: roh }, 'interaktionen', SC.Regeln.fuer(k.pf || String(k.id || '').split(':')[0])); } catch (e) { out.e = null; } }
+      // 0.20 (D/4 Teil 2): mit gemeinsamem Eintrag auch das Geschlecht je Paarhälfte (Grenzen je Person)
+      const ein = extra && extra.eintrag ? SC.Eintrag.einstufung(extra.eintrag) : null;
+      const x = ein && ein.gk === gk && ein.ages.length === roh.length ? Object.assign({}, ein, { ages: roh }) : { gk, ages: roh };
+      if (gk) { try { out.e = SC.Regeln.einstufen(x, 'interaktionen', SC.Regeln.fuer(k.pf || String(k.id || '').split(':')[0])); } catch (e) { out.e = null; } }
       return out;
     }
     // ohne Vorschaubild des Kontos: Profilbild des letzten Archivstands oder erstes eigenes Medium
@@ -4443,7 +4438,27 @@ const __scGM = (() => {
       if (Array.isArray(e.personen)) e.personen = e.personen.filter((p) => !leer(p));
       return putz(e);
     }
-    return { aus, plattformen: Object.keys(leser) };
+    // 0.20 (D/4 Teil 2): Eingabe für SC.Regeln.einstufen aus dem gemeinsamen Eintrag – Gruppe, Alter und bei Paaren das
+    //  Geschlecht je Person (Alter i gehört zu Person i)
+    function gruppe(e) {
+      const ps = (e && e.personen) || [];
+      if (ps.length > 1) return 'p';
+      const g = String((ps[0] && ps[0].g) || '').toLowerCase(), t = String((e && e.typ) || '').toLowerCase();
+      if (/paar|couple|pärchen/.test(t)) return 'p';
+      if (/^(w|f)$|frau|female|woman/.test(g) || /frau|female|woman/.test(t)) return 'w';
+      if (/^m$|^male|mann/.test(g) || /mann|^male/.test(t)) return 'm';
+      return null;
+    }
+    function einstufung(e) {
+      const ps = (e && e.personen) || [];
+      const gk = gruppe(e);
+      const ages = ps.map((x) => x.alter).filter((a) => a > 0);
+      const gs = ps.map((x) => { const g = String(x.g || '').toLowerCase(); return /^(w|f)$|female|frau/.test(g) ? 'w' : /^m$|^male|mann/.test(g) ? 'm' : ''; });
+      const x = { gk, ages };
+      if (gk === 'p' && ps.length === 2 && gs.every(Boolean) && ages.length === 2) x.g = gs;
+      return x;
+    }
+    return { aus, gruppe, einstufung, plattformen: Object.keys(leser) };
   })();
 
   SC.Gedaechtnis = function Gedaechtnis(opt) {
