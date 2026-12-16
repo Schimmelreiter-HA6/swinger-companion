@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix3
+// @version      0.19.0-fix4
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -17364,6 +17364,8 @@ const __scGM = (() => {
           if (!type || istWeiss({ name, path: p })) continue;
           const ages = agesNow(p, acc, e, m);
           const srcs = quellen(a, e, m);
+          // 0.19.0-fix4: nur als Partygast bekannt gewesen (Sichtung vergessen) → nicht als Altbestand werten
+          if (!srcs.length && ((a && a.partyVergessen) || (e && e.partyVergessen) || (m && m.partyVergessen))) continue;
           const c = { type, ages, name, path: p };
           const bs = bestSource(c, srcs.length ? srcs : [ALTBESTAND], cfg);
           const seen = (e && e.seen) || (a && a.seen) || '';
@@ -17384,6 +17386,7 @@ const __scGM = (() => {
           const type = (a && a.type) || (e && e.type) || (m && m.type) || '';
           if (!type) return false;
           const srcs = quellen(a, e, m);
+          if (!srcs.length && ((a && a.partyVergessen) || (e && e.partyVergessen) || (m && m.partyVergessen))) return false;
           return !!bestSource({ type, ages: agesNow(p, acc, e, m), name: (a && a.name) || (e && e.name) || '', path: p }, srcs.length ? srcs : [ALTBESTAND], cfgOld);
         };
         const removed = uhr('gealtert', () => [...managed.keys()].filter((p) => !want.has(p) && !unclearSet.has(p) && !keepAged(p)));
@@ -19795,6 +19798,46 @@ const __scGM = (() => {
       if (!IN_FRAME && /(^|\.)joyclub\.de$/.test(location.hostname)) setInterval(grTick, 1500);
       // ---------- Start ----------
       // eigene Region: auf dem eigenen Profil lesen, sonst höchstens einmal täglich im Hintergrund
+      // 0.19.0-fix4 (Nutzer 16.12.): einmalige Bereinigung nach fix3 – der Party-Scan ging auch gemerkte Partys und Altlasten
+      //  durch; deshalb vergisst das Gedächtnis jede Sichtung als Partygast (Konten, Protokoll, Gedächtnis) und alle Partys
+      //  gelten als noch nicht gescannt. Der nächste Party-Scan liest nur angemeldete Partys neu ein. Andere Quellen bleiben.
+      function partyBereinigen() {
+        if (IN_FRAME || GM_getValue('jaf_party_bereinigt', 0)) return;
+        if (MEM.mode === 'idb' && !MEM.ready) return;   // erst mit geladenem Gedächtnis (sonst wird nichts geschrieben)
+        const acc = getAccounts(), log_ = getLog(), mem = getMem(), ev = getEvents();
+        let na = 0, nl = 0, nm = 0, ne = 0;
+        for (const a of Object.values(acc)) {
+          if (!a || typeof a !== 'object') continue;
+          let ch = false;
+          if (a.srcs && 'Party' in a.srcs) { delete a.srcs.Party; ch = true; if (!Object.keys(a.srcs).some((q) => q && q !== 'Sync')) a.partyVergessen = 1; }
+          if ('partyPhys' in a) { delete a.partyPhys; ch = true; }
+          if (a.seenSrc === 'Party') {
+            const rest = Object.keys(a.srcs || {}).filter((q) => q && q !== 'Sync').sort((x, y) => srcRank(x) - srcRank(y));
+            if (rest.length) { a.seenSrc = rest[0]; if (a.srcs[rest[0]]) a.seen = a.srcs[rest[0]]; else delete a.seen; } else { delete a.seenSrc; delete a.seen; }
+            ch = true;
+          }
+          if (ch) na++;
+        }
+        for (const e of Object.values(log_)) {
+          if (!e || typeof e !== 'object') continue;
+          let ch = false;
+          if (e.source === 'Party') {
+            if (e.prevSource && e.prevSource !== 'Party' && e.prevSource !== 'Sync') e.source = e.prevSource; else { e.source = ''; e.partyVergessen = 1; }
+            delete e.seen; ch = true;
+          }
+          if (e.prevSource === 'Party') { delete e.prevSource; ch = true; }
+          if ('partyPhys' in e) { delete e.partyPhys; ch = true; }
+          if (ch) nl++;
+        }
+        for (const m of Object.values(mem)) if (m && m.src === 'Party') { delete m.src; m.partyVergessen = 1; nm++; }
+        for (const e of Object.values(ev)) if (e && e.doneTs) { delete e.doneTs; ne++; }
+        if (na) gmSet(K_ACCOUNTS, acc);
+        if (nl) gmSet(K_LOG, log_);
+        if (nm) gmSet(K_MEM, mem);
+        if (ne) gmSet(K_EVENTS, ev);
+        GM_setValue('jaf_party_bereinigt', Date.now());
+        console.log('[Alter-Filter] Partygast-Sichtungen vergessen:', { konten: na, protokoll: nl, gedaechtnis: nm, partysNeu: ne });
+      }
       async function regionInit() {
         try {
           if (isOwnProfile()) {
@@ -19812,6 +19855,7 @@ const __scGM = (() => {
       }
       async function init() {
         detectOwnType();
+        memLater(() => { try { partyBereinigen(); } catch (e) { console.warn('[Alter-Filter] Partygäste bereinigen', e); } });
         regionInit();
         try { ageWithMe(); } catch (e) { console.warn('[Alter-Filter] Grenzen altern', e); }
         if (await topGate()) return;
@@ -21295,7 +21339,7 @@ const __scGM = (() => {
             } },
         ],
       });
-      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ nurAngemeldet, readRegistrations, PI_MEM, LISTEN_MEM, LISTEN_SPIEGEL, spiegelStart, piLaden, piGet, piNote, fullBackup, planRules, judge, groupOfType: (t) => groupOfType(t), bigSet, memFlush, memReady: () => MEM.ready, renderSettingsSicher: () => renderSettingsSicher(), tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
+      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ memBereit: () => MEM.mode !== 'idb' || MEM.ready, partyBereinigen, jafSetze: (k, v) => gmSet(k, v), jafAcc: () => getAccounts(), jafLog: () => getLog(), jafEv: () => getEvents(), nurAngemeldet, readRegistrations, PI_MEM, LISTEN_MEM, LISTEN_SPIEGEL, spiegelStart, piLaden, piGet, piNote, fullBackup, planRules, judge, groupOfType: (t) => groupOfType(t), bigSet, memFlush, memReady: () => MEM.ready, renderSettingsSicher: () => renderSettingsSicher(), tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __jafMain, { once: true });
       else __jafMain();
