@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev15
+// @version      0.19.0-dev16
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3695,10 +3695,11 @@ const __scGM = (() => {
   //  Umsortieren: nur REIHENFOLGE ändern.
   SC.Einstellungen = (() => {
     const REIHENFOLGE = [
-      ['moppel', 'Moppel-Liebhaber'], ['ausblenden', 'Ausblenden'], ['grenzen', 'Grenzen und Blockieren'], ['awo', 'AWO-Faktor'],
+      ['moppel', 'Moppel-Liebhaber'], ['ausblenden', 'Älteste ausblenden'],   // 0.19 (dev16, Nutzer 16.12.): Titel ist Erklärung genug
+      ['grenzen', 'Grenzen und Blockieren'], ['awo', 'AWO-Faktor'],
       ['scanwl', 'Scans & Whitelist'], ['gruppen', 'Gruppen'], ['interaktionen', 'Interaktionen'],
       // 0.19 (dev15, Nutzer 16.12.): „Wer ignoriert mich?“ gehört nicht in die Einstellungen (SC.WerIgnoriert)
-      ['sperrliste', 'Ignorierliste / Blockierliste'], ['anzeige', 'Anzeige'], ['ha', 'Home Assistant'],
+      ['sperrliste', 'Ignorierliste'], ['anzeige', 'Anzeige'], ['ha', 'Home Assistant'],
       ['abgleich', 'Abgleich mit den anderen Seiten'], ['kontobindung', 'Kontobindung'], ['sicherung', 'Sicherung'], ['pruef', 'Prüflauf'],
       ['betrieb', 'Betrieb'], ['rekorder', 'API-Rekorder'],
     ];
@@ -3707,12 +3708,12 @@ const __scGM = (() => {
     // 0.18 (Nutzer 14.12. 16:47): Reihenfolge im Abschnitt: Whitelist(en), Warteliste (ehemals „Automatik“), Scan-Einstellungen
     const ZUSAMMEN = { whitelist: 'scanwl', automatik: 'scanwl', scans: 'scanwl' };
     const haupt = (k) => ZUSAMMEN[k] || k;
-    const titel = (k, pf) => { k = haupt(k); const t = (REIHENFOLGE.find(([x]) => x === k) || [])[1] || k; return k === 'sperrliste' ? ({ joyclub: 'Ignorierliste', poppen: 'Blockierliste', xhamster: 'Blockierliste', eronity: 'Ignore-Liste' }[pf] || t) : t; };
+    const titel = (k, pf) => { k = haupt(k); const t = (REIHENFOLGE.find(([x]) => x === k) || [])[1] || k; return k === 'sperrliste' ? 'Ignorierliste' : t; };   // 0.19 (dev16, Nutzer 16.12.): einheitlich „Ignorierliste“
     // 0.18 (Nutzer 14.12.): Sperrliste überall wie xHamster – Stand, Vorgemerkt, „<Liste> abgleichen“.
     //  d = { anzahl, vomSkript, at, vorgemerkt, drueber } (fehlende Werte werden weggelassen)
     function sperrStand(pf, d = {}) {
       const z = (n) => (typeof n === 'number' ? n.toLocaleString('de-DE') : '…');
-      const verb = pf === 'joyclub' ? 'Ignoriert' : 'Blockiert';
+      const verb = 'Ignoriert';   // 0.19 (dev16): einheitlich
       const a = [z(d.anzahl)];
       if (typeof d.vomSkript === 'number') a.push(`davon ${z(d.vomSkript)} vom Skript`);
       a.push(`abgeglichen ${d.at ? new Date(d.at).toLocaleString('de-DE') : 'noch nie'}`);
@@ -3792,9 +3793,16 @@ const __scGM = (() => {
       for (const { el } of z) behaelter.appendChild(el);
     }
     // → Abschnitte in fester Reihenfolge (die Plattform hängt sie in ihre Seite)
+    // 0.19 (dev16, Nutzer 16.12.): „Älteste ausblenden“ setzt die visuelle Einstufung voraus – ohne sie bei allen Gruppen
+    //  (Männer, Frauen, Paare; geltende Grenzen der Plattform) wird der Abschnitt nicht gezeigt
+    function sichtbar(k, pf) {
+      if (haupt(k) !== 'ausblenden') return true;
+      try { const g = (SC.Regeln.fuer(pf) || {}).groups || {}; return Object.values(g).some((x) => x && x.visual); } catch (e) { return true; }
+    }
     function bauen(pf, { sektion, teile }) {
       const out = [];
       for (const [k] of REIHENFOLGE) {
+        if (!sichtbar(k, pf)) continue;
         const fs = [k, ...Object.keys(ZUSAMMEN).filter((a) => ZUSAMMEN[a] === k)].map((x) => [x, teile && teile[x]]).filter(([, f]) => typeof f === 'function');
         if (!fs.length) continue;
         const sec = sektion(titel(k, pf), k);
@@ -3809,7 +3817,8 @@ const __scGM = (() => {
     const EXPERTEN = new Set(['ha', 'abgleich', 'kontobindung', 'pruef', 'betrieb', 'rekorder']);
     // fertige Abschnitte einer Seite nachträglich ordnen: teile = [{ k, knoten: [Elemente] }]; Unbekanntes bleibt hinten.
     //  experten = { schalter: Element, offen } → Experten-Abschnitte hinter den Schalter, zugeklappt unsichtbar
-    function ordnen(wurzel, teile, rest = [], experten = null) {
+    function ordnen(wurzel, teile, rest = [], experten = null, pf = '') {
+      if (pf) for (const t of teile) if (!sichtbar(t.k, pf)) for (const n of t.knoten) if (n) n.style.display = 'none';   // 0.19 (dev16)
       const rang = (k) => { const i = REIHENFOLGE.findIndex(([x]) => x === haupt(k)); return i < 0 ? 999 : i; };
       const sortiert = teile.map((t, i) => ({ ...t, i })).sort((a, b) => rang(a.k) - rang(b.k) || a.i - b.i);
       const ex = experten ? sortiert.filter((t) => EXPERTEN.has(t.k)) : [];
@@ -3870,14 +3879,14 @@ const __scGM = (() => {
       try { for (const x of SC.haStatus(pf, Object.keys(m))) out.push({ titel: m[x.kind] || x.kind, art: x.art, text: x.text }); } catch (e) { /* egal */ }
       return out;
     }
-    return Object.freeze({ REIHENFOLGE, EXPERTEN, ZUSAMMEN, haupt, titel, bauen, ordnen, sicherung, kontobindung, betrieb, sperrStand, moppelRegler, MOP_FARBEN, REGLER_FARBEN, HA, haStand, istExperte: (k) => EXPERTEN.has(haupt(k)), ZEILEN, zeilenRang, zeilenOrdnen, hilfe, bauplanSetzen });
+    return Object.freeze({ REIHENFOLGE, EXPERTEN, ZUSAMMEN, haupt, titel, bauen, ordnen, sicherung, kontobindung, betrieb, sperrStand, moppelRegler, MOP_FARBEN, REGLER_FARBEN, HA, haStand, istExperte: (k) => EXPERTEN.has(haupt(k)), ZEILEN, zeilenRang, zeilenOrdnen, hilfe, bauplanSetzen, sichtbar });
   })();
   try { const pl = (typeof unsafeWindow !== 'undefined' ? unsafeWindow : window).__scBauplan; if (pl) SC.Einstellungen.bauplanSetzen(pl); } catch (e) { /* ohne App */ }
   // 0.19 (dev15, Nutzer 16.12. 12:25): „Wer ignoriert mich?“ gehört nicht in die Einstellungen, sondern auf jeder Plattform
   //  direkt neben den Aufruf ihrer eigenen Ignorier-/Blockierliste. einhaengen(pf, { muster, oeffnen, text? }): jeder Link,
   //  dessen Adresse zu muster passt, bekommt dahinter einen gleich gestalteten Link, der oeffnen() aufruft.
   SC.WerIgnoriert = (() => {
-    const TEXT = { joyclub: 'Wer ignoriert mich?', eronity: 'Wer ignoriert mich?', poppen: 'Wer blockiert mich?', xhamster: 'Wer blockiert mich?' };
+    const TEXT = { joyclub: 'Wer ignoriert mich?', eronity: 'Wer ignoriert mich?', poppen: 'Wer ignoriert mich?', xhamster: 'Wer ignoriert mich?' };   // 0.19 (dev16): einheitlich
     function anhaengen(a, pf, oeffnen, text) {
       if (a.dataset.scWim || (a.nextElementSibling && a.nextElementSibling.dataset && a.nextElementSibling.dataset.scWimLink)) return false;
       a.dataset.scWim = '1';
@@ -18114,6 +18123,7 @@ const __scGM = (() => {
           if (k === 'sicherung') verschieben((l) => (/^Prüflauf/.test(l) ? 'pruef' : ''));
           if (k === 'sperrliste') verschieben((l) => (/^Rangfolge der Quellen|^Limit/.test(l) ? 'scanwl' : ''));   // 0.18 (Nutzer 14.12.): ans Ende von „Scans & Whitelist“
           if (k === 'sperrliste' && tb && !tb.children.length) { block.forEach((n) => n.remove()); continue; }
+          if (k === 'ausblenden') { const h2 = h.querySelector('h2') || h; h2.textContent = T(k); }   // 0.19 (dev16): „Älteste ausblenden“
           teile.push({ k, knoten: block });
         }
         // die Gruppen (Männer, Frauen, Paare) stehen unter „Grenzen und Blockieren“
@@ -18124,7 +18134,7 @@ const __scGM = (() => {
           SC.Einstellungen.zeilenOrdnen('scanwl', neu.scanwl.tb, label);   // 0.19 (dev14): Bauplan im Kern
           for (const tr of neu.scanwl.tb.children) if (!SC.Einstellungen.hilfe('scanwl', label(tr))) tr.querySelectorAll('.jaf-desc').forEach((x) => x.remove());
         }
-        SC.Einstellungen.ordnen(c, teile, rest, exp ? { schalter: exp, offen: expOpen } : null);
+        SC.Einstellungen.ordnen(c, teile, rest, exp ? { schalter: exp, offen: expOpen } : null, 'joyclub');
       }
       let jafExpOffen = false;
       // 0.18 (Nutzer 14.12.): ein Fehler beim Neuzeichnen darf nicht still bleiben (Häkchen/Experten „taten nichts“)
@@ -18216,7 +18226,9 @@ const __scGM = (() => {
               }
               changed();
             }));
-          r('Gemeinsame Grenzen für alle Quellen', '', mkToggle(!!d.SHARED, 'eine Zeile „Alle Quellen“', (on) => {
+          // 0.19 (dev16, Nutzer 16.12.): „Grenzen je Quelle“, umgekehrt zu SHARED (gespeicherter Wert bleibt)
+          r('Grenzen je Quelle', '', mkToggle(!d.SHARED, 'eigene Zeile für Profilbesucher, Interaktionen, Partygäste, Gruppen und Mitgliedersuche', (jeQuelle) => {
+            const on = !jeQuelle;
             d.SHARED = on;
             if (on) for (const g of GROUP_KEYS) for (const q of SCAN_SOURCES.slice(1)) d.GROUPS[g].src[q] = cloneJ(d.GROUPS[g].src[SCAN_SOURCES[0]]);
             changed();
@@ -22455,7 +22467,7 @@ const __scGM = (() => {
     // Ohne bekannte Benutzer-ID: über „Benutzer hinzufügen“ auf der Blockierliste (im unsichtbaren Rahmen)
     async function blockByNickDom(nick) {
       const doc = await Frame.load('/setting/privacy/ignore-list', (d) => d.querySelector('main input#nickname'), 25000);
-      if (!doc) return 'Fehler: Blockierliste nicht ladbar';
+      if (!doc) return 'Fehler: Ignorierliste nicht ladbar';
       const w = doc.defaultView;
       const inp = () => doc.querySelector('main input#nickname');
       const setVal = (el, v) => SC.eingabeSetzen(el, v, { fokus: true });   // 0.18: Kern
@@ -24429,7 +24441,7 @@ const __scGM = (() => {
       let gesamt = 0;
       try { gesamt = (await BL.uids()).length; } catch { gesamt = +G.get('blocked_count', 0) || 0; }
       const proz = (c) => (gesamt ? ` von ${fmtN(gesamt)} (${Math.min(100, Math.round(c / gesamt * 100))} %)` : ' Einträge');
-      const list = await BL.all((count, page) => { n = count; ilStatus(`Lese Blockierliste … ${fmtN(count)}${proz(count)} · Seite ${page}`); return !ilJob.stop; });
+      const list = await BL.all((count, page) => { n = count; ilStatus(`Lese Ignorierliste … ${fmtN(count)}${proz(count)} · Seite ${page}`); return !ilJob.stop; });
       if (ilJob.stop) throw new Error('abgebrochen');
       G.set('blocked_count', list.length);
       return list;
@@ -24514,20 +24526,20 @@ const __scGM = (() => {
       G.set(INGEST_KEY, { v: VERSION, fmt: INGEST_FMT, at: now(), full: full ? now() : prev.full || 0, n, read, opa, manual });
       G.del('ingest_prog');
       Bus.emit('ingested', { n, opa, manual, full });
-      log(`Blockierliste ${full ? 'vollständig' : 'schrittweise'} eingelesen: ${fmtN(read)} Einträge gelesen, ${opa + manual} neu verbucht (${opa} mit ${word()}-Notiz).`);
+      log(`Ignorierliste ${full ? 'vollständig' : 'schrittweise'} eingelesen: ${fmtN(read)} Einträge gelesen, ${opa + manual} neu verbucht (${opa} mit ${word()}-Notiz).`);
       return { n, opa, manual, full, read };
     }
 
     async function runIgnoreJob(kind, opts = {}) {
       if (ilJob.running) return;
-      if (!(await Lock.take('blocklist', kind))) { toast('Ein anderer Tab arbeitet gerade an der Blockierliste.'); return; }
+      if (!(await Lock.take('blocklist', kind))) { toast('Ein anderer Tab arbeitet gerade an der Ignorierliste.'); return; }
       ilJob.running = true; ilJob.stop = false;
       const stopBtn = document.querySelector('#vaf-il-box [data-a=stop]');
       if (stopBtn) stopBtn.style.display = '';
       try {
         const list = await readWholeBlocklist();
         const onList = new Map(list.filter((e) => e.user).map((e) => [String(e.user.uid), e]));
-        ilStatus(`Blockierliste gelesen (${fmtN(list.length)}) – lese das Gedächtnis …`);
+        ilStatus(`Ignorierliste gelesen (${fmtN(list.length)}) – lese das Gedächtnis …`);
         const mem = await memoryBlocked();
         let text = '';
         if (kind === 'repair') {
@@ -24568,7 +24580,7 @@ const __scGM = (() => {
           const liste = []; let i = 0;
           for (const [uid, e] of onList) {
             if (ilJob.stop) throw new Error('abgebrochen');
-            if (++i % 200 === 0) ilStatus(`Prüfe Blockierliste … ${fmtN(i)} / ${fmtN(onList.size)}`);
+            if (++i % 200 === 0) ilStatus(`Prüfe Ignorierliste … ${fmtN(i)} / ${fmtN(onList.size)}`);
             const eigen = parseNote(e.note);
             liste.push({ id: uid, eigen });
             if (!gd.has(uid)) { const m = await Members.get(uid); if (m) gd.set(uid, { gesperrt: !!(m.blk && m.blk.opa && !m.unblk), entsperrt: !!m.unblk, white: !!whiteReason(m, e.user.nickname) }); else if (modus === 'script') gd.set(uid, { white: !!whiteReason({}, e.user.nickname) }); }
@@ -24581,7 +24593,7 @@ const __scGM = (() => {
             let adopted = 0, dropped = 0, notes = 0, j = 0;
             for (const [uid, e] of onList) {
               if (ilJob.stop) throw new Error('abgebrochen');
-              if (++j % 200 === 0) ilStatus(`Verarbeite Blockierliste … ${fmtN(j)} / ${fmtN(onList.size)}${opts.notes ? ` · ${fmtN(notes)} Notizen angepasst` : ''}`);
+              if (++j % 200 === 0) ilStatus(`Verarbeite Ignorierliste … ${fmtN(j)} / ${fmtN(onList.size)}${opts.notes ? ` · ${fmtN(notes)} Notizen angepasst` : ''}`);
               const pn = parseNote(e.note);
               if (P.ueb.has(uid)) {
                 await seen(e.user, 'Blockierliste', { images: false });
@@ -24645,7 +24657,7 @@ const __scGM = (() => {
       try { await BL.note(uid, want); await Members.update(uid, (x) => { if (x.blk) x.blk.note = want; }); return 1; } catch { return 0; }
     }
     async function syncDialog() {
-      const m = modal({ title: 'Synchronisieren', sub: 'Gleicht die Blockierliste von Poppen mit dem Gedächtnis des Opa-Schutzes ab. Von Hand Blockierte (ohne Opa-Notiz) bleiben immer unberührt.',
+      const m = modal({ title: 'Synchronisieren', sub: 'Gleicht die Ignorierliste von Poppen mit dem Gedächtnis des Opa-Schutzes ab. Von Hand Blockierte (ohne Opa-Notiz) bleiben immer unberührt.',
         html: `<label class="vaf-chk"><input type="checkbox" id="vaf-sync-notes"> Notizen abgleichen (an die aktuelle Vorlage anpassen)</label>` });
       const notes = () => m.md.querySelector('#vaf-sync-notes').checked;
       m.buttons([
@@ -24674,7 +24686,7 @@ const __scGM = (() => {
         e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
         const v = await confirmUnblock(nick);
         if (!v) return;
-        if (v === 'white') addToWhitelist(nick, '', 'entsperrt in der Blockierliste');
+        if (v === 'white') addToWhitelist(nick, '', 'entsperrt in der Ignorierliste');
         if (m) await Members.update(m.uid, (x) => { x.unblk = now(); x.blk = null; });
         trashBypass = true;
         try { btn.click(); } finally { setTimeout(() => { trashBypass = false; }, 500); }
@@ -25515,7 +25527,7 @@ const __scGM = (() => {
           const BETRIEB = ['Debug-Ausgaben', 'Testlauf', 'Erster Scan', 'Wartungsseite', 'Lauf zurücksetzen'];
           for (const r of [...ce.querySelectorAll(':scope > .vaf-r')]) {
             const l = lab1(r);
-            if (/^Gemeinsame Grenzen/.test(l)) { const g = neu('grenzen'); g.prepend(r); }
+            if (/^Grenzen je Quelle/.test(l)) { const g = neu('grenzen'); g.prepend(r); }
             else if (/^API-Rekorder/.test(l)) neu('rekorder').appendChild(r);
             else if (/^Kontobindung|^Daten gehören zu|^Daten an anderes Konto|^Übergabe/.test(l)) neu('kontobindung').appendChild(r);
             else if (BETRIEB.some((b) => l.startsWith(b))) neu('betrieb').appendChild(r);
@@ -25534,7 +25546,7 @@ const __scGM = (() => {
           KV.get('watch', {}).then((w) => { d.vorgemerkt = Object.keys(w || {}).length; fuell(); }).catch(() => {});
           (async () => { let skript = 0; await Members.each((m) => { if (m.blk && m.blk.opa && !m.unblk) skript++; }); d.vomSkript = skript; fuell(); })().catch(() => {});
         }
-        SC.Einstellungen.ordnen(body, teile, rest, exp ? { schalter: exp, offen, dazu: ceRest ? [ceRest] : [] } : null);
+        SC.Einstellungen.ordnen(body, teile, rest, exp ? { schalter: exp, offen, dazu: ceRest ? [ceRest] : [] } : null, 'poppen');
         { const f = body.querySelector(':scope > .vaf-foot'); if (f) body.appendChild(f); }   // 0.18 (Nutzer 14.12.): Speichern/Abbrechen ganz unten
         if (exp && !exp.__scEx) { exp.__scEx = true; exp.addEventListener('click', () => { const auf = ce && ce.style.display !== 'none'; for (const n of body.querySelectorAll('[data-sc-experte]')) n.style.display = auf ? '' : 'none'; }); }
       }
@@ -25848,7 +25860,7 @@ const __scGM = (() => {
         const ce = document.createElement('div'); ce.className = 'vaf-card'; ce.style.display = 'none'; body.appendChild(ce);
         exp.addEventListener('click', () => { const open = ce.style.display === 'none'; ce.style.display = open ? '' : 'none'; exp.textContent = (open ? '▾' : '▸') + ' Experten-Einstellungen'; });
         const x = draft.expert;
-        row(ce, lab('Gemeinsame Grenzen für alle Quellen', 'expert.sharedLimits'), '', sw(x.sharedLimits, (v) => { x.sharedLimits = v; rerender(); touch(); }));
+        row(ce, lab('Grenzen je Quelle', 'expert.sharedLimits'), 'eigene Zeile für Profilbesucher, Interaktionen, Partygäste, Gruppen und Mitgliedersuche', sw(!x.sharedLimits, (v) => { x.sharedLimits = !v; rerender(); touch(); }));   // 0.19 (dev16): umgekehrt
         const rank = document.createElement('div'); rank.className = 'vaf-rank';
         rank.title = 'Bestimmt, welche Quelle in der Notiz steht und wer auf der Warteliste zuerst drankommt';
         const drawRank = () => {
@@ -25910,9 +25922,9 @@ const __scGM = (() => {
         const pg = G.get('ingest_prog', null);
         if (pg && now() - pg.at < 120000 && pg.total) {
           const pct = Math.min(100, Math.floor(pg.n * 100 / pg.total));
-          e.textContent = pg.phase === 'verarbeiten' ? `Blockierliste wird verarbeitet: ${fmtN(pg.n)} von ${fmtN(pg.total)} (${pct} %)` : `Blockierliste wird eingelesen: ${fmtN(pg.n)} von ${fmtN(pg.total)} (${pct} %)`;
-        } else e.textContent = 'Blockierliste wird eingelesen …';
-        e.title = 'Das Skript gleicht die Blockierliste mit seinem Gedächtnis ab (nach Updates und täglich nur die neuesten Einträge, monatlich alle). Erst danach lässt sich die Zahl berechnen.';
+          e.textContent = pg.phase === 'verarbeiten' ? `Ignorierliste wird verarbeitet: ${fmtN(pg.n)} von ${fmtN(pg.total)} (${pct} %)` : `Ignorierliste wird eingelesen: ${fmtN(pg.n)} von ${fmtN(pg.total)} (${pct} %)`;
+        } else e.textContent = 'Ignorierliste wird eingelesen …';
+        e.title = 'Das Skript gleicht die Ignorierliste mit seinem Gedächtnis ab (nach Updates und täglich nur die neuesten Einträge, monatlich alle). Erst danach lässt sich die Zahl berechnen.';
         setTimeout(projectLater, 2500);   // das Einlesen kann auch in einem anderen Tab laufen
         return;
       }
@@ -28735,7 +28747,7 @@ const __scGM = (() => {
       const a = mine.querySelector('a') || mine;
       a.setAttribute('href', PRIVACY_HOME + '#' + BLK_HASH);
       const t = mine.querySelector('.ant-list-item-meta-title'); if (t) t.textContent = SC.WerIgnoriert.TEXT.poppen;
-      const d = mine.querySelector('.ant-list-item-meta-description'); if (d) d.textContent = 'Popsters, die mich blockieren';
+      const d = mine.querySelector('.ant-list-item-meta-description'); if (d) d.textContent = 'Popsters, die mich ignorieren';
       a.addEventListener('click', (e) => { e.preventDefault(); if (location.hash !== '#' + BLK_HASH) location.hash = BLK_HASH; else blkShow(); });
       if (ign) li.after(mine); else li.before(mine);
     }
@@ -31833,7 +31845,7 @@ const __scGM = (() => {
         add('Regeln', 'Hauptschalter', isOn() ? 'ok' : 'warn', isOn() ? 'aktiv' : 'aus – nichts wird automatisch gesperrt');
         try { add('Gedächtnis', 'Mitglieder', 'ok', `${fmtN(await Members.count())} gemerkt`); } catch (e) { add('Gedächtnis', 'Mitglieder', 'err', e.message); }
         try { add('Blockieren', 'Warteliste', 'ok', `${fmtN(await Queue.count())} warten`); } catch (e) { add('Blockieren', 'Warteliste', 'err', e.message); }
-        add('Blockieren', 'Blockierliste', G.get('blocked_count', null) == null ? 'warn' : 'ok', G.get('blocked_count', null) == null ? 'noch nicht gezählt' : `${fmtN(G.get('blocked_count', 0))} Einträge`);
+        add('Blockieren', 'Ignorierliste', G.get('blocked_count', null) == null ? 'warn' : 'ok', G.get('blocked_count', null) == null ? 'noch nicht gezählt' : `${fmtN(G.get('blocked_count', 0))} Einträge`);
         add('Rekorder', 'API-Rekorder', 'ok', s.expert.recorder ? 'läuft' : 'aus');
       } finally { tt.remove && tt.remove(); }
       const err = rows.filter((r) => r.art === 'err').length, wrn = rows.filter((r) => r.art === 'warn').length;
@@ -31860,7 +31872,7 @@ const __scGM = (() => {
     function ensureUi() {
       try { SC.Langsam.mess('Poppen settingsMenu', settingsMenu); } catch (e) { warn('Menü', e); }
       try { SC.Langsam.mess('Poppen routeSettings', routeSettings); } catch (e) { warn('Einstellungen', e); }
-      try { SC.Langsam.mess('Poppen ignoreListUi', ignoreListUi); } catch (e) { warn('Blockierliste', e); }
+      try { SC.Langsam.mess('Poppen ignoreListUi', ignoreListUi); } catch (e) { warn('Ignorierliste', e); }
       try { SC.Langsam.mess('Poppen profileMenu', profileMenu); } catch (e) { warn('Profil-Menü', e); }
       try { SC.Langsam.mess('Poppen messengerAktionen', messengerAktionen); } catch (e) { warn('Schnellzugriff', e); }
       try { SC.Langsam.mess('Poppen messengerTerms', messengerTerms); } catch (e) { warn('Termine', e); }
@@ -31925,7 +31937,7 @@ const __scGM = (() => {
       setTimeout(async () => {
         if (!ingestDue()) return;
         if (!(await Lock.take('blocklist', 'ingest'))) return;
-        try { await ingestBlocklist(); } catch (e) { warn('Blockierliste einlesen', e); }
+        try { await ingestBlocklist(); } catch (e) { warn('Ignorierliste einlesen', e); }
         finally { Lock.release('blocklist'); }
       }, 8000);
       // Freunde und Favoriten einmal täglich vollständig einlesen
@@ -31982,8 +31994,8 @@ const __scGM = (() => {
           { name: 'Eigenes Konto', fn: async () => { const d = await apiGet('user/session/info', { _version: 2 }); return { premium: !!(d && d.account && d.account.membership === 'premium'), zweitwohnsitz: !!(d && d.account && d.account.secondary_location_status) }; } },
           { name: 'Sichtbarkeit', fn: () => Vis.state() },
           { name: 'Besuch verbergen möglich', fn: async () => Footprint.premium() },
-          { name: 'Blockierliste', fn: async () => (await BL.uids()).length },
-          { name: 'Wer blockiert mich', fn: async () => (await sperrtMich()).length },
+          { name: 'Ignorierliste', fn: async () => (await BL.uids()).length },
+          { name: 'Wer ignoriert mich', fn: async () => (await sperrtMich()).length },
           { name: 'Profilbesucher', fn: async () => { const d = await apiGet('profile/visitors', { _version: 2, sort_by: 0, page: 1, limit: 20 }); return ((d && d.users) || []).length; } },
           { name: 'Likes', fn: async () => { const d = await apiGet('rates', { _version: 2 }); return d ? 'lesbar' : 'leer'; } },
           { name: 'Sticker', fn: async () => { const d = await apiGet('my/received/gift', { _version: 2 }); return d ? 'lesbar' : 'leer'; } },
@@ -33922,8 +33934,7 @@ const __scGM = (() => {
         ${setRow('Länder', `<input class="xs-in" data-k="cty" value="${esc(gm('xh_oscan_cty', 'de,at,ch'))}">`, 'Kürzel, durch Komma getrennt; leer = alle')}
         ${setRow('Höchstens je Lauf blockieren', `<input class="xs-in" data-k="max" type="number" min="1" value="${esc(gm('xh_oscan_max', 200))}" style="max-width:120px">`)}
         ${setRow('Letzter Lauf', lastTxt)}
-        </div>
-        <div class="xs-btns"><button type="button" class="xh-button red" data-a="block">${OWs()} blockieren</button></div>`,
+        </div>`,   // 0.19 (dev16, Nutzer 16.12.): kein Scan-Start in den Einstellungen – gestartet wird über die Seite
         // 0.18 (Nutzer 14.12.): kein eigener Abschnitt „Interaktionen“ – sie laufen im xHamster+-Scan mit
         sperrliste: () => { const st = SC.Einstellungen.sperrStand('xhamster', { anzahl: ((gm(K.lists, {}) || {}).blocked || []).length, vomSkript: Object.keys(gm(BYME_K, {}) || {}).length, at: gm('xh_blocksync_at', 0), vorgemerkt: Object.keys(gm(VORM_K, {}) || {}).length, drueber: vmDue().length });
           return `<div class="xs-grid">${st.zeilen.map(([l, t]) => setRow(esc(l), esc(t))).join('')}</div>
@@ -33961,7 +33972,7 @@ const __scGM = (() => {
       //  (alle Knöpfe dahinter ohne Funktion: Datei wählen, Sicherung, Blockierliste abgleichen, Übergeben …)
       const bt = (a, f) => { const e = q(`[data-a=${a}]`); if (e) e.onclick = f; };
       for (const b of box.querySelectorAll('button[data-zf]')) { const k = XS_ZF[+b.dataset.zf]; if (k) b.onclick = async () => { if (k.frage && !confirm(k.frage)) return; if (k.fn) await k.fn(); setFill(box); }; }
-      q('#xhsc-set-hide').onchange = (e) => { const o = opa(); o.hide = !!e.target.checked; gs(K.opa, o); };
+      { const h = q('#xhsc-set-hide'); if (h) h.onchange = (e) => { const o = opa(); o.hide = !!e.target.checked; gs(K.opa, o); }; }   // 0.19 (dev16): Abschnitt kann fehlen
       { const on = q('#xhsc-set-on'); if (on) on.onchange = (e) => { R.setOn(!!e.target.checked); rulesCache = null; }; }
       q('[data-a=qshow]').onclick = xhQueueShow;
       { const b = q('[data-a=wledit]'); if (b) b.onclick = () => { const t = box.querySelector('textarea[data-white=names]'); if (t) { t.style.display = t.style.display === 'none' ? '' : 'none'; if (t.style.display === '') t.focus(); } }; }
@@ -33971,7 +33982,7 @@ const __scGM = (() => {
       q('[data-k=cty]').onchange = (e) => gs('xh_oscan_cty', e.target.value.trim());
       q('[data-k=scanint]').onchange = (e) => SC.Scans.setzen('xhamster', { intervall: Number(e.target.value) });
       // 0.14.2: Zeilen, Schalter (switcher) und Auswahl (xs-in) wie im übrigen xHamster+-Einstellungsbereich
-      {
+      if (q('[data-k=ausbl]')) {   // 0.19 (dev16): Abschnitt fehlt ohne visuelle Einstufung
         const ziel = q('[data-k=ausbl]');
         ziel.className = 'xs-grid';
         let nr = 0;
@@ -33987,8 +33998,7 @@ const __scGM = (() => {
       // 0.18 (Nutzer 14.12.): gespeichert wird mit dem Knopf „Speichern“ (wie EroNity)
       bt('hasave', () => { const i = q('[data-k=ha]'); if (i) { i.onchange({ target: i }); } });
       q('[data-k=ha]').onchange = (e) => { const v = e.target.value.trim(); if (!v) return; if (!haParse(v)) { uiToast('Das ist keine gültige Adresse.'); return; } SC.haUrlSet(v); setFill(box); uiToast('Home-Assistant-Adresse gespeichert.'); };
-      // Start mit den Werten dieser Seite (ohne Rückfragen nach Land und Höchstzahl)
-      q('[data-a=block]').onclick = () => oscanStart('block', true);
+      // 0.19 (dev16): Knopf „Opas blockieren“ entfällt (Start über die Seite)
       for (const wrap of box.querySelectorAll('.xs-sl2')) {
         const gk = wrap.dataset.g, key = wrap.dataset.k;
         const ins = sliderIns(wrap);
@@ -34395,7 +34405,7 @@ const __scGM = (() => {
         holen: async (page) => {
           const ini = initialsOf(await getHtml(location.origin + '/my/blocked-users' + (page > 1 ? '/' + page : '')));
           const bo = blockedOf(ini);
-          if (!ini || !bo.list) throw new Error('Blockierliste nicht lesbar' + (ini ? ' (Seitendaten ohne Liste)' : ''));   // nie als „leer“ werten
+          if (!ini || !bo.list) throw new Error('Ignorierliste nicht lesbar' + (ini ? ' (Seitendaten ohne Liste)' : ''));   // nie als „leer“ werten
           const max = Math.min(100, bo.max);
           return { ini, list: bo.list, max, weiter: page < max ? page + 1 : null };
         },
@@ -34407,7 +34417,7 @@ const __scGM = (() => {
             if (!bekannt.has(p.id)) neu++;
             ids.add(p.id); info[p.id] = { nick: p.nick, bday: p.bday, g: p.gender, retired: p.retired };
           }
-          if (!quiet) uiStatus(`Blockierliste: Seite ${page} von ${max} · ${ids.size} Einträge`);
+          if (!quiet) uiStatus(`Ignorierliste: Seite ${page} von ${max} · ${ids.size} Einträge`);
           if (schnell && !neu) { abgekuerzt = page < max; return false; }
         },
       });
@@ -34437,7 +34447,7 @@ const __scGM = (() => {
           await sleep(1500 + Math.random() * 1500);
         }
         unvollstaendig = weiter > 0 && weiter >= frei;
-        recEvent('Blockierliste: Stichprobe', { info: `${fehlend.length} fehlen · Stichprobe ${probe.length}: ${weiter} weiter blockiert, ${frei} nicht mehr, ${unklar} unklar` });
+        recEvent('Ignorierliste: Stichprobe', { info: `${fehlend.length} fehlen · Stichprobe ${probe.length}: ${weiter} weiter blockiert, ${frei} nicht mehr, ${unklar} unklar` });
         if (unvollstaendig) for (const id of fehlend) { ids.add(id); if (!info[id] && altInfo[id]) info[id] = altInfo[id]; }
       }
       lists.blocked = [...ids]; gs(K.lists, lists);
@@ -34452,9 +34462,9 @@ const __scGM = (() => {
       rulesCache = null;
       const added = [...ids].filter((x) => !before.has(x)).length;
       const removed = [...before].filter((x) => !ids.has(x)).length;
-      const msg = `Blockierliste abgeglichen: ${ids.size} blockiert (${added} neu bekannt, ${removed} nicht mehr blockiert${gone ? `, davon ${gone} vom Skript` : ''}).`;
+      const msg = `Ignorierliste abgeglichen: ${ids.size} blockiert (${added} neu bekannt, ${removed} nicht mehr blockiert${gone ? `, davon ${gone} vom Skript` : ''}).`;
       if (!quiet) uiStatus(msg);
-      recEvent('Blockierliste abgeglichen', { info: `${ids.size} · +${added} · −${removed}` });
+      recEvent('Ignorierliste abgeglichen', { info: `${ids.size} · +${added} · −${removed}` });
       return { n: ids.size, added, removed };
     }
     // Regeln gelockert: vom Skript Blockierte, die jetzt nicht mehr über der Grenze liegen
@@ -34751,7 +34761,7 @@ const __scGM = (() => {
     function ownerRebind() {
       const m = me(), o = gm(OWNER_K, null) || {};
       if (!m) return;
-      if (!confirm(`Swinger Companion gehört zu ${o.nick || '?'}. Auch für ${m.nick} verwenden?\n\nBeide Konten teilen sich dann die gespeicherten Daten (Blockierliste, Archiv, Einstellungen). Nur zulassen, wenn ${m.nick} Dein eigenes Konto ist.`)) return;
+      if (!confirm(`Swinger Companion gehört zu ${o.nick || '?'}. Auch für ${m.nick} verwenden?\n\nBeide Konten teilen sich dann die gespeicherten Daten (Ignorierliste, Archiv, Einstellungen). Nur zulassen, wenn ${m.nick} Dein eigenes Konto ist.`)) return;
       o.also = (o.also || []).filter((x) => String(x.id) !== String(m.id)).concat([{ id: m.id, nick: m.nick, seit: now() }]);
       gs(OWNER_K, o);
       location.reload();
@@ -34823,15 +34833,15 @@ const __scGM = (() => {
       try {
         const bi = initialsOf(await getHtml(location.origin + '/my/blocked-users'));
         const bo = blockedOf(bi);
-        add('Scan', 'Blockierliste lesbar', bo.list ? 'ok' : 'err', !bi ? 'keine Seitendaten' : bo.list ? `${bo.list.length} auf Seite 1 von ${bo.max}` : `Seitendaten ohne Blockierliste (Schlüssel: ${bo.keys.slice(0, 25).join(', ')})`);
-      } catch (e) { add('Scan', 'Blockierliste lesbar', 'err', e.message); }
+        add('Scan', 'Ignorierliste lesbar', bo.list ? 'ok' : 'err', !bi ? 'keine Seitendaten' : bo.list ? `${bo.list.length} auf Seite 1 von ${bo.max}` : `Seitendaten ohne Ignorierliste (Schlüssel: ${bo.keys.slice(0, 25).join(', ')})`);
+      } catch (e) { add('Scan', 'Ignorierliste lesbar', 'err', e.message); }
       try {
         const rows = notiRows(await getHtml(location.origin + '/notifications'));
         add('Scan', 'Benachrichtigungen lesbar', 'ok', `${rows.length} auf Seite 1 · ${Object.keys(gm(PINFO_K, {}) || {}).length} Absender-Profile zwischengespeichert`);
       } catch (e) { add('Scan', 'Benachrichtigungen lesbar', 'err', e.message); }
       add('Scan', 'Kopfzeilen der Seite für Blockieren', apiHdr ? 'ok' : 'warn', apiHdr ? 'mitgeschnitten' : 'noch keine – erscheint, sobald die Seite selbst etwas lädt');
       const ls = gm(K.lists, {}) || {};
-      add('Scan', 'Blockierliste bekannt', (ls.blocked || []).length ? 'ok' : 'warn', `${(ls.blocked || []).length} blockiert · ${Object.keys(gm(BYME_K, {}) || {}).length} vom Skript · abgeglichen ${gm('xh_blocksync_at', 0) ? new Date(gm('xh_blocksync_at', 0)).toLocaleDateString() : 'nie'}`);
+      add('Scan', 'Ignorierliste bekannt', (ls.blocked || []).length ? 'ok' : 'warn', `${(ls.blocked || []).length} blockiert · ${Object.keys(gm(BYME_K, {}) || {}).length} vom Skript · abgeglichen ${gm('xh_blocksync_at', 0) ? new Date(gm('xh_blocksync_at', 0)).toLocaleDateString() : 'nie'}`);
       add('Scan', 'Vormerkliste', 'ok', `${Object.keys(gm(VORM_K, {}) || {}).length} vorgemerkt · ${vmDue().length} fällig`);
       // Medien und Home Assistant
       const ha = haParse(SC.haUrl());
@@ -35023,7 +35033,7 @@ const __scGM = (() => {
       recEvent('Opa-Scan gestartet', { info: `${mode} · ${plan.map((x) => x.gender + '≥' + x.minAge).join(', ')} · ${st.countries.join(',') || 'alle'}` });
       // 0.18 (test79): läuft schon ein Lauf (meist der Hintergrundscan, z. B. noch beim Abgleich der Blockierliste), übernimmt
       //  er den neuen Stand – das Fenster sagt das, statt bei „Starte …“ stehen zu bleiben
-      if (oscanBusy && !still) xhLaufText('Wartet auf den laufenden Hintergrundscan (Abgleich der Blockierliste) – geht gleich weiter …');
+      if (oscanBusy && !still) xhLaufText('Wartet auf den laufenden Hintergrundscan (Abgleich der Ignorierliste) – geht gleich weiter …');
       oscanRun();
     }
     // =====================================================================
@@ -35207,7 +35217,7 @@ const __scGM = (() => {
         if (!lockMine()) { uiStatus(`${OW()}-Scan läuft in einem anderen Tab.`); return; }
         { const st0 = gm(K.oscan, null); if (st0 && st0.man) try { SC.Scans.manuell('xhamster', st0.man).puls(); } catch (e) { /* egal */ } }   // 0.18: Sperre über Geräte
         // 0.8.12: Blockierliste vorher abgleichen (älter als 1 h), sonst gelten von Hand Blockierte als Treffer
-        if (now() - (gm('xh_blocksync_at', 0) || 0) > 3600000) { uiStatus('Blockierliste wird abgeglichen …'); xhLaufText('Blockierliste wird abgeglichen …'); await blockSync(true, { schnell: true }).catch(() => null); }
+        if (now() - (gm('xh_blocksync_at', 0) || 0) > 3600000) { uiStatus('Ignorierliste wird abgeglichen …'); xhLaufText('Ignorierliste wird abgeglichen …'); await blockSync(true, { schnell: true }).catch(() => null); }
         for (;;) {
           let st = gm(K.oscan, null);
           if (!st) { uiStatus(`${OW()}-Scan angehalten.`); break; }
@@ -35499,7 +35509,7 @@ const __scGM = (() => {
     const xhZahlen = (st) => SC.Scans.zahlen({ gesehen: st.seen, treffer: (st.hits || 0) + (st.schon || 0), schon: st.schon, blockiert: st.done, probe: st.mode === 'dry',
       weiss: Object.entries(st.skip || {}).filter(([k]) => !XH_SKIP_FEST.has(k)).reduce((a, [, v]) => a + v, 0) });
     // 0.19 (dev15): auch direkt neben dem Aufruf von xHamsters Blockierliste (SC.WerIgnoriert)
-    function xhWerBlockiertMich() { const b = Object.values(gm('xh_blocks_me', {}) || {}); uiToast(`<b>Wer blockiert mich? ${b.length}</b>${b.length ? '<br>' + b.sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 40).map((x) => `${esc(x.nick || '?')} · seit ${esc(new Date(x.at).toLocaleDateString('de-DE'))}`).join('<br>') : '<br>noch niemand erkannt'}`); }
+    function xhWerBlockiertMich() { const b = Object.values(gm('xh_blocks_me', {}) || {}); uiToast(`<b>Wer ignoriert mich? ${b.length}</b>${b.length ? '<br>' + b.sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 40).map((x) => `${esc(x.nick || '?')} · seit ${esc(new Date(x.at).toLocaleDateString('de-DE'))}`).join('<br>') : '<br>noch niemand erkannt'}`); }
     if (window.top === window) try { SC.WerIgnoriert.einhaengen('xhamster', { muster: /^\/my\/blocked-users\/?$/, oeffnen: () => xhWerBlockiertMich() }); } catch (e) { /* egal */ }
     const ACTIONS = [
       { g: 'fl', icon: 'fick', label: () => 'Fickliste', fn: flOpen },
@@ -35509,14 +35519,14 @@ const __scGM = (() => {
       { g: 'fl', icon: 'xhscan', label: () => SC.pfPlus('xhamster') + '-Scan', fn: scanWahl, dd: () => SC.hostErlaubt('massenScans') },   // 0.18: auch während eines Laufs – holt dann sein Fenster nach vorn
       { g: 'fl', icon: 'figurStift', label: () => SC.einstellungenLink('xhamster', SC.pfPlus('xhamster') + '-Einstellungen').label, ddLabel: () => SC.einstellungenLink('xhamster', SC.pfPlus('xhamster') + '-Einstellungen').label, fn: () => (SC.einstellungenLink('xhamster', '').oeffnen || setOpen)() },
       // 0.18 (Nutzer 14.12.): „Wer ignoriert mich?“ wie auf Poppen und JOYclub – zeigt die erkannten Profile (aus den Nachrichten-Antworten)
-      { g: 'fl', icon: 'figur', label: () => 'Wer blockiert mich?', fn: () => xhWerBlockiertMich() },
+      { g: 'fl', icon: 'figur', label: () => 'Wer ignoriert mich?', fn: () => xhWerBlockiertMich() },
       { g: 'fl', icon: 'schutz', label: () => `${OW()}-Schutz ${mainOn() ? 'aktiv' : 'aus'}`, fn: () => { R.setOn(!mainOn()); rulesCache = null; uiToast(`${OW()}-Schutz ${mainOn() ? 'aktiv' : 'aus – nichts wird automatisch blockiert'}`); }, tm: false },
       { g: 'fl', icon: 'stop', label: () => `■ Anhalten (${OW()}-Scan, Scan-Lauf, Aktionstest)`, ddLabel: () => 'Anhalten', fn: stopAll, dd: running },
       { g: 'opa', icon: 'figur', label: () => `${OW()}-Schutz ${mainOn() ? 'aktiv ✓ (ausschalten)' : 'aus (einschalten)'}`, fn: () => { R.setOn(!mainOn()); rulesCache = null; uiToast(`${OW()}-Schutz ${mainOn() ? 'aktiv' : 'aus – nichts wird automatisch blockiert'}`); }, tm: false },
       { g: 'opa', icon: 'block', label: () => `${SC.pfPlus('xhamster')}-Scan: ${OWs()} blockieren`, fn: scanWahl, dd: () => SC.hostErlaubt('massenScans') },
       { g: 'opa', icon: 'scan', label: () => 'Interaktionen prüfen: Probelauf (Anfragen, Chats, Benachrichtigungen)', fn: () => iscanStart('dry') },
       { g: 'opa', icon: 'block', label: () => `Interaktionen prüfen: ${OWs()} blockieren`, fn: () => iscanStart('block') },
-      { g: 'opa', icon: 'reload', label: () => 'Blockierliste abgleichen', fn: () => blockSync().then(relaxCheck).catch((e) => uiStatus('Blockierliste: ' + e.message)) },
+      { g: 'opa', icon: 'reload', label: () => 'Ignorierliste abgleichen', fn: () => blockSync().then(relaxCheck).catch((e) => uiStatus('Ignorierliste: ' + e.message)) },
       { g: 'opa', icon: 'rules', label: () => 'Prüflauf (alle Funktionen ansehen)', fn: () => selfTest() },
       { g: 'opa', icon: 'rules', label: () => 'Gedächtnis exportieren', fn: () => backupExport(true) },
       { g: 'opa', icon: 'rules', label: () => 'Sicherung einspielen', fn: backupImport },
@@ -37303,7 +37313,7 @@ const __scGM = (() => {
           const grund = schutzGrund(n);
           const wl = !!grund;
           const aufListe = aufNamensliste(n);
-          if (ign) l.append(schild(OPA_FARBE.rot, 'blockiert'), Object.assign(document.createElement('span'), { textContent: 'steht auf Deiner EroNity-Ignore-Liste' }));
+          if (ign) l.append(schild(OPA_FARBE.rot, 'blockiert'), Object.assign(document.createElement('span'), { textContent: 'steht auf Deiner EroNity-Ignorierliste' }));
           else if (wl) { const w = schild('#ffffff', grund); w.style.setProperty('color', '#000', 'important'); l.append(w, Object.assign(document.createElement('span'), { textContent: (st ? `${st.label} \u00b7 ${alter.join('/')} \u2013 ` : '') + 'wird nie blockiert' })); }
           else if (st) l.append(schild(st.ign ? OPA_FARBE.rot : st.farbe, `${st.label} \u00b7 ${alter.join('/')}`), Object.assign(document.createElement('span'), { textContent: st.ign ? 'w\u00fcrde blockiert: \u201eIgnorieren ab\u201c erreicht' : 'unter der Grenze' }));
           // 0.16: ohne Altersangabe hieß es fälschlich „Profiltyp nicht eingeteilt“
@@ -37336,7 +37346,7 @@ const __scGM = (() => {
               umgestellt = true;
               while (l.childNodes.length > 1) l.lastChild.remove();
               bk.style.setProperty('opacity', '.45', 'important'); bk.title = 'schon blockiert';
-              l.append(schild(OPA_FARBE.rot, 'blockiert'), Object.assign(document.createElement('span'), { textContent: 'steht auf Deiner EroNity-Ignore-Liste' }), bk, wlk);
+              l.append(schild(OPA_FARBE.rot, 'blockiert'), Object.assign(document.createElement('span'), { textContent: 'steht auf Deiner EroNity-Ignorierliste' }), bk, wlk);
             };
             try { GM_addValueChangeListener(K_IGN, () => setTimeout(umstellen, 0)); } catch (e) { /* egal */ }
           }
@@ -38938,7 +38948,7 @@ const __scGM = (() => {
       const std = (q.length * 3.75 / 3600);
       const zu = popup(omaT(`${q.length} Mitglieder blockieren?`), [
         el('p', { class: 'ern-s-intro', text: `Das Skript trägt sie nacheinander bei EroNity unter „Mitglied blocken“ ein, mit Pausen von 2–5 Sekunden – das dauert etwa ${std < 1 ? (Math.ceil(std * 60) === 1 ? 'eine Minute' : Math.ceil(std * 60) + ' Minuten') : std.toFixed(1).replace('.', ',') + ' Stunden'}. Der Grund bleibt leer (den würde die blockierte Person sehen). Anhalten jederzeit mit „Stopp“; nach einem Neuladen geht es weiter.` }),
-        el('p', { class: 'ern-s-intro', text: 'Zurücknehmen geht einzeln in der Ignore-Liste (Kontakte › Ignoriert).' }),
+        el('p', { class: 'ern-s-intro', text: 'Zurücknehmen geht einzeln in der Ignorierliste (Kontakte › Ignoriert).' }),
       ], [knopf('Abbrechen', { tun: () => zu() }), knopf('Blockieren', { rot: true, tun: () => {
         zu();
         einreihen(q.map((x) => (einzeln ? Object.assign({}, x, { e: 1 }) : x)), { vorne: !!einzeln });
@@ -39297,7 +39307,7 @@ const __scGM = (() => {
           SC.Ausblenden.abschnitt('eronity', { titel: '', einleitung: false, draft: d, touch: neu, schalter: (an, fn) => schalter(an, '', fn), auswahl: ernAuswahl, zeile: (l, ctl, h) => gA.zeile(l, h, ctl) });
         },
         grenzen: (g) => {
-          g.zeile('Gemeinsame Grenzen für alle Quellen', '', schalter(!!(d.expert && d.expert.sharedLimits), 'eine Zeile „Alle Quellen“', (v) => { d.expert.sharedLimits = v; zeichneGruppen(); }));
+          g.zeile('Grenzen je Quelle', '', schalter(!(d.expert && d.expert.sharedLimits), 'eigene Zeile für Profilbesucher, Interaktionen, Partygäste, Gruppen und Mitgliedersuche', (v) => { d.expert.sharedLimits = !v; zeichneGruppen(); }));   // 0.19 (dev16): umgekehrt
           g.zeile('Warnalter', 'kurz vor der Grenze vormerken und später automatisch sperren', [zahlE(d.warnYears, (v) => { d.warnYears = v; }), el('span', { text: 'Jahr(e) vor „Ignorieren ab“' }), schalter(d.watch !== false, 'vormerken', (v) => { d.watch = v; })]);
           const gruppenBox = el('div');
           g.append(gruppenBox);
@@ -39432,15 +39442,15 @@ const __scGM = (() => {
         // 0.18 (Framework 57): Kontobindung – Zeilen aus dem Kern (wie JOYclub, Poppen, xHamster)
         kontobindung: SC.hostErlaubt('kontobindung') ? (kb) => zeilenErn(kb, SC.Einstellungen.kontobindung(SC.gm(K_ERN_OWNER, null), { uebergabeMs: ERN_UEBERGABE_MS,
           uebergeben: (an) => { const n = Object.assign({}, SC.gm(K_ERN_OWNER, null) || {}); if (an) n.handover = SC.now(); else delete n.handover; SC.gs(K_ERN_OWNER, n); toastErn(an ? 'Zur Übergabe freigegeben' : 'Übergabe zurückgenommen'); } }), eigeneSeiteNeu) : null,
-        sperrliste: (i) => {   // 0.18 (Nutzer 14.12.): wie auf xHamster – Stand, Vorgemerkt, „Ignore-Liste abgleichen“
+        sperrliste: (i) => {   // 0.18 (Nutzer 14.12.): wie auf xHamster – Stand, Vorgemerkt, „Ignorierliste abgleichen“
           const ig = ignoriert();
           const st = SC.Einstellungen.sperrStand('eronity', { anzahl: Object.keys(ign).length, vomSkript: Object.values(ig).filter((x) => x && /^eronity-sc/.test(String(x.von || ''))).length, at: SC.gm('ern_ign_at', 0), vorgemerkt: ERN_VM.anzahl(), drueber: (() => { try { return ernVormerkFaellig().length; } catch (e) { return undefined; } })() });
           st.zeilen.forEach(([l, t]) => i.zeile(l, '', [el('span', { text: t })]));
           i.zeile('', '', [knopf(st.knopf, { tun: async (e) => {
             e.preventDefault();
             // 0.18 (Nutzer 15.12.): eigene Fertig-Meldung
-            toastErn('Ignore-Liste wird abgeglichen …');
-            try { const l = await ignoreAbgleichen({ voll: true }); toastErn(`Ignore-Liste abgeglichen: ${Object.keys(l || {}).length.toLocaleString('de-DE')} Einträge`); }
+            toastErn('Ignorierliste wird abgeglichen …');
+            try { const l = await ignoreAbgleichen({ voll: true }); toastErn(`Ignorierliste abgeglichen: ${Object.keys(l || {}).length.toLocaleString('de-DE')} Einträge`); }
             catch (x) { toastErn('Abgleich fehlgeschlagen: ' + (x && x.message || x)); }
             eigeneSeiteNeu();
           } }), el('a', { href: 'ignore.php', text: 'Liste öffnen' })]);
@@ -39697,7 +39707,7 @@ const __scGM = (() => {
       const n = 'ern-modus-' + Math.random().toString(36).slice(2, 6);
       return el('div', { class: 'ern-scan-modus' },
         el('label', { class: 'ern-scan-q' }, el('input', { type: 'radio', name: n, checked: true }), el('div', {}, el('b', { text: 'Probelauf' }), el('span', { text: 'nur ansehen und Treffer melden' }))),
-        el('label', { class: 'ern-scan-q' }, el('input', { type: 'radio', name: n }), el('div', {}, el('b', { text: 'Blockieren' }), el('span', { text: 'Treffer gleich auf die Ignore-Liste' }))));
+        el('label', { class: 'ern-scan-q' }, el('input', { type: 'radio', name: n }), el('div', {}, el('b', { text: 'Blockieren' }), el('span', { text: 'Treffer gleich auf die Ignorierliste' }))));
     }
     function scanFenster(titelHtml, inhalt, startText) {
       const hg = el('div', { class: 'ern-pop-hg' });

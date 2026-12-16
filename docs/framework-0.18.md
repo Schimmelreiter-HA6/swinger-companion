@@ -494,3 +494,9 @@ Gespeicherte Einstellungen ändern sich dabei nicht (nur der Aufbau der Seite) �
 ### Schritt 1b (dev15)
 - App-Chat dev14: Abschnitte, die ein App-Bauplan nicht nennt, bleiben dahinter in Kern-Reihenfolge (alle Plattformen gleich, nichts verschwindet).
 - Nutzer 16.12. 12:25 (über den App-Chat): „Wer ignoriert mich?“ nicht in den Einstellungen, sondern neben dem Aufruf der Ignorier-/Blockierliste der Plattform – Kern `SC.WerIgnoriert.einhaengen(pf, { muster, oeffnen })`. JOYclub: Links auf /ignore; Poppen: Eintrag „Wer blockiert mich?“ direkt hinter „Blockierliste“ im Privatsphäre-Menü; xHamster: Links auf /my/blocked-users. EroNity: kann nicht erkennen, wer einen ignoriert – entfällt. Menüeinträge bleiben zusätzlich.
+
+### dev16 (Aufträge des Nutzers über den App-Chat, 16.12. 12:36–12:52)
+- Einheitlich „Ignorierliste“ (Titel, Stand „Ignoriert …“, „Ignorierliste abgleichen“, Hinweise; Menü „Wer ignoriert mich?“). Interne Quellenkennung „Blockierliste“ im Poppen-Gedächtnis bleibt (Daten von 0.18).
+- Kein Scan-Start in den Einstellungen (xHamster „Opas blockieren“ entfernt).
+- „Ausblenden“ heißt „Älteste ausblenden“, ohne Erklärtexte; nur sichtbar, wenn mindestens eine Gruppe die visuelle Einstufung an hat (SC.Einstellungen.sichtbar).
+- „Gemeinsame Grenzen für alle Quellen“ → „Grenzen je Quelle“ (umgekehrt; gespeicherter Wert bleibt) auf JOYclub, Poppen, EroNity.

@@ -326,7 +326,7 @@ test('eroNity 0.18: Einstellungsseite in der gemeinsamen Reihenfolge', async () 
   while (Date.now() - t0 < 8000 && !(await page.evaluate(() => !!window.__ero))) await wait(100);
   const r = await page.evaluate(() => { const s = window.__ero.seiteOpaEcht(); const k = (x) => x.querySelector(':scope > .ern-s-kopf > span').textContent;
     return { alle: [...s.querySelectorAll(':scope > .ern-s-sec')].map(k), ex: [...s.querySelectorAll(':scope > .ern-s-sec[data-sc-experte]')].map(k), schalter: !!s.querySelector('.ern-s-exp') }; });
-  assert.deepEqual(r.alle, ['Moppel-Liebhaber', 'Ausblenden', 'Grenzen und Blockieren', 'AWO-Faktor', 'Scans & Whitelist', 'Gruppen', 'Ignore-Liste', 'Anzeige', 'Sicherung', 'Home Assistant', 'Kontobindung', 'Betrieb']);
+  assert.deepEqual(r.alle, ['Moppel-Liebhaber', 'Grenzen und Blockieren', 'AWO-Faktor', 'Scans & Whitelist', 'Gruppen', 'Ignorierliste', 'Anzeige', 'Sicherung', 'Home Assistant', 'Kontobindung', 'Betrieb']);
   assert.deepEqual(r.ex, ['Home Assistant', 'Kontobindung', 'Betrieb'], 'Home Assistant zuoberst unter „Experten-Einstellungen“ (Nutzer 14.12.; Betrieb wie JOYclub)');
   assert.ok(r.schalter);
   // Framework 57: Kontobindung aus dem Kern (ohne Besitzer nur „Daten gehören zu“, mit Besitzer dazu „Übergeben …“)
@@ -337,9 +337,9 @@ test('eroNity 0.18: Einstellungsseite in der gemeinsamen Reihenfolge', async () 
   // Framework 51: Ignore-Liste wie xHamster, Vorgemerkt mit Zahl aus der Vormerkliste (Alter zählt seit dem Vormerken weiter)
   const ig = await page.evaluate(() => {
     GM_setValue('ern_vorm', { opa1: { n: 'Opa1', t: 'm', a: '40', at: Date.now() - 40 * 365.25 * 864e5 }, jung: { n: 'Jung', t: 'm', a: '30', at: Date.now() } });
-    const s = window.__ero.seiteOpaEcht(); const sec = [...s.querySelectorAll(':scope > .ern-s-sec')].find((x) => x.querySelector(':scope > .ern-s-kopf > span').textContent === 'Ignore-Liste');
+    const s = window.__ero.seiteOpaEcht(); const sec = [...s.querySelectorAll(':scope > .ern-s-sec')].find((x) => x.querySelector(':scope > .ern-s-kopf > span').textContent === 'Ignorierliste');
     return sec.innerText; });
-  assert.match(ig, /Vorgemerkt/); assert.match(ig, /2 kurz vor der Grenze · \d+ inzwischen drüber/); assert.match(ig, /Ignore-Liste abgleichen/);
+  assert.match(ig, /Vorgemerkt/); assert.match(ig, /2 kurz vor der Grenze · \d+ inzwischen drüber/); assert.match(ig, /Ignorierliste abgleichen/);   // 0.19 (dev16): einheitlich; „Älteste ausblenden“ ohne visuelle Einstufung nicht gezeigt
   await ctx.close();
 });
 

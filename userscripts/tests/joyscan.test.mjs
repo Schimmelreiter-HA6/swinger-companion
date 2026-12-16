@@ -228,7 +228,7 @@ test('JOYclub: Einstellungen in der gemeinsamen Reihenfolge', async () => {
   while (Date.now() - t0 < 15000 && !(await page.evaluate(() => document.querySelectorAll('#c > .h2').length > 3))) await wait(200);
   const r = await page.evaluate(() => ({ titel: [...document.querySelectorAll('#c > .h2')].map((h) => (h.querySelector('h2') || h).textContent.trim()), R: window.__SC.Einstellungen.REIHENFOLGE.map(([, t]) => t) }));
   const haupt = r.titel.filter((t) => !['Männer', 'Frauen', 'Paare'].includes(t));
-  const rang = (t) => r.R.indexOf(t === 'Ignorierliste' ? 'Ignorierliste / Blockierliste' : t);
+  const rang = (t) => r.R.indexOf(t);
   const EX = ['Home Assistant', 'Abgleich mit den anderen Seiten', 'Kontobindung', 'Prüflauf', 'Betrieb', 'API-Rekorder'];
   const raenge = haupt.filter((t) => !EX.includes(t)).map(rang);
   const exR = haupt.filter((t) => EX.includes(t)).map(rang);

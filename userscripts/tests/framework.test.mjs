@@ -1311,7 +1311,7 @@ test('SC.Einstellungen.sperrStand und moppelRegler', async () => {
   assert.deepEqual(r.j.zeilen.map((z) => z[0]), ['Ignoriert', 'Vorgemerkt']);
   assert.ok(/1\.200 · davon 3 vom Skript · abgeglichen noch nie/.test(r.j.zeilen[0][1]), r.j.zeilen[0][1]);
   assert.equal(r.j.knopf, 'Ignorierliste abgleichen');
-  assert.equal(r.e.zeilen[0][0], 'Blockiert'); assert.equal(r.e.zeilen[1][1], 'noch nicht verfügbar'); assert.equal(r.e.knopf, 'Ignore-Liste abgleichen');
+  assert.equal(r.e.zeilen[0][0], 'Ignoriert'); assert.equal(r.e.zeilen[1][1], 'noch nicht verfügbar'); assert.equal(r.e.knopf, 'Ignorierliste abgleichen');   // 0.19 (dev16): einheitlich
   assert.deepEqual(r.leg, ['A', 'B', 'C'], 'ohne Plattform-Unterstufe drei Bezeichnungen');
   assert.deepEqual(r.leg2, ['X', 'B', 'C']);
   assert.deepEqual(r.werte, [30, 35, 40]);
