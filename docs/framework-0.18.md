@@ -472,3 +472,17 @@ Tests: framework.test „SC.Vorlagen.importieren …“ und „Poppen: Textvorla
 - Sync-Daten (Home Assistant, F3-Einheiten, Textvorlagen, Fickliste …) dürfen nicht so verändert werden, dass 0.18 nicht mehr
   arbeiten kann: nur ergänzen, nichts umbenennen oder umdeuten, was 0.18 liest.
 - Neue HA-Integration nur abwärtskompatibel; Neustart dafür erlaubt, dann alle anliegenden Updates mitnehmen (Checkliste).
+
+## Frage 14 (Nutzer 15.12. „ja“, 16.12. erneut „ja“): Einstellungsseiten aus einem gemeinsamen Bauplan
+Stand: Reihenfolge der Abschnitte, Titel, Experten-Abschnitte und die Zeilen von Sicherung, Kontobindung, Betrieb,
+Sperrliste und Home Assistant kommen schon aus dem Kern (SC.Einstellungen). Offen sind die Zeilen der übrigen
+Abschnitte (Moppel, Ausblenden, Grenzen, AWO, Scans & Whitelist, Gruppen, Anzeige) – jede Plattform baut sie selbst.
+
+Plan (Zweig dev, Schritt für Schritt, je Schritt eine dev-Fassung):
+1. Bauplan im Kern: `SC.Einstellungen.ZEILEN[abschnitt] = [{ id, titel, hilfe?, art }]` in fester Reihenfolge, Titel
+   und Kurztext nur dort. Die Plattform liefert je id einen Baustein (`bausteine[id](zeile)`), fehlt er, fällt die Zeile
+   weg (wie bei den Abschnitten). Zeichnen bleibt Sache der Plattform (Look'n'Feel).
+2. Zuerst „Scans & Whitelist“ und „Anzeige“ (überall vorhanden, wenig Plattformlogik), dann „Gruppen“, „AWO“,
+   „Moppel“, „Ausblenden“, zuletzt „Grenzen“ (größter Abschnitt, Profiltypen aus dem PAL).
+3. Danach entfallen die Nachsortierungen per Beschriftung (z. B. ordnenJoy: rang()/verschieben()).
+Gespeicherte Einstellungen ändern sich dabei nicht (nur der Aufbau der Seite) – 0.18 bleibt unberührt.
