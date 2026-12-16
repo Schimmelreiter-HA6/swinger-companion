@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix9
+// @version      0.19.0-fix10
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -17366,7 +17366,12 @@ const __scGM = (() => {
         const managed = new Map();
         for (const [p, e] of Object.entries(log_)) if (!e.unblocked && ignIds.has(idOf(p)) && !handMade(e)) managed.set(p, e);
         const managedIds = new Set([...managed.keys()].map(idOf));
-        const hand = Object.keys(ign).filter((p) => !managedIds.has(idOf(p))).length; // von Hand / Whitelist gesperrt: belegen Plätze
+        // 0.19.0-fix10 (Nutzer 17.12.): von Hand gesperrt ist nur, wer im Protokoll keinen Eintrag des Skripts hat; ein vom Skript
+        //  schon entsperrter, der in der lokalen Kopie noch steht, ist ein veralteter Rest (zählt nicht als „von Hand“)
+        const logById = new Map(Object.entries(log_).map(([p, e]) => [idOf(p), e]));
+        const nichtVerwaltet = Object.keys(ign).filter((p) => !managedIds.has(idOf(p)));
+        const veraltet = nichtVerwaltet.filter((p) => { const e = logById.get(idOf(p)); return e && e.unblocked && !handMade(e); }).length;
+        const hand = nichtVerwaltet.length - veraltet; // von Hand / Whitelist gesperrt: belegen Plätze
         const want = new Map(), unclear = [];
         const paths = new Set();
         const re = CONFIG.PROFILE_PATH_RE;
@@ -17408,7 +17413,7 @@ const __scGM = (() => {
         const added = [...want.keys()].filter((p) => !ignIds.has(idOf(p)));
         const notes = [...managed.entries()].filter(([p, e]) => want.has(p) && kindLabel(want.get(p).kind, cfg) !== kindLabel(entryKind(e), CONFIG)).map(([p]) => p);
         try { const ges = performance.now() - tA; if (ges >= 200) SC.Langsam.merke(`JOYclub planRules ${paths.size} Einträge: ` + Object.entries(T).map(([k, v]) => `${k} ${Math.round(v)}`).join(' · '), ges, tA); } catch (x) { /* egal */ }
-        return { cur: Object.keys(ign).length, hand, managed, want, removed, added, notes, unclear, total: hand + want.size };
+        return { cur: Object.keys(ign).length, hand, veraltet, managed, want, removed, added, notes, unclear, total: hand + want.size };
       }
       // Einstellungen mit den Ignorier-Grenzen vor dem Altern (null = nichts gealtert)
       function agedBackCfg(cfg) {
@@ -18135,7 +18140,7 @@ const __scGM = (() => {
           el.style.color = p.total > lim ? '#e53935' : lim - p.total < 50 ? '#ffb020' : '';
           // 0.19.0-fix2 (Nutzer 16.12.): woher die Treffer kommen – je Quelle und je Typ
           const zaehl = (f) => { const z = {}; for (const it of p.want.values()) { const k = f(it) || '?'; z[k] = (z[k] || 0) + 1; } return Object.entries(z).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n.toLocaleString('de-DE')}`).join(', '); };
-          el.title = `kommen dazu: ${p.added.length} · fallen weg: ${p.removed.length} · unklar: ${p.unclear.length} · von Hand gesperrt: ${p.hand}`
+          el.title = `kommen dazu: ${p.added.length} · fallen weg: ${p.removed.length} · unklar: ${p.unclear.length} · von Hand gesperrt: ${p.hand}${p.veraltet ? ` · veraltet (schon entsperrt, Liste noch nicht neu gelesen): ${p.veraltet}` : ''}`
             + `\nTreffer je Quelle: ${zaehl((it) => SOURCE_LABELS[it.src] || it.src)}\nTreffer je Typ: ${zaehl((it) => it.type)}\nTreffer je Art: ${zaehl((it) => kindLabel(it.kind, d))}`;
         };
         upd();
