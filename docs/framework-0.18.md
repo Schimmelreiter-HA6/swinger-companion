@@ -501,3 +501,10 @@ Gespeicherte Einstellungen ändern sich dabei nicht (nur der Aufbau der Seite) �
 - „Ausblenden“ heißt „Älteste ausblenden“, ohne Erklärtexte; nur sichtbar, wenn mindestens eine Gruppe die visuelle Einstufung an hat (SC.Einstellungen.sichtbar).
 - „Gemeinsame Grenzen für alle Quellen“ → „Grenzen je Quelle“ (umgekehrt; gespeicherter Wert bleibt) auf JOYclub, Poppen, EroNity.
 - dev17: „Sonstige Listen“ nicht mehr als Zeile (Wert bleibt bis zur Entscheidung des Nutzers); „Höchstens je Lauf blockieren“ (xHamster) entfällt, keine Obergrenze je Lauf.
+
+## dev18 (Nutzer 16.12. 13:34/13:48)
+- Kommentare EroNity: Opa-Kommentare unter Videos und Bildern ausblenden; „Löschen“ nur, wo die Seite es anbietet (eigene Galerien: Formular mit cjob), sonst wie „nur ausblenden“. xHamster: „Löschen“ = „nur ausblenden“; Kommentare unter Videos zählen jetzt als „Kommentare“.
+- Freunde/Abonnenten anderer Profile und Karten auf Profil-, Video- und Startseiten zählen als „Gruppen“ (xHamster, EroNity, JOYclub-Freundeslisten fremder Profile).
+- Eigene Freundesliste blendet nie aus (JOYclub eigene /profile/friends, xHamster /my/friends und /my/blocked-users, EroNity mycontacts.php; Poppen /friends war schon nur Anzeige).
+- Neu im Kern: Einstellung „Freundschaftsanfragen“ (Ausblenden | Ablehnen). Ablehnen klickt den Ablehnen-Knopf der Zeile, je Zeile einmal. Angebunden: Poppen /friends/requests, xHamster /my/friend-requests. Offen: Seiten der Freundschaftsanfragen auf JOYclub und EroNity (App-Chat sucht).
+- „EroNity-Körperbau“ entfernt (Plattform-Eigenschaft, nichts einzustellen): Vermessen ist immer an.

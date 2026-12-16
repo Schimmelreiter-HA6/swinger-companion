@@ -16,7 +16,7 @@ test('Werkswerte: visuelle Einstufung aus, Ausblenden an (Gästelisten aus); bes
   assert.ok(await waitFor(neu.page, () => !!window.__SC));
   const r1 = await neu.page.evaluate(() => { const s = window.__SC.Regeln.load(); return { v: ['m', 'w', 'p'].map((g) => s.groups[g].visual), e: window.__SC.Ausblenden.einstellung('joyclub') }; });
   assert.deepEqual(r1.v, [false, false, false]);
-  assert.deepEqual(r1.e, { besucher: true, likes: true, suche: true, gaeste: false, gruppen: true, nachrichten: 'ausblenden', kommentare: 'ausblenden', sonst: true });
+  assert.deepEqual(r1.e, { besucher: true, likes: true, suche: true, gaeste: false, gruppen: true, nachrichten: 'ausblenden', kommentare: 'ausblenden', anfragen: 'ausblenden', sonst: true });
   await neu.ctx.close();
   // bestehend: alte Daten, visuelle Einstufung nie geändert (Werkswert war „an“); Frauen selbst ausgeschaltet
   const alt = await openPage(browser, { url: 'https://xhamster.com/', init: HOOK, gm: { jaf_accounts: {}, vaf2_settings: { 'groups.w.visual': { v: false, src: true } } } });

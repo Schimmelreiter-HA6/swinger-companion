@@ -554,3 +554,30 @@ test('eroNity 0.18: Vorlauf – unsichtbar bis zum Umbau, ausgeschaltet sofort s
   assert.equal(sichtbar, true, 'ausgeschaltet: nicht 3 s dunkel');
   await b.ctx.close();
 });
+
+// 0.19 (Nutzer 16.12.): Kommentare – Opa-Kommentar ausblenden; unter eigener Galerie (Formular mit cjob) bei „Löschen“ löschen,
+//  unter Videos ohne Löschformular nur ausblenden; Kontakte nie, Profil-/Videoseiten = „Gruppen“
+test('eroNity 0.19: Kommentare ausblenden/löschen, Kontakte nie, sonst Gruppen', async () => {
+  const gm = { vaf2_settings: { on: { v: true, src: false }, 'groups.m.visual': { v: true, src: false }, 'ausblenden.eronity.kommentare': { v: 'loeschen', src: 'ausblenden' } } };
+  const zeile = (nick, form) => `<div class="changebg row"><div class="row comment"><div class="col-xs-2"><a class="commentrclink" href="profil.php?n=${nick}"><img></a></div>
+    <div class="col-xs-10"><div class="comments_right">${form ? '<div class="showedit_trigger"><div class="showedit_menu"><form action="gallery.php" method="post"><input name="id" type="hidden" value="5"><input name="cid" type="hidden" value="9"><input name="cjob" type="hidden" value="k"><input name="csrf_token" type="hidden" value="t"><button type="submit" class="linkb glyphicons-bin">entfernen</button></form></div></div>' : ''}<div><span class="userinputcomment">x</span></div></div></div></div></div>`;
+  const html = `<html><body><div class="container-fluid">${zeile('AlterMann', true)}${zeile('JungerMann', true)}${zeile('AlterMann', false)}</div></body></html>`;
+  const { page, ctx, calls } = await openPage(browser, { url: 'https://www.eronity.com/gallery.php?id=5', html, gm, api: (p, r) => (p === '/gallery.php' && r.method === 'POST' ? { contentType: 'text/html', body: 'ok' } : null),
+    init: 'window.__scEroTest = (x) => { window.__ero = x; }; window.__scTest = (SC) => { window.__SC = SC; };' });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 8000 && !(await page.evaluate(() => !!window.__ero && !!window.__SC))) await wait(100);
+  await page.evaluate(() => { window.__ero.merken('AlterMann', 'm', '72'); window.__ero.merken('JungerMann', 'm', '25'); window.__ero.ernKommentare(); });
+  await wait(600);
+  const r = await page.evaluate(() => ({
+    rest: [...document.querySelectorAll('.changebg')].map((e) => e.style.display === 'none' ? 'weg' : 'da'),
+    leiste: !!document.getElementById('sc-ab-kommentare'),
+    kat: window.__ero.ernKat(),
+  }));
+  assert.deepEqual(r.rest, ['da', 'weg'], JSON.stringify(r) + JSON.stringify(calls.filter((c) => c.method === 'POST').map((c) => c.path)));   // gelöschte Zeile entfernt, Video-artige Zeile ohne Formular ausgeblendet
+  assert.ok(r.leiste);
+  assert.equal(r.kat, 'gruppen');
+  const post = calls.filter((c) => c.method === 'POST' && c.path === '/gallery.php');
+  assert.equal(post.length, 1);
+  assert.match(typeof post[0].body === 'string' ? post[0].body : JSON.stringify(post[0].body), /cjob/);
+  await ctx.close();
+});

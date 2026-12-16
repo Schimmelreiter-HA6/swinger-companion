@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev17
+// @version      0.19.0-dev18
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -7107,19 +7107,24 @@ const __scGM = (() => {
   // klappt in Kommentarbäumen einzeln ein. Löschen/Papierkorb erledigt der Hintergrundscan der Plattform.
   SC.Ausblenden = (() => {
     const KATS = [['besucher', 'Profilbesucher'], ['likes', 'Likes und Interaktionen'], ['suche', 'Suchen und Mitgliederlisten'], ['gaeste', 'Gästelisten'],
-      ['gruppen', 'Gruppen'], ['nachrichten', 'Nachrichten'], ['kommentare', 'Kommentare'], ['sonst', 'Sonstige Listen']];
+      ['gruppen', 'Gruppen'], ['nachrichten', 'Nachrichten'], ['kommentare', 'Kommentare'], ['anfragen', 'Freundschaftsanfragen'], ['sonst', 'Sonstige Listen']];
     const NACHRICHT = [['aus', 'aus'], ['ausblenden', 'nur ausblenden'], ['lesen_loeschen', 'Lesen+Löschen'], ['loeschen', 'Direkt Löschen'],
       ['lesen_papierkorb', 'Lesen+Papierkorb'], ['papierkorb', 'Papierkorb']];
     const KOMMENTAR = [['aus', 'aus'], ['ausblenden', 'nur ausblenden'], ['loeschen', 'Löschen']];
+    // 0.19 (Nutzer 16.12.): Freundschaftsanfragen – mit aktivem Ignorieren lehnt der Scan sie ohnehin ab; bei nur visueller
+    //  Einstufung wählt man hier: ausblenden oder ablehnen (wo eine Plattform Kommentare nicht löschen lässt, wirkt
+    //  „Löschen“ wie „nur ausblenden“)
+    const ANFRAGE = [['ausblenden', 'Ausblenden'], ['ablehnen', 'Ablehnen']];
     // so heißt „Papierkorb“ auf der Plattform; EroNity hat keinen (dort wie Löschen). Poppen löscht immer die ganze Unterhaltung.
     const PAPIERKORB = { joyclub: 'Papierkorb', poppen: 'Ausblenden', xhamster: 'Remove', eronity: '' };
     const LOESCHEN = { joyclub: 'Löschen', poppen: 'Löschen', xhamster: 'Delete', eronity: 'Löschen' };
     const LOESCHEN_HINWEIS = { poppen: 'Löschen entfernt bei Poppen immer die ganze Unterhaltung, auch für Dein Gegenüber nicht mehr abrufbar.' };
-    const WERK = { besucher: true, likes: true, suche: true, gaeste: false, gruppen: true, nachrichten: 'ausblenden', kommentare: 'ausblenden', sonst: true };
+    const WERK = { besucher: true, likes: true, suche: true, gaeste: false, gruppen: true, nachrichten: 'ausblenden', kommentare: 'ausblenden', anfragen: 'ausblenden', sonst: true };
     function einstellung(pf, s = SC.Regeln.load()) {
       const e = Object.assign({}, WERK, (s.ausblenden && s.ausblenden[pf]) || {});
       if (!NACHRICHT.some(([k]) => k === e.nachrichten)) e.nachrichten = WERK.nachrichten;
       if (!KOMMENTAR.some(([k]) => k === e.kommentare)) e.kommentare = WERK.kommentare;
+      if (!ANFRAGE.some(([k]) => k === e.anfragen)) e.anfragen = WERK.anfragen;
       return e;
     }
     const setzen = (pf, kat, v) => SC.Regeln.patch({ [`ausblenden.${pf}.${kat}`]: v });
@@ -7154,7 +7159,11 @@ const __scGM = (() => {
     // 0.18 (Nutzer 15.12.): merken – virtuelle Listen (Poppen) zeichnen nur einen Ausschnitt; dann zählt die Leiste alle
     //  bisher geladenen Ausgeblendeten (e.id), nicht nur die gerade gezeichneten
     const gemerkt = new Map();   // Schlüssel → Map(id → gk)
-    function liste(pf, kat, eintraege, { ort = null, markieren = null, schluessel = '', merken = false } = {}) {
+    // Ablehnen-Knopf einer Anfragen-Zeile (Text der Plattform); null, wenn keiner da ist
+    function ablehnenKnopf(el) {
+      return [...el.querySelectorAll('button, a, [role="button"]')].find((b) => /^\s*(ablehnen|decline|reject|deny|löschen|delete)\s*$/i.test(b.textContent || '')) || null;
+    }
+    function liste(pf, kat, eintraege, { ort = null, markieren = null, schluessel = '', merken = false, ablehnen = null } = {}) {
       stil();
       const k = `${location.pathname}|${kat}|${schluessel}`;
       // 0.14.4: jedes Element nur einmal zählen (JOYclub: Gästekarte als j-member-card und als li.date_card zugleich –
@@ -7164,6 +7173,17 @@ const __scGM = (() => {
       //  Hintergrundscan auf; was danach noch in der Liste steht, hat er bewusst stehen lassen (eigene Nachricht, Kontakt)
       const aktiv = kat === 'nachrichten' ? einstellung(pf).nachrichten === 'ausblenden' : an(pf, kat);
       const weg = aktiv ? eintraege.filter((e) => e.weg) : [];
+      // 0.19: Anfragen ablehnen – je Zeile einmal (Plattform-Funktion, sonst ihr eigener Knopf)
+      if (kat === 'anfragen' && aktiv && einstellung(pf).anfragen === 'ablehnen') {
+        for (const e of weg) {
+          if (e.el.dataset.scAbgelehnt) continue;
+          e.el.dataset.scAbgelehnt = '1';
+          try {
+            if (ablehnen) Promise.resolve(ablehnen(e.el)).catch(() => { delete e.el.dataset.scAbgelehnt; });
+            else { const b = ablehnenKnopf(e.el); if (b) b.click(); }
+          } catch (x) { delete e.el.dataset.scAbgelehnt; }
+        }
+      }
       for (const e of eintraege) {
         const w = aktiv && e.weg;
         // 0.18 (Profilbesucher blinkten): nur schreiben, was sich ändert – jede Änderung weckt die Beobachter der Seite
@@ -7266,8 +7286,8 @@ const __scGM = (() => {
       box.appendChild(kopf);
       for (const [k, t] of KATS) {
         if (k === 'sonst') continue;   // 0.19 (dev16, Nutzer 16.12.): „Sonstige Listen“ nicht mehr als Zeile (Einordnung entscheidet der Nutzer)
-        if (k === 'nachrichten' || k === 'kommentare') {
-          const opts = (k === 'nachrichten' ? NACHRICHT : KOMMENTAR).map(([v, txt]) => {
+        if (k === 'nachrichten' || k === 'kommentare' || k === 'anfragen') {
+          const opts = (k === 'nachrichten' ? NACHRICHT : k === 'anfragen' ? ANFRAGE : KOMMENTAR).map(([v, txt]) => {
             const a = aktion(pf, v);
             return [v, txt + (k === 'nachrichten' && /papierkorb/.test(v) && a.weg === 'loeschen' ? ' (wird gelöscht)' : k === 'nachrichten' && /loeschen/.test(v) && a.weg === 'papierkorb' ? ` (${PAPIERKORB[pf]})` : '')];
           });
@@ -7300,7 +7320,7 @@ const __scGM = (() => {
       }
       return box;
     }
-    return Object.freeze({ KATS, NACHRICHT, KOMMENTAR, PAPIERKORB, LOESCHEN, LOESCHEN_HINWEIS, EINLEITUNG, WERK, einstellung, setzen, an, aktion, urteil, plural, einzahl, liste, einklappen, abschnitt });
+    return Object.freeze({ KATS, NACHRICHT, KOMMENTAR, ANFRAGE, ablehnenKnopf, PAPIERKORB, LOESCHEN, LOESCHEN_HINWEIS, EINLEITUNG, WERK, einstellung, setzen, an, aktion, urteil, plural, einzahl, liste, einklappen, abschnitt });
   })();
 
   // =====================================================================
@@ -16854,7 +16874,9 @@ const __scGM = (() => {
       function joyAusblenden() {
         const mj = myJoyPage();
         const kat = isEventPage() ? 'gaeste' : isGroupMembersPage() ? 'gruppen' : isMemberSearchPage() ? 'suche'
-          : mj ? (mj.key === 'ClubMail' ? 'nachrichten' : mj.src === 'Besucher' ? 'besucher' : 'likes') : currentListPage() ? 'sonst' : '';
+          : mj ? (mj.key === 'ClubMail' ? 'nachrichten' : mj.src === 'Besucher' ? 'besucher' : 'likes')
+          // 0.19 (Nutzer 16.12.): Freunde anderer Profile zählen als „Gruppen“; die eigene Freundesliste blendet nie aus
+          : FREUNDE_RE.test(location.pathname) ? (eigeneFreunde() ? '' : 'gruppen') : currentListPage() ? 'gruppen' : '';
         const white = whiteList(), src = viewSrc();
         if (kat === 'nachrichten') {
           const acc = getAccounts(), ein = [];
@@ -23831,6 +23853,8 @@ const __scGM = (() => {
       // 0.17: nur Anzeige im gemeinsamen Aufbau (keine Warteliste, kein Ausblenden)
       { re: /^\/top100/, src: 'Suche', auto: null, nurAnzeige: true },
       { re: /^\/favourite/, src: 'Suche', auto: null, nurAnzeige: true },
+      // 0.19 (Nutzer 16.12.): Freundschaftsanfragen – ausblenden oder ablehnen (Einstellung „Freundschaftsanfragen“)
+      { re: /^\/friends\/requests/, src: 'Likes', auto: null, kat: 'anfragen' },
       { re: /^\/friends/, src: 'Suche', auto: null, nurAnzeige: true },
       { re: /^\/connection\/flirts/, src: 'Likes', auto: null, nurAnzeige: true },
       { re: /^\/search\/dating/, src: 'Suche', auto: null, nurAnzeige: true },
@@ -23940,7 +23964,7 @@ const __scGM = (() => {
           }
         }
         if (weg.length && !ps.nurAnzeige) {
-          const kat = POP_KAT[ps.src] || 'sonst';
+          const kat = ps.kat || POP_KAT[ps.src] || 'gruppen';
           const erst = weg[0].el;
           const ort = erst.closest('.ant-list, [role="list"], ul') || erst.parentElement;
           SC.Ausblenden.liste('poppen', kat, weg, { ort, merken: weg.some((e) => e.platzhalter) });   // 0.18: virtuelle Liste – alle geladenen zählen
@@ -33219,11 +33243,18 @@ const __scGM = (() => {
         if (c.ignore) { if (ownList) it.title = `${c.label}: ${c.reason}`; else if (opa().hide && src === 'suche') it.style.display = 'none'; else { it.style.opacity = '.35'; it.title = `${c.label}: ${c.reason}`; } }
         if (p.retired) it.style.opacity = '.5';
       }
-      const ein = [...document.querySelectorAll('[data-sc-ab]')].map((el) => ({ el, gk: el.dataset.scAb !== '-' ? el.dataset.scAb : null, weg: el.dataset.scAb !== '-' }));
-      if (ein.length) {
-        const pfad = location.pathname;
-        const kat = /^\/dating/.test(pfad) ? 'suche' : /messages/.test(pfad) ? 'nachrichten' : /notification/.test(pfad) ? 'likes' : /comment/.test(pfad) ? 'kommentare' : 'sonst';
-        SC.Ausblenden.liste('xhamster', kat, ein, { ort: ein[0].el.parentElement });
+      // 0.19 (Nutzer 16.12.): Kategorie je Eintrag – Kommentare (auch unter Videos), Freundschaftsanfragen; eigene Freunde
+      //  und Blockierte nie; Freunde/Abonnenten anderer Profile und Karten auf Profil- und Videoseiten zählen als „Gruppen“
+      const pfad = location.pathname;
+      if (!/^\/my\/(friends|blocked-users)\/?$/.test(pfad)) {
+        const je = new Map();
+        for (const el of document.querySelectorAll('[data-sc-ab]')) {
+          const kat = el.closest('[data-role="video-comments"], .comments-section, [class*="comment" i]') || /comment/.test(pfad) ? 'kommentare'
+            : /^\/my\/friend-requests/.test(pfad) ? 'anfragen' : /^\/dating/.test(pfad) ? 'suche' : /messages/.test(pfad) ? 'nachrichten' : /notification/.test(pfad) ? 'likes' : 'gruppen';
+          if (!je.has(kat)) je.set(kat, []);
+          je.get(kat).push({ el, gk: el.dataset.scAb !== '-' ? el.dataset.scAb : null, weg: el.dataset.scAb !== '-' });
+        }
+        for (const [kat, ein] of je) SC.Ausblenden.liste('xhamster', kat, ein, { ort: ein[0].el.parentElement });
       }
     }
     // 0.5.1: Benachrichtigungen tragen keine Steckbriefe – Profile der Absender nachladen (zwischengespeichert,
@@ -37818,7 +37849,7 @@ const __scGM = (() => {
       }
       return { liste, treffer: null, start: -1, schritt, luecken };
     }
-    try { if (typeof SC.W.__scEroTest === 'function') SC.W.__scEroTest({ ErnMem, memLaden, wissen, mitglieder, blockLauf: () => blockLauf(), opaScanStarten, seiteOpaEcht: () => seiteOpaEcht(), ignoreEintraege, ignoreAlle, ernIchNick, pnNick, ernWeg, merken, nicksAus, typAusKlasse, ernAwo, einreihen, einstufen: (...a) => einstufen(...a), scanStand: () => scanStand(), bstNeu: (o, n) => bstNeu(o, n), gruppenMerken: () => gruppenMerken(), schutzGrund: (n) => schutzGrund(n), gruppenSchutz: () => gruppenSchutz() }); } catch (e) { /* nur für die Tests */ }
+    try { if (typeof SC.W.__scEroTest === 'function') SC.W.__scEroTest({ ernKommentare, ernKat, ErnMem, memLaden, wissen, mitglieder, blockLauf: () => blockLauf(), opaScanStarten, seiteOpaEcht: () => seiteOpaEcht(), ignoreEintraege, ignoreAlle, ernIchNick, pnNick, ernWeg, merken, nicksAus, typAusKlasse, ernAwo, einreihen, einstufen: (...a) => einstufen(...a), scanStand: () => scanStand(), bstNeu: (o, n) => bstNeu(o, n), gruppenMerken: () => gruppenMerken(), schutzGrund: (n) => schutzGrund(n), gruppenSchutz: () => gruppenSchutz() }); } catch (e) { /* nur für die Tests */ }
     // 0.16 (test5): kurzer Abgleich alle 30 Minuten (bis zur ersten Seite ohne neuen Eintrag, ergänzt die Liste), voller Abgleich
     //  einmal am Tag (ersetzt die Liste, damit auch von Hand Entsperrte verschwinden)
     // 0.16 (test6): nur ein Abgleich zur Zeit – Seitenstart, Hintergrundscan, Blockier-Lauf und Zahlen riefen ihn parallel auf
@@ -38032,7 +38063,9 @@ const __scGM = (() => {
       if (/fans|ereignis|events?\.php/i.test(p)) return /fans/i.test(p) ? 'likes' : 'gaeste';
       if (/gruppe|group/i.test(p)) return 'gruppen';
       if (/search|amateure|online/i.test(p)) return 'suche';
-      return 'sonst';
+      // 0.19 (Nutzer 16.12.): eigene Kontakte/Freunde nie ausblenden; alles andere (Profil-, Video-, Startseiten) = „Gruppen“
+      if (/^\/mycontacts\.php/i.test(p)) return '';
+      return 'gruppen';
     }
     // 0.15: Absender einer Nachricht. Das erste <a> der Titelzeile ist ein leerer Anker (name="anc…") – darum wurde bisher
     //  nie ein Absender erkannt und keine Opa-Nachricht ausgeblendet oder gelöscht. Absender: Link mit Geschlechtsklasse.
@@ -38042,8 +38075,31 @@ const __scGM = (() => {
         [...t.querySelectorAll('a[href*="profil.php?n="]')].find((x) => x.textContent.trim()));
       return a ? a.textContent.replace(/\s+/g, ' ').trim() : '';
     }
+    // 0.19 (Nutzer 16.12.): Kommentare unter Videos und Bildern. Löschen nur, wo die Seite es anbietet (eigene Galerien:
+    //  Formular mit cjob); sonst – auch unter eigenen Videos – wirkt „Löschen“ wie „nur ausblenden“
+    function ernKommentare() {
+      const w = SC.Ausblenden.einstellung('eronity').kommentare;
+      const ein = [];
+      for (const row of document.querySelectorAll('.row.comment')) {
+        const huelle = row.parentElement && row.parentElement.children.length === 1 && row.parentElement.matches('.changebg') ? row.parentElement : row;
+        const a = row.querySelector('a.commentrclink[href*="profil.php?n="]');
+        let nick = '';
+        try { nick = a ? new URLSearchParams(a.getAttribute('href').split('?')[1] || '').get('n') || '' : ''; } catch (e) { nick = ''; }
+        const st = nick && nk(nick) !== nk(ichNick()) ? ernWeg(nick, 'interaktionen') : null;
+        const form = st && row.querySelector('form input[name="cjob"]') ? row.querySelector('form input[name="cjob"]').form : null;
+        if (st && w === 'loeschen' && form && R.isOn() && !huelle.dataset.scLoesch) {
+          huelle.dataset.scLoesch = '1';
+          fetch(form.getAttribute('action') || location.pathname, { method: 'POST', credentials: 'same-origin', body: new URLSearchParams(new FormData(form)) })
+            .then((r) => { if (!r.ok) throw new Error(String(r.status)); huelle.remove(); }).catch(() => { delete huelle.dataset.scLoesch; });
+        }
+        ein.push({ el: huelle, gk: st && st.g, weg: !!st });
+      }
+      if (ein.length) SC.Ausblenden.liste('eronity', 'kommentare', ein, { ort: ein[0].el });
+    }
     function ernAusblenden() {
+      ernKommentare();
       const kat = ernKat(), ein = [];
+      if (!kat) return;
       for (const box of document.querySelectorAll('.single_pn_box')) {
         const st = ernWeg(pnNick(box), 'interaktionen');
         ein.push({ el: box, gk: st && st.g, weg: !!st });
@@ -38661,7 +38717,6 @@ const __scGM = (() => {
         await SC.sleep(1500 + Math.random() * 2000);
       }
       // selbst vermessen: jedes Profil einmal (erneut nach FAKT_TAGE, 0.15.2: 14 Tage)
-      if (SC.gm('ern_vermessen', true) === false) return;
       // 0.14: Tatsachen gelten FAKT_TAGE lang, auch wenn ein anderes Exemplar sie geholt hat (Format 3)
       const frisch = (k) => (db[k].vm && Date.now() - db[k].vm < SC.Scans.FAKT_TAGE * 864e5) || !!SC.Scans.fakt('eronity', k);
       // 0.15.2 (test1): bei zehntausenden Einträgen in Häppchen, mit Prüfung auf Anhalten – sonst wartete ein Scan von Hand
@@ -39257,9 +39312,7 @@ const __scGM = (() => {
           m.zeile('Moppel-Liebhaber', '', [schalter(mo.on === true, 'an', (v) => { mo.on = v; moZeigen(); }), moReg]);
           m.zeile('Bezeichnungen', 'Oben Einzahl, unten Mehrzahl', [moLabs]);
           moBz = m.letzte;
-          m.zeile('EroNity-Körperbau', 'Stufen laut Profil, wenn nicht vermessen werden kann', [el('span', { text: 'Mollig und Übergewichtig = Stufe 1 · höhere Stufen nur durch Vermessen' }),
-            (() => { const t = tg(SC.gm('ern_vermessen', true), 'selbst vermessen (BMI aus Größe/Gewicht)'); t.addEventListener('click', () => SC.gs('ern_vermessen', t.classList.contains('ern-an'))); return t; })()]);
-          moKb = m.letzte;
+          // 0.19 (Nutzer 16.12.): „EroNity-Körperbau“ ist eine Eigenschaft der Plattform, nichts einzustellen – Vermessen immer an
           moZeigen();
         },
         // 0.18 (Nutzer 14.12.): AWO-Faktor wie auf JOYclub – Anwesenheitsquote je Gruppe und Stufe, Gewichtung als Regler
@@ -39733,7 +39786,7 @@ const __scGM = (() => {
       // 0.18 (Nutzer 15.12.): Gruppen – Mitglieder der eigenen Gruppen aus dem Gedächtnis einstufen (keine Profilaufrufe)
       const fGr = frage('Gruppen', 'Besitzer und Moderatoren der eigenen Gruppen neu lesen und auf die Whitelist (vom Skript Gesperrte werden begnadigt); einfache Mitglieder erfasst „Alle Mitglieder“', false);
       // wie die XXL-Suche auf Poppen: nur für Moppel-Liebhaber; braucht den Körperbau-Filter (Konto mit RealityCheck)
-      const fQu = moppelAn() ? frage(`${quallenName()}-Suche`, `Frauen und Paare mit Körperbau Mollig/Übergewichtig über die Mitgliedersuche${SC.gm('ern_vermessen', true) === false ? '' : ', danach selbst vermessen (BMI aus Grösse/Gewicht, ruft jedes Profil einmal auf)'}; Treffer in die ${quallenName()}-Liste`, true) : null;
+      const fQu = moppelAn() ? frage(`${quallenName()}-Suche`, `Frauen und Paare mit Körperbau Mollig/Übergewichtig über die Mitgliedersuche, danach selbst vermessen (BMI aus Grösse/Gewicht, ruft jedes Profil einmal auf); Treffer in die ${quallenName()}-Liste`, true) : null;
       if (fQu) suchFilter().then((f) => { if (!f.koerper) { const i = fQu.querySelector('input'); i.checked = false; i.disabled = true; fQu.classList.add('ern-gesperrt'); fQu.querySelector('span').textContent = 'Mit diesem Konto ist der Körperbau-Filter gesperrt (EroNity gibt ihn nach einem RealityCheck frei).'; } }).catch(() => {});
       const hg = scanFenster(`<span style="display:flex;align-items:center;gap:10px">${SC.scanSymbol('eronity', 28)}${SC.pfPlus('eronity')}-Scan</span>`, [
         stand,
