@@ -4354,6 +4354,76 @@ const __scGM = (() => {
   //  (Schlüssel uid) im Tresor; Zwischenspeicher im Fenster, Änderungen gesammelt etwa alle 2 s geschrieben, beim
   //  Verlassen der Seite sofort; andere Tabs erfahren es über den Kanal. Suche nach Nick über den Index „nl“.
   //  opt: { tresor, ablage = 'members', kanal?, norm, now?, warn?, fenster?, geaendert?(uid) }
+  // 0.20 (Schritt D/3): gemeinsamer Aufbau eines Mitglieds-Eintrags (Superset aller Plattformen). aus(pf, eintrag) liest einen
+  //  heute gespeicherten Eintrag einer Plattform als gemeinsamen Aufbau; die gespeicherte Form bleibt unverändert. Jede
+  //  Plattform speichert für sich; zusammengeführt wird nichts. fremd: nur aus der Fickliste-Verknüpfung (HA), mit Herkunft.
+  SC.Eintrag = (() => {
+    const zahl = (v) => { const n = Number(v); return Number.isFinite(n) ? n : null; };
+    const ohne = (o, keys) => { const r = {}; for (const k of Object.keys(o || {})) if (!keys.includes(k)) r[k] = o[k]; return r; };
+    const leer = (v) => v == null || v === '' || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length);
+    const putz = (o) => { for (const k of Object.keys(o)) { if (o[k] && typeof o[k] === 'object' && !Array.isArray(o[k])) putz(o[k]); if (leer(o[k])) delete o[k]; } return o; };
+    const koerper = (b) => (b ? putz({ h: zahl(b.h), wlo: zahl(b.wlo), whi: zahl(b.whi), bmi: zahl(b.bmi), figur: b.fig || null, quelle: b.src || null, at: b.at || null }) : null);
+    const leser = {
+      poppen(m) {
+        const g = Array.isArray(m.g) ? m.g : [];
+        const n = Math.max(g.length, (m.ages || []).length, (m.body || []).length, 1);
+        const personen = [];
+        for (let i = 0; i < n; i++) {
+          personen.push(putz({ g: g[i] || null, alter: m.ages ? zahl(m.ages[i]) : null, geburt: m.birth && m.birth[i] ? { von: m.birth[i][0], bis: m.birth[i][1] } : null,
+            jahr: m.by ? zahl(m.by[i]) || null : null, koerper: koerper(m.body && m.body[i]), figur: m.figc ? zahl(m.figc[i]) || null : null }));
+        }
+        const st = m.rel || {}, tr = m.tr || {};
+        return {
+          nick: m.nick, nicks: m.nicks, personen, typVerlauf: m.typeHist, koerperPaar: koerper(m.bodyS),
+          ort: m.city, entfernung: m.dist, bild: putz({ url: m.avatar || null, platzhalter: m.avatarPh || null, at: m.img || null }),
+          sperre: m.blk ? putz({ at: m.blk.at, quelle: m.blk.src, notiz: m.blk.note, opa: m.blk.opa }) : null, entsperrt: m.unblk,
+          status: putz({ freund: m.friend, geloescht: m.del, rausgeworfen: m.kicked, bezahlt: m.pay, echt: m.fake, geheim: m.secret,
+            letzterLogin: m.lastLogin, angemeldet: m.signup, single: st.single, sucht: m.lf, interessiert: m.interested }),
+          merkmale: putz({ raucher: tr.smoker, sex: tr.sex, sternzeichen: tr.zodiac || m.zod, ethnie: tr.eth }),
+          verlauf: putz({ erst: m.first, zuletzt: m.last, gesehen: m.seen }),
+          roh: ohne(m, ['uid', 'nl', 'nick', 'nicks', 'g', 'ages', 'birth', 'by', 'body', 'bodyS', 'figc', 'typeHist', 'city', 'dist', 'avatar',
+            'avatarPh', 'img', 'blk', 'unblk', 'friend', 'del', 'kicked', 'pay', 'fake', 'secret', 'lastLogin', 'signup', 'rel', 'lf',
+            'interested', 'tr', 'zod', 'first', 'last', 'seen', 'fremd']),
+        };
+      },
+      joyclub(m) {
+        return {
+          nick: m.nick, nicks: m.nicks, typ: m.type, typVerlauf: m.typeHist,
+          personen: (m.ages || []).map((a) => putz({ alter: zahl(a) })),
+          bild: putz({ at: m.img || null, schluessel: m.imgKey || null }),
+          verlauf: putz({ zuletzt: m.ts }),
+          roh: ohne(m, ['uid', 'nl', 'nick', 'nicks', 'type', 'typeHist', 'ages', 'agesTs', 'img', 'imgKey', 'ts', 'fremd']),
+        };
+      },
+      xhamster(m) {
+        const b = m.byme || m.binfo || {};
+        return {
+          nick: (m.xnick && m.xnick.n) || b.nick || m.nick, typVerlauf: m.typ,
+          personen: [putz({ g: b.g || null, geburt: b.bday ? { von: b.bday, bis: b.bday } : null, koerper: m.body ? { wort: m.body } : null })],
+          durchMich: m.byme ? putz({ at: m.byme.at }) : null,
+          status: putz({ geloescht: m.binfo && m.binfo.retired ? true : null }),
+          verlauf: putz({ zuletzt: m.xnick && m.xnick.t }),
+          roh: ohne(m, ['uid', 'nl', 'xnick', 'nick', 'byme', 'binfo', 'body', 'typ', 'fremd']),
+        };
+      },
+      eronity(m) {
+        return {
+          nick: m.nick, typ: m.typ, personen: [putz({ alter: zahl(m.alter) })],
+          verlauf: putz({ zuletzt: m.tag }),
+          roh: ohne(m, ['uid', 'nl', 'nick', 'typ', 'alter', 'tag', 'fremd']),
+        };
+      },
+    };
+    function aus(pf, m) {
+      if (!m || !leser[pf]) return null;
+      const e = Object.assign({ uid: String(m.uid), pf, nl: m.nl }, leser[pf](m));
+      if (m.fremd) e.fremd = m.fremd;
+      if (Array.isArray(e.personen)) e.personen = e.personen.filter((p) => !leer(p));
+      return putz(e);
+    }
+    return { aus, plattformen: Object.keys(leser) };
+  })();
+
   SC.Gedaechtnis = function Gedaechtnis(opt) {
     const o = Object.assign({ ablage: 'members', now: () => Date.now(), warn: (...a) => console.warn('[Swinger Companion] Gedächtnis', ...a), fenster: window, geaendert: null }, opt);
     const DB = o.tresor.DB, A = o.ablage, now = o.now, warn = o.warn, norm = o.norm || ((t) => String(t || '').toLowerCase());

@@ -1582,3 +1582,32 @@ test('0.19 dev15: SC.WerIgnoriert hängt sich neben den Link zur Ignorierliste',
   assert.deepEqual(r.cls, ['x', 'y']);
   assert.equal(r.txt, 'Wer ignoriert mich?');
 });
+
+// 0.20 (Schritt D/3): gemeinsamer Eintrag – jeder heutige Eintrag einer Plattform als Superset lesbar, nichts geht verloren
+test('Framework 30: SC.Eintrag.aus – vier Plattformen im gemeinsamen Aufbau', async () => {
+  const r = await page.evaluate(() => {
+    const E = window.__SC.Eintrag;
+    const pop = E.aus('poppen', { uid: '77', nl: 'paar_x', nick: 'Paar_X', nicks: ['Alt_X'], g: ['w', 'm'], ages: [44, 47], by: [1982, 0],
+      body: [{ h: 165, wlo: 90, whi: 90, bmi: 33.1, at: 5, src: 'Profil', fig: 6 }, null], bodyS: null, city: 'Ort', blk: { at: 1, src: 'Scan', note: 'n', opa: true },
+      rel: { single: false }, tr: { smoker: ['nein'] }, first: 1, last: 9, seen: { Suche: 9 }, pstate: 'x', fremd: { joyclub: { gewicht: 80, at: 3 } } });
+    const joy = E.aus('joyclub', { uid: '5', nick: 'Anna', type: 'Frau', ages: ['31'], img: 4, ts: 6 });
+    const xh = E.aus('xhamster', { uid: '9', xnick: { n: 'Hx', t: 7 }, byme: { nick: 'Hx', bday: '1960-01-02', g: 'male', at: 8 }, body: 'Large' });
+    const ern = E.aus('eronity', { uid: 'bea', nl: 'bea', nick: 'Bea', typ: 'Frau', alter: '52', tag: 20261216 });
+    return { pop, joy, xh, ern, unbekannt: E.aus('xyz', { uid: 1 }) };
+  });
+  assert.equal(r.pop.pf, 'poppen');
+  assert.equal(r.pop.personen.length, 2);
+  assert.deepEqual(r.pop.personen[0], { g: 'w', alter: 44, jahr: 1982, koerper: { h: 165, wlo: 90, whi: 90, bmi: 33.1, figur: 6, quelle: 'Profil', at: 5 } });
+  assert.deepEqual(r.pop.personen[1], { g: 'm', alter: 47 });
+  assert.deepEqual(r.pop.sperre, { at: 1, quelle: 'Scan', notiz: 'n', opa: true });
+  assert.equal(r.pop.status.single, false);
+  assert.deepEqual(r.pop.roh, { pstate: 'x' }, 'nicht abgebildete Felder bleiben unter roh');
+  assert.deepEqual(r.pop.fremd, { joyclub: { gewicht: 80, at: 3 } });
+  assert.equal(r.joy.typ, 'Frau');
+  assert.deepEqual(r.joy.personen, [{ alter: 31 }]);
+  assert.equal(r.xh.nick, 'Hx');
+  assert.deepEqual(r.xh.personen[0], { g: 'male', geburt: { von: '1960-01-02', bis: '1960-01-02' }, koerper: { wort: 'Large' } });
+  assert.deepEqual(r.xh.durchMich, { at: 8 });
+  assert.deepEqual(r.ern.personen, [{ alter: 52 }]);
+  assert.equal(r.unbekannt, null);
+});
