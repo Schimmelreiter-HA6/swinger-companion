@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-dev22
+// @version      0.19.0-dev23
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3761,6 +3761,12 @@ const __scGM = (() => {
     //  HILFE[k] = Muster der Zeilen, die ihren Erklärtext behalten (fehlt k: alle behalten ihn).
     const ZEILEN = {
       scanwl: [/Whitelist/, /^Warteliste/, null, /^Rangfolge der Quellen|^Limit/],   // Nutzer 14.12. 16:47 und 14.12. (Rangfolge/Limit ans Ende)
+      // 0.19 (dev23, Frage 14 Schritt 2): gleiche Zeilenfolge auf allen Plattformen
+      moppel: [/^Moppel-Liebhaber/, /^Bezeichnungen/, /^Suchradius|^Länder für/, /XXL zuerst/, /^Profiltypen/, null],
+      ausblenden: [/^Profilbesucher/, /^Likes/, /^Suchen/, /^Gästelisten/, /^Gruppen/, /^Nachrichten/, /^Kommentare/, /^Freundschaftsanfragen/, null],
+      grenzen: [/^Eigene Grenzen/, /^Grenzen je Quelle/, /^Warnalter/, null],
+      awo: [/^Anwesenheitsquote/, /^Gewichtung/, null],
+      gruppen: [/^Gruppen-Leitung/, /^Verwaltete Gruppen/, /^Beim Gruppen-Scan/, null],
     };
     const HILFE = { scanwl: /^Hintergrundscan|^Rangfolge der Quellen|^Limit/ };   // Nutzer 14.12.: in „Scans & Whitelist“ keine Erklärtexte
     function zeilenRang(k, label) {
@@ -3789,9 +3795,17 @@ const __scGM = (() => {
       return true;
     }
     // Zeilen-Elemente eines Abschnitts in die Reihenfolge des Bauplans bringen (stabil); label(el) liefert die Beschriftung
+    //  0.19 (dev23): label(el) === null hängt das Element an die Zeile davor (Wert-Spalte, Unterzeile); ohne Bauplan bleibt alles
     function zeilenOrdnen(k, behaelter, label) {
-      const z = [...behaelter.children].map((el, i) => ({ el, i, r: zeilenRang(k, label(el)) })).sort((a, b) => a.r - b.r || a.i - b.i);
-      for (const { el } of z) behaelter.appendChild(el);
+      if (!ZEILEN[haupt(k)] || !behaelter) return;
+      const gr = [];
+      for (const el of [...behaelter.children]) {
+        const l = label(el);
+        if (l === null && gr.length) gr[gr.length - 1].els.push(el);
+        else gr.push({ els: [el], i: gr.length, r: zeilenRang(k, l) });
+      }
+      gr.sort((a, b) => a.r - b.r || a.i - b.i);
+      for (const g of gr) for (const el of g.els) behaelter.appendChild(el);
     }
     // → Abschnitte in fester Reihenfolge (die Plattform hängt sie in ihre Seite)
     // 0.19 (dev16, Nutzer 16.12.): „Älteste ausblenden“ setzt die visuelle Einstufung voraus – ohne sie bei allen Gruppen
@@ -18155,10 +18169,13 @@ const __scGM = (() => {
         if (grenzenTeil) { const gr = teile.filter((t) => t.k === 'grenzen' && t !== grenzenTeil); for (const t of gr) teile.splice(teile.indexOf(t), 1); grenzenTeil.knoten.push(...gr.flatMap((t) => t.knoten)); }
         // 0.18 (Nutzer 14.12.): in „Scans & Whitelist“ keine Erklärtexte (nur der Stand des Hintergrundscans bleibt);
         //  Reihenfolge: Whitelist(en), Warteliste, Scan-Einstellungen
-        if (neu.scanwl) {
-          SC.Einstellungen.zeilenOrdnen('scanwl', neu.scanwl.tb, label);   // 0.19 (dev14): Bauplan im Kern
-          for (const tr of neu.scanwl.tb.children) if (!SC.Einstellungen.hilfe('scanwl', label(tr))) tr.querySelectorAll('.jaf-desc').forEach((x) => x.remove());
+        // 0.19 (dev23, Frage 14 Schritt 2): Zeilenfolge jedes Abschnitts aus dem Bauplan des Kerns (Grenzen: nur die erste Tabelle,
+        //  darunter stehen die Gruppen Männer/Frauen/Paare)
+        for (const t of teile) {
+          const tabs = t.knoten.flatMap((n) => (n && n.matches ? (n.matches('table') ? [n] : [...n.querySelectorAll(':scope > table')]) : []));
+          for (const tab of (t.k === 'grenzen' ? tabs.slice(0, 1) : tabs)) { const tb = tab.querySelector('tbody'); if (tb) SC.Einstellungen.zeilenOrdnen(t.k, tb, label); }
         }
+        if (neu.scanwl) for (const tr of neu.scanwl.tb.children) if (!SC.Einstellungen.hilfe('scanwl', label(tr))) tr.querySelectorAll('.jaf-desc').forEach((x) => x.remove());
         SC.Einstellungen.ordnen(c, teile, rest, exp ? { schalter: exp, offen: expOpen } : null, 'joyclub');
       }
       let jafExpOffen = false;
@@ -25572,6 +25589,14 @@ const __scGM = (() => {
           const fuell = () => { const st = SC.Einstellungen.sperrStand('poppen', d); st.zeilen.forEach(([, t], i) => { zellen[i].textContent = t; }); };
           KV.get('watch', {}).then((w) => { d.vorgemerkt = Object.keys(w || {}).length; fuell(); }).catch(() => {});
           (async () => { let skript = 0; await Members.each((m) => { if (m.blk && m.blk.opa && !m.unblk) skript++; }); d.vomSkript = skript; fuell(); })().catch(() => {});
+        }
+        // 0.19 (dev23, Frage 14 Schritt 2): Zeilenfolge jedes Abschnitts aus dem Bauplan des Kerns (Grenzen: nur die erste Karte)
+        {
+          const labP = (r) => (r.classList && r.classList.contains('vaf-r') ? ((r.querySelector('.vaf-l') || r).textContent || '').trim() : '');
+          for (const t of teile) {
+            const karten = t.knoten.filter((n) => n && n.classList && n.classList.contains('vaf-card'));
+            for (const kc of (t.k === 'grenzen' ? karten.slice(0, 1) : karten)) SC.Einstellungen.zeilenOrdnen(t.k, kc, labP);
+          }
         }
         SC.Einstellungen.ordnen(body, teile, rest, exp ? { schalter: exp, offen, dazu: ceRest ? [ceRest] : [] } : null, 'poppen');
         { const f = body.querySelector(':scope > .vaf-foot'); if (f) body.appendChild(f); }   // 0.18 (Nutzer 14.12.): Speichern/Abbrechen ganz unten
@@ -34002,6 +34027,12 @@ const __scGM = (() => {
       for (const x of secs) {
         let inhalt = x.h.join('\n');
         // 0.18 (Nutzer 14.12.): in „Scan & Whitelist“ keine Erklärtexte (nur der Stand des Hintergrundscans bleibt)
+        // 0.19 (dev23, Frage 14 Schritt 2): Zeilenfolge aus dem Bauplan des Kerns (Zeile = .xs-k und der Wert dahinter)
+        {
+          const tp = document.createElement('template'); tp.innerHTML = inhalt;
+          for (const g of tp.content.querySelectorAll('.xs-grid')) SC.Einstellungen.zeilenOrdnen(x.k, g, (e) => (e.classList.contains('xs-k') ? (e.childNodes[0] ? e.childNodes[0].textContent : '').trim() : null));
+          inhalt = tp.innerHTML;
+        }
         if (x.k === 'scanwl') inhalt = inhalt.replace(/(<div class="xs-k">)([^<]*)<small>[\s\S]*?<\/small>/g, (m, a, l) => (SC.Einstellungen.hilfe('scanwl', l) ? m : a + l));   // 0.19 (dev14): Bauplan im Kern
         (SC.Einstellungen.EXPERTEN.has(x.k) ? ex : html).push(`<section><h3>${esc(x.t)}</h3>${inhalt}</section>`);
       }
@@ -39533,6 +39564,12 @@ const __scGM = (() => {
       // 0.18 (Nutzer 14.12.): in „Scan & Whitelist“ keine Erklärtexte (nur der Stand des Hintergrundscans bleibt)
       // 0.18 (Nutzer 14.12. 19:01): Experten-Einstellungen (Home Assistant zuoberst) zugeklappt wie auf den anderen Plattformen
       const secs = SC.Einstellungen.bauen('eronity', { sektion: (t, k) => { const x = sektion(t); x.dataset.scK = k; if (k === 'scanwl') { const z = x.zeile; x.zeile = (l, d, ...r) => z(l, SC.Einstellungen.hilfe('scanwl', l) ? d : '', ...r); } return x; }, teile });
+      // 0.19 (dev23, Frage 14 Schritt 2): Zeilenfolge aus dem Bauplan des Kerns (Kopf bleibt oben, Unterzeilen hängen an ihrer Zeile)
+      for (const x of secs) {
+        const kopf = x.querySelector(':scope > .ern-s-kopf'); if (kopf) kopf.remove();
+        SC.Einstellungen.zeilenOrdnen(x.dataset.scK, x, (e) => (e.classList.contains('ern-s-row') && !e.classList.contains('ern-s-sub') ? ((e.querySelector('.ern-s-th') || e).childNodes[0] || {}).textContent || '' : null));
+        if (kopf) x.prepend(kopf);
+      }
       const ex = secs.filter((x) => SC.Einstellungen.istExperte(x.dataset.scK));
       s.append(...secs.filter((x) => !ex.includes(x)));
       if (ex.length) {

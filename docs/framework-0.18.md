@@ -512,3 +512,9 @@ Gespeicherte Einstellungen ändern sich dabei nicht (nur der Aufbau der Seite) �
 - dev20: xHamster lehnt Anfragen über die Schnittstelle ab (friends/friendship decline, wie der Interaktionen-Scan); EroNity ohne Zeile „Freundschaftsanfragen“ (keine Seite dafür). Poppen-Adresse der Anfragen offen (/friends/requests ist 404).
 - dev21 (Nutzer 16.12. 14:59): Abschnitt „Anzeige“ (Party-Termine) steht direkt unter „Home Assistant“, im Experten-Bereich.
 - dev22: xHamster-Anfragezeilen (.friends-block-item) werden bewertet (App-Chat: vorher kein data-sc-ab). Poppen-Anfragenadresse erst bei vorliegender Anfrage ermittelbar.
+
+### Schritt 2 (dev23)
+- `SC.Einstellungen.ZEILEN` jetzt auch für moppel, ausblenden, grenzen, awo, gruppen. Alle vier Plattformen ordnen jeden Abschnitt danach (JOYclub Tabellen, Poppen Karten, xHamster Raster, EroNity Zeilen; Grenzen nur der obere Teil, Gruppen Männer/Frauen/Paare darunter bleiben).
+- `zeilenOrdnen`: label === null hängt ein Element an die Zeile davor (Wertspalte, Unterzeile).
+- Sichtbare Änderungen: JOYclub „Freundschaftsanfragen“ jetzt am Ende von „Älteste ausblenden“ (stand oben), JOYclub „Gruppen“: „Verwaltete Gruppen“ vor „Beim Gruppen-Scan prüfen“ (wie Poppen).
+- Die App übergeht die Zeilenfolge wie bisher mit `bauplanSetzen({ zeilen: { abschnitt: [Muster | null] } })`.
