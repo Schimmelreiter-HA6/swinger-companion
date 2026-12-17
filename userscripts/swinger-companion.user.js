@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev28
+// @version      0.20.0-dev29
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -1056,6 +1056,15 @@ const __scGM = (() => {
             if (!f) continue;
             const st = f.moppel >= 0 ? f.moppel : f.fig && SC.Scans ? SC.Scans.moppelVon(pf2, { fig: f.fig }) : 0;
             if (st >= 1) { out.moppel = st; out.moppelVon = pf2; break; }
+          }
+          // 0.20 (dev29, App-Chat dev27: auf dem JOYclub-Profil Stufe 0) – die Plattform-Adapter der anderen Seiten fehlen
+          //  außerhalb ihrer Seite; dann wie die Fickliste-Karte über die Format-3-Einstufungen der anderen Konten der Person
+          if (!out.moppel && SC.FL.moppelAusKonten) {
+            const V = SC.F3.view(), k = V.konto[id];
+            for (const p of (k && k.personen) || []) {
+              const mo = SC.FL.moppelAusKonten(SC.F3.kontenVon(p, V), pf);
+              if (mo) { out.moppel = mo.s; out.moppelVon = mo.pf; break; }
+            }
           }
         }
         out.fick = (SC.FL.statusVon(pf, uid) || {})[ich] || '';
@@ -3624,7 +3633,7 @@ const __scGM = (() => {
       setInterval(tick, alle);
     }
 
-    return Object.freeze({ oeffnen, kontoAngaben, kontoDatenVon, lebendWaechter, seitenKopie, archivOeffnen, standAblegen, profilLinks, kontoUrl, historie, partyVorschlag, exportieren, importieren, vermerk, treffenEintragen, setzeStatus, kontoTot, ST, ORDER, PF_NAME, icon, statusIcon, plattform, ichFuer, ichAktiv, lage, menu, menuEintraege, waehle, schliessen, pfHier, personAngaben, eintragDialog, bezugDialog, bezugSetzen, statusSetzen, liste, toast, kontoAusEingabe, kontoId, schale, uidsMitStatus, statusVon, profilBesucht });
+    return Object.freeze({ moppelAusKonten, oeffnen, kontoAngaben, kontoDatenVon, lebendWaechter, seitenKopie, archivOeffnen, standAblegen, profilLinks, kontoUrl, historie, partyVorschlag, exportieren, importieren, vermerk, treffenEintragen, setzeStatus, kontoTot, ST, ORDER, PF_NAME, icon, statusIcon, plattform, ichFuer, ichAktiv, lage, menu, menuEintraege, waehle, schliessen, pfHier, personAngaben, eintragDialog, bezugDialog, bezugSetzen, statusSetzen, liste, toast, kontoAusEingabe, kontoId, schale, uidsMitStatus, statusVon, profilBesucht });
   })();
 
   SC.Warteliste = (schluessel, feld, eintrag) => {
