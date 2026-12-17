@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev46
+// @version      0.20.0-dev47
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -27560,7 +27560,9 @@ const __scGM = (() => {
       if (!profileNick()) return;
       const { karte, paar } = popDetailsKarte();
       const prof = popProfil && popProfil.slug === profileNick() ? popProfil : null;
-      const a = karte && prof ? SC.Angaben.fuer('poppen', prof.uid, popWerte(karte)) : null;
+      let uid = prof ? prof.uid : '';
+      if (!uid) { try { uid = String(uidFromAvatar(profileHeaderInfo().avatar) || ''); } catch (e) { uid = ''; } }
+      const a = karte && uid ? SC.Angaben.fuer('poppen', uid, popWerte(karte)) : null;
       document.documentElement.dataset.scAngaben = a ? 'ja' : (paar ? 'paar' : 'nein');
       if (!karte) return;
       const sig = a ? JSON.stringify([a.p, a.hand, SC.Angaben.FELDER.map((f) => a[f] && [a[f].v, a[f].von])]) : '';
@@ -34497,6 +34499,70 @@ const __scGM = (() => {
         return { uid: p.id, nick: p.nick, url: p.url, typ: p.gender || '', tot: p.retired };
       },
     });
+    // 0.20 (Nutzer 17.12.): eigene Angaben zu Personen der Fickliste – Stift im Kopf „Persönliche Daten“ wie xHamsters
+    //  eigenes Profil (edit-icon); ergänzte Werte als eigene Zeilen mit Herkunftssymbol (siehe SC.Angaben)
+    function xhAngaben() {
+      if (!xhProfilSeite()) return;
+      const blk = document.querySelector('.personal-info-block');
+      const p = profilePerson(), m = me();
+      const fremdProf = p && !(m && m.id === p.id);
+      const werte = {};
+      if (fremdProf) {
+        if (p.age > 0) werte.alter = Number(p.age);
+        const g = { female: 'w', male: 'm' }[String(p.gender || '').toLowerCase()]; if (g) werte.g = g;
+        if (p.city) werte.ort = String(p.city).split(',')[0].trim();
+      }
+      const paar = !!(p && /couple/.test(p.gender || ''));
+      const a = blk && fremdProf && !paar ? SC.Angaben.fuer('xhamster', p.id, werte) : null;
+      document.documentElement.dataset.scAngaben = a ? 'ja' : (paar ? 'paar' : 'nein');
+      if (!blk) return;
+      const sig = a ? JSON.stringify([a.p, a.hand, SC.Angaben.FELDER.map((f) => a[f] && [a[f].v, a[f].von])]) : '';
+      if (blk.dataset.scSig === sig) return;
+      blk.dataset.scSig = sig;
+      blk.querySelectorAll('.sc-angaben-stift, .sc-angaben-neu').forEach((x) => x.remove());
+      blk.querySelectorAll('[data-sc-orig]').forEach((x) => { x.textContent = x.getAttribute('data-sc-orig'); x.removeAttribute('data-sc-orig'); x.removeAttribute('title'); });
+      if (!a) return;
+      const kopf = blk.querySelector('.info-header');
+      const sprite = ((document.querySelector('use[href*="icons.base"], use[*|href*="icons.base"]') || {}).getAttribute || (() => ''))('href') || ((document.querySelector('use[*|href*="icons.base"]') || {}).getAttribute || (() => ''))('xlink:href') || '';
+      const datei = sprite.split('#')[0];
+      const svg = datei ? `<svg viewBox="0 0 20 20" width="20" class="icon-c3aa6"><use href="${SC.esc(datei)}#edit" xlink:href="${SC.esc(datei)}#edit"></use></svg>`
+        : '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zm17.7-10.2a1 1 0 0 0 0-1.42l-2.33-2.33a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.83-1.83z" fill="currentColor"/></svg>';
+      const stift = document.createElement('a');
+      stift.className = 'edit-icon edit-icon--static sc-angaben-stift';
+      stift.href = '#';
+      stift.title = 'Angaben nachtragen (Swinger Companion)';
+      stift.innerHTML = `<span class="root-c3aa6 secondary-c3aa6 xh-icon">${svg}</span>`;
+      stift.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        SC.Angaben.formular('Angaben nachtragen', a, (v) => { SC.Angaben.setzen(a.ich, a.p, v); blk.dataset.scSig = ''; setTimeout(xhAngaben, 50); });
+      });
+      if (kopf) kopf.appendChild(stift);
+      const sym = (von) => SC.Angaben.quelleSymbol(von, 14);
+      const inhalt = blk.querySelector('.content-container') || blk;
+      const vor = inhalt.querySelector('.info-row.interests');
+      const zeile = (label, text, von) => {
+        const r = document.createElement('div');
+        r.className = 'info-row sc-angaben-neu';
+        r.innerHTML = `<div class="label">${SC.esc(label)}:</div><div class="value">${SC.esc(text)}${sym(von)}</div>`;
+        if (vor) inhalt.insertBefore(r, vor); else inhalt.appendChild(r);
+      };
+      const fremd = (f) => a[f] && a[f].von;
+      if (fremd('geb')) zeile('Alter', `${SC.Angaben.alterAus(a.geb.v)} Jahre`, a.geb.von);
+      if (fremd('g')) zeile('Geschlecht', SC.Angaben.G_WORT[a.g.v] || a.g.v, a.g.von);
+      if (fremd('h')) zeile('Größe', `${a.h.v} cm`, a.h.von);
+      if (fremd('w')) zeile('Gewicht', `${String(a.w.v).replace('.', ',')} kg`, a.w.von);
+      if (fremd('kb')) zeile('Figur', String(a.kb.v), a.kb.von);
+      if (fremd('ort')) {
+        const aus = blk.querySelector('.info-row.from .value');
+        if (aus) {
+          if (!aus.hasAttribute('data-sc-orig')) aus.setAttribute('data-sc-orig', aus.textContent.trim());
+          const orig = aus.getAttribute('data-sc-orig');
+          aus.innerHTML = SC.esc(String(a.ort.v)) + sym(a.ort.von);
+          if (orig) aus.title = `Profil: ${orig}`;
+        } else zeile('Aus', String(a.ort.v), a.ort.von);
+      }
+    }
+    setInterval(() => { try { xhAngaben(); } catch (e) { document.documentElement.dataset.scAngabenFehler = String((e && e.message) || e).slice(0, 120); } }, 1500);
     function flBtnRender(wrap) {
       const l = SC.FL.lage('xhamster');
       const stt = (l && l.st) || '';
@@ -40167,6 +40233,80 @@ const __scGM = (() => {
           btn('Verschieben', true, () => { zu(); melden('verschieben'); })));
       },
     });
+    // 0.20 (Nutzer 17.12.): eigene Angaben zu Personen der Fickliste – Link „Angaben nachtragen“ wie EroNitys
+    //  „Profilangaben ändern“ auf dem eigenen Profil (mit EroNitys Pfeil davor); ergänzte Werte mit Herkunftssymbol (siehe SC.Angaben)
+    function ernAngaben() {
+      if (!ernProfilSeite()) return;
+      const n = new URLSearchParams(location.search).get('n');
+      const ich = ichNick();
+      if (!n || (ich && nk(ich) === nk(n))) return;
+      const labs = [...document.querySelectorAll('.content_box .labelfont')];
+      const lGew = labs.find((l) => /^(Gewicht|Grösse|Größe|Körperbau|Alter)$/.test(l.textContent.trim()));
+      const box = lGew && lGew.closest('.container-fluid');
+      const paar = !!box && [...box.querySelectorAll('.labelfont')].filter((l) => l.textContent.trim() === 'Alter').length > 1;
+      const werte = {};
+      if (box) for (const l of box.querySelectorAll('.labelfont')) {
+        if (l.closest('.sc-angaben-neu')) continue;
+        const v = l.nextElementSibling; if (!v) continue;
+        const t = (v.getAttribute('data-sc-orig') || v.textContent).trim();
+        const lab = l.textContent.trim();
+        if (lab === 'Alter') { const x = parseInt(t, 10); if (x >= 18) werte.alter = x; }
+        else if (lab === 'Grösse' || lab === 'Größe') { const x = parseInt(t, 10); if (x >= 100) werte.h = x; }
+        else if (lab === 'Gewicht') { const x = parseInt(t, 10); if (x >= 25) werte.w = x; }
+        else if (lab === 'Körperbau') werte.kb = t;
+        else if (lab === 'Stadt') werte.ort = t;
+        else if (lab === 'Geschlecht') { const g = { Frau: 'w', Mann: 'm' }[t]; if (g) werte.g = g; }
+      }
+      const a = box && !paar ? SC.Angaben.fuer('eronity', nk(n), werte) : null;
+      document.documentElement.dataset.scAngaben = a ? 'ja' : (paar ? 'paar' : 'nein');
+      if (!box) return;
+      const sig = a ? JSON.stringify([a.p, a.hand, SC.Angaben.FELDER.map((f) => a[f] && [a[f].v, a[f].von])]) : '';
+      if (box.dataset.scSig === sig) return;
+      box.dataset.scSig = sig;
+      document.querySelectorAll('.sc-angaben-stift, .sc-angaben-neu').forEach((x) => x.remove());
+      box.querySelectorAll('[data-sc-orig]').forEach((x) => { x.textContent = x.getAttribute('data-sc-orig'); x.removeAttribute('data-sc-orig'); x.removeAttribute('title'); });
+      if (!a) return;
+      const cb = box.closest('.content_box');
+      const navi = cb && cb.querySelector(':scope > .navi_intern');
+      const link = document.createElement('a');
+      link.className = 'linka right sc-angaben-stift';
+      link.href = '#';
+      link.title = 'Angaben nachtragen (Swinger Companion)';
+      link.textContent = 'Angaben nachtragen';
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+        SC.Angaben.formular('Angaben nachtragen', a, (v) => { SC.Angaben.setzen(a.ich, a.p, v); box.dataset.scSig = ''; setTimeout(ernAngaben, 50); });
+      });
+      if (navi) navi.after(link); else box.prepend(link);
+      const sym = (von) => SC.Angaben.quelleSymbol(von, 14);
+      const reihen = [...box.querySelectorAll('.labelfont')].map((l) => l.parentElement);
+      const vorlage = reihen.find((r) => /^(Gewicht|Grösse|Körperbau)$/.test(r.querySelector('.labelfont').textContent.trim())) || reihen[0];
+      const zeile = (labelListe, text, von) => {
+        const vorh = reihen.find((r) => labelListe.includes(r.querySelector('.labelfont').textContent.trim()));
+        const ziel = vorh && vorh.querySelector('.labelfont').nextElementSibling;
+        if (ziel) {
+          if (!ziel.hasAttribute('data-sc-orig')) ziel.setAttribute('data-sc-orig', ziel.textContent.trim());
+          const orig = ziel.getAttribute('data-sc-orig');
+          ziel.innerHTML = SC.esc(text) + sym(von);
+          if (orig && orig !== text) ziel.title = `Profil: ${orig}`;
+          return;
+        }
+        if (!vorlage) return;
+        const neu = vorlage.cloneNode(true);
+        neu.classList.add('sc-angaben-neu');
+        neu.querySelector('.labelfont').textContent = labelListe[0];
+        neu.querySelector('.labelfont').nextElementSibling.innerHTML = SC.esc(text) + sym(von);
+        vorlage.after(neu);
+      };
+      const fremd = (f) => a[f] && a[f].von;
+      if (fremd('ort')) zeile(['Stadt'], String(a.ort.v), a.ort.von);
+      if (fremd('w')) zeile(['Gewicht'], `${String(a.w.v).replace('.', ',')} kg`, a.w.von);
+      if (fremd('h')) zeile(['Grösse', 'Größe'], `${a.h.v} cm`, a.h.von);
+      if (fremd('kb')) zeile(['Körperbau'], String(a.kb.v), a.kb.von);
+      if (fremd('geb')) zeile(['Alter'], String(SC.Angaben.alterAus(a.geb.v)), a.geb.von);
+      if (fremd('g')) zeile(['Geschlecht'], SC.Angaben.G_WORT[a.g.v] || a.g.v, a.g.von);
+    }
+    setInterval(() => { try { ernAngaben(); } catch (e) { document.documentElement.dataset.scAngabenFehler = String((e && e.message) || e).slice(0, 120); } }, 1500);
     // Angaben des Profils für das Archiv
     function ernArchiv(n, doc = document) {
       const texte = {}, angaben = {};
