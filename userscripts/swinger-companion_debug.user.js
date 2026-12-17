@@ -974,7 +974,7 @@ const __scGM = (() => {
       const lab = ((s.moppel && s.moppel.labels) || []);
       const name = lab[(stufe - 1) * 2] || ['Mollig', 'Mastschwein', 'Qualle'][stufe - 1];
       // 0.20 (D/6): Stufe aus einem verknüpften Konto – gestrichelter Rand, Herkunft im Titel
-      const p = pille(name, MOPPEL[stufe][0], MOPPEL[stufe][1], herkunft ? `Moppel-Stufe laut ${({ joyclub: 'JOYclub', poppen: 'Poppen', xhamster: 'xHamster', eronity: 'EroNity', sc: 'Deinen Angaben' })[herkunft] || herkunft} (verknüpftes Konto)` : 'Moppel-Stufe');
+      const p = pille(name, MOPPEL[stufe][0], MOPPEL[stufe][1], herkunft ? `Moppel-Stufe laut ${({ joyclub: 'JOYclub', poppen: 'Poppen', xhamster: 'xHamster', eronity: 'EroNity', sc: 'Deinen Angaben' })[herkunft] || herkunft}${herkunft === 'sc' ? '' : ' (verknüpftes Konto)'}` : 'Moppel-Stufe');
       if (herkunft) { p.style.outline = '1.5px dashed currentColor'; p.style.outlineOffset = '-3px'; p.dataset.herkunft = herkunft; }
       return p;
     }
