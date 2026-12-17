@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix39
+// @version      0.19.0-fix40
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3321,13 +3321,18 @@ const __scGM = (() => {
       return out;
     }
     // ohne Vorschaubild des Kontos: Profilbild des letzten Archivstands oder erstes eigenes Medium
+    // 0.19.0-fix40 (Nutzer 17.12.: Bilder blinkten alle 10–15 s): beim Neuaufbau der Liste das schon geladene Bild sofort
+    //  setzen statt es jedes Mal erst nachzuladen (sonst kurz leer, bis die Vorschau aus dem Speicher kommt)
+    const nachgeladen = new Map();   // sha-Liste → Bild-URL
     async function bildNachladen(av, ich, p, ks) {
       const shas = [];
       for (const k of ks) for (const st of (k.staende || []).slice().reverse()) if (st.bild) shas.push(st.bild);
       try { for (const m of F.medienFuer(ich, p).ihre) if (m.sha && m.art !== 'video') shas.push(m.sha); } catch (e) { /* egal */ }
+      const key = shas.slice(0, 3).join('|');
+      if (key && nachgeladen.has(key)) { av.style.backgroundImage = `url("${nachgeladen.get(key)}")`; return; }
       for (const sha of shas.slice(0, 3)) {
         const u = await SC.M.vorschauUrl(sha).catch(() => '');
-        if (u) { av.style.backgroundImage = `url("${u}")`; return; }
+        if (u) { if (nachgeladen.size > 500) nachgeladen.clear(); nachgeladen.set(key, u); av.style.backgroundImage = `url("${u}")`; return; }
       }
     }
     // nach dem Neuladen einer Seite mit #sc-fickliste: Liste wieder öffnen
