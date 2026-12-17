@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev35
+// @version      0.20.0-dev36
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -35881,7 +35881,7 @@ const __scGM = (() => {
         }
         if (!gm(K.oscan, null) || !lockMine()) return;
         const blockiert = () => new Set((gm(K.lists, {}) || {}).blocked || []);
-        let blockSet = blockiert(), html = '', suchAlter = null, unterGemeldet = false;
+        let blockSet = blockiert(), html = '', suchAlter = null, suchGeschlecht = '', unterGemeldet = false;
         const why = await SC.Mitgliederscan.lauf({ pf: 'xhamster',
           lesen: () => gm(K.oscan, null),
           schreiben: (st) => { gs(K.oscan, st); gs('xh_oscan_lock', { tab: TAB_ID, at: now() }); },
@@ -35914,7 +35914,7 @@ const __scGM = (() => {
             blockSet = blockiert();
             // 0.19.0-fix19 (Nutzer 17.12.): xHamster filtert in der Suche nach dem echten Alter, auch wenn das Profil es verbirgt
             //  (geprüft: verborgene Profile erscheinen nur in der Suche ihres Jahrgangs) – bei einem einzelnen Alter gilt es
-            { const x = oscanSchritte(st); suchAlter = x && x.von === x.bis ? Number(x.von) : null; }
+            { const x = oscanSchritte(st); suchAlter = x && x.von === x.bis ? Number(x.von) : null; suchGeschlecht = x && st.plan[x.gi] ? st.plan[x.gi].gender : ''; }
             // 0.19.0-fix24: fehlen der nächsten Seite Filter der Suche, die der aktuellen ergänzen (nie ohne Alter weiterblättern)
             let weiter = users.length ? nextPageUrl(html, st.page) : '';
             if (weiter) try { const a = new URL(oscanUrl(st)), b = new URL(weiter); for (const [k, v] of a.searchParams) if (!b.searchParams.has(k)) b.searchParams.set(k, v); b.hash = ''; weiter = b.href; } catch (e) { /* wie geliefert */ }
@@ -35923,6 +35923,8 @@ const __scGM = (() => {
           wartezeit: retryDelay,
           person: (u) => {
             const p = personOf(u);
+            // 0.19.0-fix28 (Nutzer 17.12.): ohne Geschlecht im Profil gilt das der Suche (xHamster filtert danach)
+            if (p && !p.gender && suchGeschlecht && !p.retired) { p.gender = suchGeschlecht; p.geschlechtAusSuche = true; }
             if (p && p.age == null && suchAlter && !p.retired) {
               p.age = suchAlter; p.alterAusSuche = true;
               p.bday = Math.round((now() - (suchAlter + 0.5) * 31557600000) / 1000);   // Mitte des Jahrgangs (±½ Jahr)
@@ -35945,7 +35947,7 @@ const __scGM = (() => {
               uiLog(txt); recEvent('Opa-Scan: unter der Grenze', { info: txt }); console.warn('[xHamster+] ' + txt);
               xhUnterText = `${p.age} J., ${c.gk || '?'}, Grenze ${c.lim ? c.lim[2] : '?'}, Ignorieren ${g ? (g.ignore ? 'an' : 'aus') : '?'}`;   // 0.19.0-fix27: im Scanfenster
             }
-            return { ignore: c.ignore, grund: c.white || (p.age == null ? 'ohne Alter' : 'unter der Grenze') };
+            return { ignore: c.ignore, grund: c.white || (p.age == null ? 'ohne Alter' : !c.gk ? 'ohne Geschlecht' : 'unter der Grenze') };
           },
           gesperrt: (p) => blockSet.has(p.id),
           eintrag: (p) => ({ id: p.id, nick: p.nick, age: p.age, city: p.city, g: p.gender, ...(p.alterAusSuche ? { ausSuche: 1 } : {}) }),
@@ -36168,7 +36170,7 @@ const __scGM = (() => {
     }
     const xhLaufText = (t, f, z) => { const l = SC.ScanDialog.laufVon('xhamster'); if (l) { l.text(t); if (f != null) l.anteil(f); if (z) l.zahlen(z); } };
     // 0.18: Whitelist-Gründe stehen in st.skip unter ihrem Text; die übrigen Schlüssel sind feste Gründe
-    const XH_SKIP_FEST = new Set(['unter der Grenze', 'ohne Alter', 'anderes Land', 'gelöscht', 'schon blockiert', 'Block abgelehnt']);
+    const XH_SKIP_FEST = new Set(['unter der Grenze', 'ohne Geschlecht', 'ohne Alter', 'anderes Land', 'gelöscht', 'schon blockiert', 'Block abgelehnt']);
     const xhZahlen = (st) => SC.Scans.zahlen({ gesehen: st.seen, treffer: (st.hits || 0) + (st.schon || 0), schon: st.schon, blockiert: st.done, probe: st.mode === 'dry',
       weiss: Object.entries(st.skip || {}).filter(([k]) => !XH_SKIP_FEST.has(k)).reduce((a, [, v]) => a + v, 0),
       // 0.19.0-fix19 (Nutzer 17.12.): auch zeigen, warum der Rest nicht zählt – sonst passt „gelesen“ nicht zu „über der Grenze“
