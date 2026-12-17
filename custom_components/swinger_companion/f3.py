@@ -66,6 +66,7 @@ _UNITS: list[tuple[re.Pattern[str], str]] = [(re.compile(f"^f3/{rx}$"), kind) fo
     (f"eintrag/({_I}/{_P})/name", "str60"),
     (f"eintrag/({_I}/{_P})/notiz", "notiz"),
     (f"eintrag/({_I}/{_P})/fremdMedien", "bool"),
+    (f"eintrag/({_I}/{_P})/angaben", "angaben"),          # 0.26.4: von Hand nachgetragen/überschrieben, je eigenes Ich (Quelle „Swinger Companion“)
     (f"eintrag/({_I}/{_P})/tel", "tel"),                  # 0.26: je eigener Person (nicht gemeinsam sichtbar)
     (f"eintrag/({_I}/{_P})/telegram", "str120"),          # 0.26: https://t.me/<name>
     (f"eintrag/({_I}/{_P})/medien/{_K}", "modus"),
@@ -322,6 +323,25 @@ def check(unit: str, value: Any) -> Any:
         out = {"at": int(value["at"]), "s": value["s"]}
         if len(json.dumps(out, ensure_ascii=False)) > FORTSETZEN_MAX:
             raise F3Error(f"Stelle zu groß (höchstens {FORTSETZEN_MAX} Zeichen)")
+        return out
+    if kind == "angaben":
+        # {at, geb?, h?, w?, kb?, g?, ort?} – jedes Feld einzeln; fehlt es, gilt das Profil bzw. ein verknüpftes Konto
+        if not isinstance(value, dict) or not _ms(value.get("at")):
+            raise F3Error("{at, geb?, h?, w?, kb?, g?, ort?}")
+        out: dict[str, Any] = {"at": int(value["at"])}
+        for k, lo, hi in (("geb", 1900, 2100), ("h", 100, 250), ("w", 25, 400)):
+            if value.get(k) is not None:
+                v = value[k]
+                if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+                    raise F3Error(f"{k}: {lo}…{hi}")
+                out[k] = int(v) if k == "geb" else round(float(v), 1)
+        if value.get("g") not in (None, ""):
+            if value["g"] not in ("w", "m", "d"):
+                raise F3Error("g: w, m oder d")
+            out["g"] = value["g"]
+        for k, n in (("kb", 40), ("ort", 80)):
+            if value.get(k) not in (None, ""):
+                out[k] = _str(str(value[k]), n)
         return out
     if kind == "aktiv":
         if not isinstance(value, dict) or not _ms(value.get("at")) or not isinstance(value.get("inaktiv"), bool):
