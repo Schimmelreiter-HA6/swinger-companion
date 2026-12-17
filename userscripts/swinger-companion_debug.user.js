@@ -34503,7 +34503,7 @@ const __scGM = (() => {
     //  eigenes Profil (edit-icon); ergänzte Werte als eigene Zeilen mit Herkunftssymbol (siehe SC.Angaben)
     function xhAngaben() {
       if (!xhProfilSeite()) return;
-      const blk = document.querySelector('.personal-info-block');
+      const blk = [...document.querySelectorAll('.personal-info-block')].find((x) => x.querySelector(':scope > .info-header')) || null;
       const p = profilePerson(), m = me();
       const fremdProf = p && !(m && m.id === p.id);
       const werte = {};
