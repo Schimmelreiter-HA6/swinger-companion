@@ -187,3 +187,17 @@ test('0.19.0-fix20: Journal von einem anderen Tab überschrieben', async () => {
   assert.equal(r.nulls, 0);
   await c.close(); await b.close();
 });
+
+// 0.19.0-fix22: ein Medium mit „null“ zählt nicht als vorhanden (sonst wurde das Profilbild nie wieder gesammelt)
+test('0.19.0-fix22: Medium ohne Inhalt fehlt in der Sicht', async () => {
+  const b = await launch();
+  const { page: p, ctx: c } = await openPage(b, { url: 'https://xhamster.com/', gm: { sc_f3_units: FIX.units, sc_f3_v: 1 }, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  for (let i = 0; i < 50 && !(await p.evaluate(() => !!window.__SC)); i++) await wait(100);
+  const r = await p.evaluate(() => {
+    const F = window.__SC.F3;
+    F.aendern([{ unit: 'f3/konto/joyclub:777', value: true }, { unit: 'f3/konto/joyclub:777/medium/joyclub-1', value: null }, { unit: 'f3/konto/joyclub:777/medium/joyclub-2', value: { art: 'bild', src: 'https://x.test/a.jpg' } }], 'test');
+    return (F.view().konto['joyclub:777'].medien || []).map((m) => m.k);
+  });
+  assert.deepEqual(r, ['joyclub-2']);
+  await c.close(); await b.close();
+});
