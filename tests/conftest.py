@@ -15,3 +15,12 @@ def format2_open(monkeypatch):
     import custom_components.swinger_companion as sc
 
     monkeypatch.setattr(sc, "FORMAT2_SCRIPT_LOCKED", False)
+
+
+@pytest.fixture(autouse=True)
+def sync_db_tmp(monkeypatch, tmp_path):
+    """0.27: die SQLite-Ablage des Abgleichs je Test in einem eigenen, leeren Ordner (HA-Tests halten Stores sonst im Speicher)."""
+    import custom_components.swinger_companion.app_sync as sy
+
+    monkeypatch.setattr(sy, "SYNC_DB", str(tmp_path / "sync.db"))
+    yield
