@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev34
+// @version      0.20.0-dev35
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -6696,7 +6696,7 @@ const __scGM = (() => {
     function fortschrittVon(pf) {
       const f = SC.ScanDialog && SC.ScanDialog.stand ? SC.ScanDialog.stand(pf) : null;
       if (!f) return { text: 'läuft im Hintergrund', at: SC.now() };
-      return Object.assign({ text: String(f.text || '').slice(0, 200), anteil: Math.max(0, Math.min(1, Number(f.anteil) || 0)), zahlen: (f.zahlen || []).slice(0, 12).map(([l, v]) => [String(l).slice(0, 40), Math.max(0, Math.round(Number(v) || 0))]), at: SC.now() }, f.regung ? { regung: f.regung } : {});
+      return Object.assign({ text: String(f.text || '').slice(0, 200), anteil: Math.max(0, Math.min(1, Number(f.anteil) || 0)), zahlen: (f.zahlen || []).slice(0, 12).map(([l, v]) => [String(l).slice(0, 40), typeof v === 'string' ? v.slice(0, 80) : Math.max(0, Math.round(Number(v) || 0))]), at: SC.now() }, f.regung ? { regung: f.regung } : {});
     }
     const regtAlle = () => { for (const pf of Object.keys(aktivePf)) SC.ScanDialog.regt(pf); };
     function fremdesGeraet(pf, ich = SC.FL.ichFuer(pf) || null) {
@@ -7367,7 +7367,7 @@ const __scGM = (() => {
         zahlen: (zeilen) => {
           setzeStand(o.pf, { zahlen: zeilen || [] });
           const z = $('zahlen'); if (!zeilen || !zeilen.length) { z.style.display = 'none'; return; }
-          const html = zeilen.map(([l, v]) => `<span>${esc(l)}</span><b>${esc(Number(v || 0).toLocaleString('de-DE'))}</b>`).join('');
+          const html = zeilen.map(([l, v]) => `<span>${esc(l)}</span><b>${esc(typeof v === 'string' ? v : Number(v || 0).toLocaleString('de-DE'))}</b>`).join('');
           if (z.innerHTML !== html) z.innerHTML = html;
           z.style.display = '';
         },
@@ -35942,7 +35942,8 @@ const __scGM = (() => {
               unterGemeldet = true;
               const r = rules(), g = c.gk && r.groups[c.gk];
               const txt = `unter der Grenze: ${p.age} Jahre, Gruppe ${c.gk || '?'} (${p.gender || 'ohne Geschlecht'}), Grenze ${c.lim ? c.lim[2] : '?'}, Ignorieren ${g ? (g.ignore ? 'an' : 'aus') : '?'}, Grenzen je Quelle ${r.expert && r.expert.sharedLimits ? 'aus' : 'an'}`;
-              uiLog(txt); recEvent('Opa-Scan: unter der Grenze', { info: txt });
+              uiLog(txt); recEvent('Opa-Scan: unter der Grenze', { info: txt }); console.warn('[xHamster+] ' + txt);
+              xhUnterText = `${p.age} J., ${c.gk || '?'}, Grenze ${c.lim ? c.lim[2] : '?'}, Ignorieren ${g ? (g.ignore ? 'an' : 'aus') : '?'}`;   // 0.19.0-fix27: im Scanfenster
             }
             return { ignore: c.ignore, grund: c.white || (p.age == null ? 'ohne Alter' : 'unter der Grenze') };
           },
@@ -36171,7 +36172,9 @@ const __scGM = (() => {
     const xhZahlen = (st) => SC.Scans.zahlen({ gesehen: st.seen, treffer: (st.hits || 0) + (st.schon || 0), schon: st.schon, blockiert: st.done, probe: st.mode === 'dry',
       weiss: Object.entries(st.skip || {}).filter(([k]) => !XH_SKIP_FEST.has(k)).reduce((a, [, v]) => a + v, 0),
       // 0.19.0-fix19 (Nutzer 17.12.): auch zeigen, warum der Rest nicht zählt – sonst passt „gelesen“ nicht zu „über der Grenze“
-      extra: [...XH_SKIP_FEST].filter((k) => k !== 'schon blockiert' && (st.skip || {})[k]).map((k) => ['Übersprungen: ' + k, st.skip[k]]) });
+      extra: [...XH_SKIP_FEST].filter((k) => k !== 'schon blockiert' && (st.skip || {})[k]).map((k) => ['Übersprungen: ' + k, st.skip[k]])
+        .concat(xhUnterText && (st.skip || {})['unter der Grenze'] ? [['Erster unter der Grenze', xhUnterText]] : []) });
+    let xhUnterText = '';
     // 0.19 (dev15): auch direkt neben dem Aufruf von xHamsters Blockierliste (SC.WerIgnoriert)
     function xhWerBlockiertMich() { const b = Object.values(gm('xh_blocks_me', {}) || {}); uiToast(`<b>Wer ignoriert mich? ${b.length}</b>${b.length ? '<br>' + b.sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 40).map((x) => `${esc(x.nick || '?')} · seit ${esc(new Date(x.at).toLocaleDateString('de-DE'))}`).join('<br>') : '<br>noch niemand erkannt'}`); }
     if (window.top === window) try { SC.WerIgnoriert.einhaengen('xhamster', { muster: /^\/my\/blocked-users\/?$/, oeffnen: () => xhWerBlockiertMich() }); } catch (e) { /* egal */ }
