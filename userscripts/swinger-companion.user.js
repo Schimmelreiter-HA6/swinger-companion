@@ -4477,6 +4477,8 @@ const __scGM = (() => {
   // =====================================================================
   SC.Angaben = (() => {
     const FELDER = ['geb', 'h', 'w', 'kb', 'g', 'ort'];
+    const FAVICON = { joyclub: 'https://www.joyclub.de/favicon.ico', poppen: 'https://www.poppen.de/favicon.ico', eronity: 'https://www.eronity.com/favicon.ico', xhamster: 'https://xhamster.com/favicon.ico' };
+    const FARBE = { joyclub: '#c4122f', poppen: '#7b2cbf', eronity: '#8b0000', xhamster: '#f2631c' };
     const RANG = ['joyclub', 'poppen', 'eronity', 'xhamster'];
     // Person der Fickliste zu einem Konto, für die dieses Ich einen Eintrag hat (sonst null: kein Stift)
     function personFuer(pf, uid, ich = SC.FL.ichFuer(pf)) {
@@ -4547,7 +4549,12 @@ const __scGM = (() => {
       if (!von) return '';
       if (von === 'sc') return `<span class="sc-quelle sc-quelle-sc" title="von Hand (Swinger Companion)" style="display:inline-flex;vertical-align:middle;margin-left:4px;color:#c2185b"><svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zm17.7-10.2a1 1 0 0 0 0-1.42l-2.33-2.33a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.83-1.83z" fill="currentColor"/></svg></span>`;
       const name = { joyclub: 'JOYclub', poppen: 'Poppen', eronity: 'EroNity', xhamster: 'xHamster' }[von] || von;
-      return `<span class="sc-quelle sc-quelle-${SC.esc(von)}" title="aus ${SC.esc(name)}" style="display:inline-flex;vertical-align:middle;margin-left:4px">${SC.scanSymbol(von, size).replace(/<svg viewBox="0 0 32 32"[\s\S]*?<\/svg><\/span>$/, '</span>')}</span>`;
+      // auf der eigenen Seite das Logo der Seite; auf fremden Seiten (dort fehlen deren Schriften/Symbole) ihr favicon über
+      //  einem Buchstaben in ihrer Farbe – lädt das Bild nicht, bleibt der Buchstabe sichtbar
+      const hier = SC.FL && SC.FL.pfHier ? SC.FL.pfHier() : '';
+      const inhalt = von === hier ? SC.scanSymbol(von, size).replace(/<svg viewBox="0 0 32 32"[\s\S]*?<\/svg><\/span>$/, '</span>')
+        : `<span style="position:relative;display:inline-block;width:${size}px;height:${size}px;border-radius:3px;background:${FARBE[von] || '#777'};color:#fff;font:700 ${Math.round(size * 0.7)}px/${size}px system-ui,sans-serif;text-align:center">${SC.esc(name[0])}<img src="${SC.esc(FAVICON[von] || '')}" alt="" width="${size}" height="${size}" style="position:absolute;inset:0;width:${size}px;height:${size}px;border-radius:3px;object-fit:contain;background:transparent"></span>`;
+      return `<span class="sc-quelle sc-quelle-${SC.esc(von)}" title="aus ${SC.esc(name)}" style="display:inline-flex;vertical-align:middle;margin-left:4px">${inhalt}</span>`;
     }
     const G_WORT = { w: 'Frau', m: 'Mann', d: 'divers' };
     // Formular (überall gleich): onSave(v) bekommt die Rohwerte; leer = Profil gilt wieder
@@ -34530,6 +34537,7 @@ const __scGM = (() => {
         : '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zm17.7-10.2a1 1 0 0 0 0-1.42l-2.33-2.33a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.83-1.83z" fill="currentColor"/></svg>';
       const stift = document.createElement('a');
       stift.className = 'edit-icon edit-icon--static sc-angaben-stift';
+      stift.style.opacity = '1';   // xHamster zeigt den eigenen Stift erst beim Darüberfahren – dieser soll auffindbar sein
       stift.href = '#';
       stift.title = 'Angaben nachtragen (Swinger Companion)';
       stift.innerHTML = `<span class="root-c3aa6 secondary-c3aa6 xh-icon">${svg}</span>`;

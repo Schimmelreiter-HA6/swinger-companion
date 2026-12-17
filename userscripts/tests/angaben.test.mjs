@@ -33,8 +33,9 @@ test('JOYclub-Profil auf der Fickliste: Stift, ergänzte Angaben mit Herkunft; o
   const t0 = Date.now();
   while (Date.now() - t0 < 12000 && !(await page.evaluate(() => !!document.querySelector('.sc-angaben-stift')))) await wait(200);
   const r = await page.evaluate(() => {
+    const ohneQ = (e) => { if (!e) return ''; const c = e.cloneNode(true); c.querySelectorAll('.sc-quelle').forEach((q) => q.remove()); return c.textContent.trim(); };
     const up = document.querySelector('.profile-sed-card__upper-info');
-    const zeilen = [...up.querySelectorAll('.profile-sed-card__property')].map((p) => [((p.querySelector('.profile-sed-card__headline') || {}).textContent || '').trim(), (p.querySelector('.profile-sed-card__content, span') || {}).textContent.trim(), (p.querySelector('.sc-quelle') || {}).className || '']);
+    const zeilen = [...up.querySelectorAll('.profile-sed-card__property')].map((p) => [((p.querySelector('.profile-sed-card__headline') || {}).textContent || '').trim(), ohneQ(p.querySelector('.profile-sed-card__content, span')), (p.querySelector('.sc-quelle') || {}).className || '']);
     return { stift: !!up.querySelector('j-control-button.sc-angaben-stift j-icon[type="j-ico-pen"]'), zeilen };
   });
   assert.equal(r.stift, true);
@@ -57,7 +58,7 @@ test('JOYclub-Profil auf der Fickliste: Stift, ergänzte Angaben mit Herkunft; o
   const t1 = Date.now();
   let z2 = null;
   while (Date.now() - t1 < 8000) {
-    z2 = await page.evaluate(() => [...document.querySelectorAll('.profile-sed-card__upper-info .profile-sed-card__property')].map((p) => ((p.querySelector('.profile-sed-card__headline') || {}).textContent || '').trim() + '=' + (p.querySelector('.profile-sed-card__content, span') || {}).textContent.trim()));
+    z2 = await page.evaluate(() => [...document.querySelectorAll('.profile-sed-card__upper-info .profile-sed-card__property')].map((p) => ((p.querySelector('.profile-sed-card__headline') || {}).textContent || '').trim() + '=' + ((e) => { const c = e.cloneNode(true); c.querySelectorAll('.sc-quelle').forEach((q) => q.remove()); return c.textContent.trim(); })(p.querySelector('.profile-sed-card__content, span'))));
     if (z2.includes('Gewicht=125 kg')) break;
     await wait(200);
   }
