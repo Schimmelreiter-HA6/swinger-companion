@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix21
+// @version      0.19.0-fix22
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -1466,8 +1466,11 @@ const __scGM = (() => {
         else if (col === 'ich' && (teile[0] === 'scan' || teile[0] === 'moppel')) { if (v2) (rec[teile[0]] || (rec[teile[0]] = {}))[teile[1]] = v2; }
         else if (v2 !== null && v2 !== undefined) rec[teile[0]] = v2;
       }
-      if (col === 'konto') { rec.medien = Object.values(rec.medien || {}); if (rec.staende) rec.staende.sort((a, b) => a.at - b.at); }
-      if (col === 'person' && rec.medien) rec.medien = Object.values(rec.medien);
+      // 0.19.0-fix22 (Nutzer 17.12.): ein Medium ohne Inhalt (von einem älteren Stand als „null“ geschrieben) gilt als nicht da –
+      //  sonst wurde das Profilbild nie wieder gesammelt
+      const echt = (m) => !!(m && (m.art || m.sha || m.src || m.vid));
+      if (col === 'konto') { rec.medien = Object.values(rec.medien || {}).filter(echt); if (rec.staende) rec.staende.sort((a, b) => a.at - b.at); }
+      if (col === 'person' && rec.medien) rec.medien = Object.values(rec.medien).filter(echt);
       if (col === 'eintrag') rec.verlauf = (rec.verlauf || []).sort((a, b) => a.at - b.at);
       return rec;
     }
