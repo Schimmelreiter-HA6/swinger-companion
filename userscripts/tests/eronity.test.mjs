@@ -581,3 +581,21 @@ test('eroNity 0.19: Kommentare ausblenden/löschen, Kontakte nie, sonst Gruppen'
   assert.match(typeof post[0].body === 'string' ? post[0].body : JSON.stringify(post[0].body), /cjob/);
   await ctx.close();
 });
+
+// 0.20 (dev25, Nutzer 17.12.): „nur aktive“ blendet Karteileichen aus (Haken an); Bild = Profilbild oder erstes Galeriebild
+test('eroNity 0.20: Quallen-Liste „nur aktive“', async () => {
+  const html = '<html><head></head><body id="thebody"><nav class="mobmenu"><a href="profil.php?n=Ich">Mein Profil</a><a href="logout.php?job=logout">Logout</a></nav><div class="content_box"><div class="navi_intern"><div class="navi_intern_active">Amateur suchen</div></div></div></body></html>';
+  const jetzt = Date.now();
+  const gm = { vaf2_settings: { on: { v: true, src: false }, 'moppel.on': { v: true, src: false }, 'groups.w.visual': { v: true, src: false }, 'moppel.types': { v: ['w', 'pw'], src: ['m', 'w'] } }, ern_design_on: true,
+    ern_quallen: { aktiv: { n: 'Aktiv', t: 'w', a: '41', kb: 11, bmi: 55, first: jetzt, at: jetzt, llAt: jetzt, inaktiv: false },
+      leiche: { n: 'Leiche', t: 'w', a: '42', kb: 11, bmi: 50, first: jetzt, at: jetzt, llAt: jetzt, inaktiv: true },
+      unbekannt: { n: 'Unbekannt', t: 'w', a: '43', kb: 11, bmi: 45, first: jetzt, at: jetzt } } };
+  const { page, ctx } = await openPage(browser, { url: 'https://www.eronity.com/search.php#quallen', html, gm, init: 'window.__scErnTest = (x) => { window.__ern = x; };' });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 10000 && !(await page.evaluate(() => !!document.querySelector('.ern-qu .ern-qu-karte')))) await wait(200);
+  const namen = () => page.evaluate(() => [...document.querySelectorAll('.ern-qu a.ern-qu-karte b')].map((b) => b.textContent).sort());
+  assert.deepEqual(await namen(), ['Aktiv', 'Unbekannt']);
+  await page.evaluate(() => { const c = document.querySelector('.ern-qu-aktiv input'); c.click(); });
+  assert.deepEqual(await namen(), ['Aktiv', 'Leiche', 'Unbekannt']);
+  await ctx.close();
+});
