@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix20
+// @version      0.19.0-fix21
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -39026,7 +39026,8 @@ const __scGM = (() => {
       }
       // selbst vermessen: jedes Profil einmal (erneut nach FAKT_TAGE, 0.15.2: 14 Tage)
       // 0.14: Tatsachen gelten FAKT_TAGE lang, auch wenn ein anderes Exemplar sie geholt hat (Format 3)
-      const frisch = (k) => (db[k].vm && Date.now() - db[k].vm < SC.Scans.FAKT_TAGE * 864e5) || !!SC.Scans.fakt('eronity', k);
+      // 0.19.0-fix21): ohne „zuletzt gesehen“ (llAt) einmal neu ansehen – für „nur aktive“ und das erste Bild
+      const frisch = (k) => !!db[k].llAt && ((db[k].vm && Date.now() - db[k].vm < SC.Scans.FAKT_TAGE * 864e5) || !!SC.Scans.fakt('eronity', k));
       // 0.15.2 (test1): bei zehntausenden Einträgen in Häppchen, mit Prüfung auf Anhalten – sonst wartete ein Scan von Hand
       //  bis zu einer Minute auf das Ende dieses Hintergrundlaufs
       if (!q.mess) {
@@ -39062,6 +39063,8 @@ const __scGM = (() => {
             const hs = (wert('Grösse') || wert('Größe')).match(/\d{3}/g) || [], ws = wert('Gewicht').match(/\d{2,3}/g) || [];
             const bmis = hs.map((h, i) => (ws[i] && +h >= 120 && +h <= 230 ? +ws[i] / ((+h / 100) ** 2) : 0)).filter((b) => b > 10 && b < 120);
             x.vm = Date.now();
+            // 0.19.0-fix21, Nutzer 17.12.): Karteileichen („vor über zwei Monaten zuletzt gesehen“) und das erste Bild des Profils
+            ernAktivUndBild(x, pd);
             if (bmis.length) { x.bmi = Math.round(Math.max(...bmis) * 10) / 10; x.paar = bmis.length > 1; q.gemessen++; }
             ernMoppelMerken(k, x, hs.map((h, i) => ({ h: +h, w: +ws[i] || undefined })), wert('Körperbau'));
           } catch (e) { /* nächstes Profil */ }
@@ -39074,6 +39077,18 @@ const __scGM = (() => {
       }
       SC.gs(K_QU, db);
       } finally { SC.Scans.pufferLeeren(true); }
+    }
+    // 0.19.0-fix21, Nutzer 17.12.): „zuletzt gesehen“ aus der Profilseite (.lastlogin, z. B. „Treues Mitglied, vor über zwei
+    //  Monaten zuletzt gesehen.“) → inaktiv ab „vor über zwei Monaten“; Bild: Profilbild, sonst das erste Galeriebild
+    const ERN_INAKTIV_RE = /vor über (?:(?:zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|\d+) Monat|(?:einem|zwei|drei|vier|fünf|\d+) Jahr)/i;
+    function ernAktivUndBild(x, pd) {
+      const ll = ((pd.querySelector('.lastlogin') || {}).textContent || '').replace(/\s+/g, ' ').trim();
+      if (ll) { x.ll = ll.replace(/^[^,]*,\s*/, '').slice(0, 80); x.inaktiv = ERN_INAKTIV_RE.test(ll); x.llAt = Date.now(); }
+      else if (pd.querySelector('.content_box')) x.llAt = Date.now();
+      const im = pd.querySelector('.content_box img.modalbox_trigger') || pd.querySelector('.content_box img.gallerythumbnail');
+      const src = im && im.getAttribute('src');
+      if (src && /\/content\//.test(src)) x.img = src;
+      return x;
     }
     // 0.14: Gedächtnis in Format 3 – Größe/Gewicht als Tatsache, Stufe je eigenem Ich
     const ERN_TYP = { w: 'Frau', p: 'Paar', m: 'Mann' };
@@ -40192,10 +40207,14 @@ const __scGM = (() => {
       const fStufe = el('select', {}, el('option', { value: '', text: 'alle' }), ...[1, 2, 3].map((i) => el('option', { value: String(i), text: lab(i) })), el('option', { value: 'nv', text: 'nicht vermessen' }));
       const fG = el('select', {}, el('option', { value: '', text: 'alle' }), el('option', { value: 'w', text: 'Frauen' }), el('option', { value: 'p', text: 'Paare' }));
       const fVon = el('input', { type: 'number', min: 18, max: 99, placeholder: '18' }), fBis = el('input', { type: 'number', min: 18, max: 99, placeholder: '99' });
+      // 0.19.0-fix21, Nutzer 17.12.): „nur aktive“ blendet Karteileichen aus (vor über zwei Monaten zuletzt gesehen), Haken an
+      const fAktiv = el('input', { type: 'checkbox', style: 'width:auto!important;margin:0;flex:none' }); fAktiv.checked = SC.gm('ern_qu_aktiv', true) !== false;
       const laender = [...new Set(alle.map((x) => x.rg).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de'));
       const fRg = el('select', {}, el('option', { value: '', text: 'alle' }), ...laender.map((l) => el('option', { value: l, text: l.replace('Wuerttemberg', 'Württemberg').replace('Thueringen', 'Thüringen') })), alle.some((x) => !x.rg) ? el('option', { value: '?', text: 'unbekannt' }) : null);
       s.append(el('details', { class: 'ern-qu-fd' }, el('summary', { text: 'Suchfilter' }), el('div', { class: 'ern-fl-filter' }, el('label', {}, 'Mitglied', fName), el('label', {}, 'Stufe', fStufe), el('label', {}, 'Geschlecht', fG),
-        el('label', {}, 'Alter', el('span', { style: 'display:flex;gap:6px;align-items:center' }, fVon, '–', fBis)), el('label', {}, 'Bundesland', fRg), el('label', {}, 'Ort', fOrt))));
+        el('label', {}, 'Alter', el('span', { style: 'display:flex;gap:6px;align-items:center' }, fVon, '–', fBis,
+          el('span', { class: 'ern-qu-aktiv', style: 'display:inline-flex;align-items:center;gap:6px;margin-left:24px;white-space:nowrap;cursor:pointer' }, fAktiv,
+            el('span', { text: 'nur aktive', onclick: (e) => { e.preventDefault(); fAktiv.click(); } })))), el('label', {}, 'Bundesland', fRg), el('label', {}, 'Ort', fOrt))));
       const SORTS = [['bmi', 'BMI'], ['neu', 'Zuletzt gefunden'], ['az', 'A–Z']];
       let sortArt = SC.gm('ern_qu_sort', 'bmi') || 'bmi';
       const sorts = el('div', { class: 'ern-qu-sort' });
@@ -40242,7 +40261,8 @@ const __scGM = (() => {
         const rows = alle.filter((x) => (!n || nk(x.n).includes(n)) && (!o || `${x.ort || ''} ${x.rg || ''}`.toLowerCase().includes(o)) && (!fG.value || x.t === fG.value)
           && (!fRg.value || (fRg.value === '?' ? !x.rg : x.rg === fRg.value))
           && ((!fVon.value && !fBis.value) || x.alter.some((a) => a >= von && a <= bis))
-          && (!fStufe.value || (fStufe.value === 'nv' ? !x.bmi : String(x.st) === fStufe.value)))
+          && (!fStufe.value || (fStufe.value === 'nv' ? !x.bmi : String(x.st) === fStufe.value))
+          && (!fAktiv.checked || !x.inaktiv))
           .sort(sortArt === 'az' ? (a, b) => nk(a.n).localeCompare(nk(b.n))
             : sortArt === 'neu' ? (a, b) => (b.first || b.at || 0) - (a.first || a.at || 0)
               : (a, b) => b.st - a.st || (b.bmi || 0) - (a.bmi || 0) || nk(a.n).localeCompare(nk(b.n)));
@@ -40257,6 +40277,7 @@ const __scGM = (() => {
       };
       for (const f of [fName, fOrt, fVon, fBis]) f.addEventListener('input', () => { zeigen = 120; zeichnen(); });
       for (const f of [fStufe, fG, fRg]) f.addEventListener('change', () => { zeigen = 120; zeichnen(); });
+      fAktiv.addEventListener('change', () => { SC.gs('ern_qu_aktiv', fAktiv.checked); zeigen = 120; zeichnen(); });
       try { new ResizeObserver(() => passen()).observe(grid); } catch (e) { /* egal */ }
       zeichnen();
       return s;
