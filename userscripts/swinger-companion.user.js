@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev38
+// @version      0.20.0-dev39
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -35561,6 +35561,7 @@ const __scGM = (() => {
         if (!formen[f]) continue;
         r = await blockSend(formen[f]);
         if (r.ok) { if (f !== zuerst) gs('xh_block_form', f); break; }
+        if (r.status === 503 || r.status === 429) break;   // 0.19.0-fix31: gebremst – nicht gleich die anderen Formen hinterherschicken
       }
       if (r && r.ok && state && !r.schon) SC.Scans.zaehlen('xhamster', 'ignoriert');
       return r;
@@ -35836,7 +35837,7 @@ const __scGM = (() => {
       if (st.sch && st.si < st.sch.length && !SC.Scans.uebernommen('xhamster')) SC.Fortsetzen.schreiben('xhamster', 'oscan', { sig: oscanSig(st), si: st.si, page: 1, url: '', at: now() });
       return st;
     }
-    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ nextPageUrl, alterSuchen, personOf, XH_MEM, XH_UMZUG, oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), setFill: (b) => setFill(b), xhQueueRun: (m) => xhQueueRun(m), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
+    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ oscanRun: () => oscanRun(), warteliste: () => Q.all(), nextPageUrl, alterSuchen, personOf, XH_MEM, XH_UMZUG, oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), setFill: (b) => setFill(b), xhQueueRun: (m) => xhQueueRun(m), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
     function oscanUrl(st) {
       // 0.19.0-fix25 (Nutzer 17.12.): eine gemerkte Seite ohne Altersfilter (vor fix24 gespeichert) nicht weiterverwenden
       if (st.url) { try { if (new URL(st.url).searchParams.has('minAge')) return st.url; } catch (e) { /* neu bauen */ } }
@@ -35856,7 +35857,9 @@ const __scGM = (() => {
         if (!lockMine()) { uiStatus(`${OW()}-Scan läuft in einem anderen Tab.`); return; }
         { const st0 = gm(K.oscan, null); if (st0 && st0.man) try { SC.Scans.manuell('xhamster', st0.man).puls(); } catch (e) { /* egal */ } }   // 0.18: Sperre über Geräte
         // 0.8.12: Blockierliste vorher abgleichen (älter als 1 h), sonst gelten von Hand Blockierte als Treffer
-        if (now() - (gm('xh_blocksync_at', 0) || 0) > 3600000) { uiStatus('Ignorierliste wird abgeglichen …'); xhLaufText('Ignorierliste wird abgeglichen …'); await blockSync(true, { schnell: true, fortschritt: (t, f) => { uiStatus(t); xhLaufText(t, f); } }).catch(() => null); }
+        // 0.19.0-fix31 (Nutzer 17.12.): kein Abgleich der Ignorierliste mehr vor dem Scan (bis zu 100 Seiten, Minuten Stillstand);
+        //  er läuft im Hintergrund. Wer inzwischen von Hand blockiert wurde, kommt höchstens noch einmal auf die Warteliste.
+        if (now() - (gm('xh_blocksync_at', 0) || 0) > 3600000) setTimeout(() => { blockSync(true, { schnell: true }).catch(() => null); }, 60000);
         for (;;) {
           let st = gm(K.oscan, null);
           if (!st) { uiStatus(`${OW()}-Scan angehalten.`); break; }
@@ -35962,8 +35965,15 @@ const __scGM = (() => {
           },
           gesperrt: (p) => blockSet.has(p.id),
           eintrag: (p) => ({ id: p.id, nick: p.nick, age: p.age, city: p.city, g: p.gender, ...(p.alterAusSuche ? { ausSuche: 1 } : {}) }),
-          blockieren: async (p) => { const t0 = performance.now(); try { return await blockUser(p.id, true); } finally { xhZeit('anfrage', t0); } },
-          nachBlock: (p, u, r, st) => {
+          // 0.19.0-fix31 (Nutzer 17.12.): der Scan liest nur und setzt Treffer auf die Warteliste; blockiert wird getrennt davon
+          //  im Hintergrund (wie auf den anderen Plattformen, xhQueueRun, 1–3 s Pause)
+          treffer: (p, u, st) => {
+            if (!st.list) st.list = [];
+            if (st.list.length < 3000) st.list.push({ id: p.id, nick: p.nick, age: p.age, city: p.city, g: p.gender, ...(p.alterAusSuche ? { ausSuche: 1 } : {}) });
+            if (st.mode === 'block') { st.queued = (st.queued || 0) + Q.add([Object.assign({}, p, { bday: (u.personalInfo || {}).birthday != null ? u.personalInfo.birthday : p.bday })], 'suche'); }
+          },
+          nachSeite: () => { if (Q.all().length && !xqBusy) xhQueueRun(false).catch(() => {}); },
+          nachBlockAlt: (p, u, r, st) => {
             const t0 = performance.now();
             blockSet.add(p.id);
             // 0.19.0-fix29 (Nutzer 17.12.: eine Seite über 15 Minuten): die ganze Blockierliste nur alle 15 s schreiben (und am Ende)
@@ -36061,6 +36071,8 @@ const __scGM = (() => {
       return Q.add(hits, src);
     }
     let xqBusy = false, xqStop = false;
+    const XQ_TEMPO_MIN = 1000;
+    let xqTempo = XQ_TEMPO_MIN;
     // 0.18 (Framework 58): Abarbeiten über den Kern (SC.Blockieren.lauf) – hier nur, was xHamster ausmacht
     async function xhQueueRun(manual = false) {
       if (xqBusy || window.top !== window) return 0;
@@ -36085,6 +36097,10 @@ const __scGM = (() => {
             if (cur.relation === 'invited-by') await declineFriend(cur.id, cur.nick);
             let r;
             try { r = await blockUser(cur.id, true); } catch (e) { r = { ok: false, msg: e.message }; }
+            // 0.19.0-fix31 (Nutzer 17.12.): xHamster wehrt zu schnelle Zugriffe mit 503 ab – nur dann bremsen (Pause verdoppeln,
+            //  höchstens 60 s), danach langsam wieder schneller; der Eintrag bleibt auf der Warteliste
+            if (r && (r.status === 503 || r.status === 429)) { xqTempo = Math.min(60000, xqTempo * 2); uiLog(`Warteliste: xHamster bremst (${r.status}) – Pause jetzt ${Math.round(xqTempo / 1000)} s`); return { r: 'fail', msg: 'Server ' + r.status }; }
+            xqTempo = Math.max(XQ_TEMPO_MIN, Math.round(xqTempo * 0.8));
             Q.remove(cur.id);
             if (!r.ok) { uiLog(`Warteliste: ${cur.nick} nicht blockiert (${r.msg || r.status || '?'})`); return { r: 'fail', msg: r.msg || String(r.status || '?') }; }
             blocked.add(cur.id); lists.blocked = [...blocked]; gs(K.lists, lists);
@@ -36092,7 +36108,7 @@ const __scGM = (() => {
             uiLog(`Warteliste: blockiert ${cur.nick} (${cur.age})`);
             return { r: 'ok' };
           },
-          pauseMs: () => [1500, 4000],
+          pauseMs: () => [xqTempo, xqTempo * 2],   // 0.19.0-fix31 (Nutzer 17.12.): ab 1 s, nur bei 503 länger
           maxFehler: 1e9,
         });
       } finally { xqBusy = false; gs('xh_queue_lock', null); }
@@ -36186,13 +36202,14 @@ const __scGM = (() => {
     const xhLaufText = (t, f, z) => { const l = SC.ScanDialog.laufVon('xhamster'); if (l) { l.text(t); if (f != null) l.anteil(f); if (z) l.zahlen(z); } };
     // 0.18: Whitelist-Gründe stehen in st.skip unter ihrem Text; die übrigen Schlüssel sind feste Gründe
     const XH_SKIP_FEST = new Set(['unter der Grenze', 'ohne Geschlecht', 'ohne Alter', 'anderes Land', 'gelöscht', 'schon blockiert', 'Block abgelehnt']);
-    const xhZahlen = (st) => SC.Scans.zahlen({ gesehen: st.seen, treffer: (st.hits || 0) + (st.schon || 0), schon: st.schon, blockiert: st.done, probe: st.mode === 'dry',
+    const xhZahlen = (st) => SC.Scans.zahlen({ gesehen: st.seen, treffer: (st.hits || 0) + (st.schon || 0), schon: st.schon, blockiert: st.done || undefined, probe: st.mode === 'dry',
       weiss: Object.entries(st.skip || {}).filter(([k]) => !XH_SKIP_FEST.has(k)).reduce((a, [, v]) => a + v, 0),
       // 0.19.0-fix19 (Nutzer 17.12.): auch zeigen, warum der Rest nicht zählt – sonst passt „gelesen“ nicht zu „über der Grenze“
       extra: [...XH_SKIP_FEST].filter((k) => k !== 'schon blockiert' && (st.skip || {})[k]).map((k) => ['Übersprungen: ' + k, st.skip[k]])
         .concat(xhUnterText && (st.skip || {})['unter der Grenze'] ? [['Erster unter der Grenze', xhUnterText]] : [])
         .concat(XH_ZEIT.anfrage[1] ? [['Je Sperre', xhZeitText()]] : [])
-        .concat(XH_ZEIT.seite[1] || XH_ZEIT.bremse ? [['Je Seite laden', xhSeiteText()]] : []) });
+        .concat(XH_ZEIT.seite[1] || XH_ZEIT.bremse ? [['Je Seite laden', xhSeiteText()]] : [])
+        .concat(st.mode === 'block' ? [['Warteliste (blockiert im Hintergrund)', Q.all().length]] : []) });
     // 0.19.0-fix29: Dauer je Sperre (Anfrage an xHamster, Merken danach, Speichern des Laufs) für das Scanfenster
     const XH_ZEIT = { seite: [0, 0], anfrage: [0, 0], nachher: [0, 0], speichern: [0, 0], bremse: 0 };
     function xhZeit(k, t0) { const z = XH_ZEIT[k]; z[0] += performance.now() - t0; z[1]++; }

@@ -222,3 +222,32 @@ test('xHamster: gemerkte Seite ohne Filter wird ersetzt', async () => {
   assert.ok(u.searchParams.get('minAge'), r);
   assert.equal(u.searchParams.get('gender'), 'male');
 });
+
+// 0.19.0-fix31 (Nutzer 17.12.): der Scan blockiert nicht selbst – Treffer kommen auf die Warteliste (Blockieren im Hintergrund)
+test('xHamster: Scan setzt Treffer auf die Warteliste statt selbst zu blockieren', async () => {
+  const r = await page.evaluate(async () => {
+    const X = window.__xh, fetchAlt = window.fetch;
+    let xapi = 0;
+    const jahr = Math.floor(Date.now() / 1000) - Math.round(59.5 * 31557600);
+    window.fetch = async (url, o) => {
+      const u = String(url);
+      if (/x-api/.test(u)) { xapi++; return new Response('[]', { status: 200 }); }
+      if (/\/dating/.test(u)) {
+        const users = [{ id: 501, name: 'A', personalInfo: { gender: { name: 'male' }, birthday: jahr } }, { id: 502, name: 'B', personalInfo: { gender: { name: 'male' }, birthday: jahr } }];
+        return new Response(`<script>window.initials=${JSON.stringify({ datingListComponent: { users } })};</script>`, { status: 200 });
+      }
+      return fetchAlt(url, o);
+    };
+    try {
+      window.GM_setValue('vaf2_settings', { on: { v: false, src: false }, 'groups.m.ignore': { v: true, src: false } });   // Hauptschalter aus: Warteliste bleibt stehen
+      window.GM_setValue('xh_blocksync_at', Date.now());
+      window.GM_setValue('xh_oscan', { mode: 'block', plan: [{ gk: 'm', gender: 'male', minAge: 50 }], countries: ['de'], pi: 0, ci: 0, page: 1, url: '', seen: 0, hits: 0, done: 0, fail: 0, skip: {}, verified: false, max: 200, started: Date.now(), list: [], sch: [{ gi: 0, von: 59, bis: 59, land: 'de' }], si: 0 });
+      await X.oscanRun();
+      const st = window.GM_getValue('xh_oscan', null); return { warteliste: X.warteliste().map((q) => q.id).sort(), xapi, st: st && { seen: st.seen, skip: st.skip, hits: st.hits, list: (st.list || []).length }, alt: window.GM_getValue('xh_oscan_last', null) };
+    } finally { window.fetch = fetchAlt; }
+  });
+  // der Scan selbst blockiert nicht (done 0); die beiden Treffer gehen über die Warteliste, die im Hintergrund blockiert
+  assert.equal(r.alt.hits, 2, JSON.stringify(r));
+  assert.equal(r.alt.done, 0, 'Scan blockiert nicht selbst');
+  assert.ok(r.warteliste.length === 2 || r.xapi > 0, 'auf der Warteliste oder schon von ihr blockiert');
+});
