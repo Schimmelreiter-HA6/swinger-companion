@@ -193,3 +193,7 @@ der Kopplung.
 Fingerabdruck und den Zeitpunkt der letzten Änderung und schickt nur Geändertes. Beim ersten Abgleich gelten seine
 Einstellungen als alt (`ts` 1): Was HA schon hat, bleibt. Einträge der Ignorierliste haben ihren eigenen Zeitpunkt.
 Antwortet HA nicht auf `sync` (vor 0.17.0), schickt es die Einstellungen wie bisher als Ganzes.
+
+## Ablage in Home Assistant (0.27)
+
+HA hält alle Einheiten im Speicher und schreibt jede angenommene Änderung sofort als Transaktion in die SQLite-Datenbank `swinger_companion/sync.db` im Konfigurationsordner (Tabelle `units(pid, unit, rec)`, dazu `meta.seq`; WAL, `synchronous=FULL`, regelmäßiger Checkpoint für Backups). Bis 0.26 lag alles in einer JSON-Datei (`.storage/swinger_companion.sync`), die bei jeder Änderung ganz neu geschrieben wurde; beim ersten Start mit 0.27 wird sie einmal übernommen und bleibt als Sicherung liegen.

@@ -20,13 +20,18 @@ Bereiche (erster Teil der Einheit):
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
+import logging
+import os
 import re
+import sqlite3
 from collections.abc import Callable
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -34,6 +39,8 @@ from . import f3
 from .const import DOMAIN
 
 SYNC_STORE = f"{DOMAIN}.sync"
+SYNC_DB = f"{DOMAIN}/sync.db"   # 0.27: SQLite statt der einen großen JSON-Datei (je Änderung nur die geänderten Zeilen)
+_LOGGER = logging.getLogger(__name__)
 NAMESPACES = ("cfg", "fick", "ign", "white", "f3")
 CFG_SECTIONS = ("general", "joyclub", "joyclub_special")
 CLOCK_TOLERANCE_MS = 5000
@@ -139,12 +146,86 @@ def check_cfg(unit: str, value: Any, current: Any, has_current: bool) -> Any:
 
 # ---------- Speicher ----------
 
+class SyncDb:
+    """0.27 (Nutzer 17.12.): Ablage der Einheiten in SQLite – jede Änderung wird sofort als Transaktion festgeschrieben
+    (nur die geänderten Zeilen), statt die ganze Ablage (über 50 MB JSON) wieder und wieder neu zu schreiben.
+    Alle Methoden sind blockierend und laufen im Executor."""
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+        self._con: sqlite3.Connection | None = None
+
+    def _c(self) -> sqlite3.Connection:
+        if self._con is None:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            con = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
+            con.execute("PRAGMA journal_mode=WAL")
+            con.execute("PRAGMA synchronous=FULL")
+            con.execute("CREATE TABLE IF NOT EXISTS units (pid TEXT NOT NULL, unit TEXT NOT NULL, rec TEXT NOT NULL, PRIMARY KEY (pid, unit)) WITHOUT ROWID")
+            con.execute("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
+            self._con = con
+        return self._con
+
+    def exists(self) -> bool:
+        if not os.path.exists(self.path):
+            return False
+        row = self._c().execute("SELECT v FROM meta WHERE k = 'fertig'").fetchone()
+        return bool(row and row[0] == "1")
+
+    def load(self) -> tuple[int, dict[str, dict[str, dict[str, Any]]]]:
+        con = self._c()
+        row = con.execute("SELECT v FROM meta WHERE k = 'seq'").fetchone()
+        seq = int(row[0]) if row else 0
+        persons: dict[str, dict[str, dict[str, Any]]] = {}
+        for pid, unit, rec in con.execute("SELECT pid, unit, rec FROM units"):
+            try:
+                persons.setdefault(pid, {})[unit] = json.loads(rec)
+            except ValueError:
+                _LOGGER.warning("Sync-Datenbank: unlesbare Einheit übergangen")
+        return seq, persons
+
+    def write(self, seq: int, rows: list[tuple[str, str, str | None]], drop_pids: list[str], fertig: bool = False) -> None:
+        """rows: (pid, unit, rec-JSON oder None = löschen); alles in einer Transaktion."""
+        con = self._c()
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            for pid in drop_pids:
+                con.execute("DELETE FROM units WHERE pid = ?", (pid,))
+            con.executemany("INSERT OR REPLACE INTO units (pid, unit, rec) VALUES (?, ?, ?)", [r for r in rows if r[2] is not None])
+            con.executemany("DELETE FROM units WHERE pid = ? AND unit = ?", [(r[0], r[1]) for r in rows if r[2] is None])
+            con.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('seq', ?)", (str(seq),))
+            if fertig:
+                con.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('fertig', '1')")
+            con.execute("COMMIT")
+        except Exception:
+            con.execute("ROLLBACK")
+            raise
+
+    def checkpoint(self) -> None:
+        if self._con is not None:
+            self._con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+    def close(self) -> None:
+        if self._con is not None:
+            try:
+                self._con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            finally:
+                self._con.close()
+                self._con = None
+
+
 class SyncHub:
     """Einheiten je Person (Config-Eintrag): ``{unit: {ts, by, seq, v | del}}``, dazu die laufende Nummer ``seq``."""
 
-    def __init__(self, hass: HomeAssistant | None) -> None:
+    def __init__(self, hass: HomeAssistant | None, db_path: str | None = None) -> None:
         self.hass = hass
         self._store: Store[dict[str, Any]] | None = Store(hass, 1, SYNC_STORE) if hass is not None else None
+        path = db_path or (hass.config.path(SYNC_DB) if hass is not None else None)
+        self._db: SyncDb | None = SyncDb(path) if path else None
+        self._dirty: set[tuple[str, str]] = set()
+        self._drop: set[str] = set()
+        self._flush_task: asyncio.Task | None = None
+        self._flushes = 0
         self.seq = 0
         self.persons: dict[str, dict[str, dict[str, Any]]] = {}
         # Prüfer je Bereich (person_id, unit, value, current, has_current) → bereinigter Wert; wirft SyncError
@@ -153,22 +234,72 @@ class SyncHub:
         self.listeners: list[Callable[[str, list[str], str], None]] = []
 
     async def async_load(self) -> None:
-        if self._store is None:
+        if self.hass is None or self._db is None:
             return
-        d = await self._store.async_load() or {}
-        self.seq = int(d.get("seq") or 0)
-        self.persons = {k: v for k, v in (d.get("persons") or {}).items() if isinstance(v, dict)}
+        db = self._db
+        if await self.hass.async_add_executor_job(db.exists):
+            self.seq, self.persons = await self.hass.async_add_executor_job(db.load)
+        else:
+            # Umzug: die bisherige JSON-Ablage einmal in die Datenbank (die Datei bleibt als Sicherung liegen)
+            d = (await self._store.async_load() if self._store is not None else None) or {}
+            self.seq = int(d.get("seq") or 0)
+            self.persons = {k: v for k, v in (d.get("persons") or {}).items() if isinstance(v, dict)}
+            rows = [(pid, u, json.dumps(x, separators=(",", ":"), ensure_ascii=False)) for pid, units in self.persons.items() for u, x in units.items()]
+            await self.hass.async_add_executor_job(db.write, self.seq, rows, [], True)
+            _LOGGER.info("Sync-Ablage nach SQLite umgezogen: %d Einheiten", len(rows))
         self.cleanup()
+        self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_FINAL_WRITE, self._async_final_write)
+
+    async def _async_final_write(self, _event: Event | None = None) -> None:
+        if self._flush_task is not None:
+            await asyncio.shield(self._flush_task)
+        await self._async_flush()
+        if self._db is not None and self.hass is not None:
+            await self.hass.async_add_executor_job(self._db.close)
+
+    def _mark(self, pid: str, unit: str) -> None:
+        self._dirty.add((pid, unit))
 
     def _save(self) -> None:
-        if self._store is not None:
-            self._store.async_delay_save(lambda: {"seq": self.seq, "persons": self.persons}, 2)
+        """Geänderte Einheiten sofort festschreiben (eine Transaktion; läuft schon eine, gleich danach die nächste)."""
+        if self.hass is None or self._db is None:
+            self._dirty.clear(); self._drop.clear()
+            return
+        if self._flush_task is None or self._flush_task.done():
+            self._flush_task = self.hass.async_create_background_task(self._async_flush_loop(), "swinger_companion_sync_db")
+
+    async def _async_flush_loop(self) -> None:
+        while self._dirty or self._drop:
+            await self._async_flush()
+
+    async def _async_flush(self) -> None:
+        if not (self._dirty or self._drop) or self._db is None or self.hass is None:
+            return
+        dirty, self._dirty = self._dirty, set()
+        drop, self._drop = list(self._drop), set()
+        rows: list[tuple[str, str, str | None]] = []
+        for pid, unit in dirty:
+            x = (self.persons.get(pid) or {}).get(unit)
+            rows.append((pid, unit, json.dumps(x, separators=(",", ":"), ensure_ascii=False) if x is not None else None))
+        try:
+            await self.hass.async_add_executor_job(self._db.write, self.seq, rows, drop)
+        except (sqlite3.Error, OSError) as err:
+            _LOGGER.error("Sync-Datenbank: Schreiben fehlgeschlagen (%s) – wird wiederholt", err)
+            self._dirty |= dirty; self._drop |= set(drop)
+            await asyncio.sleep(5)
+            return
+        self._flushes += 1
+        if self._flushes % 200 == 0:   # Backups sehen die Hauptdatei: das Protokoll (WAL) regelmäßig einarbeiten
+            await self.hass.async_add_executor_job(self._db.checkpoint)
 
     def cleanup(self) -> None:
         old = now_ms() - TOMBSTONE_DAYS * 86400_000
-        for units in self.persons.values():
+        for pid, units in self.persons.items():
             for u in [u for u, x in units.items() if x.get("del") and x.get("ts", 0) < old]:
                 del units[u]
+                self._mark(pid, u)
+        if self._dirty:
+            self._save()
 
     # ---- lesen ----
     def get(self, pid: str, unit: str) -> dict[str, Any] | None:
@@ -220,6 +351,7 @@ class SyncHub:
         else:
             x["v"] = copy.deepcopy(value)
         self.persons.setdefault(pid, {})[unit] = x
+        self._mark(pid, unit)
         return x
 
     def put(self, pid: str, changes: Any, by: str, offset: int = 0, server_ms: int | None = None) -> list[dict[str, Any]]:
@@ -340,6 +472,8 @@ class SyncHub:
 
     def remove(self, pid: str) -> None:
         if self.persons.pop(pid, None) is not None:
+            self._drop.add(pid)
+            self._dirty = {d for d in self._dirty if d[0] != pid}
             self._save()
 
 

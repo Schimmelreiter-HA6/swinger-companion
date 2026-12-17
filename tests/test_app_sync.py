@@ -525,3 +525,34 @@ async def test_konto_kind_registers_account(hass: HomeAssistant, hass_client_no_
     assert any(s.title == "Hase@eroNity" for s in hass.config_entries.async_get_entry(entry.entry_id).subentries.values())
     ans = decrypt(key, await (await client.post(url, json=encrypt(key, body))).json())
     assert ans == {"ok": True}
+
+
+async def test_sqlite_ablage(hass: HomeAssistant, hass_storage, tmp_path) -> None:
+    """0.27: Umzug aus der JSON-Ablage, jede Änderung sofort als Zeile, Löschen, ganze Person entfernen, Neuladen."""
+    db = str(tmp_path / "s.db")
+    hass_storage[sy.SYNC_STORE] = {"version": 1, "key": sy.SYNC_STORE, "data": {"seq": 7, "persons": {
+        "p1": {"cfg/general/a": {"ts": 1, "by": "x", "seq": 5, "v": 1}},
+        "f3": {"f3/person/p:a": {"ts": 2, "by": "x", "seq": 7, "v": True}}}}}
+    hub = sy.SyncHub(hass, db_path=db)
+    await hub.async_load()
+    assert hub.seq == 7 and hub.get("p1", "cfg/general/a")["v"] == 1
+    t = sy.now_ms() - 1000
+    hub.put("p1", [{"unit": "cfg/general/b", "ts": t, "value": 2}, {"unit": "cfg/general/a", "ts": t, "deleted": True}], "t")
+    hub.put("p2", [{"unit": "cfg/general/c", "ts": t, "value": 3}], "t")
+    await hass.async_block_till_done()
+    if hub._flush_task:
+        await hub._flush_task
+    hub.remove("p2")
+    await hass.async_block_till_done()
+    if hub._flush_task:
+        await hub._flush_task
+    # alte JSON-Ablage wird nicht mehr geschrieben – die Datenbank ist die Quelle
+    hub2 = sy.SyncHub(hass, db_path=db)
+    await hub2.async_load()
+    assert hub2.seq == hub.seq
+    assert hub2.get("p1", "cfg/general/b")["v"] == 2
+    assert hub2.get("p1", "cfg/general/a")["del"] is True
+    assert hub2.get("f3", "f3/person/p:a")["v"] is True
+    assert "p2" not in hub2.persons
+    await hub._async_final_write()
+    await hub2._async_final_write()
