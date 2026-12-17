@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix13
+// @version      0.19.0-fix14
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -9570,6 +9570,9 @@ const __scGM = (() => {
           if (!m) return;
           const path = `/profile/${m[1]}.${m[2]}.html`;
           out[path] = { name: (a.textContent || '').trim(), url: location.origin + path, id: m[1] };
+          // 0.19.0-fix14 (Nutzer 17.12.): trägt der Eintrag die Notiz des Skripts („… ignoriert am …“), hat das Skript ihn gesperrt
+          const li = a.closest('li');
+          if (li && /\b(ignoriert|geblockt) am \d{1,2}\.\d{1,2}\.\d{4}/.test(li.textContent || '')) out[path].skriptNotiz = true;
         });
         return out;
       }
@@ -17368,7 +17371,12 @@ const __scGM = (() => {
         const istWeiss = whitePruefer();
         const ignIds = new Set(Object.keys(ign).map(idOf));
         const managed = new Map();
-        for (const [p, e] of Object.entries(log_)) if (!e.unblocked && ignIds.has(idOf(p)) && !handMade(e)) managed.set(p, e);
+        // 0.19.0-fix14 (Nutzer 17.12.): steht ein Eintrag mit der Notiz des Skripts noch auf JOYclub, ist er weiter vom Skript
+        //  verwaltet – auch wenn das Protokoll ihn schon als entsperrt führt (Entsperren auf JOYclub nicht angekommen) oder
+        //  gar keinen Protokolleintrag mehr hat; nur so entsperrt „Anwenden“ ihn, wenn die Regeln ihn nicht mehr treffen
+        const notizIds = new Set(Object.entries(ign).filter(([, i]) => i && i.skriptNotiz).map(([q]) => idOf(q)));
+        for (const [p, e] of Object.entries(log_)) if (ignIds.has(idOf(p)) && !handMade(e) && (!e.unblocked || notizIds.has(idOf(p)))) managed.set(p, e);
+        for (const [p, i] of Object.entries(ign)) if (i && i.skriptNotiz && ![...managed.keys()].some((q) => idOf(q) === idOf(p))) managed.set(p, log_[p] || { name: i.name || '', url: i.url, ages: [], type: '', source: '', method: 'Notiz des Skripts auf JOYclub', ts: 0 });
         const managedIds = new Set([...managed.keys()].map(idOf));
         // 0.19.0-fix10 (Nutzer 17.12.): von Hand gesperrt ist nur, wer im Protokoll keinen Eintrag des Skripts hat; ein vom Skript
         //  schon entsperrter, der in der lokalen Kopie noch steht, ist ein veralteter Rest (zählt nicht als „von Hand“)
@@ -17628,7 +17636,8 @@ const __scGM = (() => {
         }
         missing.sort(prioCmp);
         const presentIds = new Set(present.map((x) => idOf(x.path)));
-        const hand = Object.keys(ign).filter((p) => !presentIds.has(idOf(p))).length;
+        // 0.19.0-fix14: Einträge mit der Notiz des Skripts sind nicht von Hand gesperrt
+        const hand = Object.entries(ign).filter(([p, i]) => !presentIds.has(idOf(p)) && !(i && i.skriptNotiz)).length;
         const free = Math.max(0, CONFIG.IGNORE_LIMIT - Object.keys(ign).length);
         // wie viele vorhandene müssten für fehlende weichen? (nur weniger wichtige)
         const asc = present.slice().sort((a, b) => prioCmp(b, a)); // unwichtigste zuerst
