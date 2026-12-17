@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev55
+// @version      0.20.0-dev56
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3247,7 +3247,9 @@ const __scGM = (() => {
           };
           // 0.17 (Festlegung Nutzer): kein Hauptkonto – Typ und Alter der Person aus ihren Konten, das der eigenen Plattform
           //  zuerst, sonst JOYclub → Poppen → EroNity → xHamster (je Angabe das erste Konto, das sie hat)
-          const ang = personAngaben(x.ks, pf);
+          // D/7 (App-Chat dev55): ein von Hand eingetragenes Geburtsjahr bestimmt auch hier Alter und Stufe
+          const hGeb = SC.Angaben ? (SC.Angaben.lesen(ich, x.e.person) || {}).geb : null;
+          const ang = personAngaben(x.ks, pf, hGeb ? { ages: [SC.Angaben.alterAus(hGeb)] } : null);
           karte.append(bild, el('div', { class: 'tx' }, el('b', { text: x.name }), info),
             el('button', { class: 'stift', title: 'Eintrag bearbeiten', html: STIFT_SVG, onclick: (ev) => { ev.preventDefault(); ev.stopPropagation(); eintragDialog({ ich, p: x.e.person, pf }); } }));
           malenInfo(ang);
@@ -3255,7 +3257,7 @@ const __scGM = (() => {
           if (!(ang.e && ang.e.stage) && eigenK && hatKontoDaten(pf)) {
             // 0.17 (test18): der Speicher der Plattform ist nach „Zurück“ oft noch nicht bereit – bis zu dreimal nachfragen
             const frag = (n) => Promise.resolve(kontoDatenVon(pf, eigenK.uid)).then((d) => {
-              const a2 = d ? personAngaben(x.ks, pf, d) : null;
+              const a2 = d ? personAngaben(x.ks, pf, hGeb ? Object.assign({}, d, { ages: [SC.Angaben.alterAus(hGeb)] }) : d) : null;
               if (a2 && a2.e && a2.e.stage) { malenInfo(a2); kurzPruefen(); } else if (n < 3) setTimeout(() => frag(n + 1), 1000 * (n + 1));
             }).catch(() => { if (n < 3) setTimeout(() => frag(n + 1), 1000 * (n + 1)); });
             frag(0);
@@ -5266,8 +5268,10 @@ const __scGM = (() => {
             const v = await o.fragen({ title: o.titel('Opa-Scan: Daten gelöscht?'), warn: true, lines: [
               `Deine Daten scheinen gelöscht worden zu sein (${total.toLocaleString('de-DE')} statt ${a.total.toLocaleString('de-DE')} Einträge).`,
               `Aus dem Rettungsanker vom ${o.zeit(a.ts)} wiederherstellen?`],
-            buttons: [{ label: 'Wiederherstellen', value: 'yes' }, { label: 'Nicht jetzt', value: 'no', focus: true }] });
+            // 0.19.0-fix42 (App-Chat 17.12.: Frage bei jedem Start, in JOY+ kein Weg zu „Rettungsanker aktualisieren“): dritter Knopf
+            buttons: [{ label: 'Wiederherstellen', value: 'yes' }, { label: 'Aktuellen Stand behalten', value: 'keep' }, { label: 'Nicht jetzt', value: 'no', focus: true }] });
             if (v === 'yes') { const n = await memAnchorRestore(); o.melden(`Rettungsanker: ${n.toLocaleString('de-DE')} Einträge wiederhergestellt`, 5000); }
+            else if (v === 'keep') { try { await memAnchor(true); o.melden('Rettungsanker auf den aktuellen Stand gesetzt', 4000); } catch (e) { /* egal */ } }
           }
           // Altbestand 14 Tage nach dem Umzug löschen (nur mit aktuellem Rettungsanker)
           if (mm && mm.mig && !mm.del && a && a.ts > mm.mig) { memDeleteLegacy(); GM_setValue(K_MEMDB, Object.assign({}, mm, { del: Date.now() })); }   // 0.9.0: Altbestand gleich löschen (mit aktuellem Rettungsanker)
