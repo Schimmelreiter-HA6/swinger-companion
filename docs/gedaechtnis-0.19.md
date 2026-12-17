@@ -182,3 +182,16 @@ Poppen → Moppel-Stufe auf JOYclub), oder nur angezeigt werden? Standard bis zu
   die Karte die des verknüpften Kontos – mit gestricheltem Rand und „laut <Plattform>“ im Titel (`SC.Karte.wissen` →
   `moppelVon`). Beeinflusst nur die Anzeige, nicht Einstufung oder Ignorieren (Frage 16, Standard).
   Testnamen Framework 40–43 (30–32 waren doppelt vergeben).
+
+## Frage 16 beantwortet (Nutzer 17.12. 06:46)
+Fremdangaben aus der Fickliste-Verknüpfung sollen auch die **Einstufung** beeinflussen, nicht nur die Anzeige
+(z. B. Gewicht von Poppen → Moppel-Stufe auf JOYclub). Umsetzung als nächster Schritt auf dev (D/7):
+fehlt der Plattform eine eigene Angabe (Alter, Größe/Gewicht, Moppel-Stufe), gilt die des verknüpften Kontos –
+mit Herkunft gekennzeichnet; eigene Angaben haben weiter Vorrang. Ficklisten-Konten bleiben vom Ignorieren
+ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Liste, nicht auf Sperren.
+
+## dev30–dev34
+- dev30 (D/5): EroNity-Quallen-Liste zieht über SC.GmUmzug ins Gedächtnis (Feld qu), alte Kopie bleibt; SC.Eintrag.aus
+  liest daraus Körper, Ort, Bild, „zuletzt gesehen“. GmUmzug schreibt den ersten Umzug in Blöcken.
+- dev31–dev34: main fix23–fix26 (xHamster-Scan: Filter ab Seite 2, gemerkte Seite ohne Filter, Hinweis statt Fenster,
+  Fortschritt beim Abgleich).
