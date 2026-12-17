@@ -165,3 +165,13 @@ test('xHamster 0.19: Kennungs-Tabellen ziehen ins Gedächtnis um', async () => {
   assert.equal(r.rec['13'].body, 'BBW');
   assert.equal(r.andere, 'nichts', 'andere Schlüssel unverändert über den Tampermonkey-Speicher');
 });
+
+// 0.19.0-fix24 (Nutzer 17.12.): xHamster schreibt „=“ in den Blätter-Links als &#x3D; – die Filter müssen erhalten bleiben
+test('xHamster: nächste Seite behält die Filter (&#x3D;)', async () => {
+  const r = await page.evaluate(() => window.__xh.nextPageUrl('<a href="https://xhamster.com/dating/de/2?gender&#x3D;male&amp;maxAge&#x3D;59&amp;minAge&#x3D;59&amp;sort&#x3D;activity#result-block">2</a>', 1));
+  const u = new URL(r);
+  assert.equal(u.pathname, '/dating/de/2');
+  assert.equal(u.searchParams.get('minAge'), '59');
+  assert.equal(u.searchParams.get('maxAge'), '59');
+  assert.equal(u.searchParams.get('gender'), 'male');
+});
