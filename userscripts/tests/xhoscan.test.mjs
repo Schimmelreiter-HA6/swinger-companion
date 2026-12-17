@@ -165,3 +165,35 @@ test('xHamster 0.19: Kennungs-Tabellen ziehen ins Gedächtnis um', async () => {
   assert.equal(r.rec['13'].body, 'BBW');
   assert.equal(r.andere, 'nichts', 'andere Schlüssel unverändert über den Tampermonkey-Speicher');
 });
+
+// 0.20 (dev24, Nutzer 17.12.): verborgenes Alter über die Dating-Suche (Name als Suchbegriff, Bereich halbieren)
+test('xHamster: verborgenes Alter aus der Suche', async () => {
+  const r = await page.evaluate(async () => {
+    const X = window.__xh;
+    const echt = { '7': 23 }, fetchAlt = window.fetch;
+    let n = 0;
+    window.fetch = async (url) => {
+      const u = new URL(url, location.origin);
+      if (!/\/dating/.test(u.pathname)) return fetchAlt(url);
+      n++;
+      const von = +u.searchParams.get('minAge'), bis = +u.searchParams.get('maxAge'), q = u.searchParams.get('q');
+      const users = q === 'versteckt' && echt['7'] >= von && echt['7'] <= bis ? [{ id: 7, name: 'versteckt', personalInfo: { birthday: null } }] : [];
+      const html = `<script>window.initials=${JSON.stringify({ datingListComponent: { users } })};</script>`;
+      return new Response(html, { status: 200 });
+    };
+    try {
+      window.GM_setValue('xh_alter_suche', {});
+      const a = await X.alterSuchen({ id: '7', nick: 'versteckt' }, { pause: async () => {} });
+      const anfragen = n;
+      const p = X.personOf({ id: 7, name: 'versteckt', personalInfo: {} });
+      const kein = await X.alterSuchen({ id: '8', nick: 'niemand' }, { pause: async () => {} });
+      const nochmal = n; await X.alterSuchen({ id: '8', nick: 'niemand' }, { pause: async () => {} });
+      return { a, anfragen, pAlter: p.age, pAus: !!p.alterAusSuche, kein, gemerkt: n === nochmal };
+    } finally { window.fetch = fetchAlt; }
+  });
+  assert.equal(r.a, 23);
+  assert.ok(r.anfragen <= 9, 'höchstens 9 Abfragen: ' + r.anfragen);
+  assert.equal(r.pAlter, 23); assert.equal(r.pAus, true);
+  assert.equal(r.kein, null);
+  assert.ok(r.gemerkt, '„kein Alter“ wird gemerkt');
+});

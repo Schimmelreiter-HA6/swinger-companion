@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev23
+// @version      0.20.0-dev24
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -32711,11 +32711,49 @@ const __scGM = (() => {
     function personOf(u) {
       if (!u || typeof u !== 'object') return null;
       const pi = u.personalInfo || {};
-      return {
+      const p = {
         id: u.id != null ? String(u.id) : '', nick: u.name || '', url: u.pageURL || '', retired: !!u.retired,
         gender: (pi.gender && pi.gender.name) || '', age: ageOf(pi.birthday), city: (pi.geo && (pi.geo.city || pi.geo.cityName)) || '',
         online: !!u.isOnline, relation: u.currentUserRelation || '', thumb: u.thumbURL || '', bday: pi.birthday != null ? pi.birthday : null,
       };
+      // 0.20 (dev24): verborgenes Alter, das die Suche verraten hat (alterSuchen)
+      if (p.age == null && p.id) { const a = alterAusSuche(p.id); if (a) Object.assign(p, { age: a, alterAusSuche: true, bday: bdayAusAlter(a) }); }
+      return p;
+    }
+    // ---- 0.20 (dev24, Nutzer 17.12.): verborgenes Alter über die Dating-Suche ermitteln ----
+    //  xHamster filtert die Suche nach dem echten Alter, auch wenn das Profil es verbirgt (geprüft 17.12.); mit dem Namen
+    //  als Suchbegriff (q) und halbiertem Altersbereich ist das Alter nach etwa 7 Abfragen bekannt. Wer nie ein Alter
+    //  eingetragen hat (Platzhalter-Geburtstag), erscheint in keinem Bereich → „kein Alter hinterlegt“.
+    const ALTER_K = 'xh_alter_suche';   // { <ID>: { a, at } | { kein: 1, at } }
+    const ALTER_NEU_MS = 180 * 864e5;   // nach einem halben Jahr neu fragen
+    let alterCache = null;
+    const alterLesen = () => (alterCache || (alterCache = gm(ALTER_K, {}) || {}));
+    function alterAusSuche(id) {
+      const e = alterLesen()[String(id)];
+      if (!e || e.kein || !e.a) return null;
+      return e.a + Math.floor((now() - e.at) / 31557600000);
+    }
+    const bdayAusAlter = (a) => Math.round((now() - (a + 0.5) * 31557600000) / 1000);   // Mitte des Jahrgangs (±½ Jahr)
+    function alterMerken(id, v) { const m = gm(ALTER_K, {}) || {}; m[String(id)] = Object.assign({ at: now() }, v); gs(ALTER_K, m); alterCache = m; }
+    async function alterSuchen(p, { pause = () => sleep(1500 + Math.random() * 1500) } = {}) {
+      if (!p || !p.id || !p.nick) return null;
+      const alt = alterLesen()[String(p.id)];
+      if (alt && now() - alt.at < ALTER_NEU_MS) return alt.kein ? null : alterAusSuche(p.id);
+      const drin = async (von, bis) => {
+        const q = new URLSearchParams({ q: p.nick, minAge: String(von), maxAge: String(bis) });
+        const ini = initialsOf(await getHtml(`${location.origin}/dating?${q}`));
+        if (!ini || !ini.datingListComponent) throw new Error('Suche nicht lesbar');
+        return (ini.datingListComponent.users || []).some((u) => String(u.id) === String(p.id));
+      };
+      if (!(await drin(18, 99))) { alterMerken(p.id, { kein: 1 }); return null; }
+      let lo = 18, hi = 99;
+      while (lo < hi) {
+        await pause();
+        const mid = Math.floor((lo + hi) / 2);
+        if (await drin(lo, mid)) hi = mid; else lo = mid + 1;
+      }
+      alterMerken(p.id, { a: lo });
+      return lo;
     }
     // Abstand des n-ten Neuladens nach Fehler 503: 5 s, 10 s, 20 s, 40 s … höchstens 5 Minuten, mit etwas Zufall
     function retryDelay(n, rnd = Math.random()) { return Math.round(Math.min(300000, 5000 * 2 ** Math.max(0, n - 1)) * (0.9 + 0.2 * rnd)); }
@@ -35163,6 +35201,11 @@ const __scGM = (() => {
           else if (p.retired) add('gelöscht');
           else {
             peopleAdd(Object.assign({ modelName: 'userModel' }, { id: p.id, name: p.nick, pageURL: p.url }));
+            // 0.20 (dev24): verborgenes Alter über die Suche ermitteln (einmal je Person, gemerkt)
+            if (p.age == null) {
+              try { const a = await alterSuchen(p); if (a) { p = Object.assign({}, p, { age: a, alterAusSuche: true, bday: bdayAusAlter(a) }); uiLog(`${p.nick}: Alter ${a} aus der Suche`); } }
+              catch (e) { recEvent('Alter aus der Suche: Fehler', { info: (e && e.message) || String(e) }); }
+            }
             const c = classify(p, 'interaktionen');
             vmAdd(p, c);
             const blocked = new Set((gm(K.lists, {}) || {}).blocked || []);
@@ -35726,7 +35769,7 @@ const __scGM = (() => {
       if (st.sch && st.si < st.sch.length && !SC.Scans.uebernommen('xhamster')) SC.Fortsetzen.schreiben('xhamster', 'oscan', { sig: oscanSig(st), si: st.si, page: 1, url: '', at: now() });
       return st;
     }
-    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ XH_MEM, XH_UMZUG, oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), setFill: (b) => setFill(b), xhQueueRun: (m) => xhQueueRun(m), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
+    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ alterSuchen, personOf, XH_MEM, XH_UMZUG, oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), setFill: (b) => setFill(b), xhQueueRun: (m) => xhQueueRun(m), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
     function oscanUrl(st) {
       if (st.url) return st.url;
       const x = oscanSchritte(st);
