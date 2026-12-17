@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix44
+// @version      0.19.0-fix45
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -5030,8 +5030,10 @@ const __scGM = (() => {
     }
     async function memAnchor(full) {
       if (MEM.mode !== 'idb' || !MEM.ready || o.gesperrt()) return null;
+      MEM.ancStep = 'Sperre anfordern';
       return navigator.locks.request('kv-cache-a', { ifAvailable: true }, async (lock) => {
-        if (!lock) return null;
+        if (!lock) { MEM.ancStep = 'Sperre belegt'; return null; }
+        MEM.ancStep = 'Sperre erhalten';
         const a = GM_getValue(K_ANC, null) || { h: {} };
         a.h = a.h || {};
         let size = 0, wrote = 0;
@@ -5041,8 +5043,9 @@ const __scGM = (() => {
           for (let b = 0; b < MEM_NB; b++) {
             const bk = name + '|' + b, s = memBucketJson(name, b), h = String(memFnv(s)) + ':' + s.length;
             if (full || a.h[bk] !== h || (s.length > 2 && !GM_getValue(ANC_PRE + bk, ''))) {
+              MEM.ancStep = bk + ' (' + s.length + ' Zeichen)';
               if (s.length <= 2) GM_deleteValue(ANC_PRE + bk);
-              else { const z = await memGzip(s); GM_setValue(ANC_PRE + bk, z); }
+              else { MEM.ancStep += ' packen'; const z = await memGzip(s); MEM.ancStep += ' speichern'; GM_setValue(ANC_PRE + bk, z); }
               a.h[bk] = h; wrote++;
               if (wrote % 8 === 0) await SC.sleep(30);
             }
@@ -5051,7 +5054,9 @@ const __scGM = (() => {
           }
         }
         a.n = n; a.total = Object.values(n).reduce((x, y) => x + y, 0); a.size = size; a.ts = Date.now(); if (full) a.full = a.ts;
+        MEM.ancStep = 'Anker speichern';
         GM_setValue(K_ANC, a);
+        MEM.ancStep = 'fertig';
         return a;
       });
     }
@@ -5061,7 +5066,12 @@ const __scGM = (() => {
       for (let i = 0; i < 20; i++) {
         // 0.19.0-fix43 (App-Chat 17.12.: Anker auf dem Note20 blieb alt): Grund merken, damit er sich in der Konsole finden lässt
         grund = MEM.mode !== 'idb' ? 'kein IndexedDB-Gedächtnis' : !MEM.ready ? 'Gedächtnis noch nicht geladen' : o.gesperrt() ? 'anderes Fenster ist Besitzer' : 'Sperre belegt';
-        try { const r = await memAnchor(true); if (r && r.ts > verw) return r; } catch (e) { grund = 'Fehler: ' + (e && e.message || e); }
+        // 0.19.0-fix45 (App-Chat 17.12.: auf dem Note20 kam nach 95 s keine Meldung → memAnchor hängt): höchstens 30 s je Versuch
+        try {
+          const r = await Promise.race([memAnchor(true), SC.sleep(30000).then(() => 'zeit')]);
+          if (r === 'zeit') { grund = 'hängt bei: ' + (MEM.ancStep || '?'); console.warn('[Alter-Filter] Rettungsanker ' + grund); }
+          else if (r && r.ts > verw) return r;
+        } catch (e) { grund = 'Fehler: ' + (e && e.message || e) + ' bei ' + (MEM.ancStep || '?'); }
         await SC.sleep(3000);
       }
       console.warn('[Alter-Filter] Rettungsanker nach dem Verwerfen nicht neu geschrieben (' + grund + '); nächster Versuch beim stündlichen Anker');
