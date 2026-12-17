@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev37
+// @version      0.20.0-dev38
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -35909,8 +35909,10 @@ const __scGM = (() => {
           // „ListMembers“: eine Seite der Dating-Suche
           holen: async (st) => {
             // 0.18 (test84): ein Netzfehler (z. B. weil die Seite gerade neu lädt) beendet den Lauf nicht – neuer Versuch
+            const tL = performance.now();
             const res = await W.fetch(oscanUrl(st), { credentials: 'include' }).catch((e) => { throw Object.assign(new Error(String((e && e.message) || e)), { retry: true }); });
-            if (res.status === 503 || res.status === 429) throw Object.assign(new Error('Server ' + res.status), { retry: true });
+            xhZeit('seite', tL);
+            if (res.status === 503 || res.status === 429) { XH_ZEIT.bremse = (XH_ZEIT.bremse || 0) + 1; throw Object.assign(new Error('Server ' + res.status), { retry: true }); }
             html = await res.text();
             // 0.18 (test1 F1): ohne Treffer antwortet xHamster mit 404, liefert aber eine normale Seite mit leerer Liste
             //  → keine Treffer, weiter mit dem nächsten Schritt; nur 404 ohne Seitendaten bleibt ein Abbruch
@@ -35928,7 +35930,8 @@ const __scGM = (() => {
             if (weiter) try { const a = new URL(oscanUrl(st)), b = new URL(weiter); for (const [k, v] of a.searchParams) if (!b.searchParams.has(k)) b.searchParams.set(k, v); b.hash = ''; weiter = b.href; } catch (e) { /* wie geliefert */ }
             return { liste: users, weiter };
           },
-          wartezeit: retryDelay,
+          // 0.19.0-fix30 (Nutzer 17.12.: minutenlang nichts): Warten nach „Server 503/429“ im Scanfenster zeigen
+          wartezeit: (n) => { const w = retryDelay(n); xhLaufText(`xHamster bremst – neuer Versuch in ${Math.round(w / 1000)} s (${n}. Versuch)`); return w; },
           person: (u) => {
             const p = personOf(u);
             // 0.19.0-fix28 (Nutzer 17.12.): ohne Geschlecht im Profil gilt das der Suche (xHamster filtert danach)
@@ -36188,11 +36191,13 @@ const __scGM = (() => {
       // 0.19.0-fix19 (Nutzer 17.12.): auch zeigen, warum der Rest nicht zählt – sonst passt „gelesen“ nicht zu „über der Grenze“
       extra: [...XH_SKIP_FEST].filter((k) => k !== 'schon blockiert' && (st.skip || {})[k]).map((k) => ['Übersprungen: ' + k, st.skip[k]])
         .concat(xhUnterText && (st.skip || {})['unter der Grenze'] ? [['Erster unter der Grenze', xhUnterText]] : [])
-        .concat(XH_ZEIT.anfrage[1] ? [['Je Sperre', xhZeitText()]] : []) });
+        .concat(XH_ZEIT.anfrage[1] ? [['Je Sperre', xhZeitText()]] : [])
+        .concat(XH_ZEIT.seite[1] || XH_ZEIT.bremse ? [['Je Seite laden', xhSeiteText()]] : []) });
     // 0.19.0-fix29: Dauer je Sperre (Anfrage an xHamster, Merken danach, Speichern des Laufs) für das Scanfenster
-    const XH_ZEIT = { anfrage: [0, 0], nachher: [0, 0], speichern: [0, 0] };
+    const XH_ZEIT = { seite: [0, 0], anfrage: [0, 0], nachher: [0, 0], speichern: [0, 0], bremse: 0 };
     function xhZeit(k, t0) { const z = XH_ZEIT[k]; z[0] += performance.now() - t0; z[1]++; }
     const xhZeitText = () => [['anfrage', 'Anfrage'], ['nachher', 'Merken'], ['speichern', 'Speichern']].map(([k, n]) => { const [s, c] = XH_ZEIT[k]; return `${n} ${c ? (s / c / 1000).toFixed(1).replace('.', ',') : '–'} s`; }).join(' · ');
+    const xhSeiteText = () => { const [s, c] = XH_ZEIT.seite; return `${c ? (s / c / 1000).toFixed(1).replace('.', ',') : '–'} s${XH_ZEIT.bremse ? ` · ${XH_ZEIT.bremse}× gebremst` : ''}`; };
     let xhUnterText = '';
     // 0.19 (dev15): auch direkt neben dem Aufruf von xHamsters Blockierliste (SC.WerIgnoriert)
     function xhWerBlockiertMich() { const b = Object.values(gm('xh_blocks_me', {}) || {}); uiToast(`<b>Wer ignoriert mich? ${b.length}</b>${b.length ? '<br>' + b.sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 40).map((x) => `${esc(x.nick || '?')} · seit ${esc(new Date(x.at).toLocaleDateString('de-DE'))}`).join('<br>') : '<br>noch niemand erkannt'}`); }
