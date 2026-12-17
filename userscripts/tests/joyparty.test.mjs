@@ -107,3 +107,26 @@ test('JOYclub: Gedächtnis wird einmal verworfen', { timeout: 60000 }, async () 
   assert.deepEqual(r.log, [P(1), P(6)]);
   await ctx.close();
 });
+
+// 0.19.0-fix18 (Nutzer 17.12.): aufeinanderliegende Griffe lassen sich wieder trennen – die Zugrichtung entscheidet
+test('JOYclub: Regler mit aufeinanderliegenden Griffen', { timeout: 60000 }, async () => {
+  const gm = { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 }, jaf_party_bereinigt: 1, jaf_gedaechtnis_verworfen_1: 1 };
+  const html = '<html><head></head><body data-session-user-id="9000"><main></main></body></html>';
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/', html, gm, api: () => null, init: HOOK_JOY });
+  assert.ok(await waitFor(page, () => !!(window.__joy && window.__joy.mkSlider)), 'JOYclub-Modul gestartet');
+  const box = await page.evaluate(() => {
+    window.__werte = null;
+    const s = window.__joy.mkSlider('vis', [99, 100], (v) => { window.__werte = v; }, () => {});
+    s.el.style.cssText = 'position:fixed;left:50px;top:100px;width:400px;height:30px';
+    document.body.appendChild(s.el); window.__sl = s;
+    const k = s.el.querySelectorAll('.kn')[1].getBoundingClientRect();
+    return { x: k.left + k.width / 2, y: k.top + k.height / 2 };
+  });
+  await page.mouse.move(box.x, box.y); await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(box.x - i * 15, box.y);
+  await page.mouse.up();
+  const v = await page.evaluate(() => window.__sl.get());
+  assert.ok(v[0] < 90, 'unterer Griff nach links gezogen: ' + JSON.stringify(v));
+  assert.equal(v[1], 100);
+  await ctx.close();
+});
