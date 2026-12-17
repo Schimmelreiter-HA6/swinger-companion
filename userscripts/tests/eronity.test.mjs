@@ -599,3 +599,37 @@ test('eroNity 0.20: Quallen-Liste „nur aktive“', async () => {
   assert.deepEqual(await namen(), ['Aktiv', 'Leiche', 'Unbekannt']);
   await ctx.close();
 });
+
+// 0.19.0-fix36 (Nutzer 17.12.): Aktivität und Bild kommen über Home Assistant auch auf Geräte, die selbst nicht gescannt haben
+test('eroNity fix36: Aktivität und Bild in Format 3 merken und in der Quallen-Liste übernehmen', async () => {
+  const html = '<html><head></head><body id="thebody"><nav class="mobmenu"><a href="profil.php?n=Ich">Mein Profil</a><a href="logout.php?job=logout">Logout</a></nav><div class="content_box"><div class="navi_intern"><div class="navi_intern_active">Amateur suchen</div></div></div></body></html>';
+  const jetzt = Date.now();
+  const basis = { vaf2_settings: { on: { v: true, src: false }, 'moppel.on': { v: true, src: false }, 'groups.w.visual': { v: true, src: false }, 'moppel.types': { v: ['w', 'pw'], src: ['m', 'w'] } }, ern_design_on: true,
+    ern_quallen: { u1: { n: 'Eins', t: 'w', a: '41', kb: 11, bmi: 55, first: jetzt, at: jetzt }, u2: { n: 'Zwei', t: 'w', a: '42', kb: 11, bmi: 50, first: jetzt, at: jetzt } } };
+  {
+    const { page, ctx } = await openPage(browser, { url: 'https://www.eronity.com/start.php', gm: basis, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+    const t0 = Date.now();
+    while (Date.now() - t0 < 8000 && !(await page.evaluate(() => !!window.__SC))) await wait(100);
+    const r = await page.evaluate(() => {
+      const SC = window.__SC, S = SC.Scans, jetzt = Date.now();
+      SC.F3.aendern([{ unit: 'f3/konto/eronity:u1', value: true }, { unit: 'f3/konto/eronity:u2', value: true }], 'test');
+      const a = S.aktivMerken('eronity', 'u1', { at: jetzt, inaktiv: true, ll: 'vor über zwei Monaten zuletzt gesehen.', bild: '/content/x/1.jpg' });
+      const b = S.aktivMerken('eronity', 'u2', { at: jetzt, inaktiv: false, bild: 'javascript:alert(1)' });
+      const fremd = S.aktivMerken('eronity', 'gibtsnicht', { at: jetzt, inaktiv: false });
+      return { a, b, fremd, v1: S.aktivVon('eronity', 'u1'), v2: S.aktivVon('eronity', 'u2') };
+    });
+    await ctx.close();
+    assert.equal(r.a, true); assert.equal(r.b, true); assert.equal(r.fremd, false);
+    assert.equal(r.v1.inaktiv, true); assert.equal(r.v1.bild, '/content/x/1.jpg');
+    assert.equal(r.v2.inaktiv, false); assert.equal(r.v2.bild, undefined);
+  }
+  const u = (v) => ({ ts: jetzt, by: 'test', v });
+  const gm = Object.assign({}, basis, { sc_f3_units: { 'f3/konto/eronity:u1': u(true), 'f3/konto/eronity:u1/aktiv': u({ at: jetzt, inaktiv: true, bild: '/content/x/1.jpg' }),
+    'f3/konto/eronity:u2': u(true), 'f3/konto/eronity:u2/aktiv': u({ at: jetzt, inaktiv: false, bild: '/content/x/2.jpg' }) } });
+  const { page, ctx } = await openPage(browser, { url: 'https://www.eronity.com/search.php#quallen', html, gm });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 10000 && !(await page.evaluate(() => !!document.querySelector('.ern-qu .ern-qu-karte')))) await wait(200);
+  const r2 = await page.evaluate(() => [...document.querySelectorAll('.ern-qu a.ern-qu-karte')].map((a) => [a.querySelector('b').textContent, /\/content\/x\/2\.jpg/.test(a.innerHTML + (a.querySelector('[style]') || {}).getAttribute?.('style'))]));
+  assert.deepEqual(r2, [['Zwei', true]]);
+  await ctx.close();
+});

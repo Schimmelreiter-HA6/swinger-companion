@@ -60,6 +60,7 @@ _UNITS: list[tuple[re.Pattern[str], str]] = [(re.compile(f"^f3/{rx}$"), kind) fo
     (f"konto/({_K})/medium/{_MK}/personen", "personen"),
     (f"konto/({_K})/stand/[0-9]{{1,16}}", "stand"),       # 0.21: Profil-Archiv
     (f"konto/({_K})/fig", "fig"),                         # 0.24: Größe/Gewicht laut Profil (Tatsache, mit Abrufzeit)
+    (f"konto/({_K})/aktiv", "aktiv"),                     # 0.26.4: zuletzt gesehen / erstes Bild (EroNity-Quallen, alle Geräte)
     (f"eintrag/({_I}/{_P})", "rec"),
     (f"eintrag/({_I}/{_P})/status", "status"),
     (f"eintrag/({_I}/{_P})/name", "str60"),
@@ -321,6 +322,18 @@ def check(unit: str, value: Any) -> Any:
         out = {"at": int(value["at"]), "s": value["s"]}
         if len(json.dumps(out, ensure_ascii=False)) > FORTSETZEN_MAX:
             raise F3Error(f"Stelle zu groß (höchstens {FORTSETZEN_MAX} Zeichen)")
+        return out
+    if kind == "aktiv":
+        if not isinstance(value, dict) or not _ms(value.get("at")) or not isinstance(value.get("inaktiv"), bool):
+            raise F3Error("{at, inaktiv, ll?, bild?}")
+        out = {"at": int(value["at"]), "inaktiv": value["inaktiv"]}
+        if value.get("ll"):
+            out["ll"] = _str(str(value["ll"]), 80)
+        if value.get("bild"):
+            b = _str(str(value["bild"]), 300)
+            if not re.match(r"^(?:https://|/content/)[^\s\"']+$", b):
+                raise F3Error("bild: https://… oder /content/…")
+            out["bild"] = b
         return out
     if kind == "fig":
         if not isinstance(value, dict) or not _ms(value.get("at")) or not isinstance(value.get("p", []), list) or len(value.get("p", [])) > FIG_PERSONEN:

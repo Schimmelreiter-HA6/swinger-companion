@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev43
+// @version      0.20.0-dev44
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -1325,7 +1325,7 @@ const __scGM = (() => {
     const FORMEN = [
       `ich/(${I})`, `ich/(${I})/(name|konten)`, `ich/(${I})/(scan/[a-z][a-z0-9]{1,15})`, `ich/(${I})/(moppel/${K})`, `ich/(${I})/(fortsetzen/[a-z][a-z0-9]{1,15}/[a-z]{1,20})`,
       `person/(${P})`, `person/(${P})/(typ|ext|ich)`, `person/(${P})/(medium/${MK})`, `person/(${P})/(medium/${MK}/personen)`, `person/(${P})/(tel|anschrift|kommentar)`,
-      `konto/(${K})`, `konto/(${K})/(pf|uid|nick|typ|url|tot|thumb|fig)`, `konto/(${K})/(person/${P})`,
+      `konto/(${K})`, `konto/(${K})/(pf|uid|nick|typ|url|tot|thumb|fig|aktiv)`, `konto/(${K})/(person/${P})`,
       `konto/(${K})/(medium/${MK})`, `konto/(${K})/(medium/${MK}/personen)`, `konto/(${K})/(stand/[0-9]{1,16})`,
       `eintrag/(${I}/${P})`, `eintrag/(${I}/${P})/(status|name|notiz|fremdMedien|tel|telegram)`, `eintrag/(${I}/${P})/(medien/${K})`,
       `eintrag/(${I}/${P})/(verlauf/[0-9]{1,16})`,
@@ -6956,6 +6956,20 @@ const __scGM = (() => {
       zaehlen(pf, 'vermessen');
       return id;
     }
+    // 0.19.0-fix36 (Nutzer 17.12.): Aktivität („zuletzt gesehen“) und erstes Bild eines Kontos – über Home Assistant auf allen
+    //  Geräten (EroNity-Quallen). a = { at, inaktiv, ll?, bild? }; nur für ein schon angelegtes Konto (faktMerken legt es an)
+    function aktivMerken(pf, uid, a) {
+      const id = kid(pf, uid), k = SC.F3.view().konto[id];
+      if (!k || !a || !a.at) return false;
+      const v = { at: a.at, inaktiv: !!a.inaktiv };
+      if (a.ll) v.ll = String(a.ll).slice(0, 80);
+      if (a.bild && /^(https:\/\/[^\s"']+|\/content\/[^\s"']+)$/.test(a.bild)) v.bild = String(a.bild).slice(0, 300);
+      const alt = k.aktiv;
+      if (alt && alt.inaktiv === v.inaktiv && (alt.ll || '') === (v.ll || '') && (alt.bild || '') === (v.bild || '') && v.at - (alt.at || 0) < FAKT_TAGE * 864e5) return false;
+      merkenF3([{ unit: `f3/konto/${id}/aktiv`, value: v }]);
+      return true;
+    }
+    function aktivVon(pf, uid) { try { const k = SC.F3.view().konto[kid(pf, uid)]; return (k && k.aktiv) || null; } catch (e) { return null; } }
     // Einstufung durch das eigene Ich (nur wenn sie sich geändert hat)
     function einstufungMerken(ich, pf, uid, s, bmi) {
       if (!ich || !(s >= 0)) return false;
@@ -7170,6 +7184,7 @@ const __scGM = (() => {
 
     return Object.freeze({ diagnose, zeile, zahlen, bedarf, PFS, get NAME() { return Object.fromEntries(PFS.map((p) => [p, SC.pfPlus(p)])); }, name, INTERVALLE, WARTEN, FAKT_TAGE, MOPPEL_KM, einstellung, setzen, plan, juenger, letzter, zuletztIch, merken, gesperrt, sperre, beiSperre,
       unsichtbar, tief, moppelZiele, moppelStufe, moppelVon, vermessenMerken, bmiAus, fakt, faktMerken, einstufungMerken, pufferAn, pufferLeeren, einstufungen, plattform, pruefen, standText, abschnitt, exemplar,
+      aktivMerken, aktivVon,
       zaehlen, schnappschuss, statistik, statZeile, statText, melden, manuell, starten, laeuftIrgendwo, fremdesGeraet, fremdText, geraet, regtAlle, uebernommen,
       // 0.14.14: Tiefenscan auch für den sichtbaren Scan (gleiche Sichtbarkeits-Regeln wie im Hintergrund)
       tiefManuell: (pf, liste, schritt, o) => (A[pf] ? tief(pf, A[pf], liste, schritt, o) : Promise.resolve(0)) });
@@ -39434,7 +39449,7 @@ const __scGM = (() => {
       // selbst vermessen: jedes Profil einmal (erneut nach FAKT_TAGE, 0.15.2: 14 Tage)
       // 0.14: Tatsachen gelten FAKT_TAGE lang, auch wenn ein anderes Exemplar sie geholt hat (Format 3)
       // 0.20 (dev25): ohne „zuletzt gesehen“ (llAt) einmal neu ansehen – für „nur aktive“ und das erste Bild
-      const frisch = (k) => !!db[k].llAt && ((db[k].vm && Date.now() - db[k].vm < SC.Scans.FAKT_TAGE * 864e5) || !!SC.Scans.fakt('eronity', k));
+      const frisch = (k) => (ernAktivAusSync(k, db[k]) || !!db[k].llAt) && ((db[k].vm && Date.now() - db[k].vm < SC.Scans.FAKT_TAGE * 864e5) || !!SC.Scans.fakt('eronity', k));
       // 0.15.2 (test1): bei zehntausenden Einträgen in Häppchen, mit Prüfung auf Anhalten – sonst wartete ein Scan von Hand
       //  bis zu einer Minute auf das Ende dieses Hintergrundlaufs
       if (!q.mess) {
@@ -39454,6 +39469,8 @@ const __scGM = (() => {
       { const alle = Object.keys(db);
         for (let i = 0; i < alle.length; i++) {
           if (!inMess.has(alle[i])) ernMoppelGeteilt(alle[i], db[alle[i]]);
+          { const x = db[alle[i]], a = SC.Scans.aktivVon('eronity', alle[i]); if (x && x.llAt && !(a && a.at >= x.llAt)) SC.Scans.aktivMerken('eronity', alle[i], { at: x.llAt, inaktiv: x.inaktiv, ll: x.ll, bild: x.img }); }   // fix36: schon Gesehenes nachreichen
+          if (i % 200 === 199) SC.Scans.pufferLeeren();
           if (i % 500 === 499) { if (quHalt(st)) return; await SC.sleep(0); }
         } }
       SC.Scans.pufferLeeren();
@@ -39474,6 +39491,7 @@ const __scGM = (() => {
             ernAktivUndBild(x, pd);
             if (bmis.length) { x.bmi = Math.round(Math.max(...bmis) * 10) / 10; x.paar = bmis.length > 1; q.gemessen++; }
             ernMoppelMerken(k, x, hs.map((h, i) => ({ h: +h, w: +ws[i] || undefined })), wert('Körperbau'));
+            if (x.llAt) SC.Scans.aktivMerken('eronity', k, { at: x.llAt, inaktiv: x.inaktiv, ll: x.ll, bild: x.img });   // fix36: Sync
           } catch (e) { /* nächstes Profil */ }
           if (q.mi % 5 === 4) ERN_UMZUG.gs(K_QU, db);
           if (++nPuffer >= 25) { nPuffer = 0; SC.Scans.pufferLeeren(); }
@@ -39488,6 +39506,13 @@ const __scGM = (() => {
     // 0.20 (dev25, Nutzer 17.12.): „zuletzt gesehen“ aus der Profilseite (.lastlogin, z. B. „Treues Mitglied, vor über zwei
     //  Monaten zuletzt gesehen.“) → inaktiv ab „vor über zwei Monaten“; Bild: Profilbild, sonst das erste Galeriebild
     const ERN_INAKTIV_RE = /vor über (?:(?:zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|\d+) Monat|(?:einem|zwei|drei|vier|fünf|\d+) Jahr)/i;
+    // fix36: Aktivität und Bild von einem anderen Gerät (Home Assistant) übernehmen, wenn sie jünger sind → true, wenn bekannt
+    function ernAktivAusSync(k, x) {
+      if (!x) return false;
+      const a = SC.Scans.aktivVon('eronity', k);
+      if (a && a.at && !(x.llAt >= a.at)) { x.llAt = a.at; x.inaktiv = !!a.inaktiv; if (a.ll) x.ll = a.ll; if (a.bild) x.img = a.bild; }
+      return !!x.llAt;
+    }
     function ernAktivUndBild(x, pd) {
       const ll = ((pd.querySelector('.lastlogin') || {}).textContent || '').replace(/\s+/g, ' ').trim();
       if (ll) { x.ll = ll.replace(/^[^,]*,\s*/, '').slice(0, 80); x.inaktiv = ERN_INAKTIV_RE.test(ll); x.llAt = Date.now(); }
@@ -40606,7 +40631,7 @@ const __scGM = (() => {
         #thebody .ern-qu .ern-qu-mehr{margin:18px auto;display:block}` }));
       s.append(el('h1', { class: 'ern-qu-h' }, el('span', { html: QU_FIGUR(24), style: 'color:#f2a7c3;display:inline-flex;margin-right:6px' }), name + '-Liste'));
       const ign = ignoriert();
-      const alle = Object.values(quallen()).map((x) => Object.assign({}, x, { st: quStufe(x, regeln), alter: String(x.a || '').split('/').map(Number).filter(Boolean) })).filter((x) => x.st > 0);
+      const alle = Object.entries(quallen()).map(([k, x0]) => { const x = Object.assign({}, x0); ernAktivAusSync(k, x); return x; }).map((x) => Object.assign({}, x, { st: quStufe(x, regeln), alter: String(x.a || '').split('/').map(Number).filter(Boolean) })).filter((x) => x.st > 0);
       const stand = alle.reduce((m, x) => Math.max(m, x.at || x.first || 0), 0);
       s.append(el('div', { class: 'ern-qu-stand', text: stand ? `Stand: ${new Date(stand).toLocaleDateString('de-DE')}, ${new Date(stand).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : 'Stand: noch nicht gesucht' }));
       // Suchfilter (aufklappbar): Mitglied, Stufe, Geschlecht, Alter, Bundesland, Ort
