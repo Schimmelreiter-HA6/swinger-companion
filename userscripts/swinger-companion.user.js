@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev30
+// @version      0.20.0-dev31
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -35875,7 +35875,7 @@ const __scGM = (() => {
         }
         if (!gm(K.oscan, null) || !lockMine()) return;
         const blockiert = () => new Set((gm(K.lists, {}) || {}).blocked || []);
-        let blockSet = blockiert(), html = '', suchAlter = null;
+        let blockSet = blockiert(), html = '', suchAlter = null, unterGemeldet = false;
         const why = await SC.Mitgliederscan.lauf({ pf: 'xhamster',
           lesen: () => gm(K.oscan, null),
           schreiben: (st) => { gs(K.oscan, st); gs('xh_oscan_lock', { tab: TAB_ID, at: now() }); },
@@ -35926,7 +35926,17 @@ const __scGM = (() => {
             if (st.countries[st.ci] && cc && cc.toLowerCase() !== st.countries[st.ci]) return 'anderes Land';
             return '';
           },
-          urteil: (p) => { const c = classify(p, 'suche'); return { ignore: c.ignore, grund: c.white || (p.age == null ? 'ohne Alter' : 'unter der Grenze') }; },
+          urteil: (p) => {
+            const c = classify(p, 'suche');
+            // 0.19.0-fix23 (Nutzer 17.12.: „unter der Grenze“ bei einer Suche über der Grenze): einmal je Lauf melden, womit verglichen wurde
+            if (!c.ignore && !c.white && p.age != null && !unterGemeldet) {
+              unterGemeldet = true;
+              const r = rules(), g = c.gk && r.groups[c.gk];
+              const txt = `unter der Grenze: ${p.age} Jahre, Gruppe ${c.gk || '?'} (${p.gender || 'ohne Geschlecht'}), Grenze ${c.lim ? c.lim[2] : '?'}, Ignorieren ${g ? (g.ignore ? 'an' : 'aus') : '?'}, Grenzen je Quelle ${r.expert && r.expert.sharedLimits ? 'aus' : 'an'}`;
+              uiLog(txt); recEvent('Opa-Scan: unter der Grenze', { info: txt });
+            }
+            return { ignore: c.ignore, grund: c.white || (p.age == null ? 'ohne Alter' : 'unter der Grenze') };
+          },
           gesperrt: (p) => blockSet.has(p.id),
           eintrag: (p) => ({ id: p.id, nick: p.nick, age: p.age, city: p.city, g: p.gender, ...(p.alterAusSuche ? { ausSuche: 1 } : {}) }),
           blockieren: (p) => blockUser(p.id, true),
