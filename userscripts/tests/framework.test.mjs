@@ -429,6 +429,22 @@ test('Scan-Sperre über Geräte: fremdes Gerät sperrt, Fortschritt sichtbar, al
   assert.deepEqual(r, { f: true, gesperrt: true, zeigt: true, alterPuls: null, haengt: null, eigenes: null });
 });
 
+// 0.19.0-fix34 (Nutzer 17.12.): ein Scan von Hand hat Vorrang vor einem stillen Hintergrundscan auf einem anderen Gerät
+test('Scan-Sperre über Geräte: Hintergrundscan anderswo sperrt nur Hintergrund, nicht von Hand', async () => {
+  const r = await page.evaluate(() => {
+    const SC = window.__SC, S = SC.Scans, jetzt = Date.now();
+    const alt = SC.gm('sc_scans_stand', {});
+    const setz = (v) => SC.gs('sc_scans_stand', { xhamster: { '-': v } });
+    setz({ beginn: jetzt - 60000, von: 'Handy · Hintergrund', geraet: 'anderes', puls: jetzt - 5000, fortschritt: { text: 'x', regung: jetzt - 5000, at: jetzt - 5000 } });
+    const still = !!S.fremdesGeraet('xhamster', null), hand = S.fremdesGeraet('xhamster', null, true);
+    setz({ beginn: jetzt - 60000, von: 'Handy', geraet: 'anderes', puls: jetzt - 5000, fortschritt: { text: 'x', regung: jetzt - 5000, at: jetzt - 5000 } });
+    const handGegenHand = !!S.fremdesGeraet('xhamster', null, true);
+    SC.gs('sc_scans_stand', alt);
+    return { still, hand, handGegenHand };
+  });
+  assert.deepEqual(r, { still: true, hand: null, handGegenHand: true });
+});
+
 // 0.18 (test86): nach Neuladen legt der Lauf sein Fenster unsichtbar an; der Menüeintrag holt genau dieses (mit Fortschritt)
 test('Scan-Fenster: unsichtbar angelegtes Fenster wird mit Fortschritt nach vorn geholt', async () => {
   const r = await page.evaluate(() => {

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix33
+// @version      0.19.0-fix34
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -6467,7 +6467,7 @@ const __scGM = (() => {
     //  anderen Gerät ein Scan mit Puls jünger als 3 Minuten, startet hier keiner (von Hand und im Hintergrund).
     // Nutzer 14.12.: meldet ein Scan länger als 2 Minuten keinen Fortschritt (und kein „beendet“), gilt er als abgebrochen
     //  oder hängend – dann darf ein anderes Gerät übernehmen
-    const K_GERAET = 'sc_geraet', PULS_MAX = 2 * 60000;
+    const K_GERAET = 'sc_geraet', PULS_MAX = 2 * 60000, HG = ' · Hintergrund';
     function geraet() { let g = SC.gm(K_GERAET, ''); if (!g) { g = Math.random().toString(36).slice(2, 12); SC.gs(K_GERAET, g); } return g; }
     const aktivePf = {};   // pf → { ich, wert } solange hier ein Scan läuft
     // 0.18 (Nutzer 14.12.): mit dem Puls (alle 15 s) geht der Fortschritt des Scan-Fensters mit – andere Geräte sehen ihn
@@ -6502,9 +6502,12 @@ const __scGM = (() => {
       return Object.assign({ text: String(f.text || '').slice(0, 200), anteil: Math.max(0, Math.min(1, Number(f.anteil) || 0)), zahlen: (f.zahlen || []).slice(0, 12).map(([l, v]) => [String(l).slice(0, 40), typeof v === 'string' ? v.slice(0, 80) : Math.max(0, Math.round(Number(v) || 0))]), at: SC.now() }, f.regung ? { regung: f.regung } : {});
     }
     const regtAlle = () => { for (const pf of Object.keys(aktivePf)) SC.ScanDialog.regt(pf); };
-    function fremdesGeraet(pf, ich = SC.FL.ichFuer(pf) || null) {
+    // 0.19.0-fix34 (Nutzer 17.12.): ein Scan von Hand hat Vorrang vor einem stillen Hintergrundscan anderswo (manuell = true);
+    //  der Hintergrundscan merkt am jüngeren Beginn, dass er übernommen wurde, und hält an
+    function fremdesGeraet(pf, ich = SC.FL.ichFuer(pf) || null, manuell = false) {
       const l = letzter(pf, ich);
       if (!l || !l.beginn || l.ende >= l.beginn || !l.geraet || l.geraet === geraet()) return null;
+      if (manuell && String(l.von || '').endsWith(HG)) return null;
       const regung = Math.max(Number(l.beginn) || 0, Number(l.fortschritt && l.fortschritt.regung) || 0);
       return SC.now() - (l.puls || l.beginn) < PULS_MAX && SC.now() - (regung || l.puls || l.beginn) < PULS_MAX ? l : null;
     }
@@ -6837,7 +6840,7 @@ const __scGM = (() => {
       const beginn = weiter ? weiter.beginn : SC.now();
       const fertig = new Set((weiter && weiter.fertig) || []);
       const snap = (weiter && weiter.snap) || schnappschuss(pf);
-      if (!weiter) merken(pf, ich, { beginn, von: exemplar() });
+      if (!weiter) merken(pf, ich, { beginn, von: exemplar() + HG });   // fix34: Home Assistant kennt kein eigenes Feld dafür
       laufStand(pf, { ich, beginn, snap, fertig: [...fertig], at: SC.now() });
       let stopp = false, fehler = null;
       const ctx = {
@@ -7103,7 +7106,7 @@ const __scGM = (() => {
       const auswahl = () => [...box.querySelectorAll('.sc-sd-zeilen input:checked')].map((i) => i.value);
       const modus = () => { const r = box.querySelector('.sc-sd-modus input:checked'); return r ? r.value : ''; };
       const knopf = box.querySelector('.sc-sd-start');
-      const pruefe = () => { knopf.disabled = (!!(o.zeilen && o.zeilen.length) && !auswahl().length) || !!(o.pf && SC.Scans.fremdesGeraet(o.pf)); };
+      const pruefe = () => { knopf.disabled = (!!(o.zeilen && o.zeilen.length) && !auswahl().length) || !!(o.pf && SC.Scans.fremdesGeraet(o.pf, undefined, true)); };
       box.querySelectorAll('.sc-sd-zeilen input').forEach((i) => i.addEventListener('change', () => { if (o.onChange) o.onChange(i.value, i.checked); pruefe(); }));
       knopf.addEventListener('click', () => { if (knopf.disabled) return; zu(); o.onStart(auswahl(), modus()); });
       box.querySelector('[data-ab]').addEventListener('click', zu);
@@ -14787,7 +14790,7 @@ const __scGM = (() => {
         if (getOpa().running && !opaStale(getOpa())) return opaT('Der Gruppen-Opa-Scan läuft gerade. Bitte erst diesen beenden.');
         const other = lockedByOther();
         if (other) return lockNotice(other).replace(' – hier wird nur markiert.', opaT('. Der Opa-Scan kann erst danach gestartet werden.'));
-        { const f = SC.Scans.fremdesGeraet('joyclub'); if (f) return SC.Scans.fremdText(f, 'joyclub'); }   // 0.18: anderes Gerät
+        { const f = SC.Scans.fremdesGeraet('joyclub', undefined, true); if (f) return SC.Scans.fremdText(f, 'joyclub'); }   // 0.18: anderes Gerät
         return '';
       }
       // Klick auf „Opa-Scan starten“: Popup sofort öffnen, Partys sammeln, Start erst mit „Jetzt scannen …“
@@ -35351,7 +35354,7 @@ const __scGM = (() => {
       // 0.14.2: kein Probelauf mehr vorab; bei inaktivem Opa-Schutz liest der Scan nur ein
       if (mode === 'block' && !mainOn()) mode = 'dry';
       const countries = cty.split(/[,; ]+/).map((x) => x.trim().toLowerCase()).filter((x) => /^[a-z]{2}$/.test(x));
-      const st = { geraet: SC.Scans.geraet(), mode, plan, countries: countries.length ? countries : [''], pi: 0, ci: 0, page: 1, url: '', seen: 0, hits: 0, done: 0, fail: 0, skip: {}, verified: false, max, started: now(), list: [], err: 0 };
+      const st = { qok0: gm('xh_queue_ok', 0) || 0, geraet: SC.Scans.geraet(), mode, plan, countries: countries.length ? countries : [''], pi: 0, ci: 0, page: 1, url: '', seen: 0, hits: 0, done: 0, fail: 0, skip: {}, verified: false, max, started: now(), list: [], err: 0 };
       // 0.5.0: Vorgemerkte, die inzwischen über der Grenze sind, zuerst
       st.vq = vmDue().map((p) => ({ id: p.id, nick: p.nick, age: p.age, bday: p.bday, g: p.gender }));
       if (still) st.still = true;
@@ -35488,7 +35491,7 @@ const __scGM = (() => {
     SC.Scans.plattform('xhamster', {
       aktiv: () => !!me(),
       ich: () => SC.FL.ichFuer('xhamster'),
-      bedarf: () => ['Aufräumen', ...(rules().on !== false && oscanPlan().length ? ['Blockieren'] : [])],
+      bedarf: () => ['Aufräumen', ...(rules().on !== false && oscanPlan().length && (gm(K.oscan, null) || Q.all().length <= XQ_VOLL) ? ['Blockieren'] : [])],   // fix34: volle Warteliste erst abarbeiten
       laeuft: () => { const st = gm(K.oscan, null); return !!(st && !st.still); },
       async lauf(ctx) {
         // 0.16: Aufräumen höchstens einmal am Tag
@@ -35498,6 +35501,7 @@ const __scGM = (() => {
           try { await xhAufraeumen({ still: true }); } catch (e) { recEvent('Aufräumen (Hintergrund)', { info: String(e.message || e).slice(0, 160) }); }
         });
         await ctx.schritt('Scan', async () => {
+          if (!gm(K.oscan, null) && Q.all().length > XQ_VOLL) { xhQueueRun(false); return; }   // fix34: erst die Warteliste
           if (!gm(K.oscan, null)) oscanStart('block', true, true); else oscanRun();
           while (!ctx.stop() && gm(K.oscan, null)) await sleep(5000);
         });
@@ -35550,7 +35554,7 @@ const __scGM = (() => {
         if (!lockMine()) { uiStatus(`${OW()}-Scan läuft in einem anderen Tab.`); return; }
         // 0.19.0-fix33 (App-Chat 17.12.): einen Lauf, der noch auf einem anderen Gerät lebt, nie still übernehmen. Erst wenn er
         //  dort 2 Minuten ohne Fortschritt ist (SC.Scans.fremdesGeraet), geht er hier weiter – mit Hinweis im Fenster.
-        { const f = SC.Scans.fremdesGeraet('xhamster'); if (f) { uiStatus(SC.Scans.fremdText(f, 'xhamster')); return; } }
+        { const f0 = gm(K.oscan, null), f = SC.Scans.fremdesGeraet('xhamster', undefined, !!(f0 && !f0.still)); if (f) { uiStatus(SC.Scans.fremdText(f, 'xhamster')); return; } }
         { const st0 = gm(K.oscan, null); if (st0 && st0.geraet && st0.geraet !== SC.Scans.geraet()) { st0.geraet = SC.Scans.geraet(); gs(K.oscan, st0); xhLaufText('Scan von einem anderen Gerät übernommen (dort ohne Fortschritt) – geht hier weiter …'); recEvent('Opa-Scan übernommen', { info: 'von einem anderen Gerät' }); } }
         { const st0 = gm(K.oscan, null); if (st0 && st0.man) try { SC.Scans.manuell('xhamster', st0.man).puls(); } catch (e) { /* egal */ } }   // 0.18: Sperre über Geräte
         // 0.8.12: Blockierliste vorher abgleichen (älter als 1 h), sonst gelten von Hand Blockierte als Treffer
@@ -35770,7 +35774,7 @@ const __scGM = (() => {
       return Q.add(hits, src);
     }
     let xqBusy = false, xqStop = false;
-    const XQ_TEMPO_MIN = 1000;
+    const XQ_TEMPO_MIN = 1000, XQ_VOLL = 500;   // fix34: ab so vielen Wartenden startet kein Hintergrundscan
     let xqTempo = XQ_TEMPO_MIN;
     // 0.18 (Framework 58): Abarbeiten über den Kern (SC.Blockieren.lauf) – hier nur, was xHamster ausmacht
     async function xhQueueRun(manual = false) {
@@ -35803,7 +35807,10 @@ const __scGM = (() => {
             Q.remove(cur.id);
             if (!r.ok) { uiLog(`Warteliste: ${cur.nick} nicht blockiert (${r.msg || r.status || '?'})`); return { r: 'fail', msg: r.msg || String(r.status || '?') }; }
             blocked.add(cur.id); lists.blocked = [...blocked]; gs(K.lists, lists);
-            if (!r.schon) bymeAdd(cur, cur.source || 'suche');
+            // 0.19.0-fix34 (App-Chat 17.12.): schon Blockierte kosten keine Pause; echte Sperren werden gezählt (Scan-Fenster)
+            if (r.schon) return { r: 'skip' };
+            bymeAdd(cur, cur.source || 'suche');
+            gs('xh_queue_ok', (gm('xh_queue_ok', 0) || 0) + 1);
             uiLog(`Warteliste: blockiert ${cur.nick} (${cur.age})`);
             return { r: 'ok' };
           },
@@ -35908,7 +35915,7 @@ const __scGM = (() => {
         .concat(xhUnterText && (st.skip || {})['unter der Grenze'] ? [['Erster unter der Grenze', xhUnterText]] : [])
         .concat(XH_ZEIT.anfrage[1] ? [['Je Sperre', xhZeitText()]] : [])
         .concat(XH_ZEIT.seite[1] || XH_ZEIT.bremse ? [['Je Seite laden', xhSeiteText()]] : [])
-        .concat(st.mode === 'block' ? [['Warteliste (blockiert im Hintergrund)', Q.all().length]] : []) });
+        .concat(st.mode === 'block' ? [['Warteliste (blockiert im Hintergrund)', Q.all().length], ['davon schon blockiert', Math.max(0, (gm('xh_queue_ok', 0) || 0) - (st.qok0 || 0))]] : []) });
     // 0.19.0-fix29: Dauer je Sperre (Anfrage an xHamster, Merken danach, Speichern des Laufs) für das Scanfenster
     const XH_ZEIT = { seite: [0, 0], anfrage: [0, 0], nachher: [0, 0], speichern: [0, 0], bremse: 0 };
     function xhZeit(k, t0) { const z = XH_ZEIT[k]; z[0] += performance.now() - t0; z[1]++; }
