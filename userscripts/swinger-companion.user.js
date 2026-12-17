@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix42
+// @version      0.19.0-fix43
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -5055,17 +5055,25 @@ const __scGM = (() => {
     }
     // 0.19.0-fix19: nach dem Verwerfen den Anker neu schreiben, bis er jünger ist (die Sperre kann kurz belegt sein)
     async function ankerNachVerwerfen(verw) {
+      let grund = '';
       for (let i = 0; i < 20; i++) {
-        try { const r = await memAnchor(true); if (r && r.ts > verw) return r; } catch (e) { /* nochmal */ }
+        // 0.19.0-fix43 (App-Chat 17.12.: Anker auf dem Note20 blieb alt): Grund merken, damit er sich in der Konsole finden lässt
+        grund = MEM.mode !== 'idb' ? 'kein IndexedDB-Gedächtnis' : !MEM.ready ? 'Gedächtnis noch nicht geladen' : o.gesperrt() ? 'anderes Fenster ist Besitzer' : 'Sperre belegt';
+        try { const r = await memAnchor(true); if (r && r.ts > verw) return r; } catch (e) { grund = 'Fehler: ' + (e && e.message || e); }
         await SC.sleep(3000);
       }
+      console.warn('[Alter-Filter] Rettungsanker nach dem Verwerfen nicht neu geschrieben (' + grund + '); nächster Versuch beim stündlichen Anker');
       return null;
     }
     async function memAnchorTick() {
       if (o.imRahmen || MEM.mode !== 'idb' || !MEM.ready) return;
       const a = GM_getValue(K_ANC, null);
-      if (a && Date.now() - a.ts < 864e5) return;
-      if (a && a.total >= 20 && memTotal() < a.total * 0.5) return; // nach einem Datenverlust den Anker nicht überschreiben (nur von Hand)
+      const verw0 = (o.verworfenAt && o.verworfenAt()) || 0;
+      if (a && Date.now() - a.ts < 864e5 && !(verw0 > (a.ts || 0))) return;
+      // nach einem Datenverlust den Anker nicht überschreiben (nur von Hand) – 0.19.0-fix43: außer der Verlust wurde absichtlich verworfen
+      //  (sonst bliebe der Anker auf dem alten Stand stehen und neue Daten würden nie mehr gesichert)
+      const verw = (o.verworfenAt && o.verworfenAt()) || 0;
+      if (a && a.total >= 20 && memTotal() < a.total * 0.5 && !(verw > (a.ts || 0))) return;
       await memAnchor(!a || !a.full || Date.now() - a.full > 7 * 864e5);
     }
     // Rettungsanker → Gedächtnis (vorhandene Einträge bleiben)
