@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev17
+// @version      0.20.0-dev18
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -9743,6 +9743,16 @@ const __scGM = (() => {
       // Einträge: <div class="fav_menu_user"><a href="https://www.joyclub.de/my/ID.slug.html">Name</a> … <form id="user_ignore_stop_ID">
       const isIgnorePage = () => cleanPath(location.pathname) === CONFIG.IGNORE_PAGE_PATH;
 
+      // 0.19.0-fix15 (Nutzer 17.12.): vom Skript gesperrt = Protokolleintrag des Skripts ODER Notiz des Skripts auf JOYclub
+      function vomSkriptZahl(ig = getIgnored(), lg = getLog()) {
+        const byId = new Map(Object.entries(lg).map(([p, e]) => [idOf(p), e]));
+        return Object.entries(ig).filter(([p, i]) => {
+          if (i && i.skriptNotiz) return true;
+          if (i && i.notizGeprueft) return false;
+          const e = byId.get(idOf(p));
+          return !!(e && !e.unblocked && !(!e.source && /JOYclub-Ignorierliste/.test(e.method || '')));
+        }).length;
+      }
       function parseIgnoreList(doc) {
         const out = {};
         doc.querySelectorAll('.fav_menu_user a[href*="/my/"]').forEach((a) => {
@@ -9751,7 +9761,8 @@ const __scGM = (() => {
           const path = `/profile/${m[1]}.${m[2]}.html`;
           out[path] = { name: (a.textContent || '').trim(), url: location.origin + path, id: m[1] };
           // 0.19.0-fix14 (Nutzer 17.12.): trägt der Eintrag die Notiz des Skripts („… ignoriert am …“), hat das Skript ihn gesperrt
-          const li = a.closest('li');
+          const li = a.closest('li[id^="fav_user_"]') || a.closest('li');
+          out[path].notizGeprueft = !!li;
           if (li && /\b(ignoriert|geblockt) am \d{1,2}\.\d{1,2}\.\d{4}/.test(li.textContent || '')) out[path].skriptNotiz = true;
         });
         return out;
@@ -17594,14 +17605,17 @@ const __scGM = (() => {
         //  verwaltet – auch wenn das Protokoll ihn schon als entsperrt führt (Entsperren auf JOYclub nicht angekommen) oder
         //  gar keinen Protokolleintrag mehr hat; nur so entsperrt „Anwenden“ ihn, wenn die Regeln ihn nicht mehr treffen
         const notizIds = new Set(Object.entries(ign).filter(([, i]) => i && i.skriptNotiz).map(([q]) => idOf(q)));
-        for (const [p, e] of Object.entries(log_)) if (ignIds.has(idOf(p)) && !handMade(e) && (!e.unblocked || notizIds.has(idOf(p)))) managed.set(p, e);
+        // 0.19.0-fix15 (Nutzer 17.12.): ohne die Notiz des Skripts ist ein Eintrag von Hand gesperrt, auch wenn das Protokoll
+        //  noch eine alte Quelle kennt (der Abgleich übernahm sie beim neu von Hand Gesperrten) – von Hand Gesperrte fasst das Skript nie an
+        const ohneNotizIds = new Set(Object.entries(ign).filter(([, i]) => i && i.notizGeprueft && !i.skriptNotiz).map(([q]) => idOf(q)));
+        for (const [p, e] of Object.entries(log_)) if (ignIds.has(idOf(p)) && !ohneNotizIds.has(idOf(p)) && !handMade(e) && (!e.unblocked || notizIds.has(idOf(p)))) managed.set(p, e);
         for (const [p, i] of Object.entries(ign)) if (i && i.skriptNotiz && ![...managed.keys()].some((q) => idOf(q) === idOf(p))) managed.set(p, log_[p] || { name: i.name || '', url: i.url, ages: [], type: '', source: '', method: 'Notiz des Skripts auf JOYclub', ts: 0 });
         const managedIds = new Set([...managed.keys()].map(idOf));
         // 0.19.0-fix10 (Nutzer 17.12.): von Hand gesperrt ist nur, wer im Protokoll keinen Eintrag des Skripts hat; ein vom Skript
         //  schon entsperrter, der in der lokalen Kopie noch steht, ist ein veralteter Rest (zählt nicht als „von Hand“)
         const logById = new Map(Object.entries(log_).map(([p, e]) => [idOf(p), e]));
         const nichtVerwaltet = Object.keys(ign).filter((p) => !managedIds.has(idOf(p)));
-        const veraltet = nichtVerwaltet.filter((p) => { const e = logById.get(idOf(p)); return e && e.unblocked && !handMade(e); }).length;
+        const veraltet = nichtVerwaltet.filter((p) => { const e = logById.get(idOf(p)); return e && e.unblocked && !handMade(e) && !ohneNotizIds.has(idOf(p)); }).length;
         const hand = nichtVerwaltet.length - veraltet; // von Hand / Whitelist gesperrt: belegen Plätze
         const want = new Map(), unclear = [];
         const paths = new Set();
@@ -17859,7 +17873,7 @@ const __scGM = (() => {
         missing.sort(prioCmp);
         const presentIds = new Set(present.map((x) => idOf(x.path)));
         // 0.19.0-fix14: Einträge mit der Notiz des Skripts sind nicht von Hand gesperrt
-        const hand = Object.entries(ign).filter(([p, i]) => !presentIds.has(idOf(p)) && !(i && i.skriptNotiz)).length;
+        const hand = Object.entries(ign).filter(([p, i]) => i && i.notizGeprueft ? !i.skriptNotiz : !presentIds.has(idOf(p))).length;
         const free = Math.max(0, CONFIG.IGNORE_LIMIT - Object.keys(ign).length);
         // wie viele vorhandene müssten für fehlende weichen? (nur weniger wichtige)
         const asc = present.slice().sort((a, b) => prioCmp(b, a)); // unwichtigste zuerst
@@ -18819,7 +18833,7 @@ const __scGM = (() => {
           // 0.18 (Nutzer 14.12.): wie auf xHamster – Stand, Vorgemerkt, „Ignorierliste abgleichen“
           {
             const daten = () => { const ig = getIgnored(), lg = getLog();
-              return SC.Einstellungen.sperrStand('joyclub', { anzahl: Object.keys(ig).length, vomSkript: Object.keys(lg).filter((p) => ig[p] && !lg[p].unblocked).length, at: gmGet(K_IGNORED_TS, 0), vorgemerkt: Object.keys(getWatch()).length }); };
+              return SC.Einstellungen.sperrStand('joyclub', { anzahl: Object.keys(ig).length, vomSkript: vomSkriptZahl(ig, lg), at: gmGet(K_IGNORED_TS, 0), vorgemerkt: Object.keys(getWatch()).length }); };
             const st0 = daten();
             const zellen = st0.zeilen.map(([l, t]) => { const sp = document.createElement('span'); sp.textContent = t; rowE(tb2, l, '', sp); return sp; });
             rowE(tb2, '', '', jb(st0.knopf, async () => { try { await syncIgnoreList(true); } catch (e) { /* Stand bleibt */ } const st = daten(); st.zeilen.forEach(([, t], i) => { zellen[i].textContent = t; }); }));
@@ -20178,7 +20192,7 @@ const __scGM = (() => {
           saveIgnored(list);
           const p = panel();
           p.innerHTML = '<b>Alter-Filter</b> – Ignorierliste<br>';
-          log(`${Object.keys(list).length} Mitglieder auf der Ignorierliste, ${getDone().length} vom Skript ignoriert.`);
+          log(`${Object.keys(list).length} Mitglieder auf der Ignorierliste, ${vomSkriptZahl(list)} vom Skript ignoriert.`);
           insertSyncButton();
           if (!window.__jafSyncTimer) window.__jafSyncTimer = setInterval(() => { if (isIgnorePage()) insertSyncButton(); }, 2000);
           return;
