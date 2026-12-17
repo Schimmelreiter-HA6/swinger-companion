@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix16
+// @version      0.19.0-fix17
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -642,9 +642,14 @@ const __scGM = (() => {
         if (x.sugarStufe3 && r.sugar) r.stage = 3;
         r.lim = (r.per.find((p) => p.stage === r.stage) || r.per[0]).lim;
         r.label = r.sugar || lbl[(Math.max(1, r.stage) - 1) * 2];
-        r.ignore = !!grp.ignore && (r.over || !!r.sugar);
+        r.ignore = !!grp.ignore && (r.over || (!!r.sugar && r.sugarIgn));
         return r;
       };
+      // 0.19.0-fix17 (Nutzer 17.12.): Sugar Daddy/Mom sperrt in einer Kategorie (Quelle) nur, wenn dort für mindestens einen
+      //  Teil des Paares „Ignorieren ab“ unter 100 (= aus) eingestellt ist; die Bezeichnung bleibt für die Anzeige
+      const sugarIgnIn = (sets) => sets.some((set) => ignTop(aus(set)[2]) !== Infinity);
+      r.sugarIgn = r.gk === 'p' && sugarIgnIn(x.paar === 'mm' ? [grp.separate ? grp.srcM : grp.src] : x.paar === 'ww' ? [grp.separate ? grp.srcW : grp.src]
+        : grp.separate ? [grp.srcW, grp.srcM] : [grp.src]);
       // Männer-/Frauen-Paar
       if (r.gk === 'p' && (x.paar === 'mm' || x.paar === 'ww')) {
         const w = x.paar === 'mm' ? 'm' : 'w';
@@ -653,7 +658,8 @@ const __scGM = (() => {
         r.stage = r.per[0].stage; r.over = r.per[0].over; r.near = !r.over && r.per[0].near && !!s.watch;
         r.gap = ages.length === 2 ? Math.abs(ages[0] - ages[1]) : null;
         const reg = w === 'm' ? grp.sugarDaddy : grp.sugarMom;
-        if (r.gap != null && reg && reg.on && r.gap >= reg.gap) { r.sugar = w === 'm' ? 'Sugar Daddy' : 'Sugar Mom'; r.kind = w === 'm' ? 'sd' : 'sm'; }
+        if (r.gap != null && reg && reg.on && r.gap >= reg.gap) r.sugar = w === 'm' ? 'Sugar Daddy' : 'Sugar Mom';
+        if (r.sugar && r.sugarIgn) r.kind = w === 'm' ? 'sd' : 'sm';
         else if (r.over) r.kind = 'geronto';
         if (ages.length < 2 && !r.kind) r.unclear = true;
         return fertig();
@@ -684,7 +690,8 @@ const __scGM = (() => {
         }
       }
       // Art in der Rangfolge von JOYclub: Sugar Daddy vor Geronto-Paar vor Sugar Mom
-      if (r.gk === 'p') r.kind = r.sugar === 'Sugar Daddy' ? 'sd' : r.over ? 'geronto' : r.sugar === 'Sugar Mom' ? 'sm' : null;
+      const sug = r.sugarIgn ? r.sugar : '';
+      if (r.gk === 'p') r.kind = sug === 'Sugar Daddy' ? 'sd' : r.over ? 'geronto' : sug === 'Sugar Mom' ? 'sm' : null;
       else r.kind = r.over ? (r.gk === 'w' ? 'oma' : 'opa') : null;
       return fertig();
     }
