@@ -166,3 +166,24 @@ test('Ansicht nachführen statt neu bauen: gleich wie der vollständige Neubau, 
   assert.equal(r.zw, true, 'Zwischenstand nach der lokalen Änderung');
   assert.deepEqual([r.teilZahl, r.vollZahl], [2, 0], 'beide Male nachgeführt, nicht neu gebaut');
 });
+
+// 0.19.0-fix20 (Nutzer 17.12.): ein anderer Tab überschreibt das Journal – die eigene Änderung bleibt sichtbar, wird
+//  wieder eingetragen und nie als „null“ an Home Assistant geschickt
+test('0.19.0-fix20: Journal von einem anderen Tab überschrieben', async () => {
+  const b = await launch();
+  const { page: p, ctx: c, store } = await openPage(b, { url: 'https://xhamster.com/', gm: { sc_f3_units: FIX.units, sc_f3_v: 1 }, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  for (let i = 0; i < 50 && !(await p.evaluate(() => !!window.__SC)); i++) await wait(100);
+  await p.evaluate(() => window.__SC.F3.packJetzt());
+  const r = await p.evaluate(() => {
+    const F = window.__SC.F3;
+    F.aendern([{ unit: 'f3/person/p:neu', value: true }, { unit: 'f3/person/p:neu/typ', value: 'Frau' }], 'test');
+    window.GM_setValue('sc_f3_journal', {});   // „anderer Tab“ schreibt ein Journal ohne diese Einträge
+    const aus = F.ausstehend(400).filter((x) => x.unit.startsWith('f3/person/p:neu'));
+    return { typ: (F.view().person['p:neu'] || {}).typ, aus, nulls: F.ausstehend(400).filter((x) => !x.deleted && x.value === null).length };
+  });
+  assert.equal(r.typ, 'Frau', 'eigene Änderung bleibt sichtbar');
+  assert.equal(r.aus.length, 2);
+  assert.ok(r.aus.every((x) => x.value !== null), 'kein null');
+  assert.equal(r.nulls, 0);
+  await c.close(); await b.close();
+});
