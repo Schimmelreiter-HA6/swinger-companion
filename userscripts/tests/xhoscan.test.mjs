@@ -196,4 +196,13 @@ test('xHamster: verborgenes Alter aus der Suche', async () => {
   assert.equal(r.pAlter, 23); assert.equal(r.pAus, true);
   assert.equal(r.kein, null);
   assert.ok(r.gemerkt, '„kein Alter“ wird gemerkt');
+
+// 0.19.0-fix24 (Nutzer 17.12.): xHamster schreibt „=“ in den Blätter-Links als &#x3D; – die Filter müssen erhalten bleiben
+test('xHamster: nächste Seite behält die Filter (&#x3D;)', async () => {
+  const r = await page.evaluate(() => window.__xh.nextPageUrl('<a href="https://xhamster.com/dating/de/2?gender&#x3D;male&amp;maxAge&#x3D;59&amp;minAge&#x3D;59&amp;sort&#x3D;activity#result-block">2</a>', 1));
+  const u = new URL(r);
+  assert.equal(u.pathname, '/dating/de/2');
+  assert.equal(u.searchParams.get('minAge'), '59');
+  assert.equal(u.searchParams.get('maxAge'), '59');
+  assert.equal(u.searchParams.get('gender'), 'male');
 });

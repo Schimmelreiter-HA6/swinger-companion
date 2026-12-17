@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev31
+// @version      0.20.0-dev32
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -35614,7 +35614,9 @@ const __scGM = (() => {
       const re = /href="(https:\/\/(?:[a-z0-9-]+\.)*xhamster\.com\/dating[^"]*)"/g;   // 0.16: auch Unterdomains (ge.xhamster.com)
       let m;
       while ((m = re.exec(html))) {
-        const u = m[1].replace(/&amp;/g, '&');
+        // 0.19.0-fix24 (Nutzer 17.12.: „unter der Grenze“ bei einer Suche über der Grenze): xHamster schreibt „=“ in den Links
+        //  als &#x3D; – nur &amp; zu übersetzen ließ ab Seite 2 alle Filter (Alter, Geschlecht) weg
+        const u = m[1].replace(/&#x([0-9a-f]+);/gi, (z, h) => String.fromCharCode(parseInt(h, 16))).replace(/&#(\d+);/g, (z, d) => String.fromCharCode(+d)).replace(/&amp;/g, '&');
         try { const x = new URL(u); if (new RegExp('/' + (page + 1) + '$').test(x.pathname)) return x.origin + x.pathname + x.search; } catch (e) { /* weiter */ }
       }
       return '';
@@ -35832,7 +35834,7 @@ const __scGM = (() => {
       if (st.sch && st.si < st.sch.length && !SC.Scans.uebernommen('xhamster')) SC.Fortsetzen.schreiben('xhamster', 'oscan', { sig: oscanSig(st), si: st.si, page: 1, url: '', at: now() });
       return st;
     }
-    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ alterSuchen, personOf, XH_MEM, XH_UMZUG, oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), setFill: (b) => setFill(b), xhQueueRun: (m) => xhQueueRun(m), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
+    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ nextPageUrl, alterSuchen, personOf, XH_MEM, XH_UMZUG, oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), setFill: (b) => setFill(b), xhQueueRun: (m) => xhQueueRun(m), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
     function oscanUrl(st) {
       if (st.url) return st.url;
       const x = oscanSchritte(st);
@@ -35909,7 +35911,10 @@ const __scGM = (() => {
             // 0.19.0-fix19 (Nutzer 17.12.): xHamster filtert in der Suche nach dem echten Alter, auch wenn das Profil es verbirgt
             //  (geprüft: verborgene Profile erscheinen nur in der Suche ihres Jahrgangs) – bei einem einzelnen Alter gilt es
             { const x = oscanSchritte(st); suchAlter = x && x.von === x.bis ? Number(x.von) : null; }
-            return { liste: users, weiter: users.length ? nextPageUrl(html, st.page) : '' };
+            // 0.19.0-fix24: fehlen der nächsten Seite Filter der Suche, die der aktuellen ergänzen (nie ohne Alter weiterblättern)
+            let weiter = users.length ? nextPageUrl(html, st.page) : '';
+            if (weiter) try { const a = new URL(oscanUrl(st)), b = new URL(weiter); for (const [k, v] of a.searchParams) if (!b.searchParams.has(k)) b.searchParams.set(k, v); b.hash = ''; weiter = b.href; } catch (e) { /* wie geliefert */ }
+            return { liste: users, weiter };
           },
           wartezeit: retryDelay,
           person: (u) => {
