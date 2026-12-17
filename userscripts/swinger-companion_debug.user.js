@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix24
+// @version      0.19.0-fix25
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -35525,12 +35525,14 @@ const __scGM = (() => {
     }
     try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ nextPageUrl, XH_MEM, XH_UMZUG, oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), setFill: (b) => setFill(b), xhQueueRun: (m) => xhQueueRun(m), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
     function oscanUrl(st) {
-      if (st.url) return st.url;
+      // 0.19.0-fix25 (Nutzer 17.12.): eine gemerkte Seite ohne Altersfilter (vor fix24 gespeichert) nicht weiterverwenden
+      if (st.url) { try { if (new URL(st.url).searchParams.has('minAge')) return st.url; } catch (e) { /* neu bauen */ } }
       const x = oscanSchritte(st);
       const pl = st.plan[x.gi];
       const c = x.land;
       const q = new URLSearchParams({ gender: pl.gender, maxAge: String(x.bis), minAge: String(x.von), sort: 'activity' });
-      return `${location.origin}/dating${c ? '/' + c : ''}?${q}`;
+      const seite = st.url && st.page > 1 ? '/' + st.page : '';
+      return `${location.origin}/dating${c ? '/' + c : ''}${seite}?${q}`;
     }
     let oscanBusy = false;
     async function oscanRun() {

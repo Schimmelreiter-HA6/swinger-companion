@@ -175,3 +175,18 @@ test('xHamster: nächste Seite behält die Filter (&#x3D;)', async () => {
   assert.equal(u.searchParams.get('maxAge'), '59');
   assert.equal(u.searchParams.get('gender'), 'male');
 });
+
+// 0.19.0-fix25: eine vor fix24 gemerkte Seite ohne Filter wird mit den Filtern des Schritts neu gebaut
+test('xHamster: gemerkte Seite ohne Filter wird ersetzt', async () => {
+  const r = await page.evaluate(() => {
+    const X = window.__xh;
+    const st = { mode: 'block', plan: [{ gender: 'male', minAge: 50 }], countries: ['de'], pi: 0, ci: 0, page: 10, url: '', seen: 0, hits: 0, done: 0, fail: 0, skip: {}, list: [], max: 200 };
+    X.oscanUrl(st);
+    st.url = 'https://xhamster.com/dating/de/10?gender&#x3D;male';
+    return X.oscanUrl(st);
+  });
+  const u = new URL(r);
+  assert.match(u.pathname, /\/dating\/de\/10$/);
+  assert.ok(u.searchParams.get('minAge'), r);
+  assert.equal(u.searchParams.get('gender'), 'male');
+});
