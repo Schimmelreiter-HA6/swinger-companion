@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev52
+// @version      0.20.0-dev53
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3394,7 +3394,16 @@ const __scGM = (() => {
       if (key && nachgeladen.has(key)) { av.style.backgroundImage = `url("${nachgeladen.get(key)}")`; return; }
       for (const sha of shas.slice(0, 3)) {
         const u = await SC.M.vorschauUrl(sha).catch(() => '');
-        if (u) { if (nachgeladen.size > 500) nachgeladen.clear(); nachgeladen.set(key, u); av.style.backgroundImage = `url("${u}")`; return; }
+        if (u) {
+          if (nachgeladen.size > 500) nachgeladen.clear();
+          nachgeladen.set(key, u); av.style.backgroundImage = `url("${u}")`;
+          // fix40: das gefundene Bild als Vorschaubild ans Konto (Format 3) – dann haben es alle Geräte sofort
+          try {
+            const k0 = ks.find((k) => k && !k.thumb && (k.personen || []).length <= 1);
+            if (k0 && /^data:image\/(jpeg|png|webp);base64,/.test(u) && u.length < 60000) F.aendern([{ unit: U('konto', k0.id, 'thumb'), value: u }], `script ${SC.VER} Vorschaubild`);
+          } catch (e) { /* egal */ }
+          return;
+        }
       }
     }
     // nach dem Neuladen einer Seite mit #sc-fickliste: Liste wieder öffnen
