@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev53
+// @version      0.20.0-dev54
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4556,6 +4556,17 @@ const __scGM = (() => {
       return out;
     }
     const alterAus = (geb) => (geb > 1900 ? new Date().getFullYear() - geb : null);
+    // D/7 (Frage 16): Alter für die Einstufung einer Person der Fickliste – von Hand eingetragen geht vor, sonst das der Seite,
+    //  fehlt es dort, das eines verknüpften Kontos. → { ages, von } (von: 'sc', Plattform oder '' = von der Seite)
+    function alterFuer(pf, uid, ages = []) {
+      const roh = (ages || []).map(Number).filter((n) => n > 0);
+      let a = null;
+      try { a = uid ? fuer(pf, uid, roh.length === 1 ? { alter: roh[0] } : {}) : null; } catch (e) { a = null; }
+      if (!a || !a.geb) return { ages: roh, von: '' };
+      if (a.geb.von === 'sc' && roh.length <= 1) return { ages: [alterAus(a.geb.v)], von: 'sc' };
+      if (!roh.length && a.geb.von) return { ages: [alterAus(a.geb.v)], von: a.geb.von };
+      return { ages: roh, von: '' };
+    }
     // BMI aus den zusammengeführten Angaben (für die Moppel-Stufe)
     const bmi = (a) => (a && a.h && a.w && a.h.v >= 100 ? Math.round(a.w.v / ((a.h.v / 100) ** 2) * 10) / 10 : null);
     // Symbol der Herkunft: Stift = von Hand (Swinger Companion), sonst das Logo der Plattform
@@ -4609,7 +4620,7 @@ const __scGM = (() => {
       const f = wrap.querySelector('input'); if (f) f.focus();
       return wrap;
     }
-    return Object.freeze({ FELDER, personFuer, lesen, setzen, ausKonten, fuer, alterAus, bmi, quelleSymbol, formular, G_WORT });
+    return Object.freeze({ FELDER, personFuer, lesen, setzen, ausKonten, fuer, alterAus, alterFuer, bmi, quelleSymbol, formular, G_WORT });
   })();
 
   SC.Eintrag = (() => {
@@ -13383,7 +13394,7 @@ const __scGM = (() => {
         const first = document.querySelector('.profile-base-info__line-2 > span');
         if (!first) return;
         const type = first.getAttribute('data-jaf-orig') || first.textContent.trim();
-        const l = stageLabel(type, profileAges(), viewSrc(cleanPath(location.pathname)));
+        const l = stageLabel(type, SC.Angaben.alterFuer('joyclub', flPagePid(), profileAges()).ages, viewSrc(cleanPath(location.pathname)));   // D/7
         if (!l || !l.word) return;
         document.querySelectorAll('.profile-base-info__line-2 > span').forEach((sp) => {
           const t = sp.getAttribute('data-jaf-orig') || sp.textContent.trim();
@@ -27744,6 +27755,7 @@ const __scGM = (() => {
     function profilDeko(pi, m, uid) {
       const s = S();
       const x = { ...(m || {}), uid, nick: pi.nick, ages: (m && m.ages && m.ages.length ? m.ages : agesFromText(pi.desc)), g: (m && m.g && m.g.length ? m.g : genderFromText(pi.desc)) };
+      if (uid) { const af = SC.Angaben.alterFuer('poppen', uid, x.ages); if (af.von) x.ages = af.ages; }   // D/7: eigene/verknüpfte Angabe
       const c = classify(x, 'Profil', s);
       const visual = !!(c.gk && s.on !== false && s.groups[c.gk].visual);
       const farb = (visual || c.white) && c.gk ? SC.Karte.farben(c.stage || 0, { weiss: !!c.white, rot: !c.white && !!(c.ignore || (m && m.blk && !m.unblk)) }) : null;
@@ -34253,10 +34265,11 @@ const __scGM = (() => {
       if (!/^\/users\/(profiles\/)?[^/]+\/?$/.test(location.pathname) || document.getElementById('xhsc-prof')) return;
       // 0.13.16: mobil heißt der Kopf h1.username-<hash> (Meldung JOY+); sonst die erste h1 der Seite
       const h = document.querySelector('.user-name') || document.querySelector('h1[class*="username"]') || document.querySelector('main h1, h1');
-      const p = profilePerson();
+      let p = profilePerson();
       if (!p || !h) return;
       const ini = initials() || {};
       const c = ini.counters || {};
+      { const af = SC.Angaben.alterFuer('xhamster', p.id, p.age ? [p.age] : []); if (af.von) p = Object.assign({}, p, { age: af.ages[0] }); }   // D/7
       const cl = classify(p, 'interaktionen');
       const bits = [`#${p.id}`];
       if (cl.label && (cl.visual || cl.ignore)) bits.push(`<b style="color:${cl.ignore ? '#e53935' : STAGE_COL[cl.stage]}">${esc(cl.label)}</b>`);
@@ -38707,7 +38720,10 @@ const __scGM = (() => {
       if (!e) return null;
       const alter = String(e[1]).split('/').map(Number).filter(Boolean);
       const jahre = Math.floor((heute() - e[2]) / 365.25);   // seitdem gealtert
-      return { typ: e[0], alter: alter.map((a) => a + jahre), tag: e[2] };
+      const alt = alter.map((a) => a + jahre);
+      // D/7: eigene bzw. verknüpfte Angabe zum Alter (nur für Personen der Fickliste)
+      const af = SC.Angaben.alterFuer('eronity', nk(nick), alt);
+      return { typ: e[0], alter: af.von ? af.ages : alt, tag: e[2], alterVon: af.von };
     }
     const ignoriert = () => kurz(K_IGN, () => SC.gm(K_IGN, {}) || {});
     // ---- Einstufung nach den gemeinsamen Regeln

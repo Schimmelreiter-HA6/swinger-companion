@@ -195,3 +195,13 @@ ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Lis
   liest daraus Körper, Ort, Bild, „zuletzt gesehen“. GmUmzug schreibt den ersten Umzug in Blöcken.
 - dev31–dev34: main fix23–fix26 (xHamster-Scan: Filter ab Seite 2, gemerkte Seite ohne Filter, Hinweis statt Fenster,
   Fortschritt beim Abgleich).
+
+
+## dev45–dev54 (17.12.)
+- dev45–dev50: eigene Angaben je eigenes Ich (Stift auf allen vier Plattformen, Format 3 `eintrag/<i>/<p>/angaben`,
+  HA 0.26.4). Herkunftssymbol je Feld (Stift = von Hand, sonst Plattform). Von Hand eingetragene Größe/Gewicht bestimmen
+  die Moppel-Stufe. Paarprofile vorerst ohne Stift.
+- dev51–dev53: main fix39–fix41 (Quallen-Aktivität vor der Suche, Fickliste-Bilder ohne Blinken, Vorschaubild ans Konto).
+- dev54 (D/7, erster Teil): `SC.Angaben.alterFuer(pf, uid, ages)` – Alter für die Einstufung: von Hand > Seite >
+  verknüpftes Konto. Eingehängt auf dem JOYclub-Profil (Bezeichnung der Stufe), Poppen-Profil, xHamster-Profil und in
+  EroNitys `wissen()` (alle EroNity-Karten). Offen: Karten/Listen auf JOYclub, Poppen und xHamster.

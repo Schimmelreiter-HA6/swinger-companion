@@ -207,3 +207,25 @@ test('Angaben: von Hand > Profil > verknüpftes Konto, je eigenes Ich', async ()
   assert.equal(r.moppelVon, 'sc');
   assert.equal(r.sym, true);
 });
+
+// D/7 (Frage 16): Alter für die Einstufung – von Hand > Seite > verknüpftes Konto
+test('Angaben: alterFuer – von Hand vor der Seite, verknüpftes Konto nur ohne Alter der Seite', async () => {
+  const r = await page.evaluate(() => {
+    const SC = window.__SC, F = SC.F3, A = SC.Angaben, j = new Date().getFullYear();
+    SC.FL.plattform('joyclub', { aktiv: () => false, ich: () => ({ uid: '1' }), profil: () => null });
+    F.aendern([
+      { unit: 'f3/person/p:alt7', value: true }, { unit: 'f3/eintrag/i:anna/p:alt7', value: true }, { unit: 'f3/eintrag/i:anna/p:alt7/status', value: 'done' },
+      { unit: 'f3/konto/joyclub:7007', value: true }, { unit: 'f3/konto/joyclub:7007/pf', value: 'joyclub' }, { unit: 'f3/konto/joyclub:7007/uid', value: '7007' }, { unit: 'f3/konto/joyclub:7007/person/p:alt7', value: true },
+    ], 'test');
+    const ohne = A.alterFuer('joyclub', '7007', [40]);
+    const leer = A.alterFuer('joyclub', '7007', []);
+    A.setzen('i:anna', 'p:alt7', { geb: j - 52 });
+    const hand = A.alterFuer('joyclub', '7007', [40]);
+    const fremd = A.alterFuer('joyclub', '99999', [33]);
+    return { ohne, leer, hand, fremd };
+  });
+  assert.deepEqual(r.ohne, { ages: [40], von: '' });
+  assert.deepEqual(r.leer, { ages: [], von: '' });
+  assert.deepEqual(r.hand, { ages: [52], von: 'sc' });
+  assert.deepEqual(r.fremd, { ages: [33], von: '' });
+});
