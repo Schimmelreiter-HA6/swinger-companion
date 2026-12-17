@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix31
+// @version      0.19.0-fix32
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -35275,8 +35275,12 @@ const __scGM = (() => {
       const e = (Array.isArray(j) && j[0] && j[0].extras) || {};
       // 0.3.0: Antwort bei Fehlern für den Rekorder (gekürzt, geschwärzt)
       // 0.8.12: "User blocked" (400) heißt: war schon blockiert (nur unserer Liste noch unbekannt) – gilt als erledigt
-      if (/user blocked/i.test(e.errorMessage || '') && /"state":true/.test(JSON.stringify(body))) return { ok: true, schon: true, rel: 'blocked', msg: 'schon blockiert', status: res.status, text: '' };
-      if (/not blocked/i.test(e.errorMessage || '') && /"state":false/.test(JSON.stringify(body))) return { ok: true, schon: true, rel: '', msg: 'war nicht blockiert', status: res.status, text: '' };
+      // 0.19.0-fix32 (17.12., im Browser nachgesehen): mit deutscher Kontosprache heißt es „Benutzer geblockt“ – das galt als Fehler,
+      //  jeder schon Blockierte kostete drei Anfragen und zählte als Fehlschlag
+      const em = String(e.errorMessage || '');
+      const nicht = /not blocked|nicht (mehr )?(ge)?blockt|nicht blockiert/i.test(em);
+      if (!nicht && /user blocked|benutzer (ist )?(ge)?blockt|bereits (ge)?blockt|blockiert/i.test(em) && /"state":true/.test(JSON.stringify(body))) return { ok: true, schon: true, rel: 'blocked', msg: 'schon blockiert', status: res.status, text: '' };
+      if (nicht && /"state":false/.test(JSON.stringify(body))) return { ok: true, schon: true, rel: '', msg: 'war nicht blockiert', status: res.status, text: '' };
       return { ok: res.status === 200 && e.result === true, rel: e.currentUserRelation || '', msg: e.message || '', status: res.status, text: res.status === 200 && e.result === true ? '' : maskStr(String(t || '').slice(0, 400)) };
     }
     // 0.8.10: offene Freundschaftsanfrage ablehnen (wie der Knopf „Decline“; vor dem Blockieren)
