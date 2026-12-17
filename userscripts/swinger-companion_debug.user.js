@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev21
+// @version      0.20.0-dev22
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3802,8 +3802,11 @@ const __scGM = (() => {
       };
       const wert = (x) => { const r = sl.getBoundingClientRect(); return Math.round(MIN + Math.min(1, Math.max(0, (x - r.left) / (r.width || 1))) * (MAX - MIN)); };
       let k = -1;
-      sl.addEventListener('pointerdown', (e) => { const w = wert(e.clientX); k = v.reduce((b, x, i) => (Math.abs(w - x) < Math.abs(w - v[b]) ? i : b), 0); try { sl.setPointerCapture(e.pointerId); } catch (er) { /* egal */ } zieh(e); });
-      const zieh = (e) => { if (k < 0) return; const w = wert(e.clientX); v[k] = Math.max(k ? v[k - 1] : MIN, Math.min(k < 2 ? v[k + 1] : MAX, w)); male(); };
+      // 0.19.0-fix18 (Nutzer 17.12.): aufeinanderliegende Griffe – die Zugrichtung entscheidet, welcher bewegt wird
+      let grp = null;
+      sl.addEventListener('pointerdown', (e) => { const w = wert(e.clientX); k = v.reduce((b, x, i) => (Math.abs(w - x) < Math.abs(w - v[b]) ? i : b), 0);
+        grp = v.map((x, i) => i).filter((i) => v[i] === v[k]); if (grp.length > 1) { k = w < v[grp[0]] ? grp[0] : w > v[grp[0]] ? grp[grp.length - 1] : -2; } try { sl.setPointerCapture(e.pointerId); } catch (er) { /* egal */ } zieh(e); });
+      const zieh = (e) => { if (k === -2) { const w0 = wert(e.clientX); if (w0 === v[grp[0]]) return; k = w0 < v[grp[0]] ? grp[0] : grp[grp.length - 1]; } if (k < 0) return; const w = wert(e.clientX); v[k] = Math.max(k ? v[k - 1] : MIN, Math.min(k < 2 ? v[k + 1] : MAX, w)); male(); };
       sl.addEventListener('pointermove', zieh);
       sl.addEventListener('pointerup', () => { if (k >= 0 && onChange) onChange(v.slice()); k = -1; });
       male();
@@ -18132,7 +18135,14 @@ const __scGM = (() => {
         knobs.forEach((k, i) => {
           k.addEventListener('pointerdown', (e) => {
             e.preventDefault(); k.setPointerCapture(e.pointerId); k.focus();
-            const mv = (ev) => { const r = el.getBoundingClientRect(); setI(i, MIN + ((ev.clientX - r.left) / r.width) * (MAX - MIN)); };
+            // 0.19.0-fix18 (Nutzer 17.12.): liegen zwei Griffe aufeinander, entscheidet die Zugrichtung, welcher bewegt wird
+            //  (sonst blieb der obere am Anschlag hängen und der untere war nicht mehr zu greifen)
+            let j = knobs.length === 2 && Math.abs(v[1] - v[0]) <= 1 ? -1 : i;
+            const mv = (ev) => {
+              const r = el.getBoundingClientRect(), x = MIN + ((ev.clientX - r.left) / r.width) * (MAX - MIN);
+              if (j < 0) { if (Math.abs(x - v[i]) < 0.5) return; j = x < v[0] ? 0 : 1; knobs[j].focus(); }
+              setI(j, x);
+            };
             const up = () => { k.removeEventListener('pointermove', mv); k.removeEventListener('pointerup', up); k.removeEventListener('pointercancel', up); if (onDone) onDone(v.slice()); };
             k.addEventListener('pointermove', mv); k.addEventListener('pointerup', up); k.addEventListener('pointercancel', up);
           });
@@ -21695,7 +21705,7 @@ const __scGM = (() => {
             } },
         ],
       });
-      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ memBereit: () => MEM.mode !== 'idb' || MEM.ready, partyBereinigen, gedaechtnisVerwerfen, jafMem: () => getMem(), jafSetze: (k, v) => gmSet(k, v), jafAcc: () => getAccounts(), jafLog: () => getLog(), jafEv: () => getEvents(), nurAngemeldet, readRegistrations, partyVerfallen, PI_MEM, LISTEN_MEM, LISTEN_SPIEGEL, spiegelStart, piLaden, piGet, piNote, fullBackup, planRules, judge, groupOfType: (t) => groupOfType(t), bigSet, memFlush, memReady: () => MEM.ready, renderSettingsSicher: () => renderSettingsSicher(), tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
+      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ memBereit: () => MEM.mode !== 'idb' || MEM.ready, partyBereinigen, gedaechtnisVerwerfen, mkSlider, jafMem: () => getMem(), jafSetze: (k, v) => gmSet(k, v), jafAcc: () => getAccounts(), jafLog: () => getLog(), jafEv: () => getEvents(), nurAngemeldet, readRegistrations, partyVerfallen, PI_MEM, LISTEN_MEM, LISTEN_SPIEGEL, spiegelStart, piLaden, piGet, piNote, fullBackup, planRules, judge, groupOfType: (t) => groupOfType(t), bigSet, memFlush, memReady: () => MEM.ready, renderSettingsSicher: () => renderSettingsSicher(), tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __jafMain, { once: true });
       else __jafMain();
@@ -25857,11 +25867,15 @@ const __scGM = (() => {
         segs.forEach((sg, i) => { sg.style.cssText = `position:absolute;top:22px;height:4px;border-radius:2px;background:${colors[i]};left:${pos(b[i])};width:calc((100% - 16px) * ${(b[i + 1] - b[i]) / (max - min)})`; });
         hs.forEach((h, i) => { h.style.left = pos(cur[i]); h.style.borderColor = '#fff'; h.querySelector('.v').textContent = cur[i] >= R.AGE_AUS ? 'aus' : cur[i]; });
       };
-      hs.forEach((h, i) => h.addEventListener('pointerdown', (e) => {
+      hs.forEach((h, i0) => h.addEventListener('pointerdown', (e) => {
         e.preventDefault(); h.setPointerCapture(e.pointerId);
+        // 0.19.0-fix18 (Nutzer 17.12.): aufeinanderliegende Griffe – die Zugrichtung entscheidet, welcher bewegt wird
+        const grp = cur.map((x, t) => t).filter((t) => cur[t] === cur[i0]);
+        let i = grp.length > 1 ? -1 : i0;
         const mv = (ev) => {
           const r = el.getBoundingClientRect();
           let v = Math.round(min + (ev.clientX - r.left - 8) / (r.width - 16) * (max - min));
+          if (i < 0) { if (v === cur[i0]) return; i = v < cur[i0] ? grp[0] : grp[grp.length - 1]; }
           v = Math.max(i ? cur[i - 1] : min, Math.min(i < cur.length - 1 ? cur[i + 1] : max, v));
           if (v !== cur[i]) { cur[i] = v; draw(); }
         };
@@ -25885,11 +25899,14 @@ const __scGM = (() => {
         if (cur.length === 2) { f.style.left = pos(cur[0]); f.style.width = `calc((100% - 16px) * ${(cur[1] - cur[0]) / (max - min)})`; }
         else { f.style.left = pos(cur[0]); f.style.width = `calc((100% - 16px) * ${(max - cur[0]) / (max - min)})`; }
       };
-      hs.forEach((h, i) => h.addEventListener('pointerdown', (e) => {
+      hs.forEach((h, i0) => h.addEventListener('pointerdown', (e) => {
         e.preventDefault(); h.setPointerCapture(e.pointerId);
+        // 0.19.0-fix18 (Nutzer 17.12.): aufeinanderliegende Griffe – die Zugrichtung entscheidet, welcher bewegt wird
+        let i = cur.length === 2 && cur[0] === cur[1] ? -1 : i0;
         const mv = (ev) => {
           const r = el.getBoundingClientRect();
           let v = Math.round(min + (ev.clientX - r.left - 8) / (r.width - 16) * (max - min));
+          if (i < 0) { if (v === cur[i0]) return; i = v < cur[i0] ? 0 : 1; }
           v = Math.max(min, Math.min(max, v));
           if (cur.length === 2) { if (i === 0) v = Math.min(v, cur[1]); else v = Math.max(v, cur[0]); }
           if (v !== cur[i]) { cur[i] = v; draw(); }
@@ -34497,10 +34514,17 @@ const __scGM = (() => {
       for (const wrap of box.querySelectorAll('.xs-sl2')) {
         const gk = wrap.dataset.g, key = wrap.dataset.k;
         const ins = sliderIns(wrap);
+        // 0.19.0-fix18 (Nutzer 17.12.): lagen beide Griffe beim Anfassen aufeinander, bewegt die Zugrichtung den passenden
+        //  (der obere blieb sonst am Anschlag hängen, der untere war nicht zu greifen)
+        let gleich = false, alt = [];
+        for (const x of ins.slice(0, 2)) for (const ev of ['pointerdown', 'touchstart', 'mousedown']) x.addEventListener(ev, () => { alt = ins.map((y) => +y.value); gleich = alt[0] === alt[1]; }, { passive: true });
         ins.forEach((inp, i) => {
           inp.addEventListener('input', () => {
             // Reihenfolge halten: Stufe 1 ≤ Stufe 2 (Ignorieren ab hat seinen eigenen Regler)
             const v = ins.map((x) => +x.value);
+            if (gleich && i < 2 && ((i === 1 && v[1] < alt[0]) || (i === 0 && v[0] > alt[1]))) {
+              const o = 1 - i; ins[o].value = v[i]; inp.value = alt[i]; sliderPaint(wrap); return;
+            }
             if (i === 0 && v[0] > v[1]) v[0] = v[1];
             if (i === 1 && v[1] < v[0]) v[1] = v[0];
             inp.value = v[i];
@@ -39732,10 +39756,12 @@ const __scGM = (() => {
       let k = -1;
       s.addEventListener('pointerdown', (e) => {
         const v = wert(e.clientX);
-        k = anz === 2 ? (Math.abs(v - werte[i0]) <= Math.abs(v - werte[i0 + 1]) ? 0 : 1) : 0;
+        // 0.19.0-fix18 (Nutzer 17.12.): aufeinanderliegende Griffe – die Zugrichtung entscheidet, welcher bewegt wird
+        k = anz !== 2 ? 0 : werte[i0] === werte[i0 + 1] ? (v < werte[i0] ? 0 : v > werte[i0] ? 1 : -2) : Math.abs(v - werte[i0]) <= Math.abs(v - werte[i0 + 1]) ? 0 : 1;
         s.setPointerCapture(e.pointerId); bewegen(e);
       });
       const bewegen = (e) => {
+        if (k === -2) { const w = wert(e.clientX); if (w === werte[i0]) return; k = w < werte[i0] ? 0 : 1; }
         if (k < 0) return;
         let v = wert(e.clientX);
         if (anz === 2) v = k === 0 ? Math.min(v, werte[i0 + 1]) : Math.max(v, werte[i0]);
@@ -39810,10 +39836,12 @@ const __scGM = (() => {
           };
           let k = -1;
           const wert = (x) => { const r = sl.getBoundingClientRect(); return Math.round(Math.min(1, Math.max(0, (x - r.left) / r.width)) * 100); };
-          sl.addEventListener('pointerdown', (e) => { const v = wert(e.clientX); k = Math.abs(v - cut[0]) <= Math.abs(v - cut[1]) ? 0 : 1; sl.setPointerCapture(e.pointerId); zieh(e); });
-          const zieh = (e) => { if (k < 0) return; const v = wert(e.clientX); cut[k] = k === 0 ? Math.min(v, cut[1]) : Math.max(v, cut[0]); male(); neu(); };
+          // 0.19.0-fix18 (Nutzer 17.12.): aufeinanderliegende Griffe – die Zugrichtung entscheidet, welcher bewegt wird
+          sl.addEventListener('pointerdown', (e) => { const v = wert(e.clientX); k = cut[0] === cut[1] ? (v < cut[0] ? 0 : v > cut[1] ? 1 : -2) : Math.abs(v - cut[0]) <= Math.abs(v - cut[1]) ? 0 : 1; sl.setPointerCapture(e.pointerId); zieh(e); });
+          const zieh = (e) => { if (k === -2) { const w = wert(e.clientX); if (w === cut[0]) return; k = w < cut[0] ? 0 : 1; } if (k < 0) return; const v = wert(e.clientX); cut[k] = k === 0 ? Math.min(v, cut[1]) : Math.max(v, cut[0]); male(); neu(); };
           sl.addEventListener('pointermove', zieh);
           sl.addEventListener('pointerup', () => { k = -1; });
+          sl.addEventListener('pointercancel', () => { k = -1; });
           male();
           a.zeile('Gewichtung', 'Männer / Frauen / Paare', [el('div', { style: 'flex:1 1 260px;min-width:0' }, leg, sl)]);
         },
