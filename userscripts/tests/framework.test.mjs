@@ -1610,7 +1610,8 @@ test('Framework 40: SC.Eintrag.aus – vier Plattformen im gemeinsamen Aufbau', 
     const joy = E.aus('joyclub', { uid: '5', nick: 'Anna', type: 'Frau', ages: ['31'], img: 4, ts: 6 });
     const xh = E.aus('xhamster', { uid: '9', xnick: { n: 'Hx', t: 7 }, byme: { nick: 'Hx', bday: '1960-01-02', g: 'male', at: 8 }, body: 'Large' });
     const ern = E.aus('eronity', { uid: 'bea', nl: 'bea', nick: 'Bea', typ: 'Frau', alter: '52', tag: 20261216 });
-    return { pop, joy, xh, ern, unbekannt: E.aus('xyz', { uid: 1 }) };
+    const ernQu = E.aus('eronity', { uid: 'ola', qu: { n: 'Ola', t: 'w', a: '41', ort: 'Ulm', kb: 11, bmi: 55.8, vm: 7, img: '/content/x.jpg', ll: 'vor über zwei Monaten zuletzt gesehen.', inaktiv: true, first: 3 } });
+    return { pop, joy, xh, ern, ernQu, unbekannt: E.aus('xyz', { uid: 1 }) };
   });
   assert.equal(r.pop.pf, 'poppen');
   assert.equal(r.pop.personen.length, 2);
@@ -1626,6 +1627,12 @@ test('Framework 40: SC.Eintrag.aus – vier Plattformen im gemeinsamen Aufbau', 
   assert.deepEqual(r.xh.personen[0], { g: 'male', geburt: { von: '1960-01-02', bis: '1960-01-02' }, koerper: { wort: 'Large' } });
   assert.deepEqual(r.xh.durchMich, { at: 8 });
   assert.deepEqual(r.ern.personen, [{ alter: 52 }]);
+  // 0.20 (D/5): Angaben der Quallen-Suche aus dem Gedächtnis-Feld qu
+  assert.equal(r.ernQu.nick, 'Ola'); assert.equal(r.ernQu.typ, 'Frau');
+  assert.deepEqual(r.ernQu.personen, [{ alter: 41, koerper: { bmi: 55.8, figur: 11, at: 7 } }]);
+  assert.equal(r.ernQu.ort, 'Ulm'); assert.deepEqual(r.ernQu.bild, { url: '/content/x.jpg' });
+  assert.equal(r.ernQu.status.inaktiv, true);
+  assert.equal(r.ernQu.roh && r.ernQu.roh.qu, undefined, 'qu nicht unter roh');
   assert.equal(r.unbekannt, null);
 });
 
@@ -1681,4 +1688,26 @@ test('Framework 43: SC.Eintrag.fremd und Moppel-Pille mit Herkunft', async () =>
   assert.deepEqual(r.fremdePerson, {});
   assert.equal(r.pille.herkunft, 'poppen');
   assert.match(r.pille.titel, /laut Poppen/);
+});
+
+// 0.20 (D/5): SC.GmUmzug – viele Einträge (erster Umzug) in Blöcken ins Gedächtnis, GM-Kopie bleibt
+test('0.20 D/5: SC.GmUmzug mit vielen Einträgen', async () => {
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC;
+    const T = SC.Tresor({ name: 'sc-test-umzug', schluessel: 'sc_test_umzug_k', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' } } });
+    const mem = SC.Gedaechtnis({ tresor: T });
+    const speicher = { qu_test: {} };
+    for (let i = 0; i < 450; i++) speicher.qu_test['n' + i] = { n: 'N' + i, bmi: 30 + (i % 20) };
+    const U = SC.GmUmzug({ mem, merker: 'qu_test_v', felder: { qu_test: 'qu' }, gm: (k, d) => (k in speicher ? speicher[k] : d), gs: (k, v) => { speicher[k] = v; } });
+    await U.fertig;
+    const n = await mem.count(), e = await mem.get('n7'), bmi0 = e && e.qu && e.qu.bmi;
+    const db = U.gm('qu_test', {}); db.n7.bmi = 99; U.gs('qu_test', db);
+    await new Promise((res) => setTimeout(res, 1800));
+    return { n, bmi: bmi0, neu: ((await mem.get('n7')) || {}).qu.bmi, merker: speicher.qu_test_v, kopie: Object.keys(speicher.qu_test).length };
+  });
+  assert.equal(r.n, 450);
+  assert.equal(r.bmi, 37);
+  assert.equal(r.neu, 99, 'spätere Änderung erreicht das Gedächtnis');
+  assert.equal(r.merker, true);
+  assert.equal(r.kopie, 450);
 });

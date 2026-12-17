@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev29
+// @version      0.20.0-dev30
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4516,10 +4516,15 @@ const __scGM = (() => {
         };
       },
       eronity(m) {
+        // 0.20 (D/5): Angaben der Quallen-Suche (bis 0.19 nur im Tampermonkey-Speicher) liegen im Feld qu des Gedächtnisses
+        const q = m.qu && typeof m.qu === 'object' ? m.qu : {};
+        const alter = zahl(m.alter) || (String(q.a || '').split('/').map(Number).filter(Boolean)[0]) || undefined;
         return {
-          nick: m.nick, typ: m.typ, personen: [putz({ alter: zahl(m.alter) })],
-          verlauf: putz({ zuletzt: m.tag }),
-          roh: ohne(m, ['uid', 'nl', 'nick', 'typ', 'alter', 'tag', 'fremd']),
+          nick: m.nick || q.n, typ: m.typ || ({ w: 'Frau', p: 'Paar', m: 'Mann' })[q.t], personen: [putz({ alter, koerper: putz({ bmi: q.bmi, figur: q.kb, at: q.vm }) })],
+          ort: q.ort || q.rg || undefined, bild: q.img ? { url: q.img } : undefined,
+          status: putz({ letzterLogin: q.ll, inaktiv: q.inaktiv }),
+          verlauf: putz({ zuletzt: m.tag, erst: q.first }),
+          roh: ohne(m, ['uid', 'nl', 'nick', 'typ', 'alter', 'tag', 'fremd', 'qu']),
         };
       },
     };
@@ -4734,8 +4739,15 @@ const __scGM = (() => {
       for (const k of [...dirty]) {
         dirty.delete(k);
         const f = felder[k], obj = cache[k] || {}, alt = stand[k] || {};
-        for (const [id, v] of Object.entries(obj)) { const j = JSON.stringify(v); if (alt[id] === j) continue; alt[id] = j; await mem.update(id, (r) => { r[f] = v; }); }
-        for (const id of Object.keys(alt)) if (!(id in obj)) { delete alt[id]; await mem.update(id, (r) => { delete r[f]; }); }
+        const aend = [];
+        for (const [id, v] of Object.entries(obj)) { const j = JSON.stringify(v); if (alt[id] === j) continue; alt[id] = j; aend.push([id, j === undefined ? v : JSON.parse(j)]); }   // Kopie: spätere Änderungen am Zwischenspeicher wirken erst beim Schreiben
+        for (const id of Object.keys(alt)) if (!(id in obj)) { delete alt[id]; aend.push([id, undefined]); }
+        // 0.20 (D/5): viele auf einmal (erster Umzug) in Blöcken direkt in die Datenbank statt je Eintrag über das Journal
+        if (aend.length > 200 && mem.schreibeViele) {
+          const recs = [];
+          for (const [id, v] of aend) { const r = Object.assign({ uid: String(id) }, (await mem.get(id)) || {}); if (v === undefined) delete r[f]; else r[f] = v; recs.push(r); }
+          await mem.schreibeViele(recs);
+        } else for (const [id, v] of aend) await mem.update(id, (r) => { if (v === undefined) delete r[f]; else r[f] = v; });
         stand[k] = alt;
       }
       await mem.flush();
@@ -39023,7 +39035,10 @@ const __scGM = (() => {
     // EroNity zeigt höchstens 1000 Treffer (100 Seiten à 10): größere Suchen werden nach Alter geteilt.
     // Danach (Schalter „selbst vermessen“) jedes Profil einmal aufrufen: BMI aus Grösse/Gewicht, sonst Stufe laut Körperbau.
     const K_QU = 'ern_quallen';    // { nick klein: { n, t, a, ort, img, kb, bmi, paar, vm, first, at } }
-    const quallen = () => SC.gm(K_QU, {}) || {};
+    // 0.20 (D/5): die Quallen-Liste zieht ins Gedächtnis (Feld qu, Schlüssel = Nick klein); der alte Wert im
+    //  Tampermonkey-Speicher bleibt als Kopie stehen und wird nicht mehr fortgeschrieben
+    const ERN_UMZUG = SC.GmUmzug({ mem: ErnMem, merker: 'ern_mem_v2', felder: { [K_QU]: 'qu' } });
+    const quallen = () => ERN_UMZUG.gm(K_QU, {}) || {};
     const QU_SEX = { w: 'Frau', p: 'Paar', m: 'Mann' };
     const QU_KB = { 10: 'Mollig', 11: 'Übergewichtig' };
     // 0.18 (Klarstellung Nutzer 13.12.): EroNitys Körperbau deckt sich mit unseren Stufen – Mollig = 1, Übergewichtig = 2
@@ -39321,7 +39336,7 @@ const __scGM = (() => {
           db[k] = Object.assign({}, alt || { first: jetzt }, { n: x.n, t: sch.t, a: x.a || (alt && alt.a) || '', ort: x.ort || altOrt, rg: x.rg || (alt && alt.rg) || '', land: x.land || (alt && alt.land) || '', img: x.img || (alt && alt.img) || '', kb: Math.max(sch.kb, (alt && alt.kb) || 0), at: jetzt });
           merken(x.n, sch.t, x.a);
         }
-        SC.gs(K_QU, db);
+        ERN_UMZUG.gs(K_QU, db);
         if (!q.cry || q.start >= q.max) { q.i++; q.start = 0; q.cry = ''; q.max = 0; } else q.start += 10;
         SC.gs(K_SCAN, st);
         await SC.sleep(1500 + Math.random() * 2000);
@@ -39370,14 +39385,14 @@ const __scGM = (() => {
             if (bmis.length) { x.bmi = Math.round(Math.max(...bmis) * 10) / 10; x.paar = bmis.length > 1; q.gemessen++; }
             ernMoppelMerken(k, x, hs.map((h, i) => ({ h: +h, w: +ws[i] || undefined })), wert('Körperbau'));
           } catch (e) { /* nächstes Profil */ }
-          if (q.mi % 5 === 4) SC.gs(K_QU, db);
+          if (q.mi % 5 === 4) ERN_UMZUG.gs(K_QU, db);
           if (++nPuffer >= 25) { nPuffer = 0; SC.Scans.pufferLeeren(); }
         }
         q.mi++;
         SC.gs(K_SCAN, st);
         await SC.sleep(1500 + Math.random() * 2000);
       }
-      SC.gs(K_QU, db);
+      ERN_UMZUG.gs(K_QU, db);
       } finally { SC.Scans.pufferLeeren(true); }
     }
     // 0.20 (dev25, Nutzer 17.12.): „zuletzt gesehen“ aus der Profilseite (.lastlogin, z. B. „Treues Mitglied, vor über zwei
