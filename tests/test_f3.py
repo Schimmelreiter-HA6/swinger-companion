@@ -235,3 +235,13 @@ def test_konto_aktiv() -> None:
     for bad in ({"inaktiv": True}, {"at": 5}, {"at": 5, "inaktiv": 1}, {"at": 5, "inaktiv": False, "bild": "javascript:x"}):
         with pytest.raises(f3.F3Error):
             f3.check("f3/konto/eronity:1/aktiv", bad)
+
+
+def test_person_angaben() -> None:
+    """0.26.4: von Hand nachgetragene Angaben je eigenem Ich (Quelle „Swinger Companion“)."""
+    assert f3.check("f3/eintrag/i:w/p:a/angaben", {"at": 5, "geb": 1978, "h": 165, "w": 98.25, "kb": "mollig", "g": "w", "ort": "Aachen", "x": 1}) == \
+        {"at": 5, "geb": 1978, "h": 165.0, "w": 98.2, "kb": "mollig", "g": "w", "ort": "Aachen"}
+    assert f3.check("f3/eintrag/i:w/p:a/angaben", {"at": 5, "w": None, "g": ""}) == {"at": 5}
+    for bad in ({"geb": 1978}, {"at": 5, "h": 20}, {"at": 5, "geb": True}, {"at": 5, "g": "x"}):
+        with pytest.raises(f3.F3Error):
+            f3.check("f3/eintrag/i:w/p:a/angaben", bad)
