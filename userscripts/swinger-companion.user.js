@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev42
+// @version      0.20.0-dev43
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -36085,7 +36085,15 @@ const __scGM = (() => {
       return Q.add(hits, src);
     }
     let xqBusy = false, xqStop = false;
-    const XQ_TEMPO_MIN = 1000, XQ_VOLL = 500;   // fix34: ab so vielen Wartenden startet kein Hintergrundscan
+    const XQ_TEMPO_MIN = 500, XQ_VOLL = 500;   // fix35: Pause ab 0,5 s, bei 503/429 länger
+    let xqBlocked = null, xqLesen = 0, xqDirty = false, xqGeschrieben = 0;
+    const xqNeu = new Set();   // nur hier Blockierte werden ergänzt – anderswo Entsperrte nicht zurückgeschrieben
+    function xqFlush() {
+      if (!xqDirty) return;
+      const lists = gm(K.lists, {}) || {};
+      lists.blocked = [...new Set([...(lists.blocked || []), ...xqNeu])];
+      gs(K.lists, lists); xqNeu.clear(); xqDirty = false; xqGeschrieben = now();
+    }   // fix34: ab so vielen Wartenden startet kein Hintergrundscan
     let xqTempo = XQ_TEMPO_MIN;
     // 0.18 (Framework 58): Abarbeiten über den Kern (SC.Blockieren.lauf) – hier nur, was xHamster ausmacht
     async function xhQueueRun(manual = false) {
@@ -36104,8 +36112,9 @@ const __scGM = (() => {
           naechster: (erl) => Q.all().find((x) => !erl.has(x.id)) || null,
           id: (q) => q.id,
           einer: async (cur) => {
-            const lists = gm(K.lists, {}) || {};
-            const blocked = new Set(lists.blocked || []);
+            // 0.19.0-fix35 (App-Chat 17.12.: 0,45/s): die ganze Blockierliste nur alle 15 s schreiben (und am Ende), wie im Scan
+            if (!xqBlocked || now() - xqLesen > 15000) { xqBlocked = new Set([...((gm(K.lists, {}) || {}).blocked || []), ...xqNeu]); xqLesen = now(); }
+            const blocked = xqBlocked;
             const c = classify(cur, cur.source || 'suche');
             if (blocked.has(cur.id) || !c.ignore) { Q.remove(cur.id); return { r: 'skip' }; }
             if (cur.relation === 'invited-by') await declineFriend(cur.id, cur.nick);
@@ -36117,7 +36126,8 @@ const __scGM = (() => {
             xqTempo = Math.max(XQ_TEMPO_MIN, Math.round(xqTempo * 0.8));
             Q.remove(cur.id);
             if (!r.ok) { uiLog(`Warteliste: ${cur.nick} nicht blockiert (${r.msg || r.status || '?'})`); return { r: 'fail', msg: r.msg || String(r.status || '?') }; }
-            blocked.add(cur.id); lists.blocked = [...blocked]; gs(K.lists, lists);
+            blocked.add(cur.id); xqNeu.add(cur.id); xqDirty = true;
+            if (now() - xqGeschrieben > 15000) xqFlush();
             // 0.19.0-fix34 (App-Chat 17.12.): schon Blockierte kosten keine Pause; echte Sperren werden gezählt (Scan-Fenster)
             if (r.schon) return { r: 'skip' };
             bymeAdd(cur, cur.source || 'suche');
@@ -36128,7 +36138,7 @@ const __scGM = (() => {
           pauseMs: () => [xqTempo, xqTempo * 2],   // 0.19.0-fix31 (Nutzer 17.12.): ab 1 s, nur bei 503 länger
           maxFehler: 1e9,
         });
-      } finally { xqBusy = false; gs('xh_queue_lock', null); }
+      } finally { xqFlush(); xqBusy = false; gs('xh_queue_lock', null); }
       const done = st.ok || 0;
       if (manual || done) uiToast(`Warteliste: ${done} blockiert${Q.all().length ? ` · ${Q.all().length} warten noch` : ''}`);
       return done;
