@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev44
+// @version      0.20.0-dev45
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -974,7 +974,7 @@ const __scGM = (() => {
       const lab = ((s.moppel && s.moppel.labels) || []);
       const name = lab[(stufe - 1) * 2] || ['Mollig', 'Mastschwein', 'Qualle'][stufe - 1];
       // 0.20 (D/6): Stufe aus einem verknüpften Konto – gestrichelter Rand, Herkunft im Titel
-      const p = pille(name, MOPPEL[stufe][0], MOPPEL[stufe][1], herkunft ? `Moppel-Stufe laut ${({ joyclub: 'JOYclub', poppen: 'Poppen', xhamster: 'xHamster', eronity: 'EroNity' })[herkunft] || herkunft} (verknüpftes Konto)` : 'Moppel-Stufe');
+      const p = pille(name, MOPPEL[stufe][0], MOPPEL[stufe][1], herkunft ? `Moppel-Stufe laut ${({ joyclub: 'JOYclub', poppen: 'Poppen', xhamster: 'xHamster', eronity: 'EroNity', sc: 'Deinen Angaben' })[herkunft] || herkunft} (verknüpftes Konto)` : 'Moppel-Stufe');
       if (herkunft) { p.style.outline = '1.5px dashed currentColor'; p.style.outlineOffset = '-3px'; p.dataset.herkunft = herkunft; }
       return p;
     }
@@ -1047,7 +1047,11 @@ const __scGM = (() => {
         const ich = SC.FL.ichFuer(pf);
         const id = SC.FL.kontoId(pf, uid);
         const m = ich && ((SC.F3.view().ich[ich] || {}).moppel || {})[id];
-        if (m && m.s >= 1) out.moppel = m.s;
+        // 0.20 (Nutzer 17.12.): von Hand eingetragene Größe/Gewicht (Quelle „Swinger Companion“) gehen allem vor
+        const an = SC.Angaben ? SC.Angaben.fuer(pf, uid, {}, ich) : null;
+        const bmiHand = an && ((an.h && an.h.von === 'sc') || (an.w && an.w.von === 'sc')) ? SC.Angaben.bmi(an) : null;
+        if (bmiHand && SC.Scans) { out.moppel = SC.Scans.moppelVon(pf, { bmi: bmiHand }); out.moppelVon = 'sc'; }
+        else if (m && m.s >= 1) out.moppel = m.s;
         // 0.20 (D/6): ohne eigene Einstufung (oder nur „0“ ohne Messwert) die eines verknüpften Kontos derselben Person, mit Herkunft
         else if (!m || (m.s === 0 && !m.bmi)) {
           const fr = SC.Eintrag.fremd(pf, uid, ich);
@@ -1327,7 +1331,7 @@ const __scGM = (() => {
       `person/(${P})`, `person/(${P})/(typ|ext|ich)`, `person/(${P})/(medium/${MK})`, `person/(${P})/(medium/${MK}/personen)`, `person/(${P})/(tel|anschrift|kommentar)`,
       `konto/(${K})`, `konto/(${K})/(pf|uid|nick|typ|url|tot|thumb|fig|aktiv)`, `konto/(${K})/(person/${P})`,
       `konto/(${K})/(medium/${MK})`, `konto/(${K})/(medium/${MK}/personen)`, `konto/(${K})/(stand/[0-9]{1,16})`,
-      `eintrag/(${I}/${P})`, `eintrag/(${I}/${P})/(status|name|notiz|fremdMedien|tel|telegram)`, `eintrag/(${I}/${P})/(medien/${K})`,
+      `eintrag/(${I}/${P})`, `eintrag/(${I}/${P})/(status|name|notiz|fremdMedien|tel|telegram|angaben)`, `eintrag/(${I}/${P})/(medien/${K})`,
       `eintrag/(${I}/${P})/(verlauf/[0-9]{1,16})`,
       `treffen/(${T})`, `treffen/(${T})/(ich|konto|datum|zeit|wo|club|link|notiz)`, `treffen/(${T})/(person/${P})`,
       `bezug/(${P}\\|${P})`, `bezug/(${P}\\|${P})/(art|text)`,
@@ -4466,6 +4470,127 @@ const __scGM = (() => {
   // 0.20 (Schritt D/3): gemeinsamer Aufbau eines Mitglieds-Eintrags (Superset aller Plattformen). aus(pf, eintrag) liest einen
   //  heute gespeicherten Eintrag einer Plattform als gemeinsamen Aufbau; die gespeicherte Form bleibt unverändert. Jede
   //  Plattform speichert für sich; zusammengeführt wird nichts. fremd: nur aus der Fickliste-Verknüpfung (HA), mit Herkunft.
+  // =====================================================================
+  // Kern: eigene Angaben zu Personen der Fickliste (0.20, Nutzer 17.12.) – fünfte Quelle „Swinger Companion“
+  //  Je eigenes Ich (f3/eintrag/<ich>/<p>/angaben { at, geb?, h?, w?, kb?, g?, ort? }). Je Feld gilt: von Hand (Quelle 'sc')
+  //  → das Profil auf dieser Plattform (Quelle '') → verknüpfte Konten der Person (Quelle = deren Plattform).
+  // =====================================================================
+  SC.Angaben = (() => {
+    const FELDER = ['geb', 'h', 'w', 'kb', 'g', 'ort'];
+    const RANG = ['joyclub', 'poppen', 'eronity', 'xhamster'];
+    // Person der Fickliste zu einem Konto, für die dieses Ich einen Eintrag hat (sonst null: kein Stift)
+    function personFuer(pf, uid, ich = SC.FL.ichFuer(pf)) {
+      if (!ich || !uid) return null;
+      try {
+        const V = SC.F3.view(), k = V.konto[SC.FL.kontoId(pf, uid)];
+        for (const p of (k && k.personen) || []) if (V.eintrag[`${ich}/${p}`]) return p;
+      } catch (e) { /* ohne */ }
+      return null;
+    }
+    function lesen(ich, p) { try { return (SC.F3.view().eintrag[`${ich}/${p}`] || {}).angaben || null; } catch (e) { return null; } }
+    function setzen(ich, p, a) {
+      const v = { at: SC.now() };
+      for (const f of FELDER) {
+        const x = a && a[f];
+        if (x == null || x === '') continue;
+        if (f === 'geb' || f === 'h' || f === 'w') { const n = Number(String(x).replace(',', '.')); if (Number.isFinite(n) && n > 0) v[f] = f === 'geb' ? Math.round(n) : Math.round(n * 10) / 10; }
+        else if (f === 'g') { if (['w', 'm', 'd'].includes(x)) v.g = x; }
+        else v[f] = String(x).trim().slice(0, f === 'kb' ? 40 : 80);
+      }
+      SC.F3.aendern([{ unit: `f3/eintrag/${ich}/${p}/angaben`, value: v }], `script ${SC.VER} Angaben`);
+      return v;
+    }
+    // Angaben aus verknüpften Konten (andere Plattformen) der Person: { feld: { v, von } }
+    function ausKonten(p, pf) {
+      const out = {};
+      try {
+        const V = SC.F3.view();
+        const ks = SC.F3.kontenVon(p, V).filter((k) => k && k.pf !== pf && (k.personen || []).length <= 1)
+          .sort((a, b) => (RANG.indexOf(a.pf) + 1 || 99) - (RANG.indexOf(b.pf) + 1 || 99));
+        for (const k of ks) {
+          const f = (V.konto[SC.FL.kontoId(k.pf, k.uid)] || {}).fig;
+          const x = f && Array.isArray(f.p) && f.p.length === 1 ? f.p[0] : null;
+          if (x && x.h && !out.h) out.h = { v: x.h, von: k.pf };
+          if (x && x.w && !out.w) out.w = { v: x.w, von: k.pf };
+          if (f && f.kb && !out.kb) out.kb = { v: f.kb, von: k.pf };
+        }
+        const pa = SC.FL.personAngaben ? SC.FL.personAngaben(ks, pf) : null;
+        const von0 = (ks[0] || {}).pf || '';
+        const am = pa && /^(\d{2}) Jahre$/.exec(pa.alterText || '');
+        if (am && !out.geb) out.geb = { v: new Date().getFullYear() - Number(am[1]), von: von0 };
+        const gw = pa && { Frau: 'w', Mann: 'm' }[pa.typWort];
+        if (gw && !out.g) out.g = { v: gw, von: von0 };
+        const ext = (V.person[p] || {}).ext;
+        if (ext && ext.ort && !out.ort) out.ort = { v: ext.ort, von: '' };
+      } catch (e) { /* ohne */ }
+      return out;
+    }
+    // Zusammenführen: profil = { geb?, alter?, h?, w?, kb?, g?, ort? } (was die Seite selbst zeigt)
+    function fuer(pf, uid, profil = {}, ich = SC.FL.ichFuer(pf)) {
+      const p = personFuer(pf, uid, ich);
+      if (!p) return null;
+      const hand = lesen(ich, p) || {}, fremd = ausKonten(p, pf), out = { p, ich, hand };
+      const prof = Object.assign({}, profil);
+      if (prof.alter && !prof.geb) prof.geb = new Date().getFullYear() - prof.alter;
+      for (const f of FELDER) {
+        if (hand[f] != null && hand[f] !== '') out[f] = { v: hand[f], von: 'sc' };
+        else if (prof[f] != null && prof[f] !== '') out[f] = { v: prof[f], von: '' };
+        else if (fremd[f]) out[f] = fremd[f];
+      }
+      return out;
+    }
+    const alterAus = (geb) => (geb > 1900 ? new Date().getFullYear() - geb : null);
+    // BMI aus den zusammengeführten Angaben (für die Moppel-Stufe)
+    const bmi = (a) => (a && a.h && a.w && a.h.v >= 100 ? Math.round(a.w.v / ((a.h.v / 100) ** 2) * 10) / 10 : null);
+    // Symbol der Herkunft: Stift = von Hand (Swinger Companion), sonst das Logo der Plattform
+    function quelleSymbol(von, size = 14) {
+      if (!von) return '';
+      if (von === 'sc') return `<span class="sc-quelle sc-quelle-sc" title="von Hand (Swinger Companion)" style="display:inline-flex;vertical-align:middle;margin-left:4px;color:#c2185b"><svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zm17.7-10.2a1 1 0 0 0 0-1.42l-2.33-2.33a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.83-1.83z" fill="currentColor"/></svg></span>`;
+      const name = { joyclub: 'JOYclub', poppen: 'Poppen', eronity: 'EroNity', xhamster: 'xHamster' }[von] || von;
+      return `<span class="sc-quelle sc-quelle-${SC.esc(von)}" title="aus ${SC.esc(name)}" style="display:inline-flex;vertical-align:middle;margin-left:4px">${SC.scanSymbol(von, size).replace(/<svg viewBox="0 0 32 32"[\s\S]*?<\/svg><\/span>$/, '</span>')}</span>`;
+    }
+    const G_WORT = { w: 'Frau', m: 'Mann', d: 'divers' };
+    // Formular (überall gleich): onSave(v) bekommt die Rohwerte; leer = Profil gilt wieder
+    function formular(titel, a, onSave) {
+      const alt = document.getElementById('sc-angaben-form'); if (alt) alt.remove();
+      const h = a && a.hand ? a.hand : {};
+      const wrap = document.createElement('div');
+      wrap.id = 'sc-angaben-form';
+      wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px';
+      const feld = (k, label, typ, ph) => `<label style="display:flex;flex-direction:column;gap:3px;font-size:13px">${label}<input data-k="${k}" type="${typ}" value="${SC.esc(h[k] == null ? '' : String(h[k]))}" placeholder="${SC.esc(ph || '')}" style="padding:7px 9px;border:1px solid #888;border-radius:6px;font:inherit;background:#fff;color:#111"></label>`;
+      const ph = (f, fn) => (a && a[f] && a[f].von !== 'sc' ? fn(a[f].v) : '');
+      wrap.innerHTML = `<div role="dialog" aria-label="${SC.esc(titel)}" style="background:#fff;color:#111;border-radius:12px;max-width:420px;width:100%;padding:18px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.35)">
+        <div style="display:flex;align-items:center;gap:6px;font-weight:700;font-size:16px;margin-bottom:4px">${quelleSymbol('sc', 16)}${SC.esc(titel)}</div>
+        <div style="color:#555;font-size:12px;margin-bottom:12px">Nur für Dich (dieses eigene Ich). Leer lassen: es gilt das Profil bzw. ein verknüpftes Konto.</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          ${feld('geb', 'Geburtsjahr', 'number', ph('geb', (v) => String(v)))}
+          ${`<label style="display:flex;flex-direction:column;gap:3px;font-size:13px">Geschlecht<select data-k="g" style="padding:7px 9px;border:1px solid #888;border-radius:6px;font:inherit;background:#fff;color:#111"><option value="">${SC.esc(ph('g', (v) => '(' + (G_WORT[v] || v) + ')'))}</option>${['w', 'm', 'd'].map((x) => `<option value="${x}"${h.g === x ? ' selected' : ''}>${G_WORT[x]}</option>`).join('')}</select></label>`}
+          ${feld('h', 'Größe (cm)', 'number', ph('h', (v) => String(v)))}
+          ${feld('w', 'Gewicht (kg)', 'number', ph('w', (v) => String(v)))}
+          ${feld('kb', 'Figur', 'text', ph('kb', (v) => String(v)))}
+          ${feld('ort', 'Wohnort', 'text', ph('ort', (v) => String(v)))}
+        </div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+          <button type="button" data-a="weg" style="padding:8px 14px;border:1px solid #888;border-radius:8px;background:#fff;color:#111;cursor:pointer">Abbrechen</button>
+          <button type="button" data-a="ok" style="padding:8px 14px;border:0;border-radius:8px;background:#c2185b;color:#fff;font-weight:600;cursor:pointer">Speichern</button>
+        </div></div>`;
+      wrap.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-a]');
+        if (e.target === wrap || (b && b.dataset.a === 'weg')) { wrap.remove(); return; }
+        if (b && b.dataset.a === 'ok') {
+          const v = {};
+          wrap.querySelectorAll('[data-k]').forEach((x) => { v[x.dataset.k] = x.value; });
+          wrap.remove();
+          try { onSave(v); } catch (err) { console.warn('[Swinger Companion] Angaben', err); }
+        }
+      });
+      document.body.appendChild(wrap);
+      const f = wrap.querySelector('input'); if (f) f.focus();
+      return wrap;
+    }
+    return Object.freeze({ FELDER, personFuer, lesen, setzen, ausKonten, fuer, alterAus, bmi, quelleSymbol, formular, G_WORT });
+  })();
+
   SC.Eintrag = (() => {
     const zahl = (v) => { const n = Number(v); return Number.isFinite(n) ? n : null; };
     const ohne = (o, keys) => { const r = {}; for (const k of Object.keys(o || {})) if (!keys.includes(k)) r[k] = o[k]; return r; };
@@ -13270,6 +13395,83 @@ const __scGM = (() => {
         box.appendChild(p);
         line.appendChild(box);
       }
+      // 0.20 (Nutzer 17.12.): Profile von Personen auf der Fickliste bekommen am Steckbrief einen Stift wie das eigene Profil.
+      //  Damit trägt man Alter, Größe, Gewicht, Figur, Geschlecht und Wohnort nach (je eigenes Ich); Lücken füllen verknüpfte
+      //  Konten. Jede so ergänzte Angabe trägt das Symbol ihrer Herkunft (Stift = von Hand, sonst Logo der Plattform).
+      function profilWerte(upper) {
+        const out = {};
+        if (!upper) return out;
+        for (const pr of upper.querySelectorAll(':scope > .profile-sed-card__property')) {
+          if (pr.classList.contains('sc-angaben-neu')) continue;
+          const head = ((pr.querySelector('.profile-sed-card__headline') || {}).textContent || '').trim();
+          const inh = pr.querySelector('.profile-sed-card__content');
+          const txt = ((inh && (inh.getAttribute('data-sc-orig') || inh.textContent)) || '').trim();
+          if (head === 'Größe') { const n = parseInt(txt, 10); if (n >= 100) out.h = n; }
+          else if (head === 'Gewicht') { const n = parseInt(txt, 10); if (n >= 25) out.w = n; }
+          else if (/^(Figur|Statur|Körperbau)$/.test(head)) out.kb = txt;
+          else if (!head && pr.classList.contains('profile-sed-card__property--filled')) {
+            const sp = pr.querySelector('span');
+            const t = ((sp && (sp.getAttribute('data-sc-orig') || sp.textContent)) || '').trim();
+            const am = /^(\d{2}) Jahre$/.exec(t); if (am) out.alter = Number(am[1]);
+            const gi = pr.querySelector('j-gender-icon'); const g = gi && { 1: 'm', 2: 'w' }[gi.getAttribute('universal-gender')]; if (g) out.g = g;
+          }
+        }
+        return out;
+      }
+      function profilAngaben() {
+        const upper = document.querySelector('.profile-sed-card__upper-info');
+        const pid = flPagePid();
+        const paar = upper && upper.querySelectorAll('j-gender-icon').length > 1;
+        const a = pid && upper && !paar ? SC.Angaben.fuer('joyclub', pid, profilWerte(upper)) : null;
+        document.documentElement.dataset.scAngaben = a ? 'ja' : (paar ? 'paar' : 'nein');   // für die Prüfung
+        const sig = a ? JSON.stringify([a.p, a.hand, SC.Angaben.FELDER.map((f) => a[f] && [a[f].v, a[f].von])]) : '';
+        if (upper && upper.dataset.scSig === sig) return;
+        if (upper) upper.dataset.scSig = sig;
+        // aufräumen
+        document.querySelectorAll('.sc-angaben-stift, .sc-angaben-neu').forEach((x) => x.remove());
+        document.querySelectorAll('[data-sc-orig]').forEach((x) => { x.textContent = x.getAttribute('data-sc-orig'); x.removeAttribute('data-sc-orig'); x.removeAttribute('title'); });
+        if (!a) return;
+        if (getComputedStyle(upper).position === 'static') upper.style.position = 'relative';
+        const stift = document.createElement('j-control-button');
+        stift.className = 'sc-angaben-stift';
+        stift.setAttribute('icon-only', 'true'); stift.setAttribute('variant', 'secondary');
+        stift.setAttribute('a11y-label', 'Angaben nachtragen (Swinger Companion)'); stift.setAttribute('title', 'Angaben nachtragen (Swinger Companion)');
+        stift.style.cssText = 'position:absolute;top:12px;right:12px;z-index:2';
+        stift.innerHTML = '<j-icon type="j-ico-pen"></j-icon>';
+        stift.addEventListener('click', (e) => {
+          e.preventDefault(); e.stopPropagation();
+          SC.Angaben.formular('Angaben nachtragen', a, (v) => { SC.Angaben.setzen(a.ich, a.p, v); upper.dataset.scSig = ''; setTimeout(profilAngaben, 50); });
+        });
+        upper.appendChild(stift);
+        const sym = (von) => SC.Angaben.quelleSymbol(von, 14);
+        const props = [...upper.querySelectorAll(':scope > .profile-sed-card__property')];
+        const vorlage = props.find((x) => x.querySelector('.profile-sed-card__headline'));
+        const setzeText = (elx, text, von) => {
+          if (!elx.hasAttribute('data-sc-orig')) elx.setAttribute('data-sc-orig', elx.textContent.trim());
+          const orig = elx.getAttribute('data-sc-orig');
+          elx.innerHTML = SC.esc(text) + sym(von);
+          if (orig && orig !== text) elx.setAttribute('title', `Profil: ${orig}`);
+        };
+        const zeile = (label, text, von) => {
+          const vorh = props.find((x) => ((x.querySelector('.profile-sed-card__headline') || {}).textContent || '').trim() === label);
+          if (vorh) { setzeText(vorh.querySelector('.profile-sed-card__content'), text, von); return; }
+          if (!vorlage) return;
+          const neu = vorlage.cloneNode(true);
+          neu.classList.add('sc-angaben-neu');
+          neu.querySelector('.profile-sed-card__headline').textContent = label;
+          neu.querySelector('.profile-sed-card__content').innerHTML = SC.esc(text) + sym(von);
+          upper.insertBefore(neu, stift);
+        };
+        const fremd = (f) => a[f] && a[f].von;   // nur Angaben, die nicht aus diesem Profil stammen
+        if (fremd('h')) zeile('Größe', `${a.h.v} cm`, a.h.von);
+        if (fremd('w')) zeile('Gewicht', `${String(a.w.v).replace('.', ',')} kg`, a.w.von);
+        if (fremd('kb')) zeile('Figur', String(a.kb.v), a.kb.von);
+        if (fremd('ort')) zeile('Wohnort', String(a.ort.v), a.ort.von);
+        const kopf = props.find((x) => x.classList.contains('profile-sed-card__property--filled'));
+        const kSpan = kopf && kopf.querySelector('span');
+        if (kSpan && fremd('geb')) setzeText(kSpan, `${SC.Angaben.alterAus(a.geb.v)} Jahre`, a.geb.von);
+        if (fremd('g')) zeile('Geschlecht', SC.Angaben.G_WORT[a.g.v] || a.g.v, a.g.von);
+      }
       // Mitgliedersuche, Profilbesuche, „Mögen mich“: <j-member-card> (Symbol im Shadow DOM der Karte)
       function relabelSearchCards() {
         const src = viewSrc();
@@ -13287,6 +13489,7 @@ const __scGM = (() => {
       setInterval(() => {
         try {
           // 0.20 (dev27, App-Chat dev23: Pille fehlte) – eigener Versuch vor den anderen, damit ein Fehler dort sie nicht verhindert
+          if (isProfilePage()) { try { profilAngaben(); } catch (e) { document.documentElement.dataset.scAngabenFehler = String((e && e.message) || e).slice(0, 120); } }
           if (isProfilePage()) { try { profilMoppel(); } catch (e) { const l = document.querySelector('.profile-base-info__line-2'); if (l) l.dataset.scMoppelFehler = String((e && e.message) || e).slice(0, 120); } relabelProfile(); updateProfileSliderBadges(); }
           if (isEventPage() || isGroupMembersPage()) relabelCards();
           if (currentListPage() || isMemberSearchPage() || myJoyAnzeige()) relabelSearchCards();

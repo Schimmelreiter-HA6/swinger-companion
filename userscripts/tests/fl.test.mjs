@@ -178,3 +178,32 @@ test('Liste mit Karten (Plattform mit listeKarten): Sortierknöpfe, Statusknöpf
   assert.equal(r.titel, 'Fickliste');
   assert.ok(r.st.every((x) => /^#/.test(x)), r.st.join(','));   // ohne eigenes Ich gibt es keine Statusknöpfe
 });
+
+// 0.20 (Nutzer 17.12.): eigene Angaben je eigenes Ich – von Hand vor Profil vor verknüpften Konten, Herkunft je Feld
+test('Angaben: von Hand > Profil > verknüpftes Konto, je eigenes Ich', async () => {
+  const r = await page.evaluate(() => {
+    const SC = window.__SC, F = SC.F3, A = SC.Angaben;
+    SC.FL.plattform('joyclub', { aktiv: () => false, ich: () => ({ uid: '1' }), profil: () => null });
+    const now = Date.now();
+    F.aendern([
+      { unit: 'f3/person/p:ang', value: true },
+      { unit: 'f3/eintrag/i:anna/p:ang', value: true }, { unit: 'f3/eintrag/i:anna/p:ang/status', value: 'want' },
+      { unit: 'f3/konto/joyclub:5001', value: true }, { unit: 'f3/konto/joyclub:5001/pf', value: 'joyclub' }, { unit: 'f3/konto/joyclub:5001/uid', value: '5001' }, { unit: 'f3/konto/joyclub:5001/person/p:ang', value: true },
+      { unit: 'f3/konto/poppen:9001', value: true }, { unit: 'f3/konto/poppen:9001/pf', value: 'poppen' }, { unit: 'f3/konto/poppen:9001/uid', value: '9001' }, { unit: 'f3/konto/poppen:9001/person/p:ang', value: true },
+      { unit: 'f3/konto/poppen:9001/fig', value: { at: now, p: [{ h: 165, w: 120, g: 'w' }], kb: 'mollig' } },
+    ], 'test');
+    const ohne = A.fuer('joyclub', '5001', { h: 170 });
+    A.setzen('i:anna', 'p:ang', { w: '130,5', ort: 'Aachen', g: 'x' });
+    const mit = A.fuer('joyclub', '5001', { h: 170 });
+    const fremd = A.fuer('joyclub', '5001', {}, 'i:gibtsnicht');
+    const kein = A.fuer('joyclub', '424242', {});
+    const w = SC.Karte.wissen('joyclub', '5001');
+    return { ohne: [ohne.h, ohne.w, ohne.kb], mit: [mit.h, mit.w, mit.ort, mit.g, mit.kb], hand: mit.hand, fremd, kein, moppelVon: w.moppelVon, sym: /sc-quelle-sc/.test(A.quelleSymbol('sc')) && /sc-quelle-poppen/.test(A.quelleSymbol('poppen')) };
+  });
+  assert.deepEqual(r.ohne, [{ v: 170, von: '' }, { v: 120, von: 'poppen' }, { v: 'mollig', von: 'poppen' }]);
+  assert.deepEqual(r.mit, [{ v: 170, von: '' }, { v: 130.5, von: 'sc' }, { v: 'Aachen', von: 'sc' }, undefined, { v: 'mollig', von: 'poppen' }]);
+  assert.equal(r.hand.g, undefined);
+  assert.equal(r.fremd, null); assert.equal(r.kein, null);
+  assert.equal(r.moppelVon, 'sc');
+  assert.equal(r.sym, true);
+});
