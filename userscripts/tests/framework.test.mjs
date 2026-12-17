@@ -536,6 +536,23 @@ test('0.19 dev4: SC.Gedaechtnis – Journal überlebt einen Absturz vor dem Schr
   assert.equal(r.drei, 'Drei');
 });
 
+// 0.19.0-fix16: SC.Gedaechtnis.verwerfen – behält nur, was behalten(m) hält
+test('0.19.0-fix16: SC.Gedaechtnis.verwerfen', async () => {
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC;
+    const T = SC.Tresor({ name: 'sc-test-verw', schluessel: 'sc_test_verw_k', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' } } });
+    const G1 = SC.Gedaechtnis({ tresor: T });
+    for (let i = 1; i <= 1200; i++) await G1.update(String(i), (m) => { m.nick = 'n' + i; if (i % 100 === 0) m.blk = { opa: 1 }; });
+    await G1.flush();
+    const weg = await G1.verwerfen((m) => !!m.blk, 300);
+    return { weg, n: await G1.count(), eins: await G1.get('1'), hundert: !!(await G1.get('100')) };
+  });
+  assert.equal(r.weg, 1188);
+  assert.equal(r.n, 12);
+  assert.equal(r.eins, null);
+  assert.ok(r.hundert);
+});
+
 // 0.19 (dev6, C3/2): Listen eines Blockspeichers zusätzlich im gemeinsamen Gedächtnis (je Mitglied ein Eintrag)
 test('0.19 dev6: SC.ListenSpiegel – übernimmt, spiegelt Änderungen, erkennt Abweichungen', async () => {
   const r = await page.evaluate(async () => {

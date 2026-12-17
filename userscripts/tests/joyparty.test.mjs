@@ -88,3 +88,27 @@ test('JOYclub: Partygast-Sichtungen werden einmal vergessen', { timeout: 60000 }
   assert.equal(r.ev['7'].doneTs, undefined);
   await ctx.close();
 });
+
+// 0.19.0-fix16: einmal das Gedächtnis aus den Scans verwerfen – Ignorierliste, Fickliste, aktuelle Sperren bleiben
+test('JOYclub: Gedächtnis wird einmal verworfen', { timeout: 60000 }, async () => {
+  const P = (n) => `/profile/${n}.x${n}.html`;
+  const daten = {
+    jaf_accounts: { [P(1)]: { name: 'A', type: 'Paar' }, [P(2)]: { name: 'B', type: 'Mann' }, [P(3)]: { name: 'C', type: 'Paar' } },
+    jaf_mem: { [P(1)]: { name: 'A', type: 'Paar' }, [P(4)]: { name: 'D', type: 'Paar' } },
+    jaf_log: { [P(1)]: { name: 'A', type: 'Paar', source: 'Gruppen', method: 'Skript' },
+      [P(5)]: { name: 'E', type: 'Paar', source: 'Gruppen', method: 'Skript', unblocked: { ts: 1 } },
+      [P(6)]: { name: 'F', type: 'Paar', source: 'Suche', method: 'Skript' } },
+    jaf_ignored: { [P(1)]: { name: 'A', id: '1' }, [P(3)]: { name: 'C', id: '3' } },
+  };
+  const gm = { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 }, jaf_party_bereinigt: 1, jaf_gedaechtnis_verworfen_1: 1 };
+  const html = '<html><head></head><body data-session-user-id="9000"><main></main></body></html>';
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/', html, gm, api: () => null, init: HOOK_JOY + ' window.__scTest = (SC) => { window.__SC = SC; };' });
+  assert.ok(await waitFor(page, () => !!(window.__joy && window.__SC && window.__joy.memBereit())), 'JOYclub-Modul und Gedächtnis bereit');
+  await page.evaluate((d) => { for (const [k, v] of Object.entries(d)) window.__joy.jafSetze(k, v); window.__SC.gs('jaf_gedaechtnis_verworfen_1', 0); window.__joy.gedaechtnisVerwerfen(); }, daten);
+  assert.ok(await page.evaluate(() => !!window.__SC.gm('jaf_gedaechtnis_verworfen_1', 0)), 'Verwerfen gelaufen');
+  const r = await page.evaluate(() => ({ acc: Object.keys(window.__joy.jafAcc()).sort(), mem: Object.keys(window.__joy.jafMem()).sort(), log: Object.keys(window.__joy.jafLog()).sort() }));
+  assert.deepEqual(r.acc, [P(1), P(3)]);
+  assert.deepEqual(r.mem, [P(1)]);
+  assert.deepEqual(r.log, [P(1), P(6)]);
+  await ctx.close();
+});
