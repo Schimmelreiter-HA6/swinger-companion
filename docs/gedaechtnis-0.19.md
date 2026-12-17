@@ -204,4 +204,5 @@ ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Lis
 - dev51–dev53: main fix39–fix41 (Quallen-Aktivität vor der Suche, Fickliste-Bilder ohne Blinken, Vorschaubild ans Konto).
 - dev54 (D/7, erster Teil): `SC.Angaben.alterFuer(pf, uid, ages)` – Alter für die Einstufung: von Hand > Seite >
   verknüpftes Konto. Eingehängt auf dem JOYclub-Profil (Bezeichnung der Stufe), Poppen-Profil, xHamster-Profil und in
-  EroNitys `wissen()` (alle EroNity-Karten). Offen: Karten/Listen auf JOYclub, Poppen und xHamster.
+  EroNitys `wissen()` (alle EroNity-Karten).
+- dev55 (D/7, zweiter Teil): auch JOYclub `judge()` und Kartenbezeichnung (Suche, Gästelisten), Poppen und xHamster `classify()` – alle Karten, Listen und Scans.

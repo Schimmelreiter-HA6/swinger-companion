@@ -251,3 +251,27 @@ test('xHamster: Scan setzt Treffer auf die Warteliste statt selbst zu blockieren
   assert.equal(r.alt.done, 0, 'Scan blockiert nicht selbst');
   assert.ok(r.warteliste.length === 2 || r.xapi > 0, 'auf der Warteliste oder schon von ihr blockiert');
 });
+
+// D/7 (Frage 16): eigene Altersangabe zu einer Person der Fickliste wirkt auf die Einstufung
+test('xHamster D/7: classify nimmt das von Hand eingetragene Alter einer Person der Fickliste', async () => {
+  const FIX = JSON.parse((await import('node:fs')).readFileSync(new URL('./fixtures/f3.json', import.meta.url), 'utf8'));
+  const u = (v) => ({ ts: 20, by: 't', v });
+  const j = new Date().getFullYear();
+  const units = Object.assign({}, FIX.units, {
+    'f3/ich/i:xh': u(true), 'f3/ich/i:xh/konten': u(['xhamster:5']),
+    'f3/person/p:q': u(true), 'f3/eintrag/i:xh/p:q': u(true), 'f3/eintrag/i:xh/p:q/status': u('done'),
+    'f3/eintrag/i:xh/p:q/angaben': u({ at: 5, geb: j - 70 }),
+    'f3/konto/xhamster:77': u(true), 'f3/konto/xhamster:77/pf': u('xhamster'), 'f3/konto/xhamster:77/uid': u('77'), 'f3/konto/xhamster:77/person/p:q': u(true),
+  });
+  const m = await openPage(browser, { url: 'https://xhamster.com/', gm: { sc_f3_units: units, sc_f3_v: 1, xh_me: { id: '5', nick: 'ich' } },
+    init: 'window.__scXhTest = (x) => { window.__xh = x; };' });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 8000 && !(await m.page.evaluate(() => !!window.__xh))) await wait(100);
+  const r = await m.page.evaluate(() => {
+    const a = window.__xh.classify({ id: '77', nick: 'q', gender: 'female', age: 30 }, 'suche');
+    const b = window.__xh.classify({ id: '78', nick: 'r', gender: 'female', age: 30 }, 'suche');
+    return [a.stage, b.stage];
+  });
+  assert.ok(r[0] > r[1], JSON.stringify(r));
+  await m.ctx.close();
+});

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev54
+// @version      0.20.0-dev55
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -9434,7 +9434,9 @@ const __scGM = (() => {
         out.group = g;
         if (!g) { out.why = type ? `Profiltyp „${type}“ nicht zugeordnet` : 'Profiltyp unbekannt'; return out; }
         const G = cfg.GROUPS[g];
-        const ages = (c.ages || []).filter((a) => a >= 18 && a <= 120);
+        let ages = (c.ages || []).filter((a) => a >= 18 && a <= 120);
+        // D/7 (Frage 16): Personen der Fickliste – eigene bzw. verknüpfte Altersangabe
+        { const pid = c.uid || (c.path ? idOf(c.path) : ''); if (pid && ages.length <= 1) { const af = SC.Angaben.alterFuer('joyclub', String(pid), ages); if (af.von) ages = af.ages; } }
         if (!ages.length) { out.unclear = true; out.why = 'Alter unbekannt'; return out; }
         const k = g === 'p' ? (knownType(type.split('|')[0]) || type) : '';
         const paar = k === 'Männer-Paar' ? 'mm' : k === 'Frauen-Paar' ? 'ww' : null;
@@ -13328,7 +13330,9 @@ const __scGM = (() => {
         return seen.sort((x, y) => srcRankOf(x) - srcRankOf(y))[0] || ALTBESTAND;
       }
       // Bezeichnung + Symbol einer Anmeldung/Karte: null = nichts ändern
-      function stageLabel(type, ages, src) {
+      function stageLabel(type, ages, src, uid = '') {
+        // D/7: Personen der Fickliste – eigene bzw. verknüpfte Altersangabe
+        if (uid && (ages || []).length <= 1) { const af = SC.Angaben.alterFuer('joyclub', String(uid), ages || []); if (af.von) ages = af.ages; }
         const grp = isCoupleType(type) ? (groupOfType(type) === 'p' ? 'p' : null) : groupOfType(type);
         if (!grp || !CONFIG.ON || !CONFIG.GROUPS[grp].visual) return null;
         const st = guestStage({ type, ages }, grp, CONFIG, src);
@@ -13382,7 +13386,7 @@ const __scGM = (() => {
             return;
           }
           const g = parseGuest(li);
-          const l = stageLabel(g.type, g.ages, src);
+          const l = stageLabel(g.type, g.ages, src, g.path ? idOf(g.path) : '');
           if (!l) return;
           li.__jafLbl = { gi: li.querySelector('j-gender-icon'), l };
           labelGenderIcon(li.__jafLbl.gi, l.label, l.icon);
@@ -13513,7 +13517,8 @@ const __scGM = (() => {
           if (card.getAttribute('age2')) return; // Paare: Symbol bleibt
           const t = typeFromGender(card.getAttribute('universal-gender'));
           const age = Number(card.getAttribute('age')) || null;
-          const l = stageLabel(t, age ? [age] : [], src);
+          const ca = card.closest('a[href*="/profile/"]');
+          const l = stageLabel(t, age ? [age] : [], src, ca ? idOf(ca.getAttribute('href')) : '');
           if (!l) return;
           const gi = card.shadowRoot && card.shadowRoot.querySelector('j-gender-icon');
           labelGenderIcon(gi, l.label, l.icon);
@@ -22757,6 +22762,8 @@ const __scGM = (() => {
     // Ergebnis: { gk, stage 0–3, ignore, near, white, unclear, sugar, label }
     function classify(x, src, s = S()) {
       const r = { gk: null, stage: 0, ignore: false, near: false, white: '', unclear: false, sugar: '', label: '', reason: '' };
+      // D/7 (Frage 16): Personen der Fickliste – eigene bzw. verknüpfte Altersangabe (nur Einzelpersonen)
+      if (x && x.uid && (x.ages || []).length <= 1) { const af = SC.Angaben.alterFuer('poppen', String(x.uid), x.ages || []); if (af.von) x = Object.assign({}, x, { ages: af.ages }); }
       // 0.18 (14.12.): Platzhalter-Alter (126, 2011 …) sind kein Alter – nur 18–99 zählt
       const gueltig = (x.ages || []).map(Number).filter((a) => a >= 18 && a <= 99);
       // Paare behalten ihre Liste (age[i] gehört zu gender[i], einzelWer unten), sofern eins gültig ist
@@ -33897,6 +33904,8 @@ const __scGM = (() => {
     function classify(p, src = 'suche', s = rules()) {
       const r = { gk: groupOfGender(p && p.gender), stage: 0, ignore: false, near: false, white: '', label: '', lim: null, reason: '' };
       if (!p) return r;
+      // D/7 (Frage 16): Personen der Fickliste – eigene bzw. verknüpfte Altersangabe
+      if (p.id) { const af = SC.Angaben.alterFuer('xhamster', String(p.id), p.age ? [p.age] : []); if (af.von) p = Object.assign({}, p, { age: af.ages[0] }); }
       r.white = whiteOf(p, s);
       if (p.age == null || !r.gk) return r;
       const grp = s.groups[r.gk];
@@ -36293,7 +36302,7 @@ const __scGM = (() => {
       if (st.sch && st.si < st.sch.length && !SC.Scans.uebernommen('xhamster')) SC.Fortsetzen.schreiben('xhamster', 'oscan', { sig: oscanSig(st), si: st.si, page: 1, url: '', at: now() });
       return st;
     }
-    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ oscanRun: () => oscanRun(), warteliste: () => Q.all(), nextPageUrl, alterSuchen, personOf, XH_MEM, XH_UMZUG, oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), setFill: (b) => setFill(b), xhQueueRun: (m) => xhQueueRun(m), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
+    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ classify: (p, src) => classify(p, src), oscanRun: () => oscanRun(), warteliste: () => Q.all(), nextPageUrl, alterSuchen, personOf, XH_MEM, XH_UMZUG, oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), setFill: (b) => setFill(b), xhQueueRun: (m) => xhQueueRun(m), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
     function oscanUrl(st) {
       // 0.19.0-fix25 (Nutzer 17.12.): eine gemerkte Seite ohne Altersfilter (vor fix24 gespeichert) nicht weiterverwenden
       if (st.url) { try { if (new URL(st.url).searchParams.has('minAge')) return st.url; } catch (e) { /* neu bauen */ } }
