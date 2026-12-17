@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev26
+// @version      0.20.0-dev27
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -13216,6 +13216,7 @@ const __scGM = (() => {
         let box = line.querySelector(':scope > .sc-prof-moppel');
         const w = pid ? SC.Karte.wissen('joyclub', pid) : {};
         const sig = pid ? `${pid}|${w.moppel || 0}|${w.moppelVon || ''}` : '';
+        line.dataset.scMoppel = pid ? `${w.moppel || 0}${w.moppelVon ? ' ' + w.moppelVon : ''}` : 'ohne Kennung';   // für die Prüfung
         if (box && box.dataset.sig === sig) return;
         if (box) box.remove();
         const p = w.moppel ? SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon) : null;
@@ -13243,7 +13244,8 @@ const __scGM = (() => {
       const isGroupMembersPage = () => /^\/groups\/[^/]+\/mitglieder$/.test(cleanPath(location.pathname));
       setInterval(() => {
         try {
-          if (isProfilePage()) { relabelProfile(); updateProfileSliderBadges(); try { profilMoppel(); } catch (e) { /* ohne Pille */ } }
+          // 0.20 (dev27, App-Chat dev23: Pille fehlte) – eigener Versuch vor den anderen, damit ein Fehler dort sie nicht verhindert
+          if (isProfilePage()) { try { profilMoppel(); } catch (e) { const l = document.querySelector('.profile-base-info__line-2'); if (l) l.dataset.scMoppelFehler = String((e && e.message) || e).slice(0, 120); } relabelProfile(); updateProfileSliderBadges(); }
           if (isEventPage() || isGroupMembersPage()) relabelCards();
           if (currentListPage() || isMemberSearchPage() || myJoyAnzeige()) relabelSearchCards();
         } catch (e) { /* weiter */ }
