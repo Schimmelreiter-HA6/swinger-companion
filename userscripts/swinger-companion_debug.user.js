@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix41
+// @version      0.19.0-fix42
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4926,8 +4926,10 @@ const __scGM = (() => {
             const v = await o.fragen({ title: o.titel('Opa-Scan: Daten gelöscht?'), warn: true, lines: [
               `Deine Daten scheinen gelöscht worden zu sein (${total.toLocaleString('de-DE')} statt ${a.total.toLocaleString('de-DE')} Einträge).`,
               `Aus dem Rettungsanker vom ${o.zeit(a.ts)} wiederherstellen?`],
-            buttons: [{ label: 'Wiederherstellen', value: 'yes' }, { label: 'Nicht jetzt', value: 'no', focus: true }] });
+            // 0.19.0-fix42 (App-Chat 17.12.: Frage bei jedem Start, in JOY+ kein Weg zu „Rettungsanker aktualisieren“): dritter Knopf
+            buttons: [{ label: 'Wiederherstellen', value: 'yes' }, { label: 'Aktuellen Stand behalten', value: 'keep' }, { label: 'Nicht jetzt', value: 'no', focus: true }] });
             if (v === 'yes') { const n = await memAnchorRestore(); o.melden(`Rettungsanker: ${n.toLocaleString('de-DE')} Einträge wiederhergestellt`, 5000); }
+            else if (v === 'keep') { try { await memAnchor(true); o.melden('Rettungsanker auf den aktuellen Stand gesetzt', 4000); } catch (e) { /* egal */ } }
           }
           // Altbestand 14 Tage nach dem Umzug löschen (nur mit aktuellem Rettungsanker)
           if (mm && mm.mig && !mm.del && a && a.ts > mm.mig) { memDeleteLegacy(); GM_setValue(K_MEMDB, Object.assign({}, mm, { del: Date.now() })); }   // 0.9.0: Altbestand gleich löschen (mit aktuellem Rettungsanker)
