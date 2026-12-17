@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix19
+// @version      0.19.0-fix20
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -1364,16 +1364,36 @@ const __scGM = (() => {
       return basis || {};
     }
     const bereit = () => { const roh = SC.gm(K_U, null); return !gepackt(roh) || (roh === basisRoh && !!basis); };
+    // 0.19.0-fix20 (Nutzer 17.12.: Fickliste-Status sprang zurück, HA bekam „null“): mehrere Tabs schreiben dasselbe Journal;
+    //  Tampermonkey gibt Änderungen nur verzögert an die anderen Tabs weiter, ein Tab überschrieb so frische Einträge eines
+    //  anderen. Jeder Tab behält seine eigenen Änderungen (meineJ), bis sie gepackt sind, liest sie mit und schreibt sie
+    //  zurück, wenn sie im Journal fehlen.
+    const meineJ = {};
+    function meineAufraeumen(b) { for (const [u, x] of Object.entries(meineJ)) if (b[u] && (b[u].ts || 0) >= (x.ts || 0)) delete meineJ[u]; }
     function einheiten() {
       const b = basisAktuell(), j = SC.gm(K_J, null);
-      if (!j || typeof j !== 'object' || !Object.keys(j).length) return b;
+      const mk = Object.keys(meineJ);
+      if (mk.length) meineAufraeumen(b);
+      if ((!j || typeof j !== 'object' || !Object.keys(j).length) && !Object.keys(meineJ).length) return b;
       const us = Object.assign({}, b);
-      for (const [u, x] of Object.entries(j)) if (x && (!us[u] || (us[u].ts || 0) <= (x.ts || 0))) us[u] = x;
+      if (j && typeof j === 'object') for (const [u, x] of Object.entries(j)) if (x && (!us[u] || (us[u].ts || 0) <= (x.ts || 0))) us[u] = x;
+      for (const [u, x] of Object.entries(meineJ)) if (!us[u] || (us[u].ts || 0) < (x.ts || 0)) us[u] = x;
       return us;
     }
+    // fehlen eigene Einträge im Journal (von einem anderen Tab überschrieben), wieder eintragen
+    function meineNachtragen() {
+      if (!KANN_PACKEN || !Object.keys(meineJ).length) return;
+      meineAufraeumen(basisAktuell());
+      const j = SC.gm(K_J, {}) || {};
+      let fehlt = 0;
+      for (const [u, x] of Object.entries(meineJ)) if (!j[u] || (j[u].ts || 0) < (x.ts || 0)) { j[u] = x; fehlt++; }
+      if (fehlt) { SC.gs(K_J, j); clearTimeout(packT); packT = setTimeout(() => { packT = null; packJetzt().catch(() => {}); }, 4000); }
+    }
+    try { GM_addValueChangeListener(K_J, (n, o, nv, remote) => { if (remote) setTimeout(meineNachtragen, 50); }); } catch (e) { /* ohne Zuhörer */ }
     // Änderungen ablegen: ins Journal (sofort), gepackt wird später gebündelt
     let packT = null, packLaeuft = null;
     function ablegen(neu) {
+      Object.assign(meineJ, neu);
       if (!KANN_PACKEN) { const us = einheiten(); Object.assign(us, neu); SC.gs(K_U, us); return; }
       const j = SC.gm(K_J, {}) || {};
       for (const [u, x] of Object.entries(neu)) if (!j[u] || (j[u].ts || 0) <= (x.ts || 0)) j[u] = x;
@@ -1400,6 +1420,7 @@ const __scGM = (() => {
           const j2 = SC.gm(K_J, {}) || {};
           for (const u of Object.keys(j2)) if (us[u] && (us[u].ts || 0) >= (j2[u].ts || 0)) delete j2[u];
           SC.gs(K_J, j2);
+          meineAufraeumen(us); meineNachtragen();
           return true;
         } finally { packSperre.freigeben(); }
       })().finally(() => { packLaeuft = null; });
@@ -1534,7 +1555,17 @@ const __scGM = (() => {
     }
     function ausstehend(max = 400) {
       const us = einheiten(), pend = SC.gm(K_P, {}) || {};
-      return Object.keys(pend).slice(0, max).map((u) => (us[u] && us[u].del ? { unit: u, ts: us[u].ts, deleted: true } : { unit: u, ts: us[u] ? us[u].ts : pend[u], value: us[u] ? us[u].v : null }));
+      // 0.19.0-fix20: eine Einheit, die es hier (noch) nicht gibt, nie als „null“ schicken – das löschte in HA einen Status;
+      //  ausstehend bleibt sie 5 Minuten (ein anderer Tab trägt sie nach), danach wird sie vergessen
+      const out = [], weg = [];
+      for (const u of Object.keys(pend)) {
+        if (out.length >= max) break;
+        const x = us[u];
+        if (!x) { if (SC.now() - (pend[u] || 0) > 5 * 60000) weg.push(u); continue; }
+        out.push(x.del ? { unit: u, ts: x.ts, deleted: true } : { unit: u, ts: x.ts, value: x.v });
+      }
+      if (weg.length) { const p2 = SC.gm(K_P, {}) || {}; for (const u of weg) delete p2[u]; SC.gs(K_P, p2); }
+      return out;
     }
     function quittiert(units) {
       const pend = SC.gm(K_P, {}) || {};
@@ -2371,7 +2402,8 @@ const __scGM = (() => {
       try { u = new URL(/^https?:\/\//.test(t) ? t : 'https://' + t); } catch (e) { return null; }
       const h = u.hostname.replace(/^www\./, ''), p = u.pathname;
       let m;
-      if (/joyclub\.de$/.test(h) && (m = p.match(/\/profile\/(\d+)\.([^./]+)\.html/))) return { pf: 'joyclub', uid: m[1], nick: decodeURIComponent(m[2]), url: u.href };
+      // 0.19.0-fix20 (Nutzer 17.12.): auch JOYclubs eigene Form /my/<id>.<nick>.html; gemerkt wird die Profil-Adresse
+      if (/joyclub\.de$/.test(h) && (m = p.match(/\/(?:profile|my)\/(\d+)\.([^./]+)\.html/))) return { pf: 'joyclub', uid: m[1], nick: decodeURIComponent(m[2]), url: `https://www.joyclub.de/profile/${m[1]}.${m[2]}.html` };
       if (/xhamster\.com$/.test(h) && (m = p.match(/^\/users\/(?:profiles\/)?([^/]+)/))) return { pf: 'xhamster', uid: 'u:' + await SC.sha16('https://xhamster.com/users/' + m[1].toLowerCase()), nick: decodeURIComponent(m[1]), url: u.href };   // 0.16: Unterdomain egal
       if (/eronity\.com$/.test(h) && u.searchParams.get('n')) return { pf: 'eronity', uid: u.searchParams.get('n').toLowerCase(), nick: u.searchParams.get('n'), url: u.href };
       const pf = (h.split('.').slice(-2, -1)[0] || 'web').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16) || 'web';
@@ -3342,7 +3374,9 @@ const __scGM = (() => {
       const V = F.view(), kid = kontoId(pf, prof.uid), ch = [];
       // 1. Konto, das über einen Link angelegt wurde (<pf>:u:…), auf die richtige Kennung umziehen
       const norm = (u) => String(u || '').toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
-      const alt = Object.values(V.konto).find((k) => k.id !== kid && k.id.startsWith(pf + ':u:') && ((k.url && prof.url && norm(k.url) === norm(prof.url)) || (k.nick && prof.nick && k.nick.toLowerCase() === String(prof.nick).toLowerCase())));
+      // 0.19.0-fix20: JOYclub-Links auch über die Nummer in /my/… bzw. /profile/… erkennen (vorher als <pf>:u:… angelegt)
+      const joyId = (u) => (/joyclub\.de\/(?:my|profile)\/(\d+)\./.exec(String(u || '')) || [])[1] || '';
+      const alt = Object.values(V.konto).find((k) => k.id !== kid && k.id.startsWith(pf + ':u:') && ((pf === 'joyclub' && joyId(k.url) && joyId(k.url) === String(prof.uid)) || (k.url && prof.url && norm(k.url) === norm(prof.url)) || (k.nick && prof.nick && k.nick.toLowerCase() === String(prof.nick).toLowerCase())));
       if (alt) {
         if (!V.konto[kid]) ch.push({ unit: U('konto', kid), value: true });
         for (const p of alt.personen || []) ch.push({ unit: U('konto', kid, 'person', p), value: true });
@@ -33659,7 +33693,10 @@ const __scGM = (() => {
         }
       }
       // Rahmen um das Profilbild
-      const av = document.querySelector('[class*="avatar-"] [class*="shape-"]');
+      // 0.19.0-fix20 (Nutzer 17.12.): nicht das eigene Bild im Kopf (Menü-Knopf) – das stand im Quelltext zuerst
+      const imKopf = (x) => !!x.closest('header, [data-role="header"], [class*="dropdownTrigger"], .user-dropdown, .item.menu');
+      const av = [...document.querySelectorAll('[class*="avatar-"] [class*="shape-"]')].find((x) => !imKopf(x));
+      for (const x of document.querySelectorAll('[class*="avatar-"] [class*="shape-"]')) if (x !== av && imKopf(x)) SC.Karte.rahmen(x, null);
       if (av) SC.Karte.rahmen(av, farb && farb.rahmen, { radius: getComputedStyle(av).borderRadius || '4px' });
       // Pillen unter „I am“
       // 0.16 (test5): mobil steht der Status in einer eigenen Zeile unter „I am“ – nicht noch einmal im „I am“-Wert
