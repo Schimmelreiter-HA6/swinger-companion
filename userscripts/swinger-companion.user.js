@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev20
+// @version      0.20.0-dev21
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -13158,6 +13158,26 @@ const __scGM = (() => {
         const own = document.querySelector(`j-gender-icon.profile-sed-card__gender-icon[universal-gender="${num}"]`);
         if (own) labelGenderIcon(own, l.label, l.icon);
       }
+      // 0.20 (dev21, Abnahme App-Chat dev10): Moppel-Stufe auch auf dem Profil – eigene Vermessung oder, gestrichelt, die
+      //  eines verknüpften Kontos (SC.Karte.wissen); hinter Typ und Alter in der zweiten Zeile
+      function profilMoppel() {
+        const pid = flPagePid();
+        const line = document.querySelector('.profile-base-info__line-2');
+        if (!line) return;
+        let box = line.querySelector(':scope > .sc-prof-moppel');
+        const w = pid ? SC.Karte.wissen('joyclub', pid) : {};
+        const sig = pid ? `${pid}|${w.moppel || 0}|${w.moppelVon || ''}` : '';
+        if (box && box.dataset.sig === sig) return;
+        if (box) box.remove();
+        const p = w.moppel ? SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon) : null;
+        if (!p) return;
+        box = document.createElement('span');
+        box.className = 'sc-prof-moppel';
+        box.dataset.sig = sig;
+        box.style.cssText = 'display:inline-flex;vertical-align:middle;margin-left:8px';
+        box.appendChild(p);
+        line.appendChild(box);
+      }
       // Mitgliedersuche, Profilbesuche, „Mögen mich“: <j-member-card> (Symbol im Shadow DOM der Karte)
       function relabelSearchCards() {
         const src = viewSrc();
@@ -13174,7 +13194,7 @@ const __scGM = (() => {
       const isGroupMembersPage = () => /^\/groups\/[^/]+\/mitglieder$/.test(cleanPath(location.pathname));
       setInterval(() => {
         try {
-          if (isProfilePage()) { relabelProfile(); updateProfileSliderBadges(); }
+          if (isProfilePage()) { relabelProfile(); updateProfileSliderBadges(); try { profilMoppel(); } catch (e) { /* ohne Pille */ } }
           if (isEventPage() || isGroupMembersPage()) relabelCards();
           if (currentListPage() || isMemberSearchPage() || myJoyAnzeige()) relabelSearchCards();
         } catch (e) { /* weiter */ }
