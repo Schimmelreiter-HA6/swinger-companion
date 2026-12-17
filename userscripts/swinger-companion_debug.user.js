@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev59
+// @version      0.20.0-dev60
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -5357,11 +5357,15 @@ const __scGM = (() => {
       return binMove(m);
     }
     // ---- Rettungsanker (gepackt im Tampermonkey-Speicher) ----
+    // 0.19.0-fix46 (App-Chat 18.12.: auf dem Note20 blieb CompressionStream bei aus­geschaltetem Bildschirm stehen): höchstens 10 s,
+    //  sonst ungepackt mit Vorsatz „J:“ (Base64 enthält nie einen Doppelpunkt)
     async function memGzip(str) {
-      const cs = new CompressionStream('gzip');
-      return memB64(await new Response(new Blob([str]).stream().pipeThrough(cs)).arrayBuffer());
+      const zip = (async () => { const cs = new CompressionStream('gzip'); return memB64(await new Response(new Blob([str]).stream().pipeThrough(cs)).arrayBuffer()); })();
+      const r = await Promise.race([zip.catch(() => null), SC.sleep(10000).then(() => null)]);
+      return r || 'J:' + str;
     }
     async function memGunzip(b) {
+      if (typeof b === 'string' && b.startsWith('J:')) return b.slice(2);
       const ds = new DecompressionStream('gzip');
       return new Response(new Blob([memUnB64(b)]).stream().pipeThrough(ds)).text();
     }
@@ -5403,7 +5407,13 @@ const __scGM = (() => {
       });
     }
     // 0.19.0-fix19: nach dem Verwerfen den Anker neu schreiben, bis er jünger ist (die Sperre kann kurz belegt sein)
+    // 0.19.0-fix46: nur bei sichtbarer Seite (eine verborgene WebView kommt mit dem Packen nicht voran)
+    function sichtbar() {
+      if (document.visibilityState !== 'hidden') return Promise.resolve();
+      return new Promise((res) => { const f = () => { if (document.visibilityState !== 'hidden') { document.removeEventListener('visibilitychange', f); res(); } }; document.addEventListener('visibilitychange', f); });
+    }
     async function ankerNachVerwerfen(verw) {
+      await sichtbar();
       let grund = '';
       for (let i = 0; i < 20; i++) {
         // 0.19.0-fix43 (App-Chat 17.12.: Anker auf dem Note20 blieb alt): Grund merken, damit er sich in der Konsole finden lässt
@@ -5428,6 +5438,7 @@ const __scGM = (() => {
       //  (sonst bliebe der Anker auf dem alten Stand stehen und neue Daten würden nie mehr gesichert)
       const verw = (o.verworfenAt && o.verworfenAt()) || 0;
       if (a && a.total >= 20 && memTotal() < a.total * 0.5 && !(verw > (a.ts || 0))) return;
+      if (document.visibilityState === 'hidden') return;
       await memAnchor(!a || !a.full || Date.now() - a.full > 7 * 864e5);
     }
     // Rettungsanker → Gedächtnis (vorhandene Einträge bleiben)
