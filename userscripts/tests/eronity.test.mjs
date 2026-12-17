@@ -633,3 +633,30 @@ test('eroNity fix36: Aktivität und Bild in Format 3 merken und in der Quallen-L
   assert.deepEqual(r2, [['Zwei', true]]);
   await ctx.close();
 });
+
+// 0.19.0-fix39 (Nutzer 17.12.): vor der Suche bekannte Quallen ohne „zuletzt gesehen“ aufrufen – Aktivität/Bild sofort nach HA
+test('eroNity fix39: Quallen-Scan holt Aktivität und Bild vor der Suche nach', async () => {
+  const jetzt = Date.now();
+  const profil = (inaktiv) => `<html><body><div class="content_box"><div class="lastlogin">Treues Mitglied, ${inaktiv ? 'vor über zwei Monaten' : 'heute'} zuletzt gesehen.</div><img class="gallerythumbnail" src="/content/a/${inaktiv ? 1 : 2}.jpg"><div class="row"><div class="col-xs-4 labelfont">Grösse</div><div class="col-xs-4">165 cm</div></div><div class="row"><div class="col-xs-4 labelfont">Gewicht</div><div class="col-xs-4">120 kg</div></div></div></body></html>`;
+  const gm = { ern_oscan: { running: true, tab: 'x' }, ern_quallen: { alt: { n: 'Alt', t: 'w', a: '44', first: jetzt }, neu: { n: 'Neu', t: 'w', a: '45', first: jetzt }, fertig: { n: 'Fertig', t: 'w', a: '46', first: jetzt, llAt: jetzt, vm: jetzt } } };
+  let aufrufe = 0;
+  const { page, ctx } = await openPage(browser, { url: 'https://www.eronity.com/start.php', gm,
+    init: 'window.__scEroTest = (x) => { window.__ero = x; }; window.__scTest = (SC) => { window.__SC = SC; };',
+    api: (path, { query }) => { if (path === '/profil.php') { aufrufe++; return { contentType: 'text/html', body: profil(query.n === 'Alt') }; } return null; } });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 8000 && !(await page.evaluate(() => !!window.__ero && !!window.__SC))) await wait(100);
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC, db = SC.gm('ern_quallen', {});
+    SC.Scans.pufferAn = SC.Scans.pufferAn || (() => {});
+    const st = { running: true, tab: SC.TAB_ID, puls: Date.now(), qu: {} };
+    SC.gs('ern_oscan', st);
+    const ok = await window.__ero.quVorab(st, db);
+    return { why: st.why, scan: SC.gm('ern_oscan', null), ok, fertig: st.qu.vorFertig, alt: [db.alt.inaktiv, db.alt.img], neu: [db.neu.inaktiv, db.neu.img], a1: SC.Scans.aktivVon('eronity', 'alt'), a2: SC.Scans.aktivVon('eronity', 'neu') };
+  });
+  assert.equal(r.ok, true, JSON.stringify([r.why, r.scan])); assert.equal(r.fertig, true);
+  assert.deepEqual(r.alt, [true, '/content/a/1.jpg']);
+  assert.deepEqual(r.neu, [false, '/content/a/2.jpg']);
+  assert.equal(r.a1.inaktiv, true); assert.equal(r.a2.bild, '/content/a/2.jpg');
+  assert.equal(aufrufe, 2, 'nur die beiden ohne „zuletzt gesehen“');
+  await ctx.close();
+});

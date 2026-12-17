@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix38
+// @version      0.19.0-fix39
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -6763,11 +6763,13 @@ const __scGM = (() => {
     //  Geräten (EroNity-Quallen). a = { at, inaktiv, ll?, bild? }; nur für ein schon angelegtes Konto (faktMerken legt es an)
     function aktivMerken(pf, uid, a) {
       const id = kid(pf, uid), k = SC.F3.view().konto[id];
-      if (!k || !a || !a.at) return false;
+      // fix39: ein im selben Lauf angelegtes Konto steht noch im Puffer (faktMerken), nicht schon in der Ansicht
+      const imPuffer = !k && !!(puffer && puffer.some((c) => c.unit === `f3/konto/${id}`));
+      if ((!k && !imPuffer) || !a || !a.at) return false;
       const v = { at: a.at, inaktiv: !!a.inaktiv };
       if (a.ll) v.ll = String(a.ll).slice(0, 80);
       if (a.bild && /^(https:\/\/[^\s"']+|\/content\/[^\s"']+)$/.test(a.bild)) v.bild = String(a.bild).slice(0, 300);
-      const alt = k.aktiv;
+      const alt = k && k.aktiv;
       if (alt && alt.inaktiv === v.inaktiv && (alt.ll || '') === (v.ll || '') && (alt.bild || '') === (v.bild || '') && v.at - (alt.at || 0) < FAKT_TAGE * 864e5) return false;
       merkenF3([{ unit: `f3/konto/${id}/aktiv`, value: v }]);
       return true;
@@ -38293,7 +38295,7 @@ const __scGM = (() => {
       }
       return { liste, treffer: null, start: -1, schritt, luecken };
     }
-    try { if (typeof SC.W.__scEroTest === 'function') SC.W.__scEroTest({ ernKommentare, ernKat, ErnMem, memLaden, wissen, mitglieder, blockLauf: () => blockLauf(), opaScanStarten, seiteOpaEcht: () => seiteOpaEcht(), ignoreEintraege, ignoreAlle, ernIchNick, pnNick, ernWeg, merken, nicksAus, typAusKlasse, ernAwo, einreihen, einstufen: (...a) => einstufen(...a), scanStand: () => scanStand(), bstNeu: (o, n) => bstNeu(o, n), gruppenMerken: () => gruppenMerken(), schutzGrund: (n) => schutzGrund(n), gruppenSchutz: () => gruppenSchutz() }); } catch (e) { /* nur für die Tests */ }
+    try { if (typeof SC.W.__scEroTest === 'function') SC.W.__scEroTest({ quVorab: (st, db) => quVorab(st, db, 'Q'), ernKommentare, ernKat, ErnMem, memLaden, wissen, mitglieder, blockLauf: () => blockLauf(), opaScanStarten, seiteOpaEcht: () => seiteOpaEcht(), ignoreEintraege, ignoreAlle, ernIchNick, pnNick, ernWeg, merken, nicksAus, typAusKlasse, ernAwo, einreihen, einstufen: (...a) => einstufen(...a), scanStand: () => scanStand(), bstNeu: (o, n) => bstNeu(o, n), gruppenMerken: () => gruppenMerken(), schutzGrund: (n) => schutzGrund(n), gruppenSchutz: () => gruppenSchutz() }); } catch (e) { /* nur für die Tests */ }
     // 0.16 (test5): kurzer Abgleich alle 30 Minuten (bis zur ersten Seite ohne neuen Eintrag, ergänzt die Liste), voller Abgleich
     //  einmal am Tag (ersetzt die Liste, damit auch von Hand Entsperrte verschwinden)
     // 0.16 (test6): nur ein Abgleich zur Zeit – Seitenstart, Hintergrundscan, Blockier-Lauf und Zahlen riefen ihn parallel auf
@@ -39112,10 +39114,54 @@ const __scGM = (() => {
       }
     }
     const quHalt = (st) => { const j = scanStand(); if (scanStopp || !j || !j.running) { st.running = false; st.why = (j && j.why) || 'angehalten'; return true; } return false; };
+    // ein Profil aufrufen: Größe/Gewicht (Moppel), „zuletzt gesehen“ und erstes Bild; alles auch nach Home Assistant
+    async function quBesuch(k, x, q) {
+      try {
+        const pd = new DOMParser().parseFromString(await fetch('profil.php?n=' + encodeURIComponent(x.n), { credentials: 'same-origin' }).then((r) => r.text()), 'text/html');
+        const wert = (l) => { const y = [...pd.querySelectorAll('.content_box .labelfont')].find((z) => z.textContent.trim() === l); return y && y.nextElementSibling ? y.nextElementSibling.textContent : ''; };
+        const hs = (wert('Grösse') || wert('Größe')).match(/\d{3}/g) || [], ws = wert('Gewicht').match(/\d{2,3}/g) || [];
+        const bmis = hs.map((h, i) => (ws[i] && +h >= 120 && +h <= 230 ? +ws[i] / ((+h / 100) ** 2) : 0)).filter((b) => b > 10 && b < 120);
+        x.vm = Date.now();
+        // 0.19.0-fix21, Nutzer 17.12.): Karteileichen („vor über zwei Monaten zuletzt gesehen“) und das erste Bild des Profils
+        ernAktivUndBild(x, pd);
+        if (bmis.length) { x.bmi = Math.round(Math.max(...bmis) * 10) / 10; x.paar = bmis.length > 1; q.gemessen = (q.gemessen || 0) + 1; }
+        ernMoppelMerken(k, x, hs.map((h, i) => ({ h: +h, w: +ws[i] || undefined })), wert('Körperbau'));
+        if (x.llAt) SC.Scans.aktivMerken('eronity', k, { at: x.llAt, inaktiv: x.inaktiv, ll: x.ll, bild: x.img });   // fix36: Sync
+      } catch (e) { /* nächstes Profil */ }
+    }
+    // 0.19.0-fix39 (Nutzer 17.12.): vor der Suche zuerst bekannte Quallen ohne „zuletzt gesehen“ aufrufen (höchstens QU_VOR je
+    //  Lauf) – sonst kamen Aktivität und Bild erst nach Stunden Suche; die Liste wird von Lauf zu Lauf vollständiger
+    const QU_VOR = 300;
+    async function quVorab(st, db, name) {
+      const q = st.qu;
+      if (q.vorFertig) return true;
+      if (!q.vor) {
+        q.vor = Object.keys(db).filter((k) => db[k] && !db[k].llAt && !ernAktivAusSync(k, db[k])).slice(0, QU_VOR);
+        q.vi = 0; SC.gs(K_SCAN, st);
+      }
+      SC.Scans.pufferAn();
+      try {
+        while (q.vi < q.vor.length) {
+          if (quHalt(st)) return false;
+          st.puls = Date.now(); SC.gs(K_SCAN, st);
+          const k = q.vor[q.vi], x = db[k];
+          scanPanel(`${name}: Aktivität und Bild nachholen ${q.vi + 1} von ${q.vor.length}`);
+          if (x && !x.llAt) await quBesuch(k, x, q);
+          if (q.vi % 5 === 4) SC.gs(K_QU, db);
+          if (q.vi % 25 === 24) SC.Scans.pufferLeeren();
+          q.vi++;
+          SC.gs(K_SCAN, st);
+          await SC.sleep(1500 + Math.random() * 2000);
+        }
+      } finally { SC.gs(K_QU, db); SC.Scans.pufferLeeren(true); }
+      q.vorFertig = true; delete q.vor; SC.gs(K_SCAN, st);
+      return true;
+    }
     async function quallenPhase(st) {
       const q = st.qu;
       const db = quallen();
       const name = quallenName();
+      if (!(await quVorab(st, db, name))) return;
       while (q.i < q.schritte.length) {
         if (quHalt(st)) return;
         st.puls = Date.now(); SC.gs(K_SCAN, st);
@@ -39195,18 +39241,7 @@ const __scGM = (() => {
         const x = db[k];
         scanPanel(`${name}-Suche: vermessen ${q.mi + 1} von ${q.mess.length} · ${q.gemessen} mit BMI`);
         if (x) {
-          try {
-            const pd = new DOMParser().parseFromString(await fetch('profil.php?n=' + encodeURIComponent(x.n), { credentials: 'same-origin' }).then((r) => r.text()), 'text/html');
-            const wert = (l) => { const y = [...pd.querySelectorAll('.content_box .labelfont')].find((z) => z.textContent.trim() === l); return y && y.nextElementSibling ? y.nextElementSibling.textContent : ''; };
-            const hs = (wert('Grösse') || wert('Größe')).match(/\d{3}/g) || [], ws = wert('Gewicht').match(/\d{2,3}/g) || [];
-            const bmis = hs.map((h, i) => (ws[i] && +h >= 120 && +h <= 230 ? +ws[i] / ((+h / 100) ** 2) : 0)).filter((b) => b > 10 && b < 120);
-            x.vm = Date.now();
-            // 0.19.0-fix21, Nutzer 17.12.): Karteileichen („vor über zwei Monaten zuletzt gesehen“) und das erste Bild des Profils
-            ernAktivUndBild(x, pd);
-            if (bmis.length) { x.bmi = Math.round(Math.max(...bmis) * 10) / 10; x.paar = bmis.length > 1; q.gemessen++; }
-            ernMoppelMerken(k, x, hs.map((h, i) => ({ h: +h, w: +ws[i] || undefined })), wert('Körperbau'));
-            if (x.llAt) SC.Scans.aktivMerken('eronity', k, { at: x.llAt, inaktiv: x.inaktiv, ll: x.ll, bild: x.img });   // fix36: Sync
-          } catch (e) { /* nächstes Profil */ }
+          await quBesuch(k, x, q);
           if (q.mi % 5 === 4) SC.gs(K_QU, db);
           if (++nPuffer >= 25) { nPuffer = 0; SC.Scans.pufferLeeren(); }
         }
