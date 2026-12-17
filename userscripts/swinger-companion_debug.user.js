@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix36
+// @version      0.19.0-fix37
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -33899,6 +33899,8 @@ const __scGM = (() => {
       listeRand: () => { const z = document.querySelector('.center-column') ? null : document.querySelector('div.main-wrap'); if (!z) return ''; const r = z.getBoundingClientRect(); return r.left < 4 ? '0 10px' : ''; },   // 0.18.0-fix1 (test141): mobil stieß die Liste links an den Rand
       // 0.15: im Profil in der mittleren Spalte (PC), mobil in der einen Spalte (div.main-wrap); sonst der Hauptbereich
       listeZiel: () => document.querySelector('.center-column') || document.querySelector('div.main-wrap') || document.querySelector('main, [role="main"]'),
+      // 0.19.0-fix37: Menü und #sc-fickliste öffnen über flOpen (immer im eigenen Profil)
+      oeffnen: () => flOpen(), selbstOeffnen: true, eigeneSeite: () => false,
       ich: () => { const m = me(); return m ? { uid: m.id, nick: m.nick } : null; },
       profil: () => {
         if (!xhProfilSeite()) return null;
@@ -33974,9 +33976,34 @@ const __scGM = (() => {
       flBtnRender(wrap);
     }
     SC.F3.beiAenderung(() => { const w = document.querySelector('.xhsc-fl-btn'); if (w) flBtnRender(w); });
-    const flOpen = () => SC.FL.liste('xhamster');
+    // 0.19.0-fix37 (Nutzer 17.12.): die Fickliste öffnet immer in der mittleren Spalte des EIGENEN Profils – von anderen
+    //  Seiten (Einstellungen, fremde Profile) geht es dorthin (#xhsc-fickliste öffnet sie nach dem Laden)
+    const eigenesProfil = () => { try { const p = xhProfilSeite() && profilePerson(), m = me(); return !!(p && m && String(p.id) === String(m.id)); } catch (e) { return false; } };
+    function flOpen() {
+      const m = me();
+      const ziel = m && m.nick ? `/users/profiles/${encodeURIComponent(String(m.nick).toLowerCase())}` : '';
+      const schonDa = ziel && decodeURIComponent(location.pathname.replace(/\/$/, '')).toLowerCase() === decodeURIComponent(ziel);
+      if (ziel && !schonDa && !eigenesProfil()) { location.href = `${location.origin}${ziel}#xhsc-fickliste`; return; }
+      SC.FL.liste('xhamster');
+      const t = document.querySelector('.user-tabs .xhsc-fl-tab');
+      if (t) { t.parentElement.querySelectorAll('a').forEach((a) => a.classList.toggle('active', a === t)); t.classList.add('current-tab'); }
+    }
     function flTab() {
       const n = SC.FL.ichAktiv('xhamster') ? SC.F3.fickliste(SC.FL.ichAktiv('xhamster')).length : null;
+      // eigenes Profil: Reiter „Fickliste“ nach „Favoriten“
+      const ut = eigenesProfil() && document.querySelector('.user-tabs .xh-tabset');
+      if (ut && !ut.querySelector('.xhsc-fl-tab')) {
+        const fav = ut.querySelector('a.favorites') || [...ut.querySelectorAll('a')].pop();
+        if (fav) {
+          const a = document.createElement('a');
+          a.className = 'followable xhsc-fl-tab';
+          a.href = '#xhsc-fickliste';
+          a.textContent = 'Fickliste';
+          if (n != null) a.insertAdjacentHTML('beforeend', ` <span class="count">${n}</span>`);
+          a.addEventListener('click', (e) => { e.preventDefault(); flOpen(); });
+          fav.after(a);
+        }
+      }
       const tabs = document.querySelector('.xh-tabset');
       if (tabs && /^\/my\/friends\/?$/.test(location.pathname) && !tabs.querySelector('.xhsc-fl-tab')) {
         const proto = tabs.querySelector('a');
@@ -35958,7 +35985,7 @@ const __scGM = (() => {
       { g: 'fl', icon: 'xhscan', label: () => SC.pfPlus('xhamster') + '-Scan', fn: scanWahl, dd: () => SC.hostErlaubt('massenScans') },   // 0.18: auch während eines Laufs – holt dann sein Fenster nach vorn
       { g: 'fl', icon: 'figurStift', label: () => SC.einstellungenLink('xhamster', SC.pfPlus('xhamster') + '-Einstellungen').label, ddLabel: () => SC.einstellungenLink('xhamster', SC.pfPlus('xhamster') + '-Einstellungen').label, fn: () => (SC.einstellungenLink('xhamster', '').oeffnen || setOpen)() },
       // 0.18 (Nutzer 14.12.): „Wer ignoriert mich?“ wie auf Poppen und JOYclub – zeigt die erkannten Profile (aus den Nachrichten-Antworten)
-      { g: 'fl', icon: 'figur', label: () => 'Wer ignoriert mich?', fn: () => xhWerBlockiertMich() },
+      { g: 'fl', icon: 'figur', label: () => 'Wer ignoriert mich?', fn: () => xhWerBlockiertMich(), dd: () => false },   // fix37: steht neben der Ignorierliste, nicht mehr im Avatar-Menü
       { g: 'fl', icon: 'schutz', label: () => `${OW()}-Schutz ${mainOn() ? 'aktiv' : 'aus'}`, fn: () => { R.setOn(!mainOn()); rulesCache = null; uiToast(`${OW()}-Schutz ${mainOn() ? 'aktiv' : 'aus – nichts wird automatisch blockiert'}`); }, tm: false },
       { g: 'fl', icon: 'stop', label: () => `■ Anhalten (${OW()}-Scan, Scan-Lauf, Aktionstest)`, ddLabel: () => 'Anhalten', fn: stopAll, dd: running },
       { g: 'opa', icon: 'figur', label: () => `${OW()}-Schutz ${mainOn() ? 'aktiv ✓ (ausschalten)' : 'aus (einschalten)'}`, fn: () => { R.setOn(!mainOn()); rulesCache = null; uiToast(`${OW()}-Schutz ${mainOn() ? 'aktiv' : 'aus – nichts wird automatisch blockiert'}`); }, tm: false },
