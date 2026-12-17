@@ -225,3 +225,13 @@ def test_scan_uebernommen() -> None:
     assert not f3.scan_uebernommen("f3/ich/i:w/scan/xhamster", {"beginn": 100, "geraet": "b", "puls": 400}, neu)
     assert not f3.scan_uebernommen("f3/ich/i:w/scan/xhamster", {"beginn": 100}, neu)
     assert not f3.scan_uebernommen("f3/ich/i:w/fortsetzen/xhamster/oscan", alt, neu)
+
+
+def test_konto_aktiv() -> None:
+    """0.26.4: zuletzt gesehen und erstes Bild eines Kontos (EroNity-Quallen auf allen Geräten)."""
+    assert f3.check("f3/konto/eronity:1/aktiv", {"at": 5, "inaktiv": True, "ll": "vor über zwei Monaten zuletzt gesehen.", "bild": "/content/a/b.jpg", "x": 1}) == \
+        {"at": 5, "inaktiv": True, "ll": "vor über zwei Monaten zuletzt gesehen.", "bild": "/content/a/b.jpg"}
+    assert f3.check("f3/konto/eronity:1/aktiv", {"at": 5, "inaktiv": False}) == {"at": 5, "inaktiv": False}
+    for bad in ({"inaktiv": True}, {"at": 5}, {"at": 5, "inaktiv": 1}, {"at": 5, "inaktiv": False, "bild": "javascript:x"}):
+        with pytest.raises(f3.F3Error):
+            f3.check("f3/konto/eronity:1/aktiv", bad)
