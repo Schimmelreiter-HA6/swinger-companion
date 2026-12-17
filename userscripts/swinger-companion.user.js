@@ -34647,7 +34647,8 @@ const __scGM = (() => {
     function flOpen() {
       const m = me();
       const ziel = m && m.nick ? `/users/profiles/${encodeURIComponent(String(m.nick).toLowerCase())}` : '';
-      const schonDa = ziel && decodeURIComponent(location.pathname.replace(/\/$/, '')).toLowerCase() === decodeURIComponent(ziel);
+      const hier = decodeURIComponent(location.pathname.replace(/\/$/, '')).toLowerCase().replace(/^\/users\/(?!profiles\/)/, '/users/profiles/');
+      const schonDa = ziel && hier === decodeURIComponent(ziel);   // xHamster zeigt das Profil auch unter /users/<nick>
       if (ziel && !schonDa && !eigenesProfil()) { location.href = `${location.origin}${ziel}#xhsc-fickliste`; return; }
       SC.FL.liste('xhamster');
       const t = document.querySelector('.user-tabs .xhsc-fl-tab');
