@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix25
+// @version      0.19.0-fix26
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -34722,7 +34722,7 @@ const __scGM = (() => {
       return { list, max, keys };
     }
     const blockedOf = (ini) => xhSeitenListe(ini, 'blocked');
-    async function blockSync(quiet = false, { schnell = false } = {}) {
+    async function blockSync(quiet = false, { schnell = false, fortschritt = null } = {}) {
       if (schnell && now() - (gm('xh_blocksync_voll_at', 0) || 0) > 864e5) schnell = false;
       const bekannt = new Set((gm(K.lists, {}) || {}).blocked || []);
       const ids = new Set(), info = {};
@@ -34744,6 +34744,7 @@ const __scGM = (() => {
             ids.add(p.id); info[p.id] = { nick: p.nick, bday: p.bday, g: p.gender, retired: p.retired };
           }
           if (!quiet) uiStatus(`Ignorierliste: Seite ${page} von ${max} · ${ids.size} Einträge`);
+          else if (fortschritt) fortschritt(`Ignorierliste wird abgeglichen: Seite ${page} von ${max} · ${ids.size} Einträge`, page / Math.max(1, max));   // 0.19.0-fix26
           if (schnell && !neu) { abgekuerzt = page < max; return false; }
         },
       });
@@ -35334,7 +35335,8 @@ const __scGM = (() => {
     }
     function oscanStart(mode, quiet = false, still = false) {
       const plan = oscanPlan();
-      if (!plan.length) { if (!still) alert('Nach den poppen-Regeln wird keine Gruppe ignoriert – nichts zu tun.'); return; }
+      // 0.19.0-fix26 (App-Chat 17.12.): richtiger Name statt „poppen“ und Hinweis statt Fenster (das blockierte die App bis OK)
+      if (!plan.length) { if (!still) uiToast('Nach Deinen Einstellungen wird keine Gruppe ignoriert (Männer, Frauen und Paare: Ignorieren aus) – nichts zu tun.'); return; }
       if (still) quiet = true;
       const cty = quiet ? gm('xh_oscan_cty', 'de,at,ch') : prompt('Länder (Kürzel, durch Komma getrennt; leer = alle):', gm('xh_oscan_cty', 'de,at,ch'));
       if (cty == null) return;
@@ -35543,7 +35545,7 @@ const __scGM = (() => {
         if (!lockMine()) { uiStatus(`${OW()}-Scan läuft in einem anderen Tab.`); return; }
         { const st0 = gm(K.oscan, null); if (st0 && st0.man) try { SC.Scans.manuell('xhamster', st0.man).puls(); } catch (e) { /* egal */ } }   // 0.18: Sperre über Geräte
         // 0.8.12: Blockierliste vorher abgleichen (älter als 1 h), sonst gelten von Hand Blockierte als Treffer
-        if (now() - (gm('xh_blocksync_at', 0) || 0) > 3600000) { uiStatus('Ignorierliste wird abgeglichen …'); xhLaufText('Ignorierliste wird abgeglichen …'); await blockSync(true, { schnell: true }).catch(() => null); }
+        if (now() - (gm('xh_blocksync_at', 0) || 0) > 3600000) { uiStatus('Ignorierliste wird abgeglichen …'); xhLaufText('Ignorierliste wird abgeglichen …'); await blockSync(true, { schnell: true, fortschritt: (t, f) => { uiStatus(t); xhLaufText(t, f); } }).catch(() => null); }
         for (;;) {
           let st = gm(K.oscan, null);
           if (!st) { uiStatus(`${OW()}-Scan angehalten.`); break; }
