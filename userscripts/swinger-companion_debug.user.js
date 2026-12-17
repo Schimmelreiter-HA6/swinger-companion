@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev49
+// @version      0.20.0-dev50
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -27542,11 +27542,13 @@ const __scGM = (() => {
     //  (rechts, wo Poppen Aktionen einer Karte zeigt); ergänzte Werte mit Herkunftssymbol (siehe SC.Angaben)
     const PEN_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zm17.7-10.2a1 1 0 0 0 0-1.42l-2.33-2.33a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.83-1.83z" fill="currentColor"/></svg>';
     function popDetailsKarte() {
-      const labs = [...document.querySelectorAll('aside label')].filter((l) => l.textContent.trim() === 'Geschlecht');
+      // dev50 (App-Chat: mobil kein Stift): die Karte steht am PC in der Seitenleiste (aside), mobil in der einen Spalte
+      const labs = [...document.querySelectorAll('label')].filter((l) => l.textContent.trim() === 'Geschlecht' && l.nextElementSibling && !l.closest('form, .ant-modal, #sc-angaben-form'));
       if (labs.length !== 1) return { karte: null, paar: labs.length > 1 };
       let k = labs[0];
-      while (k && !(k.querySelector && k.querySelector('h2') && k.querySelectorAll('label').length > 1)) k = k.parentElement;
-      return { karte: k, paar: false };
+      while (k && k !== document.body && !(k.querySelector && k.querySelector('h2, h3') && k.querySelectorAll('label').length > 1)) k = k.parentElement;
+      if (!k || k === document.body) { k = labs[0].parentElement && labs[0].parentElement.parentElement; }
+      return { karte: k || null, paar: false };
     }
     function popWerte(k) {
       const out = {};
@@ -27578,8 +27580,9 @@ const __scGM = (() => {
       karte.querySelectorAll('.sc-angaben-stift, .sc-angaben-neu').forEach((x) => x.remove());
       karte.querySelectorAll('[data-sc-orig]').forEach((x) => { x.textContent = x.getAttribute('data-sc-orig'); x.removeAttribute('data-sc-orig'); x.removeAttribute('title'); });
       if (!a) return;
-      const kopf = karte.querySelector('h2') && karte.querySelector('h2').parentElement;
-      const ziel = (kopf && kopf.nextElementSibling) || kopf;
+      const h = karte.querySelector('h2, h3');
+      const kopf = h && h.parentElement;
+      const ziel = (kopf && kopf !== karte && kopf.nextElementSibling) || kopf || karte;
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'ant-btn ant-theme ant-btn-text ant-btn-icon-only sc-angaben-stift';
@@ -34512,8 +34515,21 @@ const __scGM = (() => {
     //  eigenes Profil (edit-icon); ergänzte Werte als eigene Zeilen mit Herkunftssymbol (siehe SC.Angaben)
     function xhAngaben() {
       if (!xhProfilSeite()) return;
-      const blk = [...document.querySelectorAll('.personal-info-block')].find((x) => x.querySelector(':scope > .info-header')) || null;
+      let blk = [...document.querySelectorAll('.personal-info-block')].find((x) => x.querySelector(':scope > .info-header')) || null;
       const p = profilePerson(), m = me();
+      // dev50 (App-Chat: mobil fehlt „Persönliche Daten“): für Personen der Fickliste ein eigener Block unter dem Profilkopf
+      if (!blk && p && !(m && m.id === p.id) && SC.Angaben.personFuer('xhamster', p.id)) {
+        blk = document.querySelector('.sc-xh-angaben-blk');
+        if (!blk) {
+          blk = document.createElement('div');
+          blk.className = 'personal-info-block sc-xh-angaben-blk';
+          blk.style.cssText = 'margin:10px;padding:10px 12px;border-radius:8px;background:rgba(127,127,127,.12)';
+          blk.innerHTML = '<div class="info-header" style="display:flex;align-items:center;gap:6px;font-weight:700;margin-bottom:6px">Persönliche Daten</div><div class="content-container"></div>';
+          const anker = document.querySelector('.user-info-section, .user-tabs, .xh-tabset');
+          const haupt = document.querySelector('div.main-wrap, main, [role="main"]');
+          if (anker && anker.parentElement) anker.parentElement.insertBefore(blk, anker.nextSibling); else if (haupt) haupt.prepend(blk); else return;
+        }
+      }
       const fremdProf = p && !(m && m.id === p.id);
       const werte = {};
       if (fremdProf) {
@@ -34555,6 +34571,7 @@ const __scGM = (() => {
         const r = document.createElement('div');
         r.className = 'info-row sc-angaben-neu';
         r.innerHTML = `<div class="label">${SC.esc(label)}:</div><div class="value">${SC.esc(text)}${sym(von)}</div>`;
+        if (blk.classList.contains('sc-xh-angaben-blk')) r.style.cssText = 'display:flex;gap:8px;padding:2px 0';
         if (vor) inhalt.insertBefore(r, vor); else inhalt.appendChild(r);
       };
       const fremd = (f) => a[f] && a[f].von;
