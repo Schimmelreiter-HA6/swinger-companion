@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix43
+// @version      0.19.0-fix44
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4921,7 +4921,9 @@ const __scGM = (() => {
           // 0.19.0-fix19 (App-Chat 17.12.): absichtlich verworfen (o.verworfenAt) und der Anker ist älter → nicht fragen, den Anker
           //  neu schreiben (die Frage kam, weil sie vor dem neuen Anker geprüft wurde)
           const verw = (o.verworfenAt && o.verworfenAt()) || 0;
-          if (a && verw > (a.ts || 0)) ankerNachVerwerfen(verw);
+          // 0.19.0-fix44 (App-Chat 17.12.: Anker blieb alt, keine Meldung): Eingang sichtbar machen
+          console.info('[Alter-Filter] Rettungsanker-Prüfung:', JSON.stringify({ verw, anker: a ? a.ts : null, ankerTotal: a ? a.total : null, total, mode: MEM.mode, ready: MEM.ready, gesperrt: !!o.gesperrt() }));
+          if (a && verw > (a.ts || 0)) ankerNachVerwerfen(verw).then((r) => console.info('[Alter-Filter] Rettungsanker nach Verwerfen:', r ? 'neu geschrieben (' + r.total + ')' : 'nicht geschrieben'));
           else if (a && a.total >= 20 && total < a.total * 0.5) {
             const v = await o.fragen({ title: o.titel('Opa-Scan: Daten gelöscht?'), warn: true, lines: [
               `Deine Daten scheinen gelöscht worden zu sein (${total.toLocaleString('de-DE')} statt ${a.total.toLocaleString('de-DE')} Einträge).`,
