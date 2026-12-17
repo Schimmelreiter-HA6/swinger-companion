@@ -135,3 +135,16 @@ test('JOYclub: Regler mit aufeinanderliegenden Griffen', { timeout: 60000 }, asy
   assert.equal(v[1], 100);
   await ctx.close();
 });
+
+// 0.19.0-fix19 (App-Chat 17.12.): nach dem Verwerfen keine Frage „Daten gelöscht?“, der Rettungsanker wird neu geschrieben
+test('JOYclub: nach dem Verwerfen keine Rettungsanker-Frage', { timeout: 60000 }, async () => {
+  const alt = Date.now() - 864e5;
+  const gm = { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 }, jaf_party_bereinigt: 1, jaf_gedaechtnis_verworfen_1: Date.now() - 1000,
+    jaf_anc: { h: {}, n: { jaf_accounts: 90000 }, total: 90000, size: 1, ts: alt } };
+  const html = '<html><head></head><body data-session-user-id="9000"><main></main></body></html>';
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/', html, gm, api: () => null, init: HOOK_JOY + ' window.__scTest = (SC) => { window.__SC = SC; };' });
+  assert.ok(await waitFor(page, () => !!(window.__joy && window.__SC && window.__joy.memBereit())), 'JOYclub-Modul und Gedächtnis bereit');
+  assert.ok(await waitFor(page, () => ((window.__SC.gm('jaf_anc', null) || {}).ts || 0) > Date.now() - 60000, 20000), 'Rettungsanker neu geschrieben');
+  assert.equal(await page.evaluate(() => !!document.querySelector('.jaf-ask-body')), false, 'keine Frage');
+  await ctx.close();
+});

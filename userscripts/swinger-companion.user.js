@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev22
+// @version      0.20.0-dev23
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -5043,7 +5043,11 @@ const __scGM = (() => {
           // gelöscht? → Rettungsanker anbieten
           const a = GM_getValue(K_ANC, null);
           const total = memTotal();
-          if (a && a.total >= 20 && total < a.total * 0.5) {
+          // 0.19.0-fix19 (App-Chat 17.12.): absichtlich verworfen (o.verworfenAt) und der Anker ist älter → nicht fragen, den Anker
+          //  neu schreiben (die Frage kam, weil sie vor dem neuen Anker geprüft wurde)
+          const verw = (o.verworfenAt && o.verworfenAt()) || 0;
+          if (a && verw > (a.ts || 0)) ankerNachVerwerfen(verw);
+          else if (a && a.total >= 20 && total < a.total * 0.5) {
             const v = await o.fragen({ title: o.titel('Opa-Scan: Daten gelöscht?'), warn: true, lines: [
               `Deine Daten scheinen gelöscht worden zu sein (${total.toLocaleString('de-DE')} statt ${a.total.toLocaleString('de-DE')} Einträge).`,
               `Aus dem Rettungsanker vom ${o.zeit(a.ts)} wiederherstellen?`],
@@ -5172,6 +5176,14 @@ const __scGM = (() => {
         return a;
       });
     }
+    // 0.19.0-fix19: nach dem Verwerfen den Anker neu schreiben, bis er jünger ist (die Sperre kann kurz belegt sein)
+    async function ankerNachVerwerfen(verw) {
+      for (let i = 0; i < 20; i++) {
+        try { const r = await memAnchor(true); if (r && r.ts > verw) return r; } catch (e) { /* nochmal */ }
+        await SC.sleep(3000);
+      }
+      return null;
+    }
     async function memAnchorTick() {
       if (o.imRahmen || MEM.mode !== 'idb' || !MEM.ready) return;
       const a = GM_getValue(K_ANC, null);
@@ -5283,7 +5295,7 @@ const __scGM = (() => {
     }
     const spiegelSetzen = (sp) => { o.spiegel = sp; };   // 0.19 (dev6)
     const spiegelLesenSetzen = (fn) => { o.spiegelLesen = fn; };   // 0.19 (dev8)
-    return { BIG, BIG_KEYS, BIN, MEM, bigGet, bigGet1, bigLoad, bigSet, bigSet1, binImportFile, idOfKey, spiegelSetzen, spiegelLesenSetzen, memAnchor, memAnchorRestore, memFlush, memInit, memLater, memSetOwner, memStatus, memTotal };
+    return { ankerNachVerwerfen, BIG, BIG_KEYS, BIN, MEM, bigGet, bigGet1, bigLoad, bigSet, bigSet1, binImportFile, idOfKey, spiegelSetzen, spiegelLesenSetzen, memAnchor, memAnchorRestore, memFlush, memInit, memLater, memSetOwner, memStatus, memTotal };
   };
 
   // 0.18 (Framework 23): Rettungsanker im Kern (bis 0.17 Poppens „Spiegel“): gepackte Kopie eines Gedächtnisses im
@@ -7967,13 +7979,13 @@ const __scGM = (() => {
       // Andere Tabs erfahren über „<name>#v“, welche Einträge sich geändert haben.
       // 0.18 (Framework 22): Gedächtnis-Speicher aus dem Kern (SC.Blockspeicher) – gleiche Namen, gleiches Format
       const BS = SC.Blockspeicher({
-        namen: ['jaf_log', 'jaf_ignored', 'jaf_accounts', 'jaf_checked', 'jaf_watch', 'jaf_mem'], bin: { name: 'jaf_flbin', re: /^jaf_fl[pait]_/ },
+        namen: ['jaf_log', 'jaf_ignored', 'jaf_accounts', 'jaf_checked', 'jaf_watch', 'jaf_mem'], verworfenAt: () => GM_getValue('jaf_gedaechtnis_verworfen_1', 0), bin: { name: 'jaf_flbin', re: /^jaf_fl[pait]_/ },
         idb: location.hostname === 'www.joyclub.de', imRahmen: window.top !== window, gesperrt: () => OWNER_BLOCK,
         gm: { get: GM_getValue, set: GM_setValue, del: GM_deleteValue, list: GM_listValues, hoeren: typeof GM_addValueChangeListener === 'function' ? GM_addValueChangeListener : undefined },
         roh: { get: __jafGmGet, del: __jafGmDel, list: __jafGmList },
         fragen: (x) => askPopup(x), titel: (t) => opaT(t), melden: (t, ms) => flToast(t, ms), zeit: (ts) => fmtTs(ts), binBereit: (api) => { __jafBin = api; },
       });
-      const { BIG, BIG_KEYS, MEM, bigGet, bigGet1, bigLoad, bigSet, bigSet1, binImportFile, idOfKey, memAnchor, memAnchorRestore, memFlush, memInit, memLater, memSetOwner, memStatus, memTotal } = BS;
+      const { ankerNachVerwerfen, BIG, BIG_KEYS, MEM, bigGet, bigGet1, bigLoad, bigSet, bigSet1, binImportFile, idOfKey, memAnchor, memAnchorRestore, memFlush, memInit, memLater, memSetOwner, memStatus, memTotal } = BS;
       // 0.19 (dev25, Nutzer 16.12., offene Frage 15): kein Spiegel der sechs Listen im gemeinsamen Gedächtnis mehr – ein Eintrag je
       //  Mitglied war beim Start zu langsam (Note10 ~100.000 Einträge), die Listen bleiben im Blockspeicher des Kerns. Was dev6–dev24
       //  geschrieben haben (Datenbank „jaf-mit“, Merker jaf_mit_*), wird einmal gelöscht; 0.18 hat es nie benutzt.
@@ -20190,7 +20202,7 @@ const __scGM = (() => {
         bigSet(K_MEM, neuMem, true);
         if (zaehl.protokoll) bigSet(K_LOG, neuLog, true);
         GM_setValue('jaf_gedaechtnis_verworfen_1', Date.now());
-        try { const r = memAnchor(true); if (r && r.catch) r.catch(() => {}); } catch (e) { /* egal */ }
+        try { const r = ankerNachVerwerfen(GM_getValue('jaf_gedaechtnis_verworfen_1', 0)); if (r && r.catch) r.catch(() => {}); } catch (e) { /* egal */ }
         console.log('[Alter-Filter] Gedächtnis verworfen: ' + JSON.stringify(zaehl));
       }
       async function regionInit() {
@@ -34897,7 +34909,7 @@ const __scGM = (() => {
       const b = gm(BYME_K, {}) || {};
       const c = classify(p, src); const d = new Date();
       const note = `${c.label || OW()} (${src === 'interaktionen' ? 'Interaktionen' : 'Suche'}) blockiert am ${d.toLocaleDateString('de-DE')} um ${d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`.slice(0, 500);
-      b[p.id] = { nick: p.nick, bday: p.bday != null ? p.bday : null, g: p.gender || '', at: now(), note };
+      b[p.id] = { nick: p.nick, bday: p.bday != null ? p.bday : null, g: p.gender || '', at: now(), note, ...(p.alterAusSuche ? { ausSuche: 1 } : {}) };
       gs(BYME_K, b);
     }
     // ganze Blockierliste lesen (/my/blocked-users, alle Seiten) → lists.blocked, Angaben je Person
@@ -35757,7 +35769,7 @@ const __scGM = (() => {
         }
         if (!gm(K.oscan, null) || !lockMine()) return;
         const blockiert = () => new Set((gm(K.lists, {}) || {}).blocked || []);
-        let blockSet = blockiert(), html = '';
+        let blockSet = blockiert(), html = '', suchAlter = null;
         const why = await SC.Mitgliederscan.lauf({ pf: 'xhamster',
           lesen: () => gm(K.oscan, null),
           schreiben: (st) => { gs(K.oscan, st); gs('xh_oscan_lock', { tab: TAB_ID, at: now() }); },
@@ -35788,10 +35800,20 @@ const __scGM = (() => {
             const users = (((ini || {}).datingListComponent || {}).users) || [];
             if (ini) peopleWalk(users);
             blockSet = blockiert();
+            // 0.19.0-fix19 (Nutzer 17.12.): xHamster filtert in der Suche nach dem echten Alter, auch wenn das Profil es verbirgt
+            //  (geprüft: verborgene Profile erscheinen nur in der Suche ihres Jahrgangs) – bei einem einzelnen Alter gilt es
+            { const x = oscanSchritte(st); suchAlter = x && x.von === x.bis ? Number(x.von) : null; }
             return { liste: users, weiter: users.length ? nextPageUrl(html, st.page) : '' };
           },
           wartezeit: retryDelay,
-          person: personOf,
+          person: (u) => {
+            const p = personOf(u);
+            if (p && p.age == null && suchAlter && !p.retired) {
+              p.age = suchAlter; p.alterAusSuche = true;
+              p.bday = Math.round((now() - (suchAlter + 0.5) * 31557600000) / 1000);   // Mitte des Jahrgangs (±½ Jahr)
+            }
+            return p;
+          },
           pruefen: (p, u, st) => {
             if (p.retired) return 'gelöscht';
             const cc = ((u.personalInfo || {}).geo || {}).countryCode;
@@ -35800,12 +35822,12 @@ const __scGM = (() => {
           },
           urteil: (p) => { const c = classify(p, 'suche'); return { ignore: c.ignore, grund: c.white || (p.age == null ? 'ohne Alter' : 'unter der Grenze') }; },
           gesperrt: (p) => blockSet.has(p.id),
-          eintrag: (p) => ({ id: p.id, nick: p.nick, age: p.age, city: p.city, g: p.gender }),
+          eintrag: (p) => ({ id: p.id, nick: p.nick, age: p.age, city: p.city, g: p.gender, ...(p.alterAusSuche ? { ausSuche: 1 } : {}) }),
           blockieren: (p) => blockUser(p.id, true),
           nachBlock: (p, u, r, st) => {
             blockSet.add(p.id);
             const lists = gm(K.lists, {}) || {}; lists.blocked = [...blockSet]; gs(K.lists, lists);
-            if (!r.schon) bymeAdd(Object.assign({}, p, { bday: (u.personalInfo || {}).birthday }));
+            if (!r.schon) bymeAdd(Object.assign({}, p, { bday: (u.personalInfo || {}).birthday != null ? u.personalInfo.birthday : p.bday }));
             uiLog(`blockiert: ${p.nick} (${p.age}, ${p.city || '?'})`);
             if (!st.verified) {
               st.verified = true;
@@ -36022,7 +36044,9 @@ const __scGM = (() => {
     // 0.18: Whitelist-Gründe stehen in st.skip unter ihrem Text; die übrigen Schlüssel sind feste Gründe
     const XH_SKIP_FEST = new Set(['unter der Grenze', 'ohne Alter', 'anderes Land', 'gelöscht', 'schon blockiert', 'Block abgelehnt']);
     const xhZahlen = (st) => SC.Scans.zahlen({ gesehen: st.seen, treffer: (st.hits || 0) + (st.schon || 0), schon: st.schon, blockiert: st.done, probe: st.mode === 'dry',
-      weiss: Object.entries(st.skip || {}).filter(([k]) => !XH_SKIP_FEST.has(k)).reduce((a, [, v]) => a + v, 0) });
+      weiss: Object.entries(st.skip || {}).filter(([k]) => !XH_SKIP_FEST.has(k)).reduce((a, [, v]) => a + v, 0),
+      // 0.19.0-fix19 (Nutzer 17.12.): auch zeigen, warum der Rest nicht zählt – sonst passt „gelesen“ nicht zu „über der Grenze“
+      extra: [...XH_SKIP_FEST].filter((k) => k !== 'schon blockiert' && (st.skip || {})[k]).map((k) => ['Übersprungen: ' + k, st.skip[k]]) });
     // 0.19 (dev15): auch direkt neben dem Aufruf von xHamsters Blockierliste (SC.WerIgnoriert)
     function xhWerBlockiertMich() { const b = Object.values(gm('xh_blocks_me', {}) || {}); uiToast(`<b>Wer ignoriert mich? ${b.length}</b>${b.length ? '<br>' + b.sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 40).map((x) => `${esc(x.nick || '?')} · seit ${esc(new Date(x.at).toLocaleDateString('de-DE'))}`).join('<br>') : '<br>noch niemand erkannt'}`); }
     if (window.top === window) try { SC.WerIgnoriert.einhaengen('xhamster', { muster: /^\/my\/blocked-users\/?$/, oeffnen: () => xhWerBlockiertMich() }); } catch (e) { /* egal */ }
