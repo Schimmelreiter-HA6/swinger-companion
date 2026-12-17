@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev36
+// @version      0.20.0-dev37
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -35881,10 +35881,18 @@ const __scGM = (() => {
         }
         if (!gm(K.oscan, null) || !lockMine()) return;
         const blockiert = () => new Set((gm(K.lists, {}) || {}).blocked || []);
-        let blockSet = blockiert(), html = '', suchAlter = null, suchGeschlecht = '', unterGemeldet = false;
-        const why = await SC.Mitgliederscan.lauf({ pf: 'xhamster',
+        let blockSet = blockiert(), html = '', suchAlter = null, suchGeschlecht = '', unterGemeldet = false, listenAt = 0, listenOffen = false;
+        const listenSchreiben = (jetzt) => {
+          listenOffen = true;
+          if (!jetzt && now() - listenAt < 15000) return;
+          const lists = gm(K.lists, {}) || {}; lists.blocked = [...new Set([...(lists.blocked || []), ...blockSet])]; gs(K.lists, lists);
+          listenAt = now(); listenOffen = false;
+        };
+        let why;
+        try {
+        why = await SC.Mitgliederscan.lauf({ pf: 'xhamster',
           lesen: () => gm(K.oscan, null),
-          schreiben: (st) => { gs(K.oscan, st); gs('xh_oscan_lock', { tab: TAB_ID, at: now() }); },
+          schreiben: (st) => { const t0 = performance.now(); gs(K.oscan, st); gs('xh_oscan_lock', { tab: TAB_ID, at: now() }); xhZeit('speichern', t0); },
           lebt: () => { if (!lockMine()) { uiStatus(`${OW()}-Scan läuft in einem anderen Tab.`); return false; } gs('xh_oscan_lock', { tab: TAB_ID, at: now() }); return true; },
           schritt: (st) => {
             // ein laufender Scan aus der Zeit vor der systematischen Suche fängt mit den neuen Schritten neu an
@@ -35911,7 +35919,7 @@ const __scGM = (() => {
             const ini = initialsOf(html);
             const users = (((ini || {}).datingListComponent || {}).users) || [];
             if (ini) peopleWalk(users);
-            blockSet = blockiert();
+            blockSet = new Set([...blockiert(), ...blockSet]);   // 0.19.0-fix29: noch nicht geschriebene Sperren behalten
             // 0.19.0-fix19 (Nutzer 17.12.): xHamster filtert in der Suche nach dem echten Alter, auch wenn das Profil es verbirgt
             //  (geprüft: verborgene Profile erscheinen nur in der Suche ihres Jahrgangs) – bei einem einzelnen Alter gilt es
             { const x = oscanSchritte(st); suchAlter = x && x.von === x.bis ? Number(x.von) : null; suchGeschlecht = x && st.plan[x.gi] ? st.plan[x.gi].gender : ''; }
@@ -35951,11 +35959,14 @@ const __scGM = (() => {
           },
           gesperrt: (p) => blockSet.has(p.id),
           eintrag: (p) => ({ id: p.id, nick: p.nick, age: p.age, city: p.city, g: p.gender, ...(p.alterAusSuche ? { ausSuche: 1 } : {}) }),
-          blockieren: (p) => blockUser(p.id, true),
+          blockieren: async (p) => { const t0 = performance.now(); try { return await blockUser(p.id, true); } finally { xhZeit('anfrage', t0); } },
           nachBlock: (p, u, r, st) => {
+            const t0 = performance.now();
             blockSet.add(p.id);
-            const lists = gm(K.lists, {}) || {}; lists.blocked = [...blockSet]; gs(K.lists, lists);
+            // 0.19.0-fix29 (Nutzer 17.12.: eine Seite über 15 Minuten): die ganze Blockierliste nur alle 15 s schreiben (und am Ende)
+            listenSchreiben(false);
             if (!r.schon) bymeAdd(Object.assign({}, p, { bday: (u.personalInfo || {}).birthday != null ? u.personalInfo.birthday : p.bday }));
+            xhZeit('nachher', t0);
             uiLog(`blockiert: ${p.nick} (${p.age}, ${p.city || '?'})`);
             if (!st.verified) {
               st.verified = true;
@@ -35975,6 +35986,7 @@ const __scGM = (() => {
           log: uiLog,
           pause: sleep,
         });
+        } finally { if (listenOffen) listenSchreiben(true); }
         if (why === 'angehalten') { uiStatus(`${OW()}-Scan angehalten.`); return; }
         if (why === 'anderer Tab') return;
         const st = gm(K.oscan, null);
@@ -36175,7 +36187,12 @@ const __scGM = (() => {
       weiss: Object.entries(st.skip || {}).filter(([k]) => !XH_SKIP_FEST.has(k)).reduce((a, [, v]) => a + v, 0),
       // 0.19.0-fix19 (Nutzer 17.12.): auch zeigen, warum der Rest nicht zählt – sonst passt „gelesen“ nicht zu „über der Grenze“
       extra: [...XH_SKIP_FEST].filter((k) => k !== 'schon blockiert' && (st.skip || {})[k]).map((k) => ['Übersprungen: ' + k, st.skip[k]])
-        .concat(xhUnterText && (st.skip || {})['unter der Grenze'] ? [['Erster unter der Grenze', xhUnterText]] : []) });
+        .concat(xhUnterText && (st.skip || {})['unter der Grenze'] ? [['Erster unter der Grenze', xhUnterText]] : [])
+        .concat(XH_ZEIT.anfrage[1] ? [['Je Sperre', xhZeitText()]] : []) });
+    // 0.19.0-fix29: Dauer je Sperre (Anfrage an xHamster, Merken danach, Speichern des Laufs) für das Scanfenster
+    const XH_ZEIT = { anfrage: [0, 0], nachher: [0, 0], speichern: [0, 0] };
+    function xhZeit(k, t0) { const z = XH_ZEIT[k]; z[0] += performance.now() - t0; z[1]++; }
+    const xhZeitText = () => [['anfrage', 'Anfrage'], ['nachher', 'Merken'], ['speichern', 'Speichern']].map(([k, n]) => { const [s, c] = XH_ZEIT[k]; return `${n} ${c ? (s / c / 1000).toFixed(1).replace('.', ',') : '–'} s`; }).join(' · ');
     let xhUnterText = '';
     // 0.19 (dev15): auch direkt neben dem Aufruf von xHamsters Blockierliste (SC.WerIgnoriert)
     function xhWerBlockiertMich() { const b = Object.values(gm('xh_blocks_me', {}) || {}); uiToast(`<b>Wer ignoriert mich? ${b.length}</b>${b.length ? '<br>' + b.sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 40).map((x) => `${esc(x.nick || '?')} · seit ${esc(new Date(x.at).toLocaleDateString('de-DE'))}`).join('<br>') : '<br>noch niemand erkannt'}`); }
