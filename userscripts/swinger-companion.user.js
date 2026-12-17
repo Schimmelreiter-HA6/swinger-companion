@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev40
+// @version      0.20.0-dev41
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -35406,7 +35406,7 @@ const __scGM = (() => {
     }
 
     // ---------- Sicherung: eigener Tampermonkey-Speicher als Datei ----------
-    const BACKUP_SKIP = /^xh_(rpc[qra]_|bkm_|rec$|ha_url$|tab_|oscan_lock$|media_lock$|pinfo$)/;
+    const BACKUP_SKIP = /^xh_(rpc[qra]_|bkm_|rec$|ha_url$|tab_|oscan$|oscan_lock$|media_lock$|pinfo$)/;   // fix33: laufender Scan bleibt auf seinem Gerät
     // 0.8.0: wahlweise ohne Bilder (Profil-Archiv xh_arch ohne Vorschaubilder) oder mit
     function backupExport(withImages = true) {
       let keys = [];
@@ -35662,7 +35662,7 @@ const __scGM = (() => {
       // 0.14.2: kein Probelauf mehr vorab; bei inaktivem Opa-Schutz liest der Scan nur ein
       if (mode === 'block' && !mainOn()) mode = 'dry';
       const countries = cty.split(/[,; ]+/).map((x) => x.trim().toLowerCase()).filter((x) => /^[a-z]{2}$/.test(x));
-      const st = { mode, plan, countries: countries.length ? countries : [''], pi: 0, ci: 0, page: 1, url: '', seen: 0, hits: 0, done: 0, fail: 0, skip: {}, verified: false, max, started: now(), list: [], err: 0 };
+      const st = { geraet: SC.Scans.geraet(), mode, plan, countries: countries.length ? countries : [''], pi: 0, ci: 0, page: 1, url: '', seen: 0, hits: 0, done: 0, fail: 0, skip: {}, verified: false, max, started: now(), list: [], err: 0 };
       // 0.5.0: Vorgemerkte, die inzwischen über der Grenze sind, zuerst
       st.vq = vmDue().map((p) => ({ id: p.id, nick: p.nick, age: p.age, bday: p.bday, g: p.gender }));
       if (still) st.still = true;
@@ -35859,6 +35859,10 @@ const __scGM = (() => {
       try {
         const lockMine = () => { const l = gm('xh_oscan_lock', null); return !l || l.tab === TAB_ID || now() - l.at > 30000; };
         if (!lockMine()) { uiStatus(`${OW()}-Scan läuft in einem anderen Tab.`); return; }
+        // 0.19.0-fix33 (App-Chat 17.12.): einen Lauf, der noch auf einem anderen Gerät lebt, nie still übernehmen. Erst wenn er
+        //  dort 2 Minuten ohne Fortschritt ist (SC.Scans.fremdesGeraet), geht er hier weiter – mit Hinweis im Fenster.
+        { const f = SC.Scans.fremdesGeraet('xhamster'); if (f) { uiStatus(SC.Scans.fremdText(f, 'xhamster')); return; } }
+        { const st0 = gm(K.oscan, null); if (st0 && st0.geraet && st0.geraet !== SC.Scans.geraet()) { st0.geraet = SC.Scans.geraet(); gs(K.oscan, st0); xhLaufText('Scan von einem anderen Gerät übernommen (dort ohne Fortschritt) – geht hier weiter …'); recEvent('Opa-Scan übernommen', { info: 'von einem anderen Gerät' }); } }
         { const st0 = gm(K.oscan, null); if (st0 && st0.man) try { SC.Scans.manuell('xhamster', st0.man).puls(); } catch (e) { /* egal */ } }   // 0.18: Sperre über Geräte
         // 0.8.12: Blockierliste vorher abgleichen (älter als 1 h), sonst gelten von Hand Blockierte als Treffer
         // 0.19.0-fix31 (Nutzer 17.12.): kein Abgleich der Ignorierliste mehr vor dem Scan (bis zu 100 Seiten, Minuten Stillstand);
@@ -35868,7 +35872,9 @@ const __scGM = (() => {
           let st = gm(K.oscan, null);
           if (!st) { uiStatus(`${OW()}-Scan angehalten.`); break; }
           if (!lockMine()) { uiStatus(`${OW()}-Scan läuft in einem anderen Tab.`); break; }
+          if (SC.Scans.uebernommen('xhamster')) { uiStatus(`${OW()}-Scan: auf einem anderen Gerät übernommen – hier angehalten.`); xhLaufText('Auf einem anderen Gerät übernommen – hier angehalten.'); break; }
           gs('xh_oscan_lock', { tab: TAB_ID, at: now() });
+          try { SC.ScanDialog.regt('xhamster'); } catch (e) { /* egal */ }   // fix33: Lebenszeichen je Schritt
           if (st.vq && st.vq.length) {
             const q = st.vq.shift();
             st.seen++; st.hits++;
