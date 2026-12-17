@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix15
+// @version      0.19.0-fix16
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4448,6 +4448,20 @@ const __scGM = (() => {
           await new Promise((r) => setTimeout(r, 15));
         }
         return liste.length;
+      },
+      // 0.19.0-fix16 (Nutzer 17.12.): alles verwerfen, was behalten(m) nicht hält – in Blöcken, mit Pausen
+      async verwerfen(behalten, block = 500) {
+        await flush();
+        const weg = [];
+        await DB.each(A, (m) => { try { if (m && m.uid != null && !behalten(m)) weg.push(String(m.uid)); } catch (e) { /* behalten */ } });
+        for (let i = 0; i < weg.length; i += block) {
+          const teil = weg.slice(i, i + block);
+          await unterSperre(() => DB.delMany(A, teil));
+          for (const u of teil) cache.delete(u);
+          await new Promise((r) => setTimeout(r, 15));
+        }
+        if (o.kanal && weg.length) o.kanal.post({ t: 'm', u: weg.slice(0, 2000) });
+        return weg.length;
       },
       flush,
       wiederherstellen,
@@ -19895,6 +19909,30 @@ const __scGM = (() => {
         GM_setValue('jaf_party_bereinigt', Date.now());
         console.log('[Alter-Filter] Partygast-Sichtungen vergessen: ' + JSON.stringify({ konten: na, protokoll: nl, gedaechtnis: nm, partysNeu: ne }));
       }
+      // 0.19.0-fix16 (Nutzer 17.12.): das Mitglieder-Gedächtnis aus den Scans einmal verwerfen, damit Ignorieren beim Wieder-
+      //  einschalten niemanden aus alten Scans sperrt. Bleiben: wer auf der Ignorierliste steht, Konten der Fickliste (F3),
+      //  Whitelist und Haushalt; im Protokoll alles außer längst Entsperrten. Fickliste und Quallen-Liste (F3) bleiben unberührt.
+      function gedaechtnisVerwerfen() {
+        if (IN_FRAME || GM_getValue('jaf_gedaechtnis_verworfen_1', 0)) return;
+        if (MEM.mode === 'idb' && !MEM.ready) return;
+        const acc = getAccounts(), log_ = getLog(), mem = getMem(), ign = getIgnored();
+        const ignIds = new Set(Object.keys(ign).map(idOf));
+        let fl = new Set();
+        try { fl = new Set(Object.keys((SC.F3.view() || {}).konto || {}).filter((k) => k.startsWith('joyclub:')).map((k) => k.slice(8))); } catch (e) { /* ohne */ }
+        const white = whiteList();
+        const halten = (p, name) => { const id = idOf(p); return ignIds.has(id) || fl.has(id) || isWhiteMember({ name: name || '', path: p }, white); };
+        const zaehl = { konten: 0, gedaechtnis: 0, protokoll: 0 };
+        const neuAcc = {}, neuMem = {}, neuLog = {};
+        for (const [p, a] of Object.entries(acc)) if (halten(p, a && a.name)) neuAcc[p] = a; else zaehl.konten++;
+        for (const [p, m] of Object.entries(mem)) if (halten(p, m && m.name)) neuMem[p] = m; else zaehl.gedaechtnis++;
+        for (const [p, e] of Object.entries(log_)) if (!(e && e.unblocked) || halten(p, e && e.name)) neuLog[p] = e; else zaehl.protokoll++;
+        bigSet(K_ACCOUNTS, neuAcc, true);
+        bigSet(K_MEM, neuMem, true);
+        if (zaehl.protokoll) bigSet(K_LOG, neuLog, true);
+        GM_setValue('jaf_gedaechtnis_verworfen_1', Date.now());
+        try { const r = memAnchor(true); if (r && r.catch) r.catch(() => {}); } catch (e) { /* egal */ }
+        console.log('[Alter-Filter] Gedächtnis verworfen: ' + JSON.stringify(zaehl));
+      }
       async function regionInit() {
         try {
           if (isOwnProfile()) {
@@ -19913,6 +19951,7 @@ const __scGM = (() => {
       async function init() {
         detectOwnType();
         memLater(() => { try { partyBereinigen(); } catch (e) { console.warn('[Alter-Filter] Partygäste bereinigen', e); } });
+        memLater(() => { try { gedaechtnisVerwerfen(); } catch (e) { console.warn('[Alter-Filter] Gedächtnis verwerfen', e); } });
         regionInit();
         try { ageWithMe(); } catch (e) { console.warn('[Alter-Filter] Grenzen altern', e); }
         if (await topGate()) return;
@@ -21405,7 +21444,7 @@ const __scGM = (() => {
             } },
         ],
       });
-      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ memBereit: () => MEM.mode !== 'idb' || MEM.ready, partyBereinigen, jafSetze: (k, v) => gmSet(k, v), jafAcc: () => getAccounts(), jafLog: () => getLog(), jafEv: () => getEvents(), nurAngemeldet, readRegistrations, PI_MEM, LISTEN_MEM, LISTEN_SPIEGEL, spiegelStart, piLaden, piGet, piNote, fullBackup, planRules, judge, groupOfType: (t) => groupOfType(t), bigSet, memFlush, memReady: () => MEM.ready, renderSettingsSicher: () => renderSettingsSicher(), tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
+      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ memBereit: () => MEM.mode !== 'idb' || MEM.ready, partyBereinigen, gedaechtnisVerwerfen, jafMem: () => getMem(), jafSetze: (k, v) => gmSet(k, v), jafAcc: () => getAccounts(), jafLog: () => getLog(), jafEv: () => getEvents(), nurAngemeldet, readRegistrations, PI_MEM, LISTEN_MEM, LISTEN_SPIEGEL, spiegelStart, piLaden, piGet, piNote, fullBackup, planRules, judge, groupOfType: (t) => groupOfType(t), bigSet, memFlush, memReady: () => MEM.ready, renderSettingsSicher: () => renderSettingsSicher(), tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __jafMain, { once: true });
       else __jafMain();
@@ -31579,6 +31618,24 @@ const __scGM = (() => {
       meldung: (t, ms) => { const tt = toast(t, 0); return { text: (x) => { tt.textContent = x; }, weg: (w) => setTimeout(() => tt.remove(), w) }; },
       hinweis: (t) => toast(t), nachher: () => Members.cached().clear() });
     const mirrorRun = (force) => ANKER.schreiben(force);
+    // 0.19.0-fix16 (Nutzer 17.12.): das Mitglieder-Gedächtnis aus den Scans einmal verwerfen, damit Ignorieren beim Wieder-
+    //  einschalten niemanden aus alten Scans sperrt. Bleiben: aktuell vom Skript Blockierte, Freunde, Nachrichten-Partner,
+    //  Profil-Vermerke, Fakes, Konten der Fickliste (F3) und Whitelist. Fickliste und Quallen-Liste (F3) bleiben unberührt.
+    async function gedaechtnisVerwerfen() {
+      if (window.top !== window || G.get('mem_verworfen_1', 0)) return;
+      if (!(await Lock.take('mem-verwerfen', 'Gedächtnis verwerfen'))) return;
+      try {
+        let fl = new Set();
+        try { fl = new Set(Object.keys((SC.F3.view() || {}).konto || {}).filter((k) => k.startsWith('poppen:')).map((k) => k.slice(7))); } catch (e) { /* ohne */ }
+        const behalten = (m) => !!((m.blk && !m.unblk) || m.friend || m.msg || m.pstate || m.fake || fl.has(String(m.uid)) ||
+          (m.nick && SC.Regeln.aufWhitelist(m.nick, 'poppen')));
+        const vorher = await Members.count().catch(() => -1);
+        const n = await Members.verwerfen(behalten);
+        G.set('mem_verworfen_1', now());
+        await ANKER.schreiben(true).catch((e) => warn('Rettungsanker', e));
+        console.log('[Poppen] Gedächtnis verworfen: ' + JSON.stringify({ vorher, verworfen: n }));
+      } finally { Lock.release('mem-verwerfen'); }
+    }
     const mirrorRestore = (still) => ANKER.wiederherstellen(still);
 
     function initShared() {
@@ -31587,7 +31644,8 @@ const __scGM = (() => {
         await registerIch().catch(() => {});
         await TplSync.pull().catch((e) => warn('Textvorlagen abgleichen', e));
       }, 4000);
-      setTimeout(() => mirrorRestore(true).catch(() => {}), 15000);
+      // 0.19.0-fix16: einmal das Gedächtnis verwerfen, danach erst den Rettungsanker prüfen (sonst böte er die Verworfenen wieder an)
+      setTimeout(() => gedaechtnisVerwerfen().catch((e) => warn('Gedächtnis verwerfen', e)).then(() => mirrorRestore(true)).catch(() => {}), 15000);
       setTimeout(() => mirrorRun().catch((e) => warn('Rettungsanker', e)), 120000);
       setInterval(() => mirrorRun().catch(() => {}), 3 * 3600000);
     }
