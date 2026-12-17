@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev45
+// @version      0.20.0-dev46
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -27531,6 +27531,87 @@ const __scGM = (() => {
         });
       },
     });
+    // 0.20 (Nutzer 17.12.): eigene Angaben zu Personen der Fickliste – Stift im Kopf der Karte „Persönliche Details“
+    //  (rechts, wo Poppen Aktionen einer Karte zeigt); ergänzte Werte mit Herkunftssymbol (siehe SC.Angaben)
+    const PEN_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zm17.7-10.2a1 1 0 0 0 0-1.42l-2.33-2.33a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.83-1.83z" fill="currentColor"/></svg>';
+    function popDetailsKarte() {
+      const labs = [...document.querySelectorAll('aside label')].filter((l) => l.textContent.trim() === 'Geschlecht');
+      if (labs.length !== 1) return { karte: null, paar: labs.length > 1 };
+      let k = labs[0];
+      while (k && !(k.querySelector && k.querySelector('h2') && k.querySelectorAll('label').length > 1)) k = k.parentElement;
+      return { karte: k, paar: false };
+    }
+    function popWerte(k) {
+      const out = {};
+      for (const l of k.querySelectorAll('label')) {
+        if (l.closest('.sc-angaben-neu')) continue;
+        const wEl = l.nextElementSibling && (l.nextElementSibling.firstElementChild || l.nextElementSibling);
+        const t = ((wEl && (wEl.getAttribute('data-sc-orig') || wEl.textContent)) || '').trim();
+        const lab = l.textContent.trim();
+        if (lab === 'Alter') { const n = parseInt(t, 10); if (n >= 18) out.alter = n; }
+        else if (lab === 'Größe') { const n = parseInt(t, 10); if (n >= 100) out.h = n; }
+        else if (lab === 'Gewicht') { const n = parseInt(t, 10); if (n >= 25) out.w = n; }
+        else if (lab === 'Figur') out.kb = t;
+        else if (lab === 'Geschlecht') { const g = { Frau: 'w', Mann: 'm' }[t]; if (g) out.g = g; }
+      }
+      return out;
+    }
+    function popAngaben() {
+      if (!profileNick()) return;
+      const { karte, paar } = popDetailsKarte();
+      const prof = popProfil && popProfil.slug === profileNick() ? popProfil : null;
+      const a = karte && prof ? SC.Angaben.fuer('poppen', prof.uid, popWerte(karte)) : null;
+      document.documentElement.dataset.scAngaben = a ? 'ja' : (paar ? 'paar' : 'nein');
+      if (!karte) return;
+      const sig = a ? JSON.stringify([a.p, a.hand, SC.Angaben.FELDER.map((f) => a[f] && [a[f].v, a[f].von])]) : '';
+      if (karte.dataset.scSig === sig) return;
+      karte.dataset.scSig = sig;
+      karte.querySelectorAll('.sc-angaben-stift, .sc-angaben-neu').forEach((x) => x.remove());
+      karte.querySelectorAll('[data-sc-orig]').forEach((x) => { x.textContent = x.getAttribute('data-sc-orig'); x.removeAttribute('data-sc-orig'); x.removeAttribute('title'); });
+      if (!a) return;
+      const kopf = karte.querySelector('h2') && karte.querySelector('h2').parentElement;
+      const ziel = (kopf && kopf.nextElementSibling) || kopf;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ant-btn ant-theme ant-btn-text ant-btn-icon-only sc-angaben-stift';
+      b.title = 'Angaben nachtragen (Swinger Companion)';
+      b.setAttribute('aria-label', b.title);
+      b.style.cssText = 'margin-left:auto;display:inline-flex;align-items:center;justify-content:center';
+      b.innerHTML = `<span class="ant-btn-icon">${PEN_SVG}</span>`;
+      b.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        SC.Angaben.formular('Angaben nachtragen', a, (v) => { SC.Angaben.setzen(a.ich, a.p, v); karte.dataset.scSig = ''; setTimeout(popAngaben, 50); });
+      });
+      if (ziel) ziel.appendChild(b);
+      const sym = (von) => SC.Angaben.quelleSymbol(von, 14);
+      const zeilen = [...karte.querySelectorAll('label')].map((l) => l.parentElement);
+      const vorlage = zeilen[0];
+      const setze = (wEl, text, von) => {
+        if (!wEl.hasAttribute('data-sc-orig')) wEl.setAttribute('data-sc-orig', wEl.textContent.trim());
+        const orig = wEl.getAttribute('data-sc-orig');
+        wEl.innerHTML = SC.esc(text) + sym(von);
+        if (orig && orig !== text) wEl.title = `Profil: ${orig}`;
+      };
+      const zeile = (label, text, von) => {
+        const vorh = zeilen.find((z) => z.querySelector('label').textContent.trim() === label);
+        if (vorh) { const d = vorh.querySelector('label').nextElementSibling; setze((d && (d.firstElementChild || d)) || vorh, text, von); return; }
+        if (!vorlage) return;
+        const neu = vorlage.cloneNode(true);
+        neu.classList.add('sc-angaben-neu');
+        neu.querySelector('label').textContent = label;
+        const d = neu.querySelector('label').nextElementSibling;
+        (d.firstElementChild || d).innerHTML = SC.esc(text) + sym(von);
+        vorlage.parentElement.appendChild(neu);
+      };
+      const fremd = (f) => a[f] && a[f].von;
+      if (fremd('g')) zeile('Geschlecht', SC.Angaben.G_WORT[a.g.v] || a.g.v, a.g.von);
+      if (fremd('geb')) zeile('Alter', String(SC.Angaben.alterAus(a.geb.v)), a.geb.von);
+      if (fremd('h')) zeile('Größe', `${a.h.v}cm`, a.h.von);
+      if (fremd('w')) zeile('Gewicht', `${String(a.w.v).replace('.', ',')}kg`, a.w.von);
+      if (fremd('kb')) zeile('Figur', String(a.kb.v), a.kb.von);
+      if (fremd('ort')) zeile('Wohnort', String(a.ort.v), a.ort.von);
+    }
+    setInterval(() => { try { popAngaben(); } catch (e) { document.documentElement.dataset.scAngabenFehler = String((e && e.message) || e).slice(0, 120); } }, 1500);
     // ---- Lebendprüfung und Gedächtnis: über user/info (ohne sichtbaren Besuch), je Konto höchstens 1× am Tag ----
     // flüchtige Angaben (online, zuletzt da, Zähler, Sitzungen) bleiben draußen, sonst entstünde jeden Tag ein neuer Stand
     function popStandDaten(x, tiefe = 0) {
