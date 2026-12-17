@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev48
+// @version      0.20.0-dev49
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -34652,7 +34652,7 @@ const __scGM = (() => {
       if (ziel && !schonDa && !eigenesProfil()) { location.href = `${location.origin}${ziel}#xhsc-fickliste`; return; }
       SC.FL.liste('xhamster');
       const t = document.querySelector('.user-tabs .xhsc-fl-tab');
-      if (t) { t.parentElement.querySelectorAll('a').forEach((a) => a.classList.toggle('active', a === t)); t.classList.add('current-tab'); }
+      if (t) t.parentElement.querySelectorAll('a').forEach((a) => { a.classList.toggle('active', a === t); a.classList.toggle('current-tab', a === t); });   // fix38: nur der Fickliste-Reiter markiert
     }
     function flTab() {
       const n = SC.FL.ichAktiv('xhamster') ? SC.F3.fickliste(SC.FL.ichAktiv('xhamster')).length : null;
