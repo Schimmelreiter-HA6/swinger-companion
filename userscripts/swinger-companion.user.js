@@ -34523,7 +34523,8 @@ const __scGM = (() => {
       blk.querySelectorAll('[data-sc-orig]').forEach((x) => { x.textContent = x.getAttribute('data-sc-orig'); x.removeAttribute('data-sc-orig'); x.removeAttribute('title'); });
       if (!a) return;
       const kopf = blk.querySelector('.info-header');
-      const sprite = ((document.querySelector('use[href*="icons.base"], use[*|href*="icons.base"]') || {}).getAttribute || (() => ''))('href') || ((document.querySelector('use[*|href*="icons.base"]') || {}).getAttribute || (() => ''))('xlink:href') || '';
+      const useEl = document.querySelector('use[*|href*="icons.base"]');
+      const sprite = useEl ? (useEl.getAttribute('href') || useEl.getAttribute('xlink:href') || '') : '';
       const datei = sprite.split('#')[0];
       const svg = datei ? `<svg viewBox="0 0 20 20" width="20" class="icon-c3aa6"><use href="${SC.esc(datei)}#edit" xlink:href="${SC.esc(datei)}#edit"></use></svg>`
         : '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zm17.7-10.2a1 1 0 0 0 0-1.42l-2.33-2.33a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.83-1.83z" fill="currentColor"/></svg>';
