@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev64
+// @version      0.20.0-dev65
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3256,8 +3256,11 @@ const __scGM = (() => {
           // 0.17 (Festlegung Nutzer): kein Hauptkonto – Typ und Alter der Person aus ihren Konten, das der eigenen Plattform
           //  zuerst, sonst JOYclub → Poppen → EroNity → xHamster (je Angabe das erste Konto, das sie hat)
           // D/7 (App-Chat dev55): ein von Hand eingetragenes Geburtsjahr bestimmt auch hier Alter und Stufe
-          const hGeb = SC.Angaben ? (SC.Angaben.lesen(ich, x.e.person) || {}).geb : null;
-          const ang = personAngaben(x.ks, pf, hGeb ? { ages: [SC.Angaben.alterAus(hGeb)] } : null);
+          const hAng = SC.Angaben ? (SC.Angaben.lesen(ich, x.e.person) || {}) : {};
+          const hGeb = hAng.geb || null;
+          // D/7 (Typ, App-Chat dev64): auch ein von Hand eingetragenes Geschlecht gilt auf der Karte
+          const hExtra = () => { const o = {}; if (hGeb) o.ages = [SC.Angaben.alterAus(hGeb)]; if (hAng.g === 'w' || hAng.g === 'm') o.g = hAng.g; return Object.keys(o).length ? o : null; };
+          const ang = personAngaben(x.ks, pf, hExtra());
           karte.append(bild, el('div', { class: 'tx' }, el('b', { text: x.name }), info),
             el('button', { class: 'stift', title: 'Eintrag bearbeiten', html: STIFT_SVG, onclick: (ev) => { ev.preventDefault(); ev.stopPropagation(); eintragDialog({ ich, p: x.e.person, pf }); } }));
           malenInfo(ang);
@@ -3265,7 +3268,7 @@ const __scGM = (() => {
           if (!(ang.e && ang.e.stage) && eigenK && hatKontoDaten(pf)) {
             // 0.17 (test18): der Speicher der Plattform ist nach „Zurück“ oft noch nicht bereit – bis zu dreimal nachfragen
             const frag = (n) => Promise.resolve(kontoDatenVon(pf, eigenK.uid)).then((d) => {
-              const a2 = d ? personAngaben(x.ks, pf, hGeb ? Object.assign({}, d, { ages: [SC.Angaben.alterAus(hGeb)] }) : d) : null;
+              const a2 = d ? personAngaben(x.ks, pf, hExtra() ? Object.assign({}, d, hExtra()) : d) : null;
               if (a2 && a2.e && a2.e.stage) { malenInfo(a2); kurzPruefen(); } else if (n < 3) setTimeout(() => frag(n + 1), 1000 * (n + 1));
             }).catch(() => { if (n < 3) setTimeout(() => frag(n + 1), 1000 * (n + 1)); });
             frag(0);
@@ -3380,11 +3383,14 @@ const __scGM = (() => {
       const typ = String(st.typ || k.typ || '').trim();   // ohne Typ im Archiv: der des Kontos
       const roh = ((extra && extra.ages && extra.ages.length ? extra.ages : st.alter) || []).map(Number).filter((a) => a > 0).slice(0, 2);
       const t = typ.toLowerCase();
-      const gk = (extra && extra.gk) || (/paar|couple|pärchen|^p$/.test(t) ? 'p' : /frau|female|woman|weib|^w$|^f$/.test(t) ? 'w' : /mann|male|^m$/.test(t) ? 'm' : null);
+      let gk = (extra && extra.gk) || (/paar|couple|pärchen|^p$/.test(t) ? 'p' : /frau|female|woman|weib|^w$|^f$/.test(t) ? 'w' : /mann|male|^m$/.test(t) ? 'm' : null);
+      // D/7 (Typ): von Hand eingetragenes Geschlecht einer Einzelperson geht vor (Paare bleiben)
+      const gHand = extra && (extra.g === 'w' || extra.g === 'm') && gk !== 'p' ? extra.g : '';
+      if (gHand) gk = gHand;
       out.typ = typ;
       // 0.17 (test14): Kürzel nie roh anzeigen
       // 0.18 (Rückfall-Runde 1): auch englische Wörter fremder Plattformen (xHamster „female“) nie roh zeigen
-      out.typWort = { w: 'Frau', f: 'Frau', m: 'Mann', p: 'Paar' }[t] || { w: 'Frau', m: 'Mann', p: 'Paar' }[gk] || typ;
+      out.typWort = (gHand && { w: 'Frau', m: 'Mann' }[gHand]) || { w: 'Frau', f: 'Frau', m: 'Mann', p: 'Paar' }[t] || { w: 'Frau', m: 'Mann', p: 'Paar' }[gk] || typ;
       out.alterText = roh.length ? roh.map((a) => (a >= 18 && a <= 99 ? String(a) : '?')).join('/') + ' Jahre' : '';
       // 0.20 (D/4 Teil 2): mit gemeinsamem Eintrag auch das Geschlecht je Paarhälfte (Grenzen je Person)
       const ein = extra && extra.eintrag ? SC.Eintrag.einstufung(extra.eintrag) : null;
@@ -13463,7 +13469,12 @@ const __scGM = (() => {
         if (!first) return;
         const type = first.getAttribute('data-jaf-orig') || first.textContent.trim();
         const l = stageLabel(type, SC.Angaben.alterFuer('joyclub', flPagePid(), profileAges()).ages, viewSrc(cleanPath(location.pathname)), flPagePid());   // D/7
-        if (!l || !l.word) return;
+        // D/7 (App-Chat dev64): Prüfwert, welcher Typ wirkt; ohne Bezeichnung (z. B. Gruppe nicht markiert) den Originaltyp zurückholen
+        try { const ln = first.parentElement; if (ln) ln.dataset.scTyp = `${type}>${typFuerJoy(type, flPagePid())}|${flPagePid() || '-'}`; } catch (e) { /* egal */ }
+        if (!l || !l.word) {
+          document.querySelectorAll('.profile-base-info__line-2 > span[data-jaf-orig]').forEach((sp) => { const o = sp.getAttribute('data-jaf-orig'); if (o && sp.textContent.trim() !== o) sp.textContent = o; });
+          return;
+        }
         document.querySelectorAll('.profile-base-info__line-2 > span').forEach((sp) => {
           const t = sp.getAttribute('data-jaf-orig') || sp.textContent.trim();
           if (t !== type) return;
