@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev60
+// @version      0.20.0-dev61
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -41282,7 +41282,7 @@ const __scGM = (() => {
           && (!fRg.value || (fRg.value === '?' ? !x.rg : x.rg === fRg.value))
           && ((!fVon.value && !fBis.value) || x.alter.some((a) => a >= von && a <= bis))
           && (!fStufe.value || (fStufe.value === 'nv' ? !x.bmi : String(x.st) === fStufe.value))
-          && (!fAktiv.checked || !x.inaktiv))
+          && (!fAktiv.checked || (x.llAt && !x.inaktiv)))   // 0.19.0-fix47 (Nutzer 18.12.): ohne Angabe zur Aktivität auch ausblenden
           .sort(sortArt === 'az' ? (a, b) => nk(a.n).localeCompare(nk(b.n))
             : sortArt === 'neu' ? (a, b) => (b.first || b.at || 0) - (a.first || a.at || 0)
               : (a, b) => b.st - a.st || (b.bmi || 0) - (a.bmi || 0) || nk(a.n).localeCompare(nk(b.n)));
