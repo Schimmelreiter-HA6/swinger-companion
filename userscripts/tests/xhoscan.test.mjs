@@ -275,3 +275,16 @@ test('xHamster D/7: classify nimmt das von Hand eingetragene Alter einer Person 
   assert.ok(r[0] > r[1], JSON.stringify(r));
   await m.ctx.close();
 });
+
+// dev69 (App-Chat: Alter über die Suche nur „fehler“): initials auch mit Leerzeichen und mit Code dahinter lesen
+test('xHamster: initialsOf – Leerzeichen und weiterer Code im Skript', async () => {
+  const r = await page.evaluate(() => {
+    const X = window.__xh;
+    return [
+      X.initialsOf('<script>window.initials={"datingListComponent":{"users":[]}};</script>'),
+      X.initialsOf('<script>window.initials = {"a":"}\\"","datingListComponent":{"users":[1]}};window.x=1;</script>'),
+      X.initialsOf('<html>nichts</html>'),
+    ].map((x) => (x && x.datingListComponent ? x.datingListComponent.users.length : null));
+  });
+  assert.deepEqual(r, [0, 1, null]);
+});

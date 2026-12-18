@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev68
+// @version      0.20.0-dev69
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -13636,14 +13636,27 @@ const __scGM = (() => {
         return out;
       }
       function profilAngaben() {
-        const upper = document.querySelector('.profile-sed-card__upper-info');
+        // dev69 (App-Chat: mobil je Person eine eigene Karte): alle Steckbriefe mit Geschlechtssymbol; Paar auch über die Kopfzeile (Symbol 3)
+        const uppers = [...document.querySelectorAll('.profile-sed-card__upper-info')].filter((u) => u.querySelector('j-gender-icon'));
+        const upper = uppers[0] || document.querySelector('.profile-sed-card__upper-info');
         const pid = flPagePid();
-        const paar = upper && upper.querySelectorAll('j-gender-icon').length > 1;
+        const paar = !!upper && (upper.querySelectorAll('j-gender-icon').length > 1 || uppers.length > 1 || !!document.querySelector('.profile-base-info__line-1 j-gender-icon[universal-gender="3"]'));
         // dev68 (Nutzer 18.12.): Paarprofile – je Person der Fickliste eine Zeile mit Stift (Geschlecht der Seite ordnet zu)
         if (paar && pid) {
-          const gs = [...upper.querySelectorAll('j-gender-icon')].map((x) => ({ 1: 'm', 2: 'w' })[x.getAttribute('universal-gender')] || '');
-          let ag = []; try { ag = profileAges() || []; } catch (e) { ag = []; }
-          const pa = SC.Angaben.paarEinbauen(upper, 'joyclub', pid, gs.map((g, i) => ({ g, alter: ag[i] })), profilAngaben);
+          const gVon = (x) => ({ 1: 'm', 2: 'w' })[x.getAttribute('universal-gender')] || '';
+          let slots;
+          if (uppers.length > 1) slots = uppers.map((u) => { const w = profilWerte(u), gi = u.querySelector('j-gender-icon'); return { g: (gi && gVon(gi)) || w.g || '', alter: w.alter, h: w.h, w: w.w, kb: w.kb }; });
+          else {
+            const gs = [...upper.querySelectorAll('j-gender-icon')].map(gVon);
+            let ag = []; try { ag = profileAges() || []; } catch (e) { ag = []; }
+            slots = gs.map((g, i) => ({ g, alter: ag[i] }));
+          }
+          if (upper.dataset.scSig) {   // Einzel-Anzeige einer vorherigen Erkennung zurücknehmen
+            upper.dataset.scSig = '';
+            document.querySelectorAll('.sc-angaben-stift, .sc-angaben-neu').forEach((x) => x.remove());
+            document.querySelectorAll('[data-sc-orig]').forEach((x) => { x.textContent = x.getAttribute('data-sc-orig'); x.removeAttribute('data-sc-orig'); x.removeAttribute('title'); });
+          }
+          const pa = SC.Angaben.paarEinbauen(upper, 'joyclub', pid, slots, profilAngaben);
           document.documentElement.dataset.scAngaben = pa ? 'paar-ja' : 'paar';
           return;
         }
@@ -33354,8 +33367,10 @@ const __scGM = (() => {
       if (alt && now() - alt.at < ALTER_NEU_MS) return alt.kein ? null : alterAusSuche(p.id);
       const drin = async (von, bis) => {
         const q = new URLSearchParams({ q: p.nick, minAge: String(von), maxAge: String(bis) });
-        const ini = initialsOf(await getHtml(`${location.origin}/dating?${q}`));
-        if (!ini || !ini.datingListComponent) throw new Error('Suche nicht lesbar');
+        const html = await getHtml(`${location.origin}/dating?${q}`);
+        const ini = initialsOf(html);
+        // dev69 (App-Chat: nur „fehler“): genauer sagen, was fehlt – Länge, ob initials gefunden, welche Teile (nur Namen)
+        if (!ini || !ini.datingListComponent) throw new Error(`Suche nicht lesbar (${String(html || '').length} Zeichen, initials ${ini ? 'ja: ' + Object.keys(ini).slice(0, 12).join(',') : (/window\.initials\s*=/.test(html || '') ? 'nicht lesbar' : 'fehlt')})`);
         return (ini.datingListComponent.users || []).some((u) => String(u.id) === String(p.id));
       };
       if (!(await drin(18, 99))) { alterMerken(p.id, { kein: 1 }); return null; }
@@ -34491,7 +34506,13 @@ const __scGM = (() => {
         if (!a) return;
         for (const id of ['xhsc-pillen', 'xhsc-prof']) { const x = document.getElementById(id); if (x) x.remove(); }   // neu zeichnen (wie bei einer Ficklisten-Änderung)
         try { profileBox(); } catch (e) { /* beim nächsten Durchlauf */ }
-      }).catch((e) => { document.documentElement.dataset.scAlterSuche = 'fehler'; recEvent('Alter aus der Suche: Fehler', { info: (e && e.message) || String(e) }); });
+      }).catch((e) => {
+        const t = String((e && e.message) || e).replace(/\/dating\?[^:\s]*/g, '/dating?…').slice(0, 200);   // ohne Suchbegriff (Nick)
+        document.documentElement.dataset.scAlterSuche = 'fehler';
+        document.documentElement.dataset.scAlterSucheFehler = t;
+        console.warn('[xHamster+] Alter aus der Suche: ' + t);
+        recEvent('Alter aus der Suche: Fehler', { info: t });
+      });
     }
     function profileBox() {
       if (!/^\/users\/(profiles\/)?[^/]+\/?$/.test(location.pathname) || document.getElementById('xhsc-prof')) return;
@@ -36302,12 +36323,23 @@ const __scGM = (() => {
     }
     // Anfangszustand einer anderen Seite holen, ohne hinzugehen
     function initialsOf(html) {
-      const i = html.indexOf('window.initials=');
+      // dev69: auch „window.initials = {“ (mit Leerzeichen)
+      const mI = /window\.initials\s*=\s*/.exec(html || '');
+      const i = mI ? mI.index : -1;
       if (i < 0) return null;
       const s = html.indexOf('{', i);
       const e = html.indexOf('</script>', s);
       if (s < 0 || e < 0) return null;
-      try { return JSON.parse(html.slice(s, e).replace(/;\s*$/, '')); } catch (x) { return null; }
+      try { return JSON.parse(html.slice(s, e).replace(/;\s*$/, '')); } catch (x) { /* dev69: folgt noch Code im selben Skript – Objekt bis zur passenden Klammer */ }
+      let tiefe = 0, str = false, esc = false;
+      for (let j = s; j < e; j++) {
+        const c = html[j];
+        if (str) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') str = false; continue; }
+        if (c === '"') str = true;
+        else if (c === '{') tiefe++;
+        else if (c === '}' && --tiefe === 0) { try { return JSON.parse(html.slice(s, j + 1)); } catch (x) { return null; } }
+      }
+      return null;
     }
     // Link zur nächsten Ergebnisseite aus dem Seitenquelltext (Muster …/dating[/<land>]/<n+1>?…#result-block)
     function nextPageUrl(html, page) {
@@ -36536,7 +36568,7 @@ const __scGM = (() => {
       if (st.sch && st.si < st.sch.length && !SC.Scans.uebernommen('xhamster')) SC.Fortsetzen.schreiben('xhamster', 'oscan', { sig: oscanSig(st), si: st.si, page: 1, url: '', at: now() });
       return st;
     }
-    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ classify: (p, src) => classify(p, src), oscanRun: () => oscanRun(), warteliste: () => Q.all(), nextPageUrl, alterSuchen, personOf, XH_MEM, XH_UMZUG, oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), setFill: (b) => setFill(b), xhQueueRun: (m) => xhQueueRun(m), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
+    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ classify: (p, src) => classify(p, src), oscanRun: () => oscanRun(), warteliste: () => Q.all(), nextPageUrl, alterSuchen, initialsOf, personOf, XH_MEM, XH_UMZUG, oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), setFill: (b) => setFill(b), xhQueueRun: (m) => xhQueueRun(m), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
     function oscanUrl(st) {
       // 0.19.0-fix25 (Nutzer 17.12.): eine gemerkte Seite ohne Altersfilter (vor fix24 gespeichert) nicht weiterverwenden
       if (st.url) { try { if (new URL(st.url).searchParams.has('minAge')) return st.url; } catch (e) { /* neu bauen */ } }

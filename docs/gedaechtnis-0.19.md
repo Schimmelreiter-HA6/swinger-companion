@@ -222,3 +222,6 @@ ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Lis
   Person über das Geschlecht, sonst Reihenfolge des Kontos. `alterFuer` mit zwei Altern → je Person (JOY judge/stageLabel, Poppen
   classify/Profil, EroNity wissen). xHamster-Profil ohne Alter fragt einmal je Sitzung im Hintergrund die Dating-Suche
   (`xhProfilAlterSuchen`, Ergebnis wie dev24 gemerkt), Pille mit „(Suche)“.
+- dev69 (App-Chat 080/081): JOYclub mobil hat je Person eine eigene `.profile-sed-card` – Paar auch über mehrere Steckbriefe oder
+  das Paar-Symbol (universal-gender 3) in `.profile-base-info__line-1`, Werte je Karte. xHamster-Alter über die Suche: Fehlertext
+  in `dataset.scAlterSucheFehler` (ohne Suchbegriff), `initialsOf` liest auch `window.initials = {…};weiterer Code`.
