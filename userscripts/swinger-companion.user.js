@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev63
+// @version      0.20.0-dev64
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4577,6 +4577,17 @@ const __scGM = (() => {
       if (!roh.length && a.geb.von) return { ages: [alterAus(a.geb.v)], von: a.geb.von };
       return { ages: roh, von: '' };
     }
+    // D/7 (Typ): Geschlecht einer Einzelperson der Fickliste für die Einstufung – von Hand eingetragen geht vor, sonst das der
+    //  Seite, fehlt es dort, das eines verknüpften Kontos. gSeite: 'w' | 'm' | '' (unbekannt). → { g, von }; Paare nie überschreiben
+    function geschlechtFuer(pf, uid, gSeite = '') {
+      let a = null;
+      try { a = uid ? fuer(pf, uid, gSeite ? { g: gSeite } : {}) : null; } catch (e) { a = null; }
+      const g = a && a.g && (a.g.v === 'w' || a.g.v === 'm') ? a.g : null;
+      if (!g) return { g: gSeite, von: '' };
+      if (g.von === 'sc') return { g: g.v, von: 'sc' };
+      if (!gSeite && g.von) return { g: g.v, von: g.von };
+      return { g: gSeite, von: '' };
+    }
     // BMI aus den zusammengeführten Angaben (für die Moppel-Stufe)
     const bmi = (a) => (a && a.h && a.w && a.h.v >= 100 ? Math.round(a.w.v / ((a.h.v / 100) ** 2) * 10) / 10 : null);
     // Symbol der Herkunft: Stift = von Hand (Swinger Companion), sonst das Logo der Plattform
@@ -4630,7 +4641,7 @@ const __scGM = (() => {
       const f = wrap.querySelector('input'); if (f) f.focus();
       return wrap;
     }
-    return Object.freeze({ FELDER, personFuer, lesen, setzen, ausKonten, fuer, alterAus, alterFuer, bmi, quelleSymbol, formular, G_WORT });
+    return Object.freeze({ FELDER, personFuer, lesen, setzen, ausKonten, fuer, alterAus, alterFuer, geschlechtFuer, bmi, quelleSymbol, formular, G_WORT });
   })();
 
   SC.Eintrag = (() => {
@@ -9472,7 +9483,8 @@ const __scGM = (() => {
       // { group, kind: 'opa'|'oma'|'geronto'|'sd'|'sm'|null, hit (Kriterien erfüllt), active (wird ignoriert), stage, unclear, why }
       function judge(c, src, cfg = CONFIG) {
         const out = { group: null, kind: null, hit: false, active: false, stage: null, unclear: false, why: '' };
-        const type = c.type || '';
+        let type = c.type || '';
+        type = typFuerJoy(type, c.uid || (c.path ? idOf(c.path) : ''), cfg);   // D/7 (Typ)
         const g = groupOfType(type, cfg);
         out.group = g;
         if (!g) { out.why = type ? `Profiltyp „${type}“ nicht zugeordnet` : 'Profiltyp unbekannt'; return out; }
@@ -13373,7 +13385,16 @@ const __scGM = (() => {
         return seen.sort((x, y) => srcRankOf(x) - srcRankOf(y))[0] || ALTBESTAND;
       }
       // Bezeichnung + Symbol einer Anmeldung/Karte: null = nichts ändern
+      // D/7 (Typ): Einzelperson der Fickliste – eigenes bzw. verknüpftes Geschlecht statt des Seitentyps (Paare bleiben)
+      function typFuerJoy(type, uid, cfg = CONFIG) {
+        if (!uid || isCoupleType(type) || !SC.Angaben) return type;
+        const tg = groupOfType(type, cfg);
+        const gs = tg === 'f' ? 'w' : tg === 'm' ? 'm' : '';
+        const gf = SC.Angaben.geschlechtFuer('joyclub', String(uid), gs);
+        return gf.von && gf.g !== gs ? (gf.g === 'w' ? 'Frau' : 'Mann') : type;
+      }
       function stageLabel(type, ages, src, uid = '') {
+        type = typFuerJoy(type, uid);
         // D/7: Personen der Fickliste – eigene bzw. verknüpfte Altersangabe
         if (uid && (ages || []).length <= 1) { const af = SC.Angaben.alterFuer('joyclub', String(uid), ages || []); if (af.von) ages = af.ages; }
         const grp = isCoupleType(type) ? (groupOfType(type) === 'p' ? 'p' : null) : groupOfType(type);
@@ -13441,7 +13462,7 @@ const __scGM = (() => {
         const first = document.querySelector('.profile-base-info__line-2 > span');
         if (!first) return;
         const type = first.getAttribute('data-jaf-orig') || first.textContent.trim();
-        const l = stageLabel(type, SC.Angaben.alterFuer('joyclub', flPagePid(), profileAges()).ages, viewSrc(cleanPath(location.pathname)));   // D/7
+        const l = stageLabel(type, SC.Angaben.alterFuer('joyclub', flPagePid(), profileAges()).ages, viewSrc(cleanPath(location.pathname)), flPagePid());   // D/7
         if (!l || !l.word) return;
         document.querySelectorAll('.profile-base-info__line-2 > span').forEach((sp) => {
           const t = sp.getAttribute('data-jaf-orig') || sp.textContent.trim();
@@ -22807,6 +22828,8 @@ const __scGM = (() => {
       const r = { gk: null, stage: 0, ignore: false, near: false, white: '', unclear: false, sugar: '', label: '', reason: '' };
       // D/7 (Frage 16): Personen der Fickliste – eigene bzw. verknüpfte Altersangabe (nur Einzelpersonen)
       if (x && x.uid && (x.ages || []).length <= 1) { const af = SC.Angaben.alterFuer('poppen', String(x.uid), x.ages || []); if (af.von) x = Object.assign({}, x, { ages: af.ages }); }
+      // D/7 (Typ): eigenes bzw. verknüpftes Geschlecht (nur Einzelpersonen)
+      if (x && x.uid && (x.g || []).length <= 1) { const gf = SC.Angaben.geschlechtFuer('poppen', String(x.uid), (x.g || [])[0] || ''); if (gf.von) x = Object.assign({}, x, { g: [gf.g] }); }
       // 0.18 (14.12.): Platzhalter-Alter (126, 2011 …) sind kein Alter – nur 18–99 zählt
       const gueltig = (x.ages || []).map(Number).filter((a) => a >= 18 && a <= 99);
       // Paare behalten ihre Liste (age[i] gehört zu gender[i], einzelWer unten), sofern eins gültig ist
@@ -33945,6 +33968,12 @@ const __scGM = (() => {
     // Einstufung wie im poppen-Skript (eine Altersangabe je Profil, auch bei Paaren)
     // src: 'suche' (Dating) oder 'interaktionen' (Anfragen, Nachrichten, Freunde) – gilt nur, wenn die Grenzen getrennt sind
     function classify(p, src = 'suche', s = rules()) {
+      // D/7 (Typ): eigenes bzw. verknüpftes Geschlecht für Einzelpersonen der Fickliste
+      if (p && p.id && p.gender !== 'couple') {
+        const gs = p.gender === 'female' ? 'w' : p.gender === 'male' ? 'm' : '';
+        const gf = SC.Angaben.geschlechtFuer('xhamster', String(p.id), gs);
+        if (gf.von) p = Object.assign({}, p, { gender: gf.g === 'w' ? 'female' : 'male' });
+      }
       const r = { gk: groupOfGender(p && p.gender), stage: 0, ignore: false, near: false, white: '', label: '', lim: null, reason: '' };
       if (!p) return r;
       // D/7 (Frage 16): Personen der Fickliste – eigene bzw. verknüpfte Altersangabe
@@ -38775,7 +38804,10 @@ const __scGM = (() => {
       const alt = alter.map((a) => a + jahre);
       // D/7: eigene bzw. verknüpfte Angabe zum Alter (nur für Personen der Fickliste)
       const af = SC.Angaben.alterFuer('eronity', nk(nick), alt);
-      return { typ: e[0], alter: af.von ? af.ages : alt, tag: e[2], alterVon: af.von };
+      // D/7 (Typ): eigenes bzw. verknüpftes Geschlecht (Paare bleiben)
+      let typ = e[0];
+      if (typ !== 'p') { const gf = SC.Angaben.geschlechtFuer('eronity', nk(nick), typ === 'w' || typ === 'm' ? typ : ''); if (gf.von) typ = gf.g; }
+      return { typ, alter: af.von ? af.ages : alt, tag: e[2], alterVon: af.von };
     }
     const ignoriert = () => kurz(K_IGN, () => SC.gm(K_IGN, {}) || {});
     // ---- Einstufung nach den gemeinsamen Regeln

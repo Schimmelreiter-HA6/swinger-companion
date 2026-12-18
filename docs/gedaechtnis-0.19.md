@@ -213,3 +213,4 @@ ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Lis
   Kontos. Rechnung über `SC.Scans.moppelStufe`, damit es auch auf xHamster (nicht vermessbar) greift. Herkunft in `moppelVon`.
   Offen: Typ/Geschlecht und Ort aus verknüpften Konten für die Einstufung, Stift auf Paarprofilen.
 - dev63: Moppel-Pille mit Herkunft zeigt zusätzlich das Herkunftssymbol (SC.Angaben.quelleSymbol), App-Chat dev62.
+- dev64 (D/7, Typ): SC.Angaben.geschlechtFuer(pf, uid, gSeite) – von Hand > Seite > verknüpftes Konto, nur Einzelpersonen der Fickliste; eingehängt in JOY judge/stageLabel (typFuerJoy), Poppen und xHamster classify, EroNity wissen. Ort bleibt Anzeige (keine Einstufung nach Ort).

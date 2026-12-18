@@ -253,3 +253,26 @@ test('Angaben: alterFuer – von Hand vor der Seite, verknüpftes Konto nur ohne
   assert.deepEqual(r.hand, { ages: [52], von: 'sc' });
   assert.deepEqual(r.fremd, { ages: [33], von: '' });
 });
+
+// D/7 (Typ): Geschlecht für die Einstufung – von Hand vor der Seite, sonst die Seite
+test('Angaben: geschlechtFuer – von Hand vor der Seite, sonst unverändert', async () => {
+  const r = await page.evaluate(() => {
+    const SC = window.__SC, F = SC.F3, A = SC.Angaben;
+    SC.FL.plattform('joyclub', { aktiv: () => false, ich: () => ({ uid: '1' }), profil: () => null });
+    const ich = SC.FL.ichFuer('joyclub');
+    F.aendern([
+      { unit: 'f3/person/p:gs8', value: true }, { unit: `f3/eintrag/${ich}/p:gs8`, value: true }, { unit: `f3/eintrag/${ich}/p:gs8/status`, value: 'done' },
+      { unit: 'f3/konto/joyclub:8008', value: true }, { unit: 'f3/konto/joyclub:8008/pf', value: 'joyclub' }, { unit: 'f3/konto/joyclub:8008/uid', value: '8008' }, { unit: 'f3/konto/joyclub:8008/person/p:gs8', value: true },
+    ], 'test');
+    const ohne = A.geschlechtFuer('joyclub', '8008', 'm');
+    const leer = A.geschlechtFuer('joyclub', '8008', '');
+    A.setzen(ich, 'p:gs8', { g: 'w' });
+    const hand = A.geschlechtFuer('joyclub', '8008', 'm');
+    const fremd = A.geschlechtFuer('joyclub', '99998', 'm');
+    return { ohne, leer, hand, fremd };
+  });
+  assert.deepEqual(r.ohne, { g: 'm', von: '' });
+  assert.deepEqual(r.leer, { g: '', von: '' });
+  assert.deepEqual(r.hand, { g: 'w', von: 'sc' });
+  assert.deepEqual(r.fremd, { g: 'm', von: '' });
+});
