@@ -570,50 +570,6 @@ test('0.19.0-fix16: SC.Gedaechtnis.verwerfen', async () => {
 });
 
 // 0.19 (dev6, C3/2): Listen eines Blockspeichers zusätzlich im gemeinsamen Gedächtnis (je Mitglied ein Eintrag)
-test('0.19 dev6: SC.ListenSpiegel – übernimmt, spiegelt Änderungen, erkennt Abweichungen', async () => {
-  const r = await page.evaluate(async () => {
-    const SC = window.__SC;
-    const T = SC.Tresor({ name: 'sc-test-spiegel', schluessel: 'sc_test_spiegel_k', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' } } });
-    const G = SC.Gedaechtnis({ tresor: T });
-    const gmv = {};
-    const idVon = (k) => (/^\d+$/.test(k) ? k : (String(k).match(/\/profile\/(\d+)\./) || [])[1] || '');
-    const S = SC.ListenSpiegel({ mem: G, idVon, merker: 'm', gm: (k, d) => (k in gmv ? gmv[k] : d), gs: (k, v) => { gmv[k] = v; }, felder: { L: 'log', C: 'chk' } });
-    const L = new Map([['/profile/1.a.html', JSON.stringify({ n: 1 })], ['/profile/2.b.html', JSON.stringify({ n: 2 })], ['xyz', JSON.stringify({ n: 9 })]]);
-    const C = new Map([['1', JSON.stringify({ t: 5 })]]);
-    const q = () => [['L', L], ['C', C]];
-    const r1 = await S.start(q());
-    const eins = await T.DB.get('members', '1');
-    const ohne = await T.DB.get('members', '_ohne');
-    // Änderung über den Spiegel
-    L.set('/profile/3.c.html', JSON.stringify({ n: 3 })); S.aenderung('L', '/profile/3.c.html', { n: 3 });
-    L.delete('/profile/2.b.html'); S.aenderung('L', '/profile/2.b.html', undefined);
-    await S.fertig(); await G.flush();
-    const r2a = await S.start(q());   // 0.19 dev9: gerade übernommen → Vergleich erst morgen
-    gmv.m = Object.assign({}, gmv.m, { ts: 1, geprueft: 1 });
-    const r2 = await S.start(q());
-    // Änderung an der Quelle ohne Spiegel → Abweichung
-    C.set('7', JSON.stringify({ t: 1 }));
-    const abw = await S.pruefen(q());
-    gmv.m = Object.assign({}, gmv.m, { ts: 1, geprueft: 1 });
-    const r3 = await S.start(q());
-    const sieben = await T.DB.get('members', '7');
-    const zwei = await T.DB.get('members', '2');
-    return { r1, eins, ohne, r2a, r2, abw, r3, sieben, zwei, merker: !!gmv.m };
-  });
-  assert.equal(r.r1.voll, 3);
-  assert.deepEqual(r.eins, { uid: '1', log: { '/profile/1.a.html': { n: 1 } }, chk: { 1: { t: 5 } } });
-  assert.deepEqual(r.ohne.log, { xyz: { n: 9 } });
-  assert.deepEqual(r.r2a, { ok: true, spaeter: true }, 'höchstens einmal am Tag vergleichen');
-  assert.deepEqual(r.r2, { ok: true }, 'nach dem Spiegeln keine Abweichung');
-  assert.deepEqual(r.abw, ['C']);
-  assert.deepEqual(r.r3.abw, ['C']);
-  assert.deepEqual(r.sieben.chk, { 7: { t: 1 } });
-  assert.equal(r.zwei.log, undefined, 'gelöschter Eintrag ist aus dem Spiegel weg');
-  assert.equal(r.merker, true);
-});
-
-// 0.18 (Framework 22): JOYclubs Gedächtnis-Speicher aus dem Kern (SC.Blockspeicher) – lädt auf www.joyclub.de in die
-// verschlüsselte Datenbank, schreibt über das Journal und liest nach dem Neuladen dasselbe
 test('Framework 22: SC.Blockspeicher – JOYclub-Gedächtnis schreiben, verschlüsselt ablegen, nach Neuladen lesen', async () => {
   const b = await launch();
   const c = await b.newContext();

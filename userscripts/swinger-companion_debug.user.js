@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev72
+// @version      0.20.0-dev73
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -5066,62 +5066,7 @@ const __scGM = (() => {
     };
   };
 
-  // 0.19 (dev6, Schritt C3/2): Listen eines Blockspeichers zusätzlich im gemeinsamen Gedächtnis führen – je Mitglied ein Eintrag
-  //  (Kennung = Profil-ID, ohne ID: Sammeleintrag „_ohne“), je Liste ein Feld { schlüssel: wert }. Der Blockspeicher bleibt
-  //  vorerst die Quelle und schreibt weiter im Format von 0.18 (Rückweg ohne Verlust); der Spiegel bekommt jede Änderung mit.
-  //  voll(): einmal alles übernehmen; pruefen(): Prüfsumme je Liste vergleichen und bei Abweichung neu übernehmen.
-  SC.ListenSpiegel = function ListenSpiegel({ mem, felder, idVon, merker, gm = SC.gm, gs = SC.gs, warn = (...a) => console.warn('[Swinger Companion] Spiegel', ...a) }) {
-    let kette = Promise.resolve();
-    const OHNE = '_ohne';
-    const hinten = (fn) => { kette = kette.then(fn).catch((e) => warn(e)); return kette; };
-    const fnv = (t) => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
-    const summe = (paare) => { let a = 0, n = 0; for (const [k, j] of paare) { a = (a + fnv(k + '\u0001' + j)) >>> 0; n++; } return n + ':' + a; };
-    function aenderung(name, k, v) {
-      const f = felder[name]; if (!f) return;
-      const id = String(idVon(k) || OHNE);
-      hinten(() => mem.update(id, (r) => { const o = r[f] || {}; if (v === undefined) delete o[k]; else o[k] = v; if (Object.keys(o).length) r[f] = o; else delete r[f]; }));
-    }
-    // quelle: [[name, Map(schlüssel → JSON)]]
-    async function _voll(quelle) {
-      const neu = new Map();
-      for (const [name, strs] of quelle) {
-        const f = felder[name]; if (!f) continue;
-        for (const [k, j] of strs) { const id = String(idVon(k) || OHNE); let r = neu.get(id); if (!r) neu.set(id, r = { uid: id }); (r[f] = r[f] || {})[k] = JSON.parse(j); }
-      }
-      const alt = [];
-      await mem.each((r) => { if (!neu.has(String(r.uid))) alt.push(String(r.uid)); });
-      const liste = [...neu.values()].concat(alt.map((u) => ({ uid: u })));
-      if (mem.schreibeViele) await mem.schreibeViele(liste);   // 0.19 (dev7): ohne Einzel-Journal, in Blöcken
-      else { for (const r of liste) mem.put(r); await mem.flush(); }
-      if (merker) gs(merker, { ts: Date.now(), n: neu.size });
-      return neu.size;
-    }
-    async function _pruefen(quelle) {
-      await mem.flush();
-      const ist = {};
-      for (const f of Object.values(felder)) ist[f] = [];
-      await mem.each((r) => { for (const f of Object.values(felder)) if (r[f]) for (const [k, v] of Object.entries(r[f])) ist[f].push([k, JSON.stringify(v)]); });
-      const abw = [];
-      for (const [name, strs] of quelle) { const f = felder[name]; if (f && summe(strs) !== summe(ist[f])) abw.push(name); }
-      return abw;
-    }
-    // in der Kette, damit keine Änderung zwischen Lesen und Schreiben verloren geht
-    const inKette = (fn) => new Promise((res, rej) => { kette = kette.then(() => fn().then(res, rej)).catch(() => {}); });
-    const voll = (quelle) => inKette(() => _voll(quelle));
-    const pruefen = (quelle) => inKette(() => _pruefen(quelle));
-    const start = (quelle) => inKette(async () => {
-      if (mem.wiederherstellen) await mem.wiederherstellen();
-      if (!gm(merker, 0)) return { voll: await _voll(quelle) };
-      // 0.19 (dev9): Vergleichen liest den ganzen Spiegel – höchstens einmal am Tag (App-Chat dev8: sonst bei jedem Seitenaufruf
-      //  rund eine Minute Last auf dem Handy)
-      { const v = gm(merker, 0); if (v && typeof v === 'object' && Date.now() - Math.max(v.geprueft || 0, v.ts || 0) < 864e5) return { ok: true, spaeter: true }; }
-      const abw = await _pruefen(quelle);
-      if (abw.length) { warn('weicht ab, neu übernommen:', abw.join(', ')); const n = await _voll(quelle); if (merker) gs(merker, Object.assign({}, gm(merker, {}), { abw, abwTs: Date.now() })); return { voll: n, abw }; }
-      if (merker) { const v = gm(merker, 0); gs(merker, Object.assign(typeof v === 'object' && v ? v : { ts: v }, { geprueft: Date.now() })); }
-      return { ok: true };
-    });
-    return { aenderung, voll, pruefen, start, fertig: () => kette };
-  };
+  // 0.20 (dev73, Nutzer 18.12.: C3 abgeschlossen): SC.ListenSpiegel entfernt – seit dev25 ungenutzt, die JOYclub-Listen bleiben im Blockspeicher.
 
   // 0.18 (Framework 22): JOYclubs Gedächtnis-Speicher im Kern (bis 0.17 im JOYclub-Modul, ab 1.98): Listen von Einträgen,
   //  verschlüsselt in der Datenbank der Seite, je Liste 64 Blöcke; Schreib-Journal im Tampermonkey-Speicher, Sperre und
@@ -41508,7 +41453,10 @@ const __scGM = (() => {
         #thebody .ern-qu .ern-qu-mehr{margin:18px auto;display:block}` }));
       s.append(el('h1', { class: 'ern-qu-h' }, el('span', { html: QU_FIGUR(24), style: 'color:#f2a7c3;display:inline-flex;margin-right:6px' }), name + '-Liste'));
       const ign = ignoriert();
-      const alle = Object.entries(quallen()).map(([k, x0]) => { const x = Object.assign({}, x0); ernAktivAusSync(k, x); return x; }).map((x) => Object.assign({}, x, { st: quStufe(x, regeln), alter: String(x.a || '').split('/').map(Number).filter(Boolean) })).filter((x) => x.st > 0);
+      const alle = Object.entries(quallen()).map(([k, x0]) => { const x = Object.assign({}, x0); ernAktivAusSync(k, x); return x; }).map((x) => Object.assign({}, x, { st: quStufe(x, regeln), alter: String(x.a || '').split('/').map(Number).filter(Boolean) })).filter((x) => x.st > 0)
+        // dev73 (Nutzer 18.12.: Mastschwein stand hinter den Molligen): Sortierung und Stufenfilter nach der Stufe, die die Karte zeigt
+        //  (SC.Karte.wissen – von Hand, eigene Messung, verknüpftes Konto), sonst die der Quallen-Liste
+        .map((x) => { let mo = 0; try { mo = SC.Karte.wissen('eronity', nk(x.n)).moppel || 0; } catch (e) { mo = 0; } return Object.assign(x, { mo: mo || x.st }); });
       const stand = alle.reduce((m, x) => Math.max(m, x.at || x.first || 0), 0);
       s.append(el('div', { class: 'ern-qu-stand', text: stand ? `Stand: ${new Date(stand).toLocaleDateString('de-DE')}, ${new Date(stand).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : 'Stand: noch nicht gesucht' }));
       // Suchfilter (aufklappbar): Mitglied, Stufe, Geschlecht, Alter, Bundesland, Ort
@@ -41551,7 +41499,7 @@ const __scGM = (() => {
         // 0.18 (test12 R1): Ort in eigener Zeile wie auf JOYclub (höchstens zwei Zeilen), nie mitten im Wort gekürzt
         const k = el('a', { class: 'ern-qu-karte', href: 'profil.php?n=' + encodeURIComponent(nick), title: x.bmi ? `BMI ${String(x.bmi).replace('.', ',')}${x.paar ? ' (einer von beiden)' : ''}` : `laut Körperbau: ${QU_KB[x.kb] || '?'}` }, pic, el('div', { class: 'tx' }, el('b', { text: nick }), info, ort ? el('div', { class: 'ort', text: ort }) : null));
         const w = Object.assign({}, SC.Karte.wissen('eronity', nk(nick)));
-        if (!w.moppel) w.moppel = x.st;
+        if (!w.moppel) w.moppel = x.mo || x.st;
         SC.Karte.aufbau({ farb, w, rahmen: { host: k, radius: '12px', z: 3 },
           stapel: [{ host: pic, ecke: 'ul', klasse: 'sc-st-fick', inhalt: ['fick'], z: 4 }, { host: pic, ecke: 'ur', klasse: 'sc-st-moppel', inhalt: ['moppel'], z: 4 }] });
         if (istIgn) kreuz(k);
@@ -41571,11 +41519,11 @@ const __scGM = (() => {
         const rows = alle.filter((x) => (!n || nk(x.n).includes(n)) && (!o || `${x.ort || ''} ${x.rg || ''}`.toLowerCase().includes(o)) && (!fG.value || x.t === fG.value)
           && (!fRg.value || (fRg.value === '?' ? !x.rg : x.rg === fRg.value))
           && ((!fVon.value && !fBis.value) || x.alter.some((a) => a >= von && a <= bis))
-          && (!fStufe.value || (fStufe.value === 'nv' ? !x.bmi : String(x.st) === fStufe.value))
+          && (!fStufe.value || (fStufe.value === 'nv' ? !x.bmi : String(x.mo || x.st) === fStufe.value))
           && (!fAktiv.checked || (x.llAt && !x.inaktiv)))   // 0.19.0-fix47 (Nutzer 18.12.): ohne Angabe zur Aktivität auch ausblenden
           .sort(sortArt === 'az' ? (a, b) => nk(a.n).localeCompare(nk(b.n))
             : sortArt === 'neu' ? (a, b) => (b.first || b.at || 0) - (a.first || a.at || 0)
-              : (a, b) => b.st - a.st || (b.bmi || 0) - (a.bmi || 0) || nk(a.n).localeCompare(nk(b.n)));
+              : (a, b) => (b.mo || b.st) - (a.mo || a.st) || (b.bmi || 0) - (a.bmi || 0) || nk(a.n).localeCompare(nk(b.n)));
         sorts.replaceChildren(...SORTS.map(([k, t]) => el('span', { class: 'chip' + (sortArt === k ? ' on' : ''), text: t, onclick: () => { sortArt = k; SC.gs('ern_qu_sort', k); zeigen = 120; zeichnen(); } })),
           el('span', { class: 'cnt', text: `${rows.length.toLocaleString('de-DE')} Treffer` }));
         grid.replaceChildren(...rows.slice(0, zeigen).map(karte));

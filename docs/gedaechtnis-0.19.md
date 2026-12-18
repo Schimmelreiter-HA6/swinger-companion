@@ -238,3 +238,6 @@ ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Lis
 - dev72 (Nutzer 18.12.): Papierkorb der Textvorlagen im Kern – `SC.Papierkorb` (frisch, ablegen mit doppelt nie/schluessel/gleich,
   finden, herausnehmen). JOYclub (s.trash, „uid“) und Poppen (tpl_trash, „id“) nutzen ihn; Speicher und Format unverändert.
   Loshall-Karte: Nutzer 18.12. „zu alt, Müll“ – nicht weiter verfolgen.
+- dev73 (Nutzer 18.12.): C3 abgeschlossen – `SC.ListenSpiegel` entfernt (seit dev25 ungenutzt; „jaf-mit“ wurde damals gelöscht).
+  EroNity-Quallen-Liste: Sortierung „BMI“ und Stufenfilter nach der Stufe, die die Karte zeigt (`SC.Karte.wissen`, sonst `quStufe`);
+  ein Mastschwein stand hinter den Molligen. Gleicher Fix auf main als fix49.
