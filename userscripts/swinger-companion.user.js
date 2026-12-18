@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev71
+// @version      0.20.0-dev72
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -6013,6 +6013,28 @@ const __scGM = (() => {
   })();
   // 0.18 (Framework 53): Textvorlagen und kommende Termine aus der gemeinsamen Ablage (für Plattformen ohne eigene Vorlagen;
   //  xHamster las sie bisher selbst, EroNity hatte keine)
+  // dev72 (Nutzer 18.12.): Papierkorb der Textvorlagen im Kern – reine Listenfunktionen, jede Plattform behält ihren Speicher
+  //  (JOYclub s.trash mit „uid“, Poppen tpl_trash mit „id“). Eintrag: { <schluessel>, name, text, deletedAt, by?, why? }
+  //  doppelt: 'nie' = immer ablegen, 'schluessel' = nicht, wenn die Kennung schon drin liegt, 'gleich' = nicht, wenn Kennung,
+  //  Name und Text gleich sind. ablegen ändert die übergebene Liste (wie bisher push) und gibt sie zurück.
+  SC.Papierkorb = Object.freeze({
+    TAGE: 30,
+    frisch: (liste, jetzt = Date.now(), tage = 30) => (liste || []).filter((t) => t && jetzt - (t.deletedAt || 0) < tage * 864e5),
+    ablegen(liste, x, { schluessel = 'uid', jetzt = Date.now(), doppelt = 'nie' } = {}) {
+      const l = liste || [];
+      if (!x) return l;
+      if (doppelt === 'schluessel' && l.some((t) => t && t[schluessel] === x[schluessel])) return l;
+      if (doppelt === 'gleich' && l.some((t) => t && t[schluessel] === x[schluessel] && t.text === x.text && t.name === x.name)) return l;
+      l.push(Object.assign({}, x, { deletedAt: x.deletedAt || jetzt }));
+      return l;
+    },
+    finden: (liste, id, schluessel = 'uid') => (liste || []).find((t) => t && t[schluessel] === id) || null,
+    herausnehmen(liste, id, schluessel = 'uid') {
+      const l = (liste || []).slice(), i = l.findIndex((t) => t && t[schluessel] === id);
+      const eintrag = i < 0 ? null : l.splice(i, 1)[0];
+      return { liste: l, eintrag };
+    },
+  });
   SC.Vorlagen = {
     async liste({ termine = 5 } = {}) {
       let tpl = [], ter = [];
@@ -21043,7 +21065,7 @@ const __scGM = (() => {
       function tplStore() {
         const all = tplStoreAll(), me = tplMe();
         const s = all[me] || {};
-        s.meta = s.meta || {}; s.base = s.base || {}; s.trash = (s.trash || []).filter((t) => Date.now() - (t.deletedAt || 0) < TPL_TRASH_DAYS * 864e5);
+        s.meta = s.meta || {}; s.base = s.base || {}; s.trash = SC.Papierkorb.frisch(s.trash, Date.now(), TPL_TRASH_DAYS);   // dev72: Kern
         return s;
       }
       function tplSave(s) { const all = tplStoreAll(); all[tplMe()] = s; GM_setValue(K_TPL, all); }
@@ -21192,7 +21214,7 @@ const __scGM = (() => {
         // auf JOYclub gelöscht → Papierkorb
         for (const [id, m] of Object.entries(s.meta)) {
           if (seen.has(id)) continue;
-          if (!s.trash.some((t) => t.uid === m.uid)) s.trash.push({ uid: m.uid, name: m.name, text: m.text, deletedAt: Date.now(), by: tplBy() });
+          SC.Papierkorb.ablegen(s.trash, { uid: m.uid, name: m.name, text: m.text, by: tplBy() }, { doppelt: 'schluessel' });
           delete s.meta[id];
         }
         tplSave(s);
@@ -21245,14 +21267,14 @@ const __scGM = (() => {
         const lokal = list.map((n) => { const m = s.meta[String(n.id)]; return { ref: n, uid: m.uid, name: n.name, text: n.text, hash: m.hash, at: m.at, by: m.by }; });
         const r = await SC.Vorlagen.importieren({
           vorlagen: imp.templates, modus: mode, lokal, basis: base, max: TPL_MAX, textMax: TPL_TEXT_MAX, norm,
-          papierkorb: (uid) => s.trash.find((t) => t.uid === uid) || null,
+          papierkorb: (uid) => SC.Papierkorb.finden(s.trash, uid),
           hash: (t) => smHash(t), zuText: (t) => smToJoy(t, from, unknown), mischen: (L, R) => tplMerge(L, R, from, unknown),
           ohneBasisUeberspringen: !!opt.noBaseSkip, freierName: freeName,
           anlegen: (name, text, T, uid) => create(name, text, T.updatedAt, T.updatedBy, uid || undefined),
           loeschen: async (L, T, why) => {
             const n = L.ref, m = s.meta[String(n.id)];
             await tplApiDelete(n.id);
-            s.trash.push({ uid: m.uid, name: n.name, text: n.text, deletedAt: Date.now(), by: why === 'ersetzen' ? tplBy() : ((T && T.updatedBy) || null) });
+            SC.Papierkorb.ablegen(s.trash, { uid: m.uid, name: n.name, text: n.text, by: why === 'ersetzen' ? tplBy() : ((T && T.updatedBy) || null) });
             delete s.meta[String(n.id)];
           },
           aendern: async (L, name, text, T, how) => {
@@ -21399,7 +21421,7 @@ const __scGM = (() => {
               const res = await tplApiCreate(nm, t.text);
               const id = res && res.id;
               const s2 = tplStore();
-              s2.trash = s2.trash.filter((x) => x.uid !== t.uid);
+              s2.trash = SC.Papierkorb.herausnehmen(s2.trash, t.uid).liste;
               if (id) s2.meta[String(id)] = { uid: t.uid, name: nm, text: t.text, hash: await smHash(t.text), at: Date.now(), by: tplBy() };
               tplSave(s2);
               close(); flToast(`„${nm}“ wiederhergestellt – bitte die Textvorlagen neu öffnen.`); tplUiDirty = true;
@@ -21688,9 +21710,9 @@ const __scGM = (() => {
               m.name = name; m.text = text; m.hash = await smHash(text); m.at = (r && r.updatedAt) || Date.now(); m.by = (r && r.updatedBy) || tplBy();
             },
             loeschen: async (lid) => { await tplApiDelete(lid); delete s.meta[lid]; },
-            papierkorb: (x) => { s.trash.push({ uid: x.id || (x.lid != null ? 'j:' + x.lid : ''), name: x.name, text: x.text || '', deletedAt: Date.now(), by: x.by || null, why: x.why }); },
+            papierkorb: (x) => { SC.Papierkorb.ablegen(s.trash, { uid: x.id || (x.lid != null ? 'j:' + x.lid : ''), name: x.name, text: x.text || '', by: x.by || null, why: x.why }); },
           });
-          s.trash = s.trash.filter((t) => Date.now() - (t.deletedAt || 0) < TPL_TRASH_DAYS * 864e5);
+          s.trash = SC.Papierkorb.frisch(s.trash, Date.now(), TPL_TRASH_DAYS);
           tplSave(s); GM_setValue(K_SH_TPL, st);
           bkStat({ sent: Date.now() });
         } catch (e) { bkStat({ err: e.message || String(e) }); } finally { shTplBusy = false; }
@@ -29652,7 +29674,7 @@ const __scGM = (() => {
       const namen = new Set(list.map((t) => tplNameKey(t.name)));
       const r = await SC.Vorlagen.importieren({
         vorlagen: data.templates, modus: 'merge', lokal, basis, max: TPL_MAX, textMax: TPL_LEN, norm: tplNameKey,
-        papierkorb: (uid) => (G.get('tpl_trash', []) || []).find((x) => x.id === uid) || null,
+        papierkorb: (uid) => SC.Papierkorb.finden(G.get('tpl_trash', []), uid, 'id'),
         hash, zuText: zuPop,
         // nur Ergänzung vorn oder hinten mischen (wie bisher hier); alles andere fragt
         mischen: (eigen, fremd) => {
@@ -29825,16 +29847,16 @@ const __scGM = (() => {
       const i = list.findIndex((x) => x.id === id);
       if (i < 0) return;
       const [t] = list.splice(i, 1);
-      const tr = bkTrashStore(); tr.push({ ...t, deletedAt: now() }); G.set('tpl_trash', tr);
+      G.set('tpl_trash', SC.Papierkorb.ablegen(bkTrashStore(), Object.assign({}, t, { deletedAt: now() }), { schluessel: 'id' }));   // dev72: Kern
       setTpls(list);
     }
     function tplRestore(id) {
-      const tr = bkTrashStore(); const i = tr.findIndex((x) => x.id === id);
-      if (i < 0) return;
-      const [t] = tr.splice(i, 1); delete t.deletedAt; G.set('tpl_trash', tr);
+      const { liste: tr, eintrag: t } = SC.Papierkorb.herausnehmen(bkTrashStore(), id, 'id');
+      if (!t) return;
+      delete t.deletedAt; G.set('tpl_trash', tr);
       const list = getTpls(); list.push(tplEnsureMeta({ ...t, updatedAt: now() })); setTpls(list);
     }
-    function tplPurgeTrash() { const tr = bkTrashStore().filter((x) => now() - (x.deletedAt || 0) < 30 * DAY); G.set('tpl_trash', tr); }
+    function tplPurgeTrash() { G.set('tpl_trash', SC.Papierkorb.frisch(bkTrashStore(), now(), 30)); }
 
     // ---------- Verdrahtung ----------
     // 2.38: Der alte Postfach-Abgleich mit dem JOYclub-Skript entfällt (JOYclub 1.96 nutzt die gemeinsame Ablage
@@ -32451,9 +32473,9 @@ const __scGM = (() => {
     function tplTrashCopy(t, why) {
       if (!t) return;
       const tr = G.get('tpl_trash', []) || [];
-      if (tr.some((x) => x.id === t.id && x.text === t.text && x.name === t.name)) return;     // schon drin
-      tr.push({ ...t, text: t.text, deletedAt: now(), why: why || '' });
-      G.set('tpl_trash', tr.filter((x) => now() - (x.deletedAt || 0) < 30 * DAY));
+      if (SC.Papierkorb.finden(tr, t.id, 'id') && tr.some((x) => x.id === t.id && x.text === t.text && x.name === t.name)) return;     // schon drin
+      SC.Papierkorb.ablegen(tr, Object.assign({}, t, { text: t.text, deletedAt: now(), why: why || '' }), { schluessel: 'id', doppelt: 'gleich' });
+      G.set('tpl_trash', SC.Papierkorb.frisch(tr, now(), 30));
     }
     // 0.18 Framework 28: Ablauf im Kern (SC.Textvorlagen.abgleich), Poppen ohne Vorrang (JOYclub gewinnt Konflikte).
     //  Hier nur Poppens Speicher (vaf2_templates, Schreibweise poppen), der gemerkte Stand (tpl_remote: Ablage-Eintrag samt rev)

@@ -333,3 +333,23 @@ test('Angaben: Paarprofil – Block mit Stift, Formular für beide Personen (dev
   assert.equal(r.neu, 1);
   assert.equal(r.alter, 38);
 });
+
+test('Kern: SC.Papierkorb – ablegen, doppelt, frisch, herausnehmen (dev72)', async () => {
+  const r = await page.evaluate(() => {
+    const P = window.__SC.Papierkorb, jetzt = Date.now();
+    const l = [];
+    P.ablegen(l, { uid: 'a', name: 'A', text: '1' });
+    P.ablegen(l, { uid: 'a', name: 'A', text: '1' }, { doppelt: 'schluessel' });
+    P.ablegen(l, { uid: 'a', name: 'A', text: '1' }, { doppelt: 'gleich' });
+    P.ablegen(l, { uid: 'a', name: 'A', text: '2' }, { doppelt: 'gleich' });
+    P.ablegen(l, { uid: 'b', name: 'B', text: 'x', deletedAt: jetzt - 31 * 864e5 });
+    const frisch = P.frisch(l, jetzt).map((t) => t.uid + t.text);
+    const { liste, eintrag } = P.herausnehmen(l, 'b');
+    const p = []; P.ablegen(p, { id: 'z', name: 'Z', text: '' }, { schluessel: 'id', doppelt: 'schluessel' }); P.ablegen(p, { id: 'z' }, { schluessel: 'id', doppelt: 'schluessel' });
+    return { n: l.length, frisch, rest: liste.length, raus: eintrag && eintrag.uid, gefunden: !!P.finden(p, 'z', 'id'), pn: p.length, hatZeit: l.every((t) => t.deletedAt > 0) };
+  });
+  assert.equal(r.n, 3);
+  assert.deepEqual(r.frisch, ['a1', 'a2']);
+  assert.equal(r.rest, 2); assert.equal(r.raus, 'b');
+  assert.ok(r.gefunden); assert.equal(r.pn, 1); assert.ok(r.hatZeit);
+});

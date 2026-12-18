@@ -235,3 +235,6 @@ ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Lis
   (xHamster `xhLaufZuruecksetzen`, EroNity Betrieb-Zeile) sind längst eingebaut – die Notiz oben war veraltet. Textvorlagen-
   Papierkorb gibt es auf JOYclub und Poppen (je eigener Speicher, Import über SC.Vorlagen.importieren); xHamster und EroNity
   fügen Vorlagen nur ein. Offen bleibt nur Vereinheitlichung (Papierkorb im Kern, C3) – reiner Umbau ohne neue Funktion.
+- dev72 (Nutzer 18.12.): Papierkorb der Textvorlagen im Kern – `SC.Papierkorb` (frisch, ablegen mit doppelt nie/schluessel/gleich,
+  finden, herausnehmen). JOYclub (s.trash, „uid“) und Poppen (tpl_trash, „id“) nutzen ihn; Speicher und Format unverändert.
+  Loshall-Karte: Nutzer 18.12. „zu alt, Müll“ – nicht weiter verfolgen.
