@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev62
+// @version      0.20.0-dev63
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -976,6 +976,10 @@ const __scGM = (() => {
       // 0.20 (D/6): Stufe aus einem verknüpften Konto – gestrichelter Rand, Herkunft im Titel
       const p = pille(name, MOPPEL[stufe][0], MOPPEL[stufe][1], herkunft ? `Moppel-Stufe laut ${({ joyclub: 'JOYclub', poppen: 'Poppen', xhamster: 'xHamster', eronity: 'EroNity', sc: 'Deinen Angaben' })[herkunft] || herkunft}${herkunft === 'sc' ? '' : ' (verknüpftes Konto)'}` : 'Moppel-Stufe');
       if (herkunft) { p.style.outline = '1.5px dashed currentColor'; p.style.outlineOffset = '-3px'; p.dataset.herkunft = herkunft; }
+      // 0.20 (dev63, App-Chat dev62: „kein Plattform-Symbol an der Pille“): Herkunft auch als Symbol (Stift = von Hand, sonst Plattform)
+      if (herkunft && SC.Angaben && SC.Angaben.quelleSymbol) {
+        try { const sym = SC.Angaben.quelleSymbol(herkunft, 12); if (sym) { p.insertAdjacentHTML('beforeend', sym); const q = p.lastElementChild; if (q) { q.style.marginLeft = '4px'; q.style.verticalAlign = '-2px'; } } } catch (e) { /* ohne Symbol */ }
+      }
       return p;
     }
     function fickPille(st) {

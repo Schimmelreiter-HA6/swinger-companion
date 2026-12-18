@@ -212,3 +212,4 @@ ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Lis
   Größe/Gewicht eines verknüpften Kontos (beide Werte vom selben Konto) > eigene Stufe ohne Messwert > Stufe eines verknüpften
   Kontos. Rechnung über `SC.Scans.moppelStufe`, damit es auch auf xHamster (nicht vermessbar) greift. Herkunft in `moppelVon`.
   Offen: Typ/Geschlecht und Ort aus verknüpften Konten für die Einstufung, Stift auf Paarprofilen.
+- dev63: Moppel-Pille mit Herkunft zeigt zusätzlich das Herkunftssymbol (SC.Angaben.quelleSymbol), App-Chat dev62.
