@@ -219,3 +219,17 @@ test('xHamster: Scan setzt Treffer auf die Warteliste statt selbst zu blockieren
   assert.equal(r.alt.done, 0, 'Scan blockiert nicht selbst');
   assert.ok(r.warteliste.length === 2 || r.xapi > 0, 'auf der Warteliste oder schon von ihr blockiert');
 });
+
+// 0.19.0-fix51 (App-Chat 092): mobile Profilseite – Felder xh-profile-info-field, Paare als „We are:“
+test('xHamster: profilePerson liest die mobile Seite (I am / We are)', async () => {
+  const r = await page.evaluate(() => {
+    const X = window.__xh;
+    const mk = (html) => { const d = document.implementation.createHTMLDocument(''); d.body.innerHTML = html; return d; };
+    const f = (k, v) => `<div class="xh-profile-info-field xh-profile-info-field--x"><span class="xh-profile-info-field__label">${k}:</span><span class="xh-profile-info-field__value">${v}</span></div>`;
+    const ini = { displayUserModel: { id: 5, name: 'x' } };
+    const paar = X.profilePerson(ini, mk(f('Signed up', 'gestern') + f('We are', 'Anna & Ben, 37 years old') + f('From', 'Köln')));
+    const frau = X.profilePerson(ini, mk(f('I am', 'Nick, 44 years old, female, heterosexual')));
+    return { pg: paar.gender, pa: paar.age, pc: paar.city, fg: frau.gender, fa: frau.age };
+  });
+  assert.deepEqual(r, { pg: 'couple', pa: 37, pc: 'Köln', fg: 'female', fa: 44 });
+});

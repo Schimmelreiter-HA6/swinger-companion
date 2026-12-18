@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix50
+// @version      0.19.0-fix51
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -33661,9 +33661,19 @@ const __scGM = (() => {
         const l = r.querySelector('.label'), v = r.querySelector('.value');
         if (l && v) info[xhTx(l).replace(/:\s*$/, '').trim()] = xhTx(v).replace(/\s+/g, ' ').trim();
       }
-      const iam = info['I am'] || '';
+      // 0.19.0-fix51 (App-Chat 092): mobil keine .info-row, sondern xh-profile-info-field (Beschriftung …__label + Wert)
+      for (const r of doc.querySelectorAll('[class*="xh-profile-info-field"]')) {
+        const l = r.querySelector('[class*="__label"]'); if (!l) continue;
+        const k = xhTx(l).replace(/:\s*$/, '').trim(); if (!k || info[k] != null) continue;
+        const v = [...r.children].filter((c) => c !== l && !c.contains(l)).map((c) => xhTx(c)).join(' ').replace(/\s+/g, ' ').trim();
+        if (v) info[k] = v;
+      }
+      // Paare heißen „We are: <Namen>, 37 years old“ (ohne das Wort couple)
+      const wir = info['We are'] || '';
+      const iam = info['I am'] || wir;
       const age = (/(\d{1,3}) years old/.exec(iam) || [])[1];
-      const gender = /\bcouple\b/i.test(iam) ? (/male and female couple/i.test(iam) || /^\s*[^,]*,\s*\d+ years old, couple\b/i.test(iam) ? 'couple' : 'other_couple') : /\bfemale\b/i.test(iam) ? 'female' : /\bmale\b/i.test(iam) ? 'male' : '';
+      const gender = (wir && !info['I am']) ? (/\b(two|2)\s+(females|women)\b|\bfemale couple\b/i.test(wir) ? 'other_couple' : 'couple')
+        : /\bcouple\b/i.test(iam) ? (/male and female couple/i.test(iam) || /^\s*[^,]*,\s*\d+ years old, couple\b/i.test(iam) ? 'couple' : 'other_couple') : /\bfemale\b/i.test(iam) ? 'female' : /\bmale\b/i.test(iam) ? 'male' : '';
       return { id: String(dm.id), nick: dm.name || '', url: dm.pageURL || location.href.split(/[?#]/)[0], thumb: dm.thumbURL || '', retired: !!dm.retired, relation: dm.currentUserRelation || '', age: age ? +age : null, gender, city: info.From || '', info };
     }
     // Nachrichten-Erlaubnis je Profil merken (xh_msgok) und „blockiert mich“ (xh_blocks_me) – xHamster nennt den Grund als Text:
@@ -35627,7 +35637,7 @@ const __scGM = (() => {
       if (st.sch && st.si < st.sch.length && !SC.Scans.uebernommen('xhamster')) SC.Fortsetzen.schreiben('xhamster', 'oscan', { sig: oscanSig(st), si: st.si, page: 1, url: '', at: now() });
       return st;
     }
-    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ oscanRun: () => oscanRun(), warteliste: () => Q.all(), nextPageUrl, XH_MEM, XH_UMZUG, oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), setFill: (b) => setFill(b), xhQueueRun: (m) => xhQueueRun(m), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
+    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ oscanRun: () => oscanRun(), warteliste: () => Q.all(), nextPageUrl, profilePerson, XH_MEM, XH_UMZUG, oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), setFill: (b) => setFill(b), xhQueueRun: (m) => xhQueueRun(m), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
     function oscanUrl(st) {
       // 0.19.0-fix25 (Nutzer 17.12.): eine gemerkte Seite ohne Altersfilter (vor fix24 gespeichert) nicht weiterverwenden
       if (st.url) { try { if (new URL(st.url).searchParams.has('minAge')) return st.url; } catch (e) { /* neu bauen */ } }
