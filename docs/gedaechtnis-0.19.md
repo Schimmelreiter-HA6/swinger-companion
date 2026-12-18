@@ -246,3 +246,5 @@ ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Lis
 - dev75: main fix50 (AWO-Hinweis „Partys nur gelesen“ entfernt, lag in der App über dem Eingabefeld). App-Chat 088/089: Poppen-Paar
   mobil, Quallen-Sortierung (38/112/570) und fix50 bestätigt.
 - dev76 (App-Chat 090): EroNity-Paar mobil mit nur einem Alter – Paar auch über „Paar sucht“ oder gemerkten Typ „p“.
+- dev77: main fix51 (xHamster-Profil mobil: Angaben aus `xh-profile-info-field`, Paare an „We are:“). App-Chat 091–093: EroNity-Paar
+  und Poppen-Papierkorb bestätigt; xHamster-Paar war mobil gar nicht erkannt (profilePerson las nur .info-row).
