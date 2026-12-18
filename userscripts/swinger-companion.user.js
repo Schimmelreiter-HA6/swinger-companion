@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev70
+// @version      0.20.0-dev71
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -34537,7 +34537,11 @@ const __scGM = (() => {
       const c = ini.counters || {};
       { const af = SC.Angaben.alterFuer('xhamster', p.id, p.age ? [p.age] : []); if (af.von) p = Object.assign({}, p, { age: af.ages[0] }); }   // D/7
       // dev68 (Nutzer 18.12.): verborgenes Alter auch auf dem Profil über die Dating-Suche – gemerkt, sonst einmal im Hintergrund ermitteln
+      // dev71 (App-Chat 084: Abzeichen „34 J.“ neben „30 (Suche)“): xHamsters eigenes Geburtsdatum in den Seitendaten geht vor –
+      //  dasselbe, das Listen und Abzeichen nutzen; die Suche nur, wenn es fehlt
+      if (p.age == null) { const bd = (((ini.displayUserModel || {}).personalInfo) || {}).birthday; const a0 = bd != null ? ageOf(bd) : null; if (a0 && a0 >= 18 && a0 <= 99) { p = Object.assign({}, p, { age: a0 }); document.documentElement.dataset.scAlterQuelle = 'xhamster'; } }
       if (p.age == null && p.id && !/couple/.test(p.gender || '')) {
+        document.documentElement.dataset.scAlterQuelle = 'suche';
         const as = alterAusSuche(p.id);
         if (as) p = Object.assign({}, p, { age: as, alterAusSuche: true, bday: bdayAusAlter(as) });
         else xhProfilAlterSuchen(p);

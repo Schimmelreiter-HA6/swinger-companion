@@ -228,3 +228,6 @@ ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Lis
 - dev70 (App-Chat 082/083): fix48-Scanfenster bestätigt (N9, 157/157/0, davon blockiert 157). JOYclub-Paar mobil bestätigt.
   Fickliste-Karte eines Paares: Alter von Hand ersetzt nur die Hälfte der Person (über `alterFuer` des Paarkontos), statt beide.
   xHamster-Dating-Suche antwortet ohne Treffer mit 404 → `getHtml(…, { leer404 })`, in `alterSuchen` = nicht in diesem Bereich.
+- dev71 (App-Chat 084): Paar-Karte (76/37, erste Zahl = Frau) und xHamster-Suche (4× kein, 1× 30 nach ~21 s) bestätigt.
+  xHamster-Profil: Geburtsdatum aus `displayUserModel.personalInfo` geht vor der Suche (dasselbe wie Listen/Abzeichen;
+  Abzeichen zeigte 34 neben „30 (Suche)“); Prüfwert `dataset.scAlterQuelle` = xhamster | suche.
