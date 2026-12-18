@@ -225,3 +225,6 @@ ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Lis
 - dev69 (App-Chat 080/081): JOYclub mobil hat je Person eine eigene `.profile-sed-card` – Paar auch über mehrere Steckbriefe oder
   das Paar-Symbol (universal-gender 3) in `.profile-base-info__line-1`, Werte je Karte. xHamster-Alter über die Suche: Fehlertext
   in `dataset.scAlterSucheFehler` (ohne Suchbegriff), `initialsOf` liest auch `window.initials = {…};weiterer Code`.
+- dev70 (App-Chat 082/083): fix48-Scanfenster bestätigt (N9, 157/157/0, davon blockiert 157). JOYclub-Paar mobil bestätigt.
+  Fickliste-Karte eines Paares: Alter von Hand ersetzt nur die Hälfte der Person (über `alterFuer` des Paarkontos), statt beide.
+  xHamster-Dating-Suche antwortet ohne Treffer mit 404 → `getHtml(…, { leer404 })`, in `alterSuchen` = nicht in diesem Bereich.

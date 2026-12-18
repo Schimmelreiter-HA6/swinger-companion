@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev69
+// @version      0.20.0-dev70
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3259,7 +3259,19 @@ const __scGM = (() => {
           const hAng = SC.Angaben ? (SC.Angaben.lesen(ich, x.e.person) || {}) : {};
           const hGeb = hAng.geb || null;
           // D/7 (Typ, App-Chat dev64): auch ein von Hand eingetragenes Geschlecht gilt auf der Karte
-          const hExtra = () => { const o = {}; if (hGeb) o.ages = [SC.Angaben.alterAus(hGeb)]; if (hAng.g === 'w' || hAng.g === 'm') o.g = hAng.g; return Object.keys(o).length ? o : null; };
+          // dev70 (App-Chat 082): Paar – das Alter von Hand ersetzt nur die Hälfte dieser Person (wie auf dem Profil), nicht beide
+          const hAlter = () => {
+            let basis = null; try { basis = personAngaben(x.ks, pf); } catch (e) { basis = null; }
+            const m2 = basis && /^(\d+)\/(\d+) Jahre$/.exec(basis.alterText || '');
+            if (!m2) return [SC.Angaben.alterAus(hGeb)];
+            const zwei = [Number(m2[1]), Number(m2[2])];
+            for (const k of x.ks) {
+              if (!k || !k.pf || !k.uid) continue;
+              try { const af = SC.Angaben.alterFuer(k.pf, String(k.uid), zwei); if (af.von && af.ages.length === 2) return af.ages; } catch (e) { /* nächstes Konto */ }
+            }
+            return zwei;
+          };
+          const hExtra = () => { const o = {}; if (hGeb) o.ages = hAlter(); if (hAng.g === 'w' || hAng.g === 'm') o.g = hAng.g; return Object.keys(o).length ? o : null; };
           const ang = personAngaben(x.ks, pf, hExtra());
           karte.append(bild, el('div', { class: 'tx' }, el('b', { text: x.name }), info),
             el('button', { class: 'stift', title: 'Eintrag bearbeiten', html: STIFT_SVG, onclick: (ev) => { ev.preventDefault(); ev.stopPropagation(); eintragDialog({ ich, p: x.e.person, pf }); } }));
@@ -33367,7 +33379,8 @@ const __scGM = (() => {
       if (alt && now() - alt.at < ALTER_NEU_MS) return alt.kein ? null : alterAusSuche(p.id);
       const drin = async (von, bis) => {
         const q = new URLSearchParams({ q: p.nick, minAge: String(von), maxAge: String(bis) });
-        const html = await getHtml(`${location.origin}/dating?${q}`);
+        const html = await getHtml(`${location.origin}/dating?${q}`, false, { leer404: true });
+        if (html === '') return false;   // dev70 (App-Chat 082): 404 = kein Treffer in diesem Bereich
         const ini = initialsOf(html);
         // dev69 (App-Chat: nur „fehler“): genauer sagen, was fehlt – Länge, ob initials gefunden, welche Teile (nur Namen)
         if (!ini || !ini.datingListComponent) throw new Error(`Suche nicht lesbar (${String(html || '').length} Zeichen, initials ${ini ? 'ja: ' + Object.keys(ini).slice(0, 12).join(',') : (/window\.initials\s*=/.test(html || '') ? 'nicht lesbar' : 'fehlt')})`);
@@ -35624,10 +35637,11 @@ const __scGM = (() => {
     // =====================================================================
     const VURL_K = 'xh_vurl';        // { <Video-ID>: { u, at } } – zuletzt gesehene Videoliste (m3u8) je Video
     // 0.16: ohne = ohne Anmelde-Cookie (so sieht ein Fremder die Seite: „nur für Freunde“ ist dann markiert)
-    async function getHtml(url, ohne = false) {
+    async function getHtml(url, ohne = false, { leer404 = false } = {}) {
       for (let n = 1; n <= 4; n++) {
         const res = await W.fetch(url, { credentials: ohne ? 'omit' : 'include' });
         if (res.status === 200) return res.text();
+        if (res.status === 404 && leer404) return '';   // dev70: die Dating-Suche antwortet ohne Treffer mit 404
         if (res.status !== 503 && res.status !== 429) throw new Error(`${url}: ${res.status}`);
         await sleep(retryDelay(n));
       }

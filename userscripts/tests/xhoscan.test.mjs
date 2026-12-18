@@ -288,3 +288,26 @@ test('xHamster: initialsOf – Leerzeichen und weiterer Code im Skript', async (
   });
   assert.deepEqual(r, [0, 1, null]);
 });
+
+// dev70 (App-Chat 082): die Dating-Suche antwortet ohne Treffer mit 404 – das ist „nicht in diesem Bereich“, kein Fehler
+test('xHamster: Alter aus der Suche – 404 heißt kein Treffer', async () => {
+  const r = await page.evaluate(async () => {
+    const X = window.__xh, fetchAlt = window.fetch;
+    window.fetch = async (url) => {
+      const u = new URL(url, location.origin);
+      if (!/\/dating/.test(u.pathname)) return fetchAlt(url);
+      const von = +u.searchParams.get('minAge'), bis = +u.searchParams.get('maxAge'), q = u.searchParams.get('q');
+      const drin = q === 'vier04' && 41 >= von && 41 <= bis;
+      if (!drin) return new Response('<html>404</html>', { status: 404 });
+      return new Response(`<script>window.initials=${JSON.stringify({ datingListComponent: { users: [{ id: 404, name: 'vier04', personalInfo: {} }] } })};</script>`, { status: 200 });
+    };
+    try {
+      window.GM_setValue('xh_alter_suche', {});
+      const a = await X.alterSuchen({ id: '404', nick: 'vier04' }, { pause: async () => {} });
+      const kein = await X.alterSuchen({ id: '405', nick: 'weg05' }, { pause: async () => {} });
+      return { a, kein };
+    } finally { window.fetch = fetchAlt; }
+  });
+  assert.equal(r.a, 41);
+  assert.equal(r.kein, null);
+});
