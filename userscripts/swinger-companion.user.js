@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix49
+// @version      0.19.0-fix50
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -21420,7 +21420,8 @@ const __scGM = (() => {
         try { if (ids) gmSet('jaf_angemeldet', { at: Date.now(), ids: [...ids] }); } catch (e) { /* egal */ }
         let n = 0;
         const out = list.map((e) => { const ang = ids ? ids.has(String(e.id)) : e.status === 'A'; if (!ang) n++; return Object.assign({}, e, { ang }); });
-        if (n) melde(`${n} Party/Partys nur gelesen (AWO), niemand wird ignoriert: kein eigenes Konto angemeldet (nur gemerkt oder Altlast)${ids ? '' : ' – Anmeldungen nur von dieser Seite gelesen'}.`);
+        // 0.19.0-fix50 (Nutzer 18.12.: Hinweis lag über dem Eingabefeld, nichts Wichtiges): kein Hinweis mehr, nur in der Konsole
+        if (n) console.info(`[JOY+] ${n} Party/Partys nur gelesen (AWO), ohne eigene Anmeldung${ids ? '' : ' – Anmeldungen nur von dieser Seite gelesen'}.`);
         return out;
       }
       // beim Ansehen einer Event-Seite: zuletzt bekannte Anmeldungen (null = unbekannt)
