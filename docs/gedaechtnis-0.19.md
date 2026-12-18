@@ -243,3 +243,6 @@ ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Lis
   ein Mastschwein stand hinter den Molligen. Gleicher Fix auf main als fix49.
 - dev74 (App-Chat 086/087): Papierkorb JOYclub bestätigt. Poppen mobil: Paar hat ein Label „Geschlecht“ mit „FrauMann“ und einen
   Umschalter je Person – `popDetailsKarte` erkennt das, Geschlecht je Person aus der Reihenfolge des Werts.
+- dev75: main fix50 (AWO-Hinweis „Partys nur gelesen“ entfernt, lag in der App über dem Eingabefeld). App-Chat 088/089: Poppen-Paar
+  mobil, Quallen-Sortierung (38/112/570) und fix50 bestätigt.
+- dev76 (App-Chat 090): EroNity-Paar mobil mit nur einem Alter – Paar auch über „Paar sucht“ oder gemerkten Typ „p“.

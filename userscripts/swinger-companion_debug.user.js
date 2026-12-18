@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev75
+// @version      0.20.0-dev76
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -40637,7 +40637,10 @@ const __scGM = (() => {
       const labs = [...document.querySelectorAll('.content_box .labelfont')];
       const lGew = labs.find((l) => /^(Gewicht|Grösse|Größe|Körperbau|Alter)$/.test(l.textContent.trim()));
       const box = lGew && lGew.closest('.container-fluid');
-      const paar = !!box && [...box.querySelectorAll('.labelfont')].filter((l) => l.textContent.trim() === 'Alter').length > 1;
+      // dev76 (App-Chat 090): mobil zeigt ein Paar oft nur ein gemeinsames Alter – Paar auch über „Paar sucht“ oder den gemerkten Typ
+      const paar = !!box && ([...box.querySelectorAll('.labelfont')].filter((l) => l.textContent.trim() === 'Alter').length > 1
+        || [...box.querySelectorAll('.labelfont')].some((l) => /^Paar sucht$/.test(l.textContent.trim()))
+        || (() => { try { const e = mitglieder()[nk(n)]; return !!(e && e[0] === 'p'); } catch (err) { return false; } })());
       const werte = {};
       if (box) for (const l of box.querySelectorAll('.labelfont')) {
         if (l.closest('.sc-angaben-neu')) continue;
