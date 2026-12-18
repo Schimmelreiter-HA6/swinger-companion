@@ -231,3 +231,7 @@ ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Lis
 - dev71 (App-Chat 084): Paar-Karte (76/37, erste Zahl = Frau) und xHamster-Suche (4× kein, 1× 30 nach ~21 s) bestätigt.
   xHamster-Profil: Geburtsdatum aus `displayUserModel.personalInfo` geht vor der Suche (dasselbe wie Listen/Abzeichen;
   Abzeichen zeigte 34 neben „30 (Suche)“); Prüfwert `dataset.scAlterQuelle` = xhamster | suche.
+- 18.12. Bestandsaufnahme „zurückgestellte Punkte“: Vormerkliste (EroNity: SC.Vormerkliste, Framework 50/51) und „Lauf zurücksetzen“
+  (xHamster `xhLaufZuruecksetzen`, EroNity Betrieb-Zeile) sind längst eingebaut – die Notiz oben war veraltet. Textvorlagen-
+  Papierkorb gibt es auf JOYclub und Poppen (je eigener Speicher, Import über SC.Vorlagen.importieren); xHamster und EroNity
+  fügen Vorlagen nur ein. Offen bleibt nur Vereinheitlichung (Papierkorb im Kern, C3) – reiner Umbau ohne neue Funktion.
