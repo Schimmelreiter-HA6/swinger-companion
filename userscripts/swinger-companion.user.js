@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix48
+// @version      0.19.0-fix49
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -40432,7 +40432,10 @@ const __scGM = (() => {
         #thebody .ern-qu .ern-qu-mehr{margin:18px auto;display:block}` }));
       s.append(el('h1', { class: 'ern-qu-h' }, el('span', { html: QU_FIGUR(24), style: 'color:#f2a7c3;display:inline-flex;margin-right:6px' }), name + '-Liste'));
       const ign = ignoriert();
-      const alle = Object.entries(quallen()).map(([k, x0]) => { const x = Object.assign({}, x0); ernAktivAusSync(k, x); return x; }).map((x) => Object.assign({}, x, { st: quStufe(x, regeln), alter: String(x.a || '').split('/').map(Number).filter(Boolean) })).filter((x) => x.st > 0);
+      const alle = Object.entries(quallen()).map(([k, x0]) => { const x = Object.assign({}, x0); ernAktivAusSync(k, x); return x; }).map((x) => Object.assign({}, x, { st: quStufe(x, regeln), alter: String(x.a || '').split('/').map(Number).filter(Boolean) })).filter((x) => x.st > 0)
+        // 0.19.0-fix49 (Nutzer 18.12.: Mastschwein stand hinter den Molligen): Sortierung und Stufenfilter nach der Stufe, die die Karte
+        //  zeigt (SC.Karte.wissen), sonst die der Quallen-Liste
+        .map((x) => { let mo = 0; try { mo = SC.Karte.wissen('eronity', nk(x.n)).moppel || 0; } catch (e) { mo = 0; } return Object.assign(x, { mo: mo || x.st }); });
       const stand = alle.reduce((m, x) => Math.max(m, x.at || x.first || 0), 0);
       s.append(el('div', { class: 'ern-qu-stand', text: stand ? `Stand: ${new Date(stand).toLocaleDateString('de-DE')}, ${new Date(stand).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : 'Stand: noch nicht gesucht' }));
       // Suchfilter (aufklappbar): Mitglied, Stufe, Geschlecht, Alter, Bundesland, Ort
@@ -40475,7 +40478,7 @@ const __scGM = (() => {
         // 0.18 (test12 R1): Ort in eigener Zeile wie auf JOYclub (höchstens zwei Zeilen), nie mitten im Wort gekürzt
         const k = el('a', { class: 'ern-qu-karte', href: 'profil.php?n=' + encodeURIComponent(nick), title: x.bmi ? `BMI ${String(x.bmi).replace('.', ',')}${x.paar ? ' (einer von beiden)' : ''}` : `laut Körperbau: ${QU_KB[x.kb] || '?'}` }, pic, el('div', { class: 'tx' }, el('b', { text: nick }), info, ort ? el('div', { class: 'ort', text: ort }) : null));
         const w = Object.assign({}, SC.Karte.wissen('eronity', nk(nick)));
-        if (!w.moppel) w.moppel = x.st;
+        if (!w.moppel) w.moppel = x.mo || x.st;
         SC.Karte.aufbau({ farb, w, rahmen: { host: k, radius: '12px', z: 3 },
           stapel: [{ host: pic, ecke: 'ul', klasse: 'sc-st-fick', inhalt: ['fick'], z: 4 }, { host: pic, ecke: 'ur', klasse: 'sc-st-moppel', inhalt: ['moppel'], z: 4 }] });
         if (istIgn) kreuz(k);
@@ -40495,11 +40498,11 @@ const __scGM = (() => {
         const rows = alle.filter((x) => (!n || nk(x.n).includes(n)) && (!o || `${x.ort || ''} ${x.rg || ''}`.toLowerCase().includes(o)) && (!fG.value || x.t === fG.value)
           && (!fRg.value || (fRg.value === '?' ? !x.rg : x.rg === fRg.value))
           && ((!fVon.value && !fBis.value) || x.alter.some((a) => a >= von && a <= bis))
-          && (!fStufe.value || (fStufe.value === 'nv' ? !x.bmi : String(x.st) === fStufe.value))
+          && (!fStufe.value || (fStufe.value === 'nv' ? !x.bmi : String(x.mo || x.st) === fStufe.value))
           && (!fAktiv.checked || (x.llAt && !x.inaktiv)))   // 0.19.0-fix47 (Nutzer 18.12.): ohne Angabe zur Aktivität auch ausblenden
           .sort(sortArt === 'az' ? (a, b) => nk(a.n).localeCompare(nk(b.n))
             : sortArt === 'neu' ? (a, b) => (b.first || b.at || 0) - (a.first || a.at || 0)
-              : (a, b) => b.st - a.st || (b.bmi || 0) - (a.bmi || 0) || nk(a.n).localeCompare(nk(b.n)));
+              : (a, b) => (b.mo || b.st) - (a.mo || a.st) || (b.bmi || 0) - (a.bmi || 0) || nk(a.n).localeCompare(nk(b.n)));
         sorts.replaceChildren(...SORTS.map(([k, t]) => el('span', { class: 'chip' + (sortArt === k ? ' on' : ''), text: t, onclick: () => { sortArt = k; SC.gs('ern_qu_sort', k); zeigen = 120; zeichnen(); } })),
           el('span', { class: 'cnt', text: `${rows.length.toLocaleString('de-DE')} Treffer` }));
         grid.replaceChildren(...rows.slice(0, zeigen).map(karte));
