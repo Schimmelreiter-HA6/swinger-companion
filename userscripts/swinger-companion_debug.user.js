@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev73
+// @version      0.20.0-dev74
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -27773,6 +27773,11 @@ const __scGM = (() => {
       let k = labs[0];
       while (k && k !== document.body && !(k.querySelector && k.querySelector('h2, h3') && k.querySelectorAll('label').length > 1)) k = k.parentElement;
       if (!k || k === document.body) { k = labs[0].parentElement && labs[0].parentElement.parentElement; }
+      // dev74 (App-Chat 086): mobil ein Label „Geschlecht“ mit „FrauMann“ und ein Umschalter je Person – Paar, Geschlecht je Person
+      //  in der Reihenfolge des Werts; Alter/Größe zeigt die Seite nur für die gewählte Person, also nur das Geschlecht zuordnen
+      const gw = (() => { const w = labs[0].nextElementSibling; return ((w && (w.getAttribute('data-sc-orig') || w.textContent)) || '').replace(/\s+/g, ''); })();
+      const pm = /^(Frau|Mann)(Frau|Mann)$/.exec(gw);
+      if (pm) return { karte: null, paar: true, paarKarte: k || null, slots: [pm[1], pm[2]].map((t) => ({ g: t === 'Frau' ? 'w' : 'm' })) };
       return { karte: k || null, paar: false };
     }
     function popWerte(k) {

@@ -241,3 +241,5 @@ ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Lis
 - dev73 (Nutzer 18.12.): C3 abgeschlossen – `SC.ListenSpiegel` entfernt (seit dev25 ungenutzt; „jaf-mit“ wurde damals gelöscht).
   EroNity-Quallen-Liste: Sortierung „BMI“ und Stufenfilter nach der Stufe, die die Karte zeigt (`SC.Karte.wissen`, sonst `quStufe`);
   ein Mastschwein stand hinter den Molligen. Gleicher Fix auf main als fix49.
+- dev74 (App-Chat 086/087): Papierkorb JOYclub bestätigt. Poppen mobil: Paar hat ein Label „Geschlecht“ mit „FrauMann“ und einen
+  Umschalter je Person – `popDetailsKarte` erkennt das, Geschlecht je Person aus der Reihenfolge des Werts.
