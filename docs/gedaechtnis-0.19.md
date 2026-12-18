@@ -215,3 +215,4 @@ ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Lis
 - dev63: Moppel-Pille mit Herkunft zeigt zusätzlich das Herkunftssymbol (SC.Angaben.quelleSymbol), App-Chat dev62.
 - dev64 (D/7, Typ): SC.Angaben.geschlechtFuer(pf, uid, gSeite) – von Hand > Seite > verknüpftes Konto, nur Einzelpersonen der Fickliste; eingehängt in JOY judge/stageLabel (typFuerJoy), Poppen und xHamster classify, EroNity wissen. Ort bleibt Anzeige (keine Einstufung nach Ort).
 - dev65: Fickliste-Karte nimmt Geschlecht von Hand (kontoAngaben extra.g); JOY-Profil holt ohne Bezeichnung den Originaltyp zurück, Prüfwert data-sc-typ an line-2.
+- dev66: Fickliste-Karte richtet sich nach „Markierung aus“ (kontoAngaben: e = null bei nicht markierter Gruppe oder Regeln aus).

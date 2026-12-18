@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev65
+// @version      0.20.0-dev66
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3396,6 +3396,11 @@ const __scGM = (() => {
       const ein = extra && extra.eintrag ? SC.Eintrag.einstufung(extra.eintrag) : null;
       const x = ein && ein.gk === gk && ein.ages.length === roh.length ? Object.assign({}, ein, { ages: roh }) : { gk, ages: roh };
       if (gk) { try { out.e = SC.Regeln.einstufen(x, 'interaktionen', SC.Regeln.fuer(k.pf || String(k.id || '').split(':')[0])); } catch (e) { out.e = null; } }
+      // 0.20 (dev66, Nutzer 18.12.): auch die Fickliste richtet sich nach „Markierung aus“ – nicht markierte Gruppe ohne
+      //  Bezeichnung und Altersfarbe (das Typwort bleibt)
+      if (out.e && gk) {
+        try { const r = SC.Regeln.fuer(k.pf || String(k.id || '').split(':')[0]); const gr = (r && r.groups) || {}; const kk = gk === 'w' && !gr.w && gr.f ? 'f' : gk; if (!SC.Regeln.isOn() || (gr[kk] && gr[kk].visual === false)) out.e = null; } catch (e) { /* lassen */ }
+      }
       return out;
     }
     // ohne Vorschaubild des Kontos: Profilbild des letzten Archivstands oder erstes eigenes Medium
