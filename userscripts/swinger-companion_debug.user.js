@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev61
+// @version      0.20.0-dev62
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -1050,7 +1050,11 @@ const __scGM = (() => {
         // 0.20 (Nutzer 17.12.): von Hand eingetragene Größe/Gewicht (Quelle „Swinger Companion“) gehen allem vor
         const an = SC.Angaben ? SC.Angaben.fuer(pf, uid, {}, ich) : null;
         const bmiHand = an && ((an.h && an.h.von === 'sc') || (an.w && an.w.von === 'sc')) ? SC.Angaben.bmi(an) : null;
-        if (bmiHand && SC.Scans) { out.moppel = SC.Scans.moppelVon(pf, { bmi: bmiHand }); out.moppelVon = 'sc'; }
+        // D/7 (Körper, Frage 16): Größe und Gewicht eines verknüpften Kontos gehen einer eigenen Stufe ohne Messwert vor
+        //  (z. B. xHamster „Large“, Poppen „Plus-size“ ohne Gewicht, JOYclub „Eher etwas mehr“) – eine eigene Messung bleibt vorn
+        const bmiFremd = !bmiHand && an && an.h && an.w && an.h.von && an.h.von !== 'sc' && an.h.von === an.w.von && !(m && m.bmi) ? SC.Angaben.bmi(an) : null;
+        if (bmiHand && SC.Scans) { out.moppel = SC.Scans.moppelStufe(bmiHand); out.moppelVon = 'sc'; }   // D/7: auch auf xHamster (dort sonst nicht vermessbar)
+        else if (bmiFremd && SC.Scans && SC.Scans.moppelStufe(bmiFremd) >= 1) { out.moppel = SC.Scans.moppelStufe(bmiFremd); out.moppelVon = an.h.von; out.bmiFremd = bmiFremd; }
         else if (m && m.s >= 1) out.moppel = m.s;
         // 0.20 (D/6): ohne eigene Einstufung (oder nur „0“ ohne Messwert) die eines verknüpften Kontos derselben Person, mit Herkunft
         else if (!m || (m.s === 0 && !m.bmi)) {

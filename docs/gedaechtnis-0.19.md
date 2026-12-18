@@ -206,3 +206,9 @@ ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Lis
   verknüpftes Konto. Eingehängt auf dem JOYclub-Profil (Bezeichnung der Stufe), Poppen-Profil, xHamster-Profil und in
   EroNitys `wissen()` (alle EroNity-Karten).
 - dev55 (D/7, zweiter Teil): auch JOYclub `judge()` und Kartenbezeichnung (Suche, Gästelisten), Poppen und xHamster `classify()` – alle Karten, Listen und Scans.
+- dev56–dev61: main fix42–fix47 (Rettungsanker „Aktuellen Stand behalten“, Anker nach Verwerfen nur bei sichtbarer Seite
+  und mit Zeitgrenze fürs Packen, „nur aktive“ auch ohne Aktivitätsangabe ausblenden); dev56 Fickliste-Karte mit Alter von Hand.
+- dev62 (D/7, Körper): `SC.Karte.wissen` – Reihenfolge der Moppel-Stufe: von Hand (Größe/Gewicht) > eigene Messung (BMI) >
+  Größe/Gewicht eines verknüpften Kontos (beide Werte vom selben Konto) > eigene Stufe ohne Messwert > Stufe eines verknüpften
+  Kontos. Rechnung über `SC.Scans.moppelStufe`, damit es auch auf xHamster (nicht vermessbar) greift. Herkunft in `moppelVon`.
+  Offen: Typ/Geschlecht und Ort aus verknüpften Konten für die Einstufung, Stift auf Paarprofilen.

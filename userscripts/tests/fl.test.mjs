@@ -208,6 +208,30 @@ test('Angaben: von Hand > Profil > verknüpftes Konto, je eigenes Ich', async ()
   assert.equal(r.sym, true);
 });
 
+// D/7 (Körper): Größe/Gewicht eines verknüpften Kontos bestimmen die Moppel-Stufe, wenn die eigene Stufe keinen Messwert hat
+test('Karte.wissen: Moppel-Stufe aus Größe/Gewicht eines verknüpften Kontos, eigene Messung bleibt vorn', async () => {
+  const r = await page.evaluate(() => {
+    const SC = window.__SC, F = SC.F3, now = Date.now();
+    SC.FL.plattform('joyclub', { aktiv: () => false, ich: () => ({ uid: '1' }), profil: () => null });
+    const ich = SC.FL.ichFuer('joyclub');
+    const konto = (pf, uid, p) => [{ unit: `f3/konto/${pf}:${uid}`, value: true }, { unit: `f3/konto/${pf}:${uid}/pf`, value: pf }, { unit: `f3/konto/${pf}:${uid}/uid`, value: uid }, { unit: `f3/konto/${pf}:${uid}/person/${p}`, value: true }];
+    const person = (p) => [{ unit: `f3/person/${p}`, value: true }, { unit: `f3/eintrag/${ich}/${p}`, value: true }, { unit: `f3/eintrag/${ich}/${p}/status`, value: 'want' }];
+    F.aendern([...person('p:koe1'), ...person('p:koe2'),
+      ...konto('joyclub', '5101', 'p:koe1'), ...konto('poppen', '9101', 'p:koe1'),
+      ...konto('joyclub', '5102', 'p:koe2'), ...konto('poppen', '9102', 'p:koe2'),
+      { unit: 'f3/konto/poppen:9101/fig', value: { at: now, p: [{ h: 165, w: 120, g: 'w' }] } },
+      { unit: 'f3/konto/poppen:9102/fig', value: { at: now, p: [{ h: 165, w: 120, g: 'w' }] } },
+      { unit: `f3/ich/${ich}/moppel/joyclub:5101`, value: { s: 1, at: now } },
+      { unit: `f3/ich/${ich}/moppel/joyclub:5102`, value: { s: 1, bmi: 31, at: now } }], 'test');
+    const a = SC.Karte.wissen('joyclub', '5101'), b = SC.Karte.wissen('joyclub', '5102');
+    return { ich: !!ich, a: [a.moppel, a.moppelVon], b: [b.moppel, b.moppelVon || ''], stufe: SC.Scans.moppelStufe(44.1) };
+  });
+  assert.equal(r.ich, true);
+  assert.ok(r.stufe >= 2, String(r.stufe));
+  assert.deepEqual(r.a, [r.stufe, 'poppen']);
+  assert.deepEqual(r.b, [1, '']);
+});
+
 // D/7 (Frage 16): Alter für die Einstufung – von Hand > Seite > verknüpftes Konto
 test('Angaben: alterFuer – von Hand vor der Seite, verknüpftes Konto nur ohne Alter der Seite', async () => {
   const r = await page.evaluate(() => {
