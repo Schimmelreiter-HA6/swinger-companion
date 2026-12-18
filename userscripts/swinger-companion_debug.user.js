@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev66
+// @version      0.20.0-dev67
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -36465,7 +36465,7 @@ const __scGM = (() => {
           status: (st) => {
             const pl = st.plan[st.pi];
             const was = `${st.mode === 'dry' ? 'Nur einlesen' : 'Blockieren'}: ${pl.gender} ${st.age} Jahre (bis ${pl.minAge}), ${st.countries[st.ci] || 'alle Länder'}`;
-            uiStatus(`${OW()}-Scan – ${SC.Scans.zeile({ was, seite: st.page, gesehen: st.seen, treffer: (st.hits || 0) + (st.schon || 0), schon: st.schon, blockiert: st.done, probe: st.mode === 'dry' })}`);
+            uiStatus(`${OW()}-Scan – ${SC.Scans.zeile({ was, seite: st.page, gesehen: st.seen, treffer: (st.hits || 0) + (st.schon || 0), schon: st.schon, blockiert: xhBlockiert(st), probe: st.mode === 'dry' })}`);
             xhLaufText(SC.Scans.zeile({ was, seite: st.page, kurz: true }), (st.pi + st.ci / Math.max(1, st.countries.length)) / Math.max(1, st.plan.length), xhZahlen(st));
           },
           // „ListMembers“: eine Seite der Dating-Suche
@@ -36513,14 +36513,15 @@ const __scGM = (() => {
           urteil: (p) => {
             const c = classify(p, 'suche');
             // 0.19.0-fix23 (Nutzer 17.12.: „unter der Grenze“ bei einer Suche über der Grenze): einmal je Lauf melden, womit verglichen wurde
-            if (!c.ignore && !c.white && p.age != null && !unterGemeldet) {
+            const altOk = p.age != null && Number(p.age) >= 18 && Number(p.age) <= 99;   // 0.19.0-fix48: 100, 126 … sind Platzhalter
+            if (!c.ignore && !c.white && altOk && !unterGemeldet) {
               unterGemeldet = true;
               const r = rules(), g = c.gk && r.groups[c.gk];
               const txt = `unter der Grenze: ${p.age} Jahre, Gruppe ${c.gk || '?'} (${p.gender || 'ohne Geschlecht'}), Grenze ${c.lim ? c.lim[2] : '?'}, Ignorieren ${g ? (g.ignore ? 'an' : 'aus') : '?'}, Grenzen je Quelle ${r.expert && r.expert.sharedLimits ? 'aus' : 'an'}`;
               uiLog(txt); recEvent('Opa-Scan: unter der Grenze', { info: txt }); console.warn('[xHamster+] ' + txt);
               xhUnterText = `${p.age} J., ${c.gk || '?'}, Grenze ${c.lim ? c.lim[2] : '?'}, Ignorieren ${g ? (g.ignore ? 'an' : 'aus') : '?'}`;   // 0.19.0-fix27: im Scanfenster
             }
-            return { ignore: c.ignore, grund: c.white || (p.age == null ? 'ohne Alter' : !c.gk ? 'ohne Geschlecht' : 'unter der Grenze') };
+            return { ignore: c.ignore, grund: c.white || (!altOk ? 'ohne Alter' : !c.gk ? 'ohne Geschlecht' : 'unter der Grenze') };
           },
           gesperrt: (p) => blockSet.has(p.id),
           eintrag: (p) => ({ id: p.id, nick: p.nick, age: p.age, city: p.city, g: p.gender, ...(p.alterAusSuche ? { ausSuche: 1 } : {}) }),
@@ -36573,14 +36574,16 @@ const __scGM = (() => {
       if (st.man) {
         const stat = SC.Scans.manuell('xhamster', st.man).ende({ abgebrochen: why !== 'fertig' });
         const l = SC.ScanDialog.laufVon('xhamster') || xhLauf(true);
-        l.fertig(SC.Scans.statZeile(stat, 'xhamster'), `${why === 'fertig' ? 'Fertig' : why[0].toUpperCase() + why.slice(1)}: ${SC.Scans.zeile({ gesehen: st.seen, treffer: (st.hits || 0) + (st.schon || 0), schon: st.schon, blockiert: st.done, probe: st.mode === 'dry' })}${st.fail ? `, ${st.fail} Fehler` : ''}.`);
+        // 0.19.0-fix48 (Nutzer 18.12.): Tabelle mit dem Endstand neu zeichnen (sonst bleibt der Stand der letzten Seite stehen)
+        try { if (l.zahlen) l.zahlen(xhZahlen(st)); } catch (e) { /* nur Anzeige */ }
+        l.fertig(SC.Scans.statZeile(stat, 'xhamster'), `${why === 'fertig' ? 'Fertig' : why[0].toUpperCase() + why.slice(1)}: ${SC.Scans.zeile({ gesehen: st.seen, treffer: (st.hits || 0) + (st.schon || 0), schon: st.schon, blockiert: xhBlockiert(st), probe: st.mode === 'dry' })}${st.fail ? `, ${st.fail} Fehler` : ''}.`);
       }
       if (st.still) gs('xh_still_bis', now() + 2000);
       gs(K.oscan, null);
       gs('xh_oscan_lock', null);
       const sum = { mode: st.mode, at: now(), why, seen: st.seen, hits: (st.hits || 0) + (st.schon || 0), schon: st.schon || 0, done: st.done, fail: st.fail, skip: st.skip, list: st.list.slice(0, 3000) };
       gs('xh_oscan_last', sum);
-      recEvent('Opa-Scan beendet', { info: `${st.mode}: ${why} · ${SC.Scans.zeile({ gesehen: st.seen, treffer: (st.hits || 0) + (st.schon || 0), schon: st.schon, blockiert: st.done, probe: st.mode === 'dry' })} · ${st.fail} Fehler` });
+      recEvent('Opa-Scan beendet', { info: `${st.mode}: ${why} · ${SC.Scans.zeile({ gesehen: st.seen, treffer: (st.hits || 0) + (st.schon || 0), schon: st.schon, blockiert: xhBlockiert(st), probe: st.mode === 'dry' })} · ${st.fail} Fehler` });
       const skip = Object.entries(st.skip).map(([k, v]) => `${k} ${v}`).join(', ');
       if (st.man || st.still) return;   // 0.18 (test84): das Scan-Fenster zeigt das Ergebnis – kein zusätzliches Kästchen
       uiStatus(`${OW()}-Scan ${why}: ${st.seen} gesehen, ${st.hits} ${st.mode === 'dry' ? 'würden blockiert' : 'Treffer'}, ${st.done} blockiert${st.fail ? `, ${st.fail} Fehler` : ''}.`);
@@ -36781,13 +36784,16 @@ const __scGM = (() => {
         .concat(xhUnterText && (st.skip || {})['unter der Grenze'] ? [['Erster unter der Grenze', xhUnterText]] : [])
         .concat(XH_ZEIT.anfrage[1] ? [['Je Sperre', xhZeitText()]] : [])
         .concat(XH_ZEIT.seite[1] || XH_ZEIT.bremse ? [['Je Seite laden', xhSeiteText()]] : [])
-        .concat(st.mode === 'block' ? [['Warteliste (blockiert im Hintergrund)', Q.all().length], ['davon schon blockiert', Math.max(0, (gm('xh_queue_ok', 0) || 0) - (st.qok0 || 0))]] : []) });
+        .concat(st.mode === 'block' ? [['Warteliste (blockiert im Hintergrund)', Q.all().length], ['davon blockiert', xhAusWarteliste(st)]] : []) });
     // 0.19.0-fix29: Dauer je Sperre (Anfrage an xHamster, Merken danach, Speichern des Laufs) für das Scanfenster
     const XH_ZEIT = { seite: [0, 0], anfrage: [0, 0], nachher: [0, 0], speichern: [0, 0], bremse: 0 };
     function xhZeit(k, t0) { const z = XH_ZEIT[k]; z[0] += performance.now() - t0; z[1]++; }
     const xhZeitText = () => [['anfrage', 'Anfrage'], ['nachher', 'Merken'], ['speichern', 'Speichern']].map(([k, n]) => { const [s, c] = XH_ZEIT[k]; return `${n} ${c ? (s / c / 1000).toFixed(1).replace('.', ',') : '–'} s`; }).join(' · ');
     const xhSeiteText = () => { const [s, c] = XH_ZEIT.seite; return `${c ? (s / c / 1000).toFixed(1).replace('.', ',') : '–'} s${XH_ZEIT.bremse ? ` · ${XH_ZEIT.bremse}× gebremst` : ''}`; };
     let xhUnterText = '';
+    // 0.19.0-fix48: seit fix31 blockiert die Warteliste – in diesem Lauf von ihr blockiert, plus direkte Sperren (st.done)
+    const xhAusWarteliste = (st) => (st && st.mode === 'block' ? Math.max(0, (gm('xh_queue_ok', 0) || 0) - (st.qok0 || 0)) : 0);
+    const xhBlockiert = (st) => (st ? (st.done || 0) + xhAusWarteliste(st) : 0);
     // 0.19 (dev15): auch direkt neben dem Aufruf von xHamsters Blockierliste (SC.WerIgnoriert)
     function xhWerBlockiertMich() { const b = Object.values(gm('xh_blocks_me', {}) || {}); uiToast(`<b>Wer ignoriert mich? ${b.length}</b>${b.length ? '<br>' + b.sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 40).map((x) => `${esc(x.nick || '?')} · seit ${esc(new Date(x.at).toLocaleDateString('de-DE'))}`).join('<br>') : '<br>noch niemand erkannt'}`); }
     if (window.top === window) try { SC.WerIgnoriert.einhaengen('xhamster', { muster: /^\/my\/blocked-users\/?$/, oeffnen: () => xhWerBlockiertMich() }); } catch (e) { /* egal */ }
