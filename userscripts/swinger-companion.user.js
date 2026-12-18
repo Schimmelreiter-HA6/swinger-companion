@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev67
+// @version      0.20.0-dev68
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4579,8 +4579,9 @@ const __scGM = (() => {
     const alterAus = (geb) => (geb > 1900 ? new Date().getFullYear() - geb : null);
     // D/7 (Frage 16): Alter für die Einstufung einer Person der Fickliste – von Hand eingetragen geht vor, sonst das der Seite,
     //  fehlt es dort, das eines verknüpften Kontos. → { ages, von } (von: 'sc', Plattform oder '' = von der Seite)
-    function alterFuer(pf, uid, ages = []) {
+    function alterFuer(pf, uid, ages = [], gs = []) {
       const roh = (ages || []).map(Number).filter((n) => n > 0);
+      if (roh.length === 2) return paarAlter(pf, uid, roh, gs);   // dev68: Paare je Person
       let a = null;
       try { a = uid ? fuer(pf, uid, roh.length === 1 ? { alter: roh[0] } : {}) : null; } catch (e) { a = null; }
       if (!a || !a.geb) return { ages: roh, von: '' };
@@ -4615,25 +4616,31 @@ const __scGM = (() => {
     }
     const G_WORT = { w: 'Frau', m: 'Mann', d: 'divers' };
     // Formular (überall gleich): onSave(v) bekommt die Rohwerte; leer = Profil gilt wieder
+    //  dev68 (Paare): a darf eine Liste sein (je Person { name, hand, … }); onSave bekommt dann eine Liste in derselben Reihenfolge
     function formular(titel, a, onSave) {
       const alt = document.getElementById('sc-angaben-form'); if (alt) alt.remove();
-      const h = a && a.hand ? a.hand : {};
+      const liste = Array.isArray(a) ? a : [a];
       const wrap = document.createElement('div');
       wrap.id = 'sc-angaben-form';
-      wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px';
-      const feld = (k, label, typ, ph) => `<label style="display:flex;flex-direction:column;gap:3px;font-size:13px">${label}<input data-k="${k}" type="${typ}" value="${SC.esc(h[k] == null ? '' : String(h[k]))}" placeholder="${SC.esc(ph || '')}" style="padding:7px 9px;border:1px solid #888;border-radius:6px;font:inherit;background:#fff;color:#111"></label>`;
-      const ph = (f, fn) => (a && a[f] && a[f].von !== 'sc' ? fn(a[f].v) : '');
-      wrap.innerHTML = `<div role="dialog" aria-label="${SC.esc(titel)}" style="background:#fff;color:#111;border-radius:12px;max-width:420px;width:100%;padding:18px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.35)">
-        <div style="display:flex;align-items:center;gap:6px;font-weight:700;font-size:16px;margin-bottom:4px">${quelleSymbol('sc', 16)}${SC.esc(titel)}</div>
-        <div style="color:#555;font-size:12px;margin-bottom:12px">Nur für Dich (dieses eigene Ich). Leer lassen: es gilt das Profil bzw. ein verknüpftes Konto.</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto';
+      const stil = 'padding:7px 9px;border:1px solid #888;border-radius:6px;font:inherit;background:#fff;color:#111';
+      const felder = (x, i) => {
+        const h = x && x.hand ? x.hand : {};
+        const feld = (k, label, typ, ph) => `<label style="display:flex;flex-direction:column;gap:3px;font-size:13px">${label}<input data-i="${i}" data-k="${k}" type="${typ}" value="${SC.esc(h[k] == null ? '' : String(h[k]))}" placeholder="${SC.esc(ph || '')}" style="${stil}"></label>`;
+        const ph = (f, fn) => (x && x[f] && x[f].von !== 'sc' ? fn(x[f].v) : '');
+        const kopf = liste.length > 1 ? `<div style="grid-column:1/-1;font-weight:700;margin-top:${i ? 8 : 0}px;padding-top:${i ? 10 : 0}px;border-top:${i ? '1px solid #ddd' : '0'}">${SC.esc((x && x.name) || `Person ${i + 1}`)}</div>` : '';
+        return `${kopf}
           ${feld('geb', 'Geburtsjahr', 'number', ph('geb', (v) => String(v)))}
-          ${`<label style="display:flex;flex-direction:column;gap:3px;font-size:13px">Geschlecht<select data-k="g" style="padding:7px 9px;border:1px solid #888;border-radius:6px;font:inherit;background:#fff;color:#111"><option value="">${SC.esc(ph('g', (v) => '(' + (G_WORT[v] || v) + ')'))}</option>${['w', 'm', 'd'].map((x) => `<option value="${x}"${h.g === x ? ' selected' : ''}>${G_WORT[x]}</option>`).join('')}</select></label>`}
+          <label style="display:flex;flex-direction:column;gap:3px;font-size:13px">Geschlecht<select data-i="${i}" data-k="g" style="${stil}"><option value="">${SC.esc(ph('g', (v) => '(' + (G_WORT[v] || v) + ')'))}</option>${['w', 'm', 'd'].map((g) => `<option value="${g}"${h.g === g ? ' selected' : ''}>${G_WORT[g]}</option>`).join('')}</select></label>
           ${feld('h', 'Größe (cm)', 'number', ph('h', (v) => String(v)))}
           ${feld('w', 'Gewicht (kg)', 'number', ph('w', (v) => String(v)))}
           ${feld('kb', 'Figur', 'text', ph('kb', (v) => String(v)))}
-          ${feld('ort', 'Wohnort', 'text', ph('ort', (v) => String(v)))}
-        </div>
+          ${feld('ort', 'Wohnort', 'text', ph('ort', (v) => String(v)))}`;
+      };
+      wrap.innerHTML = `<div role="dialog" aria-label="${SC.esc(titel)}" style="background:#fff;color:#111;border-radius:12px;max-width:420px;width:100%;max-height:calc(100vh - 32px);overflow:auto;padding:18px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.35)">
+        <div style="display:flex;align-items:center;gap:6px;font-weight:700;font-size:16px;margin-bottom:4px">${quelleSymbol('sc', 16)}${SC.esc(titel)}</div>
+        <div style="color:#555;font-size:12px;margin-bottom:12px">Nur für Dich (dieses eigene Ich). Leer lassen: es gilt das Profil bzw. ein verknüpftes Konto.</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${liste.map(felder).join('')}</div>
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
           <button type="button" data-a="weg" style="padding:8px 14px;border:1px solid #888;border-radius:8px;background:#fff;color:#111;cursor:pointer">Abbrechen</button>
           <button type="button" data-a="ok" style="padding:8px 14px;border:0;border-radius:8px;background:#c2185b;color:#fff;font-weight:600;cursor:pointer">Speichern</button>
@@ -4642,17 +4649,109 @@ const __scGM = (() => {
         const b = e.target.closest('[data-a]');
         if (e.target === wrap || (b && b.dataset.a === 'weg')) { wrap.remove(); return; }
         if (b && b.dataset.a === 'ok') {
-          const v = {};
-          wrap.querySelectorAll('[data-k]').forEach((x) => { v[x.dataset.k] = x.value; });
+          const vs = liste.map(() => ({}));
+          wrap.querySelectorAll('[data-k]').forEach((x) => { vs[Number(x.dataset.i) || 0][x.dataset.k] = x.value; });
           wrap.remove();
-          try { onSave(v); } catch (err) { console.warn('[Swinger Companion] Angaben', err); }
+          try { onSave(Array.isArray(a) ? vs : vs[0]); } catch (err) { console.warn('[Swinger Companion] Angaben', err); }
         }
       });
       document.body.appendChild(wrap);
       const f = wrap.querySelector('input'); if (f) f.focus();
       return wrap;
     }
-    return Object.freeze({ FELDER, personFuer, lesen, setzen, ausKonten, fuer, alterAus, alterFuer, geschlechtFuer, bmi, quelleSymbol, formular, G_WORT });
+    // dev68 (Nutzer 18.12.: Stift auch auf Paarprofilen): Personen eines Kontos, für die dieses Ich einen Eintrag hat,
+    //  mit ihrer Stelle im Konto (i). Ein Paarkonto der Fickliste hat zwei Personen.
+    function personenFuer(pf, uid, ich = SC.FL.ichFuer(pf)) {
+      if (!ich || !uid) return [];
+      try {
+        const V = SC.F3.view(), k = V.konto[SC.FL.kontoId(pf, uid)];
+        return ((k && k.personen) || []).map((p, i) => ({ p, i })).filter((x) => V.eintrag[`${ich}/${x.p}`]);
+      } catch (e) { return []; }
+    }
+    // Paarprofil: profile = was die Seite je Person zeigt, in ihrer Reihenfolge ([{ alter?, g?, h?, w?, kb? }, …]).
+    //  Zuordnung Seite ↔ Person: über das Geschlecht, wenn es eindeutig ist; sonst in der Reihenfolge des Kontos.
+    //  → { ich, personen: [{ slot, p, name, hand, geb?, g?, h?, w?, kb?, ort? }] } oder null (keine Person der Fickliste)
+    function fuerPaar(pf, uid, profile = [], ich = SC.FL.ichFuer(pf)) {
+      const ps = personenFuer(pf, uid, ich);
+      if (!ps.length) return null;
+      const roh = ps.map((x) => Object.assign({}, x, { hand: lesen(ich, x.p) || {}, fremd: ausKonten(x.p, pf) }));
+      const gVon = (x) => x.hand.g || (x.fremd.g && x.fremd.g.v) || '';
+      const n = Math.max(2, profile.length), frei = new Set([...Array(n).keys()]);
+      for (const x of roh) {
+        const g = gVon(x); if (!g) continue;
+        const pass = [...frei].filter((j) => (profile[j] || {}).g === g);
+        if (pass.length === 1) { x.slot = pass[0]; frei.delete(pass[0]); }
+      }
+      for (const x of roh) {
+        if (x.slot != null) continue;
+        const j = frei.has(x.i) ? x.i : [...frei][0];
+        x.slot = j; frei.delete(j);
+      }
+      const personen = roh.sort((a, b) => a.slot - b.slot).map((x) => {
+        const out = { slot: x.slot, p: x.p, hand: x.hand, name: (() => { try { return SC.F3.anzeigename(ich, x.p, undefined, pf); } catch (e) { return ''; } })() };
+        const prof = Object.assign({}, profile[x.slot] || {});
+        if (prof.alter && !prof.geb) prof.geb = new Date().getFullYear() - prof.alter;
+        for (const f of FELDER) {
+          if (x.hand[f] != null && x.hand[f] !== '') out[f] = { v: x.hand[f], von: 'sc' };
+          else if (prof[f] != null && prof[f] !== '') out[f] = { v: prof[f], von: '' };
+          else if (x.fremd[f]) out[f] = x.fremd[f];
+        }
+        return out;
+      });
+      return { ich, personen };
+    }
+    // Alter eines Paares für die Einstufung (ages/gs in der Reihenfolge der Seite) → { ages, von }
+    function paarAlter(pf, uid, ages = [], gs = []) {
+      const roh = (ages || []).map(Number);
+      let a = null;
+      try {
+        a = uid ? fuerPaar(pf, uid, [0, 1].map((i) => { const o = {}; if (roh[i] > 0) o.alter = roh[i]; if (gs && gs[i]) o.g = gs[i]; return o; })) : null;
+      } catch (e) { a = null; }
+      if (!a) return { ages: roh.filter((x) => x > 0), von: '' };
+      const out = [roh[0], roh[1]];
+      let von = '';
+      for (const x of a.personen) {
+        if (!x.geb || x.slot > 1) continue;
+        if (x.geb.von === 'sc') { out[x.slot] = alterAus(x.geb.v); von = 'sc'; }
+        else if (!(out[x.slot] > 0) && x.geb.von) { out[x.slot] = alterAus(x.geb.v); von = von || x.geb.von; }
+      }
+      return { ages: von ? out.filter((x) => x > 0) : roh.filter((x) => x > 0), von };
+    }
+    // Paarprofil auf der Seite: Block mit Stift und je Person einer Zeile (nur ergänzte Angaben, mit Herkunftssymbol).
+    //  ziel: Element, an dessen Ende der Block steht; neu: () => nach dem Speichern neu zeichnen
+    function paarEinbauen(ziel, pf, uid, profile, neu, ich = SC.FL.ichFuer(pf)) {
+      if (!ziel) return null;
+      const a = fuerPaar(pf, uid, profile, ich);
+      const sig = a ? JSON.stringify(a.personen.map((x) => [x.p, x.slot, x.hand, FELDER.map((f) => x[f] && [x[f].v, x[f].von])])) : '';
+      const alt = ziel.querySelector(':scope > .sc-angaben-paar');
+      if (alt && alt.dataset.scSig === sig) return a;
+      if (alt) alt.remove();
+      if (!a) return null;
+      const box = document.createElement('div');
+      box.className = 'sc-angaben-paar';
+      box.dataset.scSig = sig;
+      box.style.cssText = 'margin:8px 0;padding:8px 10px;border-radius:8px;background:rgba(127,127,127,.12);font-size:13px;line-height:1.5';
+      const sym = (von) => quelleSymbol(von, 13);
+      const teile = (x) => {
+        const t = [];
+        if (x.geb && x.geb.von) t.push(`${alterAus(x.geb.v)} J.${sym(x.geb.von)}`);
+        if (x.g && x.g.von) t.push(`${SC.esc(G_WORT[x.g.v] || x.g.v)}${sym(x.g.von)}`);
+        if (x.h && x.h.von) t.push(`${SC.esc(String(x.h.v))} cm${sym(x.h.von)}`);
+        if (x.w && x.w.von) t.push(`${SC.esc(String(x.w.v).replace('.', ','))} kg${sym(x.w.von)}`);
+        if (x.kb && x.kb.von) t.push(`${SC.esc(String(x.kb.v))}${sym(x.kb.von)}`);
+        if (x.ort && x.ort.von) t.push(`${SC.esc(String(x.ort.v))}${sym(x.ort.von)}`);
+        return t.join(' · ') || '<span style="opacity:.7">noch nichts nachgetragen</span>';
+      };
+      box.innerHTML = `<div style="display:flex;align-items:center;gap:6px;font-weight:700">Angaben (Paar)<a href="#" class="sc-angaben-paar-stift" title="Angaben nachtragen (Swinger Companion)" style="margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-weight:600;color:#c2185b;text-decoration:none">${quelleSymbol('sc', 15)}nachtragen</a></div>`
+        + a.personen.map((x) => `<div class="sc-angaben-paar-person" data-slot="${x.slot}"><b>${SC.esc(x.name || `Person ${x.slot + 1}`)}:</b> ${teile(x)}</div>`).join('');
+      box.querySelector('.sc-angaben-paar-stift').addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        formular('Angaben nachtragen', a.personen, (vs) => { a.personen.forEach((x, i) => setzen(a.ich, x.p, vs[i])); box.dataset.scSig = ''; setTimeout(() => { try { neu && neu(); } catch (err) { /* nur Anzeige */ } }, 50); });
+      });
+      ziel.appendChild(box);
+      return a;
+    }
+    return Object.freeze({ FELDER, personFuer, personenFuer, lesen, setzen, ausKonten, fuer, fuerPaar, paarAlter, paarEinbauen, alterAus, alterFuer, geschlechtFuer, bmi, quelleSymbol, formular, G_WORT });
   })();
 
   SC.Eintrag = (() => {
@@ -9502,7 +9601,7 @@ const __scGM = (() => {
         const G = cfg.GROUPS[g];
         let ages = (c.ages || []).filter((a) => a >= 18 && a <= 120);
         // D/7 (Frage 16): Personen der Fickliste – eigene bzw. verknüpfte Altersangabe
-        { const pid = c.uid || (c.path ? idOf(c.path) : ''); if (pid && ages.length <= 1) { const af = SC.Angaben.alterFuer('joyclub', String(pid), ages); if (af.von) ages = af.ages; } }
+        { const pid = c.uid || (c.path ? idOf(c.path) : ''); if (pid && ages.length <= 2) { const af = SC.Angaben.alterFuer('joyclub', String(pid), ages); if (af.von) ages = af.ages; } }   // dev68: auch Paare
         if (!ages.length) { out.unclear = true; out.why = 'Alter unbekannt'; return out; }
         const k = g === 'p' ? (knownType(type.split('|')[0]) || type) : '';
         const paar = k === 'Männer-Paar' ? 'mm' : k === 'Frauen-Paar' ? 'ww' : null;
@@ -13407,7 +13506,7 @@ const __scGM = (() => {
       function stageLabel(type, ages, src, uid = '') {
         type = typFuerJoy(type, uid);
         // D/7: Personen der Fickliste – eigene bzw. verknüpfte Altersangabe
-        if (uid && (ages || []).length <= 1) { const af = SC.Angaben.alterFuer('joyclub', String(uid), ages || []); if (af.von) ages = af.ages; }
+        if (uid && (ages || []).length <= 2) { const af = SC.Angaben.alterFuer('joyclub', String(uid), ages || []); if (af.von) ages = af.ages; }   // dev68: auch Paare
         const grp = isCoupleType(type) ? (groupOfType(type) === 'p' ? 'p' : null) : groupOfType(type);
         if (!grp || !CONFIG.ON || !CONFIG.GROUPS[grp].visual) return null;
         const st = guestStage({ type, ages }, grp, CONFIG, src);
@@ -13540,6 +13639,14 @@ const __scGM = (() => {
         const upper = document.querySelector('.profile-sed-card__upper-info');
         const pid = flPagePid();
         const paar = upper && upper.querySelectorAll('j-gender-icon').length > 1;
+        // dev68 (Nutzer 18.12.): Paarprofile – je Person der Fickliste eine Zeile mit Stift (Geschlecht der Seite ordnet zu)
+        if (paar && pid) {
+          const gs = [...upper.querySelectorAll('j-gender-icon')].map((x) => ({ 1: 'm', 2: 'w' })[x.getAttribute('universal-gender')] || '');
+          let ag = []; try { ag = profileAges() || []; } catch (e) { ag = []; }
+          const pa = SC.Angaben.paarEinbauen(upper, 'joyclub', pid, gs.map((g, i) => ({ g, alter: ag[i] })), profilAngaben);
+          document.documentElement.dataset.scAngaben = pa ? 'paar-ja' : 'paar';
+          return;
+        }
         const a = pid && upper && !paar ? SC.Angaben.fuer('joyclub', pid, profilWerte(upper)) : null;
         document.documentElement.dataset.scAngaben = a ? 'ja' : (paar ? 'paar' : 'nein');   // für die Prüfung
         const sig = a ? JSON.stringify([a.p, a.hand, SC.Angaben.FELDER.map((f) => a[f] && [a[f].v, a[f].von])]) : '';
@@ -22843,7 +22950,7 @@ const __scGM = (() => {
     function classify(x, src, s = S()) {
       const r = { gk: null, stage: 0, ignore: false, near: false, white: '', unclear: false, sugar: '', label: '', reason: '' };
       // D/7 (Frage 16): Personen der Fickliste – eigene bzw. verknüpfte Altersangabe (nur Einzelpersonen)
-      if (x && x.uid && (x.ages || []).length <= 1) { const af = SC.Angaben.alterFuer('poppen', String(x.uid), x.ages || []); if (af.von) x = Object.assign({}, x, { ages: af.ages }); }
+      if (x && x.uid && (x.ages || []).length <= 2) { const af = SC.Angaben.alterFuer('poppen', String(x.uid), x.ages || [], x.g || []); if (af.von) x = Object.assign({}, x, { ages: af.ages }); }   // dev68: auch Paare
       // D/7 (Typ): eigenes bzw. verknüpftes Geschlecht (nur Einzelpersonen)
       if (x && x.uid && (x.g || []).length <= 1) { const gf = SC.Angaben.geschlechtFuer('poppen', String(x.uid), (x.g || [])[0] || ''); if (gf.von) x = Object.assign({}, x, { g: [gf.g] }); }
       // 0.18 (14.12.): Platzhalter-Alter (126, 2011 …) sind kein Alter – nur 18–99 zählt
@@ -27659,7 +27766,17 @@ const __scGM = (() => {
     const PEN_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zm17.7-10.2a1 1 0 0 0 0-1.42l-2.33-2.33a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.83-1.83z" fill="currentColor"/></svg>';
     function popDetailsKarte() {
       // dev50 (App-Chat: mobil kein Stift): die Karte steht am PC in der Seitenleiste (aside), mobil in der einen Spalte
-      const labs = [...document.querySelectorAll('label')].filter((l) => l.textContent.trim() === 'Geschlecht' && l.nextElementSibling && !l.closest('form, .ant-modal, #sc-angaben-form'));
+      const labs = [...document.querySelectorAll('label')].filter((l) => l.textContent.trim() === 'Geschlecht' && l.nextElementSibling && !l.closest('form, .ant-modal, #sc-angaben-form, .sc-angaben-paar'));
+      // dev68: Paar – gemeinsamer Vorfahr beider Personen, Werte je Person in der Reihenfolge der Seite
+      if (labs.length === 2) {
+        let k = labs[0];
+        while (k && k !== document.body && !k.contains(labs[1])) k = k.parentElement;
+        const wert = (l) => { const w = l.nextElementSibling && (l.nextElementSibling.firstElementChild || l.nextElementSibling); return ((w && w.textContent) || '').trim(); };
+        const alle = [...((k && k.querySelectorAll('label')) || [])].filter((l) => !l.closest('.sc-angaben-paar'));
+        const alter = alle.filter((l) => l.textContent.trim() === 'Alter').map((l) => parseInt(wert(l), 10));
+        const slots = labs.map((l, i) => ({ g: { Frau: 'w', Mann: 'm' }[wert(l)] || '', alter: alter[i] >= 18 ? alter[i] : undefined }));
+        return { karte: null, paar: true, paarKarte: k && k !== document.body ? k : null, slots };
+      }
       if (labs.length !== 1) return { karte: null, paar: labs.length > 1 };
       let k = labs[0];
       while (k && k !== document.body && !(k.querySelector && k.querySelector('h2, h3') && k.querySelectorAll('label').length > 1)) k = k.parentElement;
@@ -27683,10 +27800,15 @@ const __scGM = (() => {
     }
     function popAngaben() {
       if (!profileNick()) return;
-      const { karte, paar } = popDetailsKarte();
+      const { karte, paar, paarKarte, slots } = popDetailsKarte();
       const prof = popProfil && popProfil.slug === profileNick() ? popProfil : null;
       let uid = prof ? prof.uid : '';
       if (!uid) { try { uid = String(uidFromAvatar(profileHeaderInfo().avatar) || ''); } catch (e) { uid = ''; } }
+      if (paar && paarKarte && uid) {   // dev68: Paarprofil
+        const pa = SC.Angaben.paarEinbauen(paarKarte, 'poppen', uid, slots || [], popAngaben);
+        document.documentElement.dataset.scAngaben = pa ? 'paar-ja' : 'paar';
+        return;
+      }
       const a = karte && uid ? SC.Angaben.fuer('poppen', uid, popWerte(karte)) : null;
       document.documentElement.dataset.scAngaben = a ? 'ja' : (paar ? 'paar' : 'nein');
       if (!karte) return;
@@ -27844,7 +27966,7 @@ const __scGM = (() => {
     function profilDeko(pi, m, uid) {
       const s = S();
       const x = { ...(m || {}), uid, nick: pi.nick, ages: (m && m.ages && m.ages.length ? m.ages : agesFromText(pi.desc)), g: (m && m.g && m.g.length ? m.g : genderFromText(pi.desc)) };
-      if (uid) { const af = SC.Angaben.alterFuer('poppen', uid, x.ages); if (af.von) x.ages = af.ages; }   // D/7: eigene/verknüpfte Angabe
+      if (uid) { const af = SC.Angaben.alterFuer('poppen', uid, x.ages, x.g); if (af.von) x.ages = af.ages; }   // D/7: eigene/verknüpfte Angabe (dev68: Paare mit Geschlecht je Person)
       const c = classify(x, 'Profil', s);
       const visual = !!(c.gk && s.on !== false && s.groups[c.gk].visual);
       const farb = (visual || c.white) && c.gk ? SC.Karte.farben(c.stage || 0, { weiss: !!c.white, rot: !c.white && !!(c.ignore || (m && m.blk && !m.unblk)) }) : null;
@@ -34358,6 +34480,19 @@ const __scGM = (() => {
       else if (!blocksMe && ok === true && b[p.id]) { delete b[p.id]; gs('xh_blocks_me', b); }
       return { ok, why, mine, blocksMe, friendsOnly };
     }
+    // dev68: Profil ohne Alter – einmal je Person und Sitzung über die Suche fragen (alterSuchen merkt Ergebnis bzw. „kein Alter“)
+    const xhAlterGefragt = new Set();
+    function xhProfilAlterSuchen(p) {
+      if (!p || !p.id || !p.nick || xhAlterGefragt.has(p.id)) return;
+      const m = me(); if (m && m.id === p.id) return;
+      xhAlterGefragt.add(p.id);
+      alterSuchen(p).then((a) => {
+        document.documentElement.dataset.scAlterSuche = a ? String(a) : 'kein';   // für die Prüfung
+        if (!a) return;
+        for (const id of ['xhsc-pillen', 'xhsc-prof']) { const x = document.getElementById(id); if (x) x.remove(); }   // neu zeichnen (wie bei einer Ficklisten-Änderung)
+        try { profileBox(); } catch (e) { /* beim nächsten Durchlauf */ }
+      }).catch((e) => { document.documentElement.dataset.scAlterSuche = 'fehler'; recEvent('Alter aus der Suche: Fehler', { info: (e && e.message) || String(e) }); });
+    }
     function profileBox() {
       if (!/^\/users\/(profiles\/)?[^/]+\/?$/.test(location.pathname) || document.getElementById('xhsc-prof')) return;
       // 0.13.16: mobil heißt der Kopf h1.username-<hash> (Meldung JOY+); sonst die erste h1 der Seite
@@ -34367,10 +34502,16 @@ const __scGM = (() => {
       const ini = initials() || {};
       const c = ini.counters || {};
       { const af = SC.Angaben.alterFuer('xhamster', p.id, p.age ? [p.age] : []); if (af.von) p = Object.assign({}, p, { age: af.ages[0] }); }   // D/7
+      // dev68 (Nutzer 18.12.): verborgenes Alter auch auf dem Profil über die Dating-Suche – gemerkt, sonst einmal im Hintergrund ermitteln
+      if (p.age == null && p.id && !/couple/.test(p.gender || '')) {
+        const as = alterAusSuche(p.id);
+        if (as) p = Object.assign({}, p, { age: as, alterAusSuche: true, bday: bdayAusAlter(as) });
+        else xhProfilAlterSuchen(p);
+      }
       const cl = classify(p, 'interaktionen');
       const bits = [`#${p.id}`];
       if (cl.label && (cl.visual || cl.ignore)) bits.push(`<b style="color:${cl.ignore ? '#e53935' : STAGE_COL[cl.stage]}">${esc(cl.label)}</b>`);
-      if (p.age != null) bits.push(p.age + ' J.');
+      if (p.age != null) bits.push(p.age + ' J.' + (p.alterAusSuche ? ' <span title="Alter aus der Dating-Suche ermittelt (das Profil verbirgt es)" style="opacity:.75">(Suche)</span>' : ''));
       if (p.city) bits.push(esc(p.city));
       if (p.relation && p.relation !== 'none') bits.push(esc(p.relation));
       // 0.8.0: anschreibbar? (displayUserModel.canReceiveMessage: true oder ein Grund als Text), „blockiert mich“, nur für Freunde sichtbar
@@ -34644,7 +34785,7 @@ const __scGM = (() => {
       let blk = [...document.querySelectorAll('.personal-info-block')].find((x) => x.querySelector(':scope > .info-header')) || null;
       const p = profilePerson(), m = me();
       // dev50 (App-Chat: mobil fehlt „Persönliche Daten“): für Personen der Fickliste ein eigener Block unter dem Profilkopf
-      if (!blk && p && !(m && m.id === p.id) && SC.Angaben.personFuer('xhamster', p.id)) {
+      if (!blk && p && !(m && m.id === p.id) && (SC.Angaben.personFuer('xhamster', p.id) || SC.Angaben.personenFuer('xhamster', p.id).length)) {
         blk = document.querySelector('.sc-xh-angaben-blk');
         if (!blk) {
           blk = document.createElement('div');
@@ -34664,6 +34805,11 @@ const __scGM = (() => {
         if (p.city) werte.ort = String(p.city).split(',')[0].trim();
       }
       const paar = !!(p && /couple/.test(p.gender || ''));
+      if (paar && blk && fremdProf) {   // dev68: Paarprofil (xHamster zeigt nur ein Alter und kein Geschlecht je Person)
+        const pa = SC.Angaben.paarEinbauen(blk.querySelector('.content-container') || blk, 'xhamster', p.id, [], xhAngaben);
+        document.documentElement.dataset.scAngaben = pa ? 'paar-ja' : 'paar';
+        return;
+      }
       const a = blk && fremdProf && !paar ? SC.Angaben.fuer('xhamster', p.id, werte) : null;
       document.documentElement.dataset.scAngaben = a ? 'ja' : (paar ? 'paar' : 'nein');
       if (!blk) return;
@@ -40481,6 +40627,16 @@ const __scGM = (() => {
         else if (lab === 'Körperbau') werte.kb = t;
         else if (lab === 'Stadt') werte.ort = t;
         else if (lab === 'Geschlecht') { const g = { Frau: 'w', Mann: 'm' }[t]; if (g) werte.g = g; }
+      }
+      if (paar && box) {   // dev68: Paarprofil – Alter und Geschlecht je Person in der Reihenfolge der Seite
+        const labsE = [...box.querySelectorAll('.labelfont')].filter((l) => !l.closest('.sc-angaben-paar'));
+        const wert = (l) => ((l.nextElementSibling && l.nextElementSibling.textContent) || '').trim();
+        const alter = labsE.filter((l) => l.textContent.trim() === 'Alter').map((l) => parseInt(wert(l), 10));
+        const gs = labsE.filter((l) => l.textContent.trim() === 'Geschlecht').map((l) => ({ Frau: 'w', Mann: 'm' }[wert(l)] || ''));
+        const slots = alter.map((x, i) => ({ alter: x >= 18 ? x : undefined, g: gs[i] || '' }));
+        const pa = SC.Angaben.paarEinbauen(box, 'eronity', nk(n), slots, ernAngaben);
+        document.documentElement.dataset.scAngaben = pa ? 'paar-ja' : 'paar';
+        return;
       }
       const a = box && !paar ? SC.Angaben.fuer('eronity', nk(n), werte) : null;
       document.documentElement.dataset.scAngaben = a ? 'ja' : (paar ? 'paar' : 'nein');

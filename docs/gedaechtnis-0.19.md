@@ -216,3 +216,9 @@ ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Lis
 - dev64 (D/7, Typ): SC.Angaben.geschlechtFuer(pf, uid, gSeite) – von Hand > Seite > verknüpftes Konto, nur Einzelpersonen der Fickliste; eingehängt in JOY judge/stageLabel (typFuerJoy), Poppen und xHamster classify, EroNity wissen. Ort bleibt Anzeige (keine Einstufung nach Ort).
 - dev65: Fickliste-Karte nimmt Geschlecht von Hand (kontoAngaben extra.g); JOY-Profil holt ohne Bezeichnung den Originaltyp zurück, Prüfwert data-sc-typ an line-2.
 - dev66: Fickliste-Karte richtet sich nach „Markierung aus“ (kontoAngaben: e = null bei nicht markierter Gruppe oder Regeln aus).
+- dev67: main fix48 (xHamster-Scanfenster: Endstand in der Tabelle, Sperren der Warteliste, Platzhalter-Alter = ohne Alter).
+- dev68 (Nutzer 18.12.: „beides, ich will voran kommen“): Stift auf Paarprofilen – `SC.Angaben.personenFuer/fuerPaar/paarAlter/
+  paarEinbauen`; Block „Angaben (Paar)“ mit einer Zeile je Person der Fickliste, Formular für beide Personen. Zuordnung Seite ↔
+  Person über das Geschlecht, sonst Reihenfolge des Kontos. `alterFuer` mit zwei Altern → je Person (JOY judge/stageLabel, Poppen
+  classify/Profil, EroNity wissen). xHamster-Profil ohne Alter fragt einmal je Sitzung im Hintergrund die Dating-Suche
+  (`xhProfilAlterSuchen`, Ergebnis wie dev24 gemerkt), Pille mit „(Suche)“.

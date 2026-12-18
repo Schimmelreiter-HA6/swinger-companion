@@ -276,3 +276,60 @@ test('Angaben: geschlechtFuer – von Hand vor der Seite, sonst unverändert', a
   assert.deepEqual(r.hand, { g: 'w', von: 'sc' });
   assert.deepEqual(r.fremd, { g: 'm', von: '' });
 });
+
+test('Angaben: Paarprofil – je Person von Hand, Zuordnung über das Geschlecht (dev68)', async () => {
+  const r = await page.evaluate(() => {
+    const SC = window.__SC, F = SC.F3, A = SC.Angaben;
+    SC.FL.plattform('joyclub', { aktiv: () => false, ich: () => ({ uid: '1' }), profil: () => null });
+    const ich = SC.FL.ichFuer('joyclub');
+    const yr = new Date().getFullYear();
+    F.aendern([
+      { unit: 'f3/person/p:pa1', value: true }, { unit: `f3/eintrag/${ich}/p:pa1`, value: true }, { unit: `f3/eintrag/${ich}/p:pa1/status`, value: 'done' },
+      { unit: 'f3/person/p:pa2', value: true }, { unit: `f3/eintrag/${ich}/p:pa2`, value: true }, { unit: `f3/eintrag/${ich}/p:pa2/status`, value: 'done' },
+      { unit: 'f3/konto/joyclub:7117', value: true }, { unit: 'f3/konto/joyclub:7117/pf', value: 'joyclub' }, { unit: 'f3/konto/joyclub:7117/uid', value: '7117' },
+      { unit: 'f3/konto/joyclub:7117/person/p:pa1', value: true }, { unit: 'f3/konto/joyclub:7117/person/p:pa2', value: true },
+    ], 'test');
+    const personen = A.personenFuer('joyclub', '7117').map((x) => x.p).sort();
+    const ohne = A.alterFuer('joyclub', '7117', [40, 45], ['w', 'm']);
+    // p:pa1 ist der Mann (erste Person im Konto, auf der Seite aber an zweiter Stelle)
+    A.setzen(ich, 'p:pa1', { g: 'm', geb: yr - 50 });
+    const paar = A.fuerPaar('joyclub', '7117', [{ g: 'w', alter: 40 }, { g: 'm', alter: 45 }]);
+    const alter = A.alterFuer('joyclub', '7117', [40, 45], ['w', 'm']);
+    const ohneG = A.alterFuer('joyclub', '7117', [40, 45]);
+    const einzeln = A.alterFuer('joyclub', '7117', [40]);
+    return { personen, ohne, slots: paar.personen.map((x) => [x.p, x.slot, x.geb && x.geb.von]), alter, ohneG, einzeln };
+  });
+  assert.deepEqual(r.personen, ['p:pa1', 'p:pa2']);
+  assert.deepEqual(r.ohne, { ages: [40, 45], von: '' });
+  assert.deepEqual(r.slots.find((x) => x[0] === 'p:pa1').slice(1), [1, 'sc']);
+  assert.deepEqual(r.alter, { ages: [40, 50], von: 'sc' });
+  assert.equal(r.ohneG.von, 'sc');
+  assert.equal(r.ohneG.ages.length, 2);
+});
+
+test('Angaben: Paarprofil – Block mit Stift, Formular für beide Personen (dev68)', async () => {
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC, A = SC.Angaben;
+    const ziel = document.createElement('div'); document.body.appendChild(ziel);
+    let neu = 0;
+    const a = A.paarEinbauen(ziel, 'joyclub', '7117', [{ g: 'w', alter: 40 }, { g: 'm', alter: 45 }], () => { neu++; });
+    const zeilen = ziel.querySelectorAll('.sc-angaben-paar-person').length;
+    const nochmal = A.paarEinbauen(ziel, 'joyclub', '7117', [{ g: 'w', alter: 40 }, { g: 'm', alter: 45 }], () => {});
+    const bloecke = ziel.querySelectorAll('.sc-angaben-paar').length;
+    ziel.querySelector('.sc-angaben-paar-stift').click();
+    const form = document.getElementById('sc-angaben-form');
+    const geb = [...form.querySelectorAll('input[data-k="geb"]')];
+    geb[0].value = String(new Date().getFullYear() - 38);
+    form.querySelector('[data-a="ok"]').click();
+    await new Promise((res) => setTimeout(res, 120));
+    const frau = a.personen.find((x) => x.slot === 0).p;
+    const hand = A.lesen(SC.FL.ichFuer('joyclub'), frau);
+    ziel.remove();
+    return { zeilen, bloecke, felder: geb.length, neu, alter: hand && A.alterAus(hand.geb), gleich: !!nochmal };
+  });
+  assert.equal(r.zeilen, 2);
+  assert.equal(r.bloecke, 1);
+  assert.equal(r.felder, 2);
+  assert.equal(r.neu, 1);
+  assert.equal(r.alter, 38);
+});
