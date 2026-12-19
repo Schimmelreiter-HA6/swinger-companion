@@ -259,3 +259,4 @@ ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Lis
 - dev80 (Nutzer 19.12. 02:23): dev79 zurückgenommen. App-Chat 096: die Dating-Suche zeigte für das testweise verjüngte Profil nach
   einigen Stunden ebenfalls 46 – sie übernimmt das Geburtsdatum nur verzögert und ist kein geprüftes Alter. Wieder wie dev71:
   Profiltext/Geburtsdatum gilt, die Suche nur ohne jedes Alter.
+- dev81 (App-Chat 099): JOYclub-Regler mit 9 px Abstand zum Kartenrand (Griff/„aus“ lagen bündig am Rand). Kosmetik 3 (xHamster) bestätigt; 2/4/5 warten auf Note10.

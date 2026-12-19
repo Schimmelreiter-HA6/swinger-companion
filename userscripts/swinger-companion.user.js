@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev80
+// @version      0.20.0-dev81
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -18575,7 +18575,7 @@ const __scGM = (() => {
         '#c table.jaf-src{display:table!important;width:100%!important}#c table.jaf-src>tbody,#c table.jaf-src>colgroup{display:table-row-group!important}#c table.jaf-src>colgroup{display:table-column-group!important}' +
         '#c table.jaf-src tr{display:table-row!important}#c table.jaf-src td,#c table.jaf-src th{display:table-cell!important;float:none!important;max-width:none!important}' +
         '#c table.jaf-src td.td_fh,#c table.jaf-src th.td_fh{white-space:normal;overflow-wrap:normal;word-break:normal}' +
-        '#c div.jaf-nm{width:100%;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,auto);grid-auto-flow:column}#c .jaf-sl{width:100%;min-width:0}#c .jaf-awo-grid{width:100%}' +
+        '#c div.jaf-nm{width:100%;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,auto);grid-auto-flow:column}#c .jaf-sl{width:calc(100% - 18px);margin-left:9px;margin-right:9px;min-width:0}#c .jaf-awo-grid{width:100%}' +
         // 0.18 (test121, Handy): Gruppen-Tabelle – rechte Spalte war abgeschnitten, Schaltertext lag über dem Schalter
         '#c table.jaf-src{display:block!important;table-layout:auto}#c table.jaf-src>colgroup{display:none!important}#c table.jaf-src>tbody{display:block!important}' +
         '#c table.jaf-src tr{display:flex!important;flex-wrap:wrap;column-gap:10px;border-top:1px solid rgba(127,127,127,.2)}#c table.jaf-src tr.sw{border-top:0}' +
