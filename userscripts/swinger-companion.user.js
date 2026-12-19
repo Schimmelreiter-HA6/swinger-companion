@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev82
+// @version      0.20.0-dev83
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -7896,7 +7896,7 @@ const __scGM = (() => {
       const box = document.createElement('div');
       box.className = 'sc-ab-einst';
       box.style.cssText = `--sc-akzent:${s.akzent};font:14px/1.4 system-ui,sans-serif`;
-      const zeile = eigeneZeile || ((label, ctl, hinweis = '') => { const r = document.createElement('div'); r.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid rgba(128,128,128,.2)'; const l = document.createElement('span'); l.textContent = label; if (hinweis) { const h = document.createElement('small'); h.style.cssText = 'display:block;opacity:.65'; h.textContent = hinweis; l.appendChild(h); } r.append(l, ctl); box.appendChild(r); });
+      const zeile = eigeneZeile || ((label, ctl, hinweis = '') => { const r = document.createElement('div'); r.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid rgba(128,128,128,.2)'; const l = document.createElement('span'); l.textContent = label; if (hinweis) { const h = document.createElement('small'); h.style.cssText = 'display:block;opacity:.65'; h.textContent = hinweis; l.appendChild(h); } r.append(l, ctl); box.appendChild(r); });
       const kopf = document.createElement('div');
       kopf.innerHTML = `${titel ? `<b style="font-size:16px">${SC.esc(titel)}</b>` : ''}${einleitung ? `<div style="opacity:.7;font-size:12.5px;margin:2px 0 6px">${SC.esc(EINLEITUNG)}</div>` : ''}`;
       box.appendChild(kopf);
@@ -24645,7 +24645,7 @@ const __scGM = (() => {
   .vaf-pk-item{margin:0 0 20px}
   .vaf-pk-lab{display:block;font-weight:700;font-size:17px;color:#fff;margin:0 0 9px}
   .vaf-pk-div{height:1px;background:#2e2e2e;margin:4px 0 22px}
-  .vaf-pk-sel{position:relative;display:flex;align-items:center;gap:8px;min-height:50px;padding:0 14px 0 16px;border-radius:14px;background:var(--pk-f);border:2px solid transparent;cursor:pointer;font-size:17px;color:var(--pk-t);user-select:none;box-sizing:border-box;transition:border-color .15s}
+  .vaf-pk-sel{position:relative;display:flex;align-items:center;gap:8px;min-height:50px;max-width:100%;min-width:0;padding:0 14px 0 16px;border-radius:14px;background:var(--pk-f);border:2px solid transparent;cursor:pointer;font-size:17px;color:var(--pk-t);user-select:none;box-sizing:border-box;transition:border-color .15s}
   .vaf-pk-sel:hover{border-color:#4a4a4a}
   .vaf-pk-sel.open,.vaf-pk-sel:focus-visible{border-color:var(--pk-y);outline:none}
   .vaf-pk-sel .v{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -26075,7 +26075,7 @@ const __scGM = (() => {
     #vaf-set .vaf-chip b{cursor:pointer;color:#a6a6a6;font-weight:400}
     #vaf-set .vaf-info{background:#1f1f1f;border-radius:10px;padding:12px 16px;display:flex;gap:40px;flex-wrap:wrap}
     #vaf-set .vaf-info b{color:#ffc21a}
-    #vaf-set .vaf-srcgrid{display:grid;grid-template-columns:150px 1fr 1fr;gap:6px 18px;align-items:center;padding:10px 0;border-bottom:1px solid #2c2c2c}
+    #vaf-set .vaf-srcgrid{display:grid;grid-template-columns:minmax(84px,150px) minmax(0,1fr) minmax(0,1fr);gap:6px 14px;align-items:center;padding:10px 0;border-bottom:1px solid #2c2c2c}
     #vaf-set .vaf-srcgrid .vaf-h{color:#8c8c8c;font-size:12px}
     #vaf-set .vaf-srcgrid.shared{grid-template-columns:1fr 1fr}
     #vaf-set .vaf-card > .vaf-srcgrid:last-child{border-bottom:0}
@@ -26090,7 +26090,7 @@ const __scGM = (() => {
     #vaf-set .vaf-ver:hover{text-decoration:underline}
     #vaf-set .vaf-hlink{font-size:13px;font-weight:400;color:#4096ff;text-decoration:none;margin-left:10px}
     #vaf-set .vaf-hlink:hover{text-decoration:underline}
-    #vaf-set .vaf-sl{position:relative;height:36px;min-width:180px;user-select:none;touch-action:none}
+    #vaf-set .vaf-sl{position:relative;height:36px;min-width:0;margin:0 9px;user-select:none;touch-action:none}
     #vaf-set .vaf-sl .t{position:absolute;top:22px;left:8px;right:8px;height:4px;background:#444;border-radius:2px}
     #vaf-set .vaf-sl .f{position:absolute;top:22px;height:4px;background:#ffc21a;border-radius:2px}
     #vaf-set .vaf-sl .h{position:absolute;top:16px;width:16px;height:16px;border-radius:50%;background:#fff;border:2px solid #ffc21a;margin-left:-8px;cursor:grab;box-sizing:border-box}

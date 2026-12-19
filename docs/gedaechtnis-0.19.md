@@ -261,3 +261,4 @@ ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Lis
   Profiltext/Geburtsdatum gilt, die Suche nur ohne jedes Alter.
 - dev81 (App-Chat 099): JOYclub-Regler mit 9 px Abstand zum Kartenrand (Griff/„aus“ lagen bündig am Rand). Kosmetik 3 (xHamster) bestätigt; 2/4/5 warten auf Note10.
 - dev82 (App-Chat 100/101, Nebenbefunde Poppen): Überschriften der Einstellungen mit Innenabstand; Farbvariablen der Poppen-Auswahlfelder auch am Feld selbst (eine verschobene Zeile „Freundschaftsanfragen“ stand außerhalb von .vaf-pk und verlor Hintergrund und Pfeil). Kosmetik 1–5 bestätigt.
+- dev83 (App-Chat 102): Poppen-Einstellungen bei 411 px ohne Überlauf – Regler-Raster minmax(0,1fr), Regler ohne Mindestbreite und mit 9 px Rand, Auswahlfelder max-width:100%/min-width:0, Ausblenden-Zeilen umbrechen (flex-wrap).
