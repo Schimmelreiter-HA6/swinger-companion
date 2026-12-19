@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.5
+// @version      0.20.6
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3646,7 +3646,11 @@ const __scGM = (() => {
       return { css: css + (adopt ? `\n<style>${adopt}</style>` : '') + `\n<style>html,body{background:${cs.backgroundColor}!important;color:${cs.color}}</style>`, html: at(document.documentElement), body: at(document.body), bg: cs.backgroundColor };
     }
     async function archivDokument(k, st) {
-      if (st.seite) {
+      // 0.20.6 (user 19.12.: the data are the profile – show it as it WOULD look today): the platform's template first,
+      //  an old page copy only where there is no template or the state has no data
+      const mitDaten = st.daten && typeof st.daten === 'object' && Object.keys(st.daten).length;
+      if (!ARCH_TPL[k.pf]) archivOhneVorlage = k.pf;   // the module may register its template a moment later → redraw
+      if (st.seite && !(ARCH_TPL[k.pf] && mitDaten)) {
         try {
           const u = await SC.M.originalUrl(st.seite);
           if (u) {
@@ -3672,7 +3676,6 @@ const __scGM = (() => {
       const tpl = ARCH_TPL[k.pf];
       let inhalt = '';
       if (tpl) { try { inhalt = tpl(d, bild, { konto: k, stand: st }) || ''; } catch (e) { console.warn('[Swinger Companion] Archivvorlage', e); } }
-      else archivOhneVorlage = k.pf;
       if (!inhalt) {
         inhalt = `<div style="font:15px system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px">` +
           `<div style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start">` +
@@ -3780,24 +3783,70 @@ const __scGM = (() => {
     }
     // Stand im Archiv ablegen, wenn sich die Angaben geändert haben → Änderungsliste (Kopie und Bild folgen nachträglich)
     //  neu = { nick, typ, ort, alter, warum, bildUrl?, daten }, opt = { doc, url } für die Archivkopie der Seite
-    const standVergl = (x) => JSON.stringify(Object.assign({}, x, { at: 0, warum: 0, bild: 0, seite: 0, bildUrl: 0 }));
-    function standAblegen(pf, kid, neu, { doc = null, url = '' } = {}, V = F.view()) {
-      const k = V.konto[kid] || {}, letzt = (k.staende || []).slice(-1)[0];
+    // 0.20.6 (user 19.12.: "only the profile's data with its media, a new state ONLY when something changed"):
+    //  compared is what the profile says – not what the page around it shows (distance, counters, online, friendship,
+    //  signed picture addresses, our own rows) and not the language of the page. A value that one way of reading lacks
+    //  (visit vs. background check, phone vs. desktop) is no change; a new or different value is.
+    const STAND_FLUECHTIG = /^(at|warum|bild|bildHash|bildUrl|seite|stufe|kopf|zahlen|counters|imgUrl|thumb|avatar|avatar_original|avatar_urls|messageStatus|friend|secret_access|live_location|location|secondary_location|label|labels|icon|iconNamePhp|online|lastActivity|last_activity|lastSeen|last_seen|Entfernung|Fans & Freunde|Sterne|Last Activity|Profile Viewed|Signed up|User rank|Letzte Aktivität|Profil angesehen|Registriert|Rang)$/i;
+    const STAND_PF_FLUECHTIG = { xhamster: /^(info|details)$/ };   // localized display rows – the same facts are in personal/about
+    function standBlaetter(x, pf, pfad = '', out = {}) {
+      if (x == null || x === '') return out;
+      if (Array.isArray(x)) {
+        if (x.every((v) => v == null || typeof v !== 'object')) { out[pfad] = new Set(x.filter((v) => v != null && v !== '').map((v) => String(v).replace(/\s+/g, ' ').trim())); return out; }
+        x.forEach((v, i) => standBlaetter(v, pf, pfad + '.' + i, out));
+        return out;
+      }
+      if (typeof x === 'object') {
+        const ks = Object.keys(x);
+        // eroNity numbers its texts by their place on the page ("Text", "Text 2" …) – the set of texts counts
+        if (ks.length && ks.every((k) => /^Text(e)?( ?\d+)?$/i.test(k))) { out[pfad] = new Set(Object.values(x).map((v) => String(v).replace(/\s+/g, ' ').trim()).filter(Boolean)); return out; }
+        for (const k of ks) if (!STAND_FLUECHTIG.test(k) && !(pfad === '.daten' && STAND_PF_FLUECHTIG[pf] && STAND_PF_FLUECHTIG[pf].test(k))) standBlaetter(x[k], pf, pfad + '.' + k, out);
+        return out;
+      }
+      out[pfad] = String(x).replace(/\s+/g, ' ').trim();
+      return out;
+    }
+    function standGeaendert(pf, alt, neu) {
+      if (!alt) return true;
+      const a = standBlaetter(alt, pf), b = standBlaetter(neu, pf);
+      for (const [pfad, v] of Object.entries(b)) {
+        const w = a[pfad];
+        if (v instanceof Set) { if (w instanceof Set ? [...v].some((x) => !w.has(x)) : v.size > 0) return true; }
+        else if (v !== '' && v !== w) return true;
+      }
+      return false;
+    }
+    const bildGeprueft = new Set();
+    const hamming = (a, b) => { let n = 0; for (let i = 0; i < 16; i++) { let x = parseInt(a[i], 16) ^ parseInt(b[i], 16); while (x) { n += x & 1; x >>= 1; } } return n; };
+    function standAblegen(pf, kid, neu, opt = {}, V = F.view()) {
+      const k = V.konto[kid] || {}, staende = k.staende || [], letzt = staende.slice(-1)[0];
       const bildUrl = /^https:\/\//.test(neu.bildUrl || '') ? neu.bildUrl : '';
       const n2 = Object.assign({}, neu); delete n2.bildUrl;
-      // 0.20.4: a complete state (with page copy) at least every 30 days, even when nothing changed
-      const letzteKopie = (k.staende || []).filter((x) => x.seite).slice(-1)[0];
-      const kopieFaellig = !!doc && (!letzteKopie || SC.now() - (letzteKopie.at || 0) > 30 * 864e5) && (!letzt || SC.now() - (letzt.at || 0) > 864e5);
-      if (letzt && standVergl(letzt) === standVergl(n2) && !kopieFaellig) return [];
-      if (letzt && standVergl(letzt) === standVergl(n2)) n2.warum = (n2.warum ? n2.warum + ' · ' : '') + 'Komplettstand';
+      if (!standGeaendert(pf, letzt, n2)) {
+        // unchanged data: a new profile picture alone is a change too (checked once per page and account)
+        const altSt = staende.slice().reverse().find((x) => x.bild) || {};
+        if (bildUrl && !bildGeprueft.has(kid)) {
+          bildGeprueft.add(kid);
+          setTimeout(async () => {
+            try {
+              const neuB = await SC.M.aufnehmen(await SC.M.holen(bildUrl));
+              if (!neuB || !neuB.sha || neuB.sha === altSt.bild) return;
+              // the same picture in another size or compression is no change (difference hash ≤ 6 bits, as for media)
+              let altHash = altSt.bildHash || '';
+              if (!altHash && altSt.bild) { try { const u = await SC.M.originalUrl(altSt.bild); if (u) { altHash = (await SC.M.bildInfo(await (await fetch(u)).blob())).dhash; URL.revokeObjectURL(u); } } catch (e) { altHash = ''; } }
+              if (altSt.bild && (!altHash || !neuB.dhash || hamming(altHash, neuB.dhash) <= 6)) return;
+              F.aendern([{ unit: U('konto', kid, 'stand', String(SC.now())), value: Object.assign({}, letzt, { at: undefined, seite: undefined, bild: neuB.sha, bildHash: neuB.dhash || undefined, warum: altSt.bild ? 'Profilbild geändert' : (n2.warum || 'Profilbild') }) }], quelle(pf));
+            } catch (e) { /* ohne Bild */ }
+          }, 0);
+        }
+        return [];
+      }
       const v = JSON.parse(JSON.stringify(JSON.stringify(n2).length > 30000 ? Object.assign({}, n2, { daten: undefined }) : n2));
       const unit = U('konto', kid, 'stand', String(SC.now()));
-      if (doc || bildUrl) {
+      if (bildUrl) {
+        bildGeprueft.add(kid);
         setTimeout(async () => {
-          const extra = {};
-          if (bildUrl) { try { extra.bild = (await SC.M.aufnehmen(await SC.M.holen(bildUrl))).sha; } catch (e) { /* ohne Bild */ } }
-          if (doc) { try { extra.seite = await seitenKopie(doc, url, n2.nick); } catch (e) { console.warn('[Swinger Companion] Archivkopie', e); } }
-          if (Object.keys(extra).length) F.aendern([{ unit, value: Object.assign({}, v, extra) }], quelle(pf));
+          try { const b = await SC.M.aufnehmen(await SC.M.holen(bildUrl)); if (b && b.sha) F.aendern([{ unit, value: Object.assign({}, v, { bild: b.sha, bildHash: b.dhash || undefined }) }], quelle(pf)); } catch (e) { /* ohne Bild */ }
         }, 0);
       }
       return [{ unit, value: v }];
@@ -34755,12 +34804,15 @@ const __scGM = (() => {
       const dm = ini.displayUserModel;
       if (!dm || !dm.id) return null;
       const info = {};
+      const eigen = (r) => !!r.closest('[class*="xhsc"], [class*="sc-angaben"], [class*="sc-fl"]');   // 0.20.6: our own rows are not the profile
       for (const r of doc.querySelectorAll('.info-row')) {
+        if (eigen(r)) continue;
         const l = r.querySelector('.label'), v = r.querySelector('.value');
         if (l && v) info[xhTx(l).replace(/:\s*$/, '').trim()] = xhTx(v).replace(/\s+/g, ' ').trim();
       }
       // 0.19.0-fix51 (App-Chat 092): mobil keine .info-row, sondern xh-profile-info-field (Beschriftung …__label + Wert)
       for (const r of doc.querySelectorAll('[class*="xh-profile-info-field"]')) {
+        if (eigen(r)) continue;
         const l = r.querySelector('[class*="__label"]'); if (!l) continue;
         const k = xhTx(l).replace(/:\s*$/, '').trim(); if (!k || info[k] != null) continue;
         const v = [...r.children].filter((c) => c !== l && !c.contains(l)).map((c) => xhTx(c)).join(' ').replace(/\s+/g, ' ').trim();

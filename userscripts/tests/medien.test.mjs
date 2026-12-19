@@ -105,6 +105,24 @@ test('Archivstand nur bei Änderung; flüchtige Felder (warum, Bild) zählen nic
   assert.equal(r.b, 0); assert.equal(r.c, 1);
 });
 
+test('State only on a real change: counters, missing values, page language and text order do not count (0.20.6)', async () => {
+  const r = await page.evaluate(() => {
+    const FL = window.__SC.FL, F = window.__SC.F3, kid = 'xhamster:21', ab = (x) => { const c = FL.standAblegen('xhamster', kid, x); if (c.length) F.aendern(c, 'Test'); return c.length; };
+    F.aendern([{ unit: 'f3/konto/xhamster:21', value: true }, { unit: 'f3/konto/eronity:e1', value: true }], 'Test');
+    const basis = { nick: 'Z', ort: 'Bonn', daten: { about: 'Hallo', zahlen: { videos: 3 }, info: { 'Last Activity': 'gestern', 'I am': 'x' }, personal: { smoking: { name: 'no', label: 'No' } } } };
+    const out = [ab(basis)];
+    out.push(ab({ nick: 'Z', ort: 'Bonn', daten: { about: 'Hallo', zahlen: { videos: 9 }, info: { 'Last Activity': 'heute', 'Ich bin': 'x' }, personal: { smoking: { name: 'no', label: 'Nein' } } } }));   // counters, language
+    out.push(ab({ nick: 'Z', ort: 'Bonn', daten: { about: 'Hallo' } }));   // fewer values read
+    out.push(ab({ nick: 'Z', ort: 'Bonn', daten: { about: 'Hallo', personal: { smoking: { name: 'yes' } } } }));   // real change
+    const e = (x) => { const c = FL.standAblegen('eronity', 'eronity:e1', x); if (c.length) F.aendern(c, 'Test'); return c.length; };
+    out.push(e({ nick: 'E', daten: { angaben: { Entfernung: '5 km', Sterne: '3' }, texte: { Text: 'a', 'Text 2': 'b' } } }));
+    out.push(e({ nick: 'E', daten: { angaben: { Entfernung: '9 km', Sterne: '4' }, texte: { Text: 'b', 'Text 2': 'a' } } }));
+    out.push(e({ nick: 'E', daten: { angaben: { Entfernung: '9 km' }, texte: { Text: 'b', 'Text 2': 'c' } } }));
+    return out;
+  });
+  assert.deepEqual(r, [1, 0, 0, 1, 1, 0, 1]);
+});
+
 test('Profil-Links: aktuelle Plattform als Hauptlink, dann JOYclub, poppen, eroNity, xHamster; erst eigene, dann verknüpfte', async () => {
   const r = await page.evaluate(() => {
     const F = window.__SC.F3, FL = window.__SC.FL;

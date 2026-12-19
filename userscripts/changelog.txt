@@ -1,6 +1,15 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.20.6 (19.12.2026)
+- Profil-Archiv speichert nur noch die Daten des Profils samt Bild – keine Kopien der Seite mehr – und einen neuen Stand nur,
+  wenn sich am Profil wirklich etwas geändert hat. Entfernung, Zähler, Online-Status, Freundschaft, Bildadressen, die Sprache der
+  Seite, die Reihenfolge der Texte und Werte, die ein Leseweg nicht liefert, zählen nicht mehr. Ein neues Profilbild zählt
+  (dasselbe Bild in anderer Größe nicht). Die Regel „Komplettstand alle 30 Tage“ aus 0.20.4 entfällt.
+- xHamster: Eigene Zeilen des Skripts (Fickstatus, Angaben) landen nicht mehr in den gespeicherten Profildaten.
+- Anzeige gelöschter Profile: Gibt es für die Plattform eine Profilansicht aus den Daten (JOYclub), wird sie statt einer alten
+  Seitenkopie gezeigt – so, wie das Profil heute aussehen würde.
+
 0.20.5 (19.12.2026)
 - Profil-Archiv: Die JOYclub-Profilansicht erscheint auch, wenn das JOYclub-Modul erst nach der Ansicht startet; auf dem Handy
   stehen Name, Typ, Alter und Ort wie bei JOYclub im Bild, Farben wie auf der Plattform (dunkel).
