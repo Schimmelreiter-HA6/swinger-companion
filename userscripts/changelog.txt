@@ -1,7 +1,7 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
-0.21.0-dev1 (19.12.2026)
+0.20.1 (19.12.2026)
 - Alte Speicherstände aus 0.18 werden gelöscht, sobald ihr Inhalt nachweislich im neuen Speicher liegt (EroNity-Mitglieder
   und Quallen, xHamster-Kennungstabellen, JOYclub-Profilinfos). Der Tampermonkey-Speicher wird dadurch deutlich kleiner,
   ein Rückweg auf 0.18 ist danach nicht mehr möglich.
