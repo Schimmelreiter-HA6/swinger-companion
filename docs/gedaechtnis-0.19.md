@@ -252,3 +252,7 @@ ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Lis
   der Seite zeigen 46, die Dating-Suche filtert noch nach dem alten Alter (51) – die Suche hinkt nach. Daher: das Alter der
   Profilseite gilt und gleicht ältere Werte in People/Abzeichen an. profilePerson liest auch die deutsche Seite
   („Ich bin“/„Wir sind“, „Jahre alt“, männlich/weiblich/Paar). App-Chat 094: Paar-Stift xHamster bestätigt.
+- dev79 / main fix53 (Nutzer 19.12.: „die 46 sind falsch, Profil und Geburtsdatum kann jeder verstellen – Dating-Suche als
+  ausschlaggebend“): fix52s Angleichen an das Profilalter zurückgenommen (main). dev: ein gemerktes Suchergebnis gilt vor Profiltext
+  und Geburtsdatum (personOf und Profil); ohne gemerktes Ergebnis fragt das Profil einmal im Hintergrund (auch wenn es ein Alter
+  zeigt). Von Hand Eingetragenes geht vor, Paare ausgenommen. Zwischenspeicher der Suchergebnisse höchstens 5 s alt.

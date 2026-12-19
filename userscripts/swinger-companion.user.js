@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev78
+// @version      0.20.0-dev79
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -33328,7 +33328,8 @@ const __scGM = (() => {
         online: !!u.isOnline, relation: u.currentUserRelation || '', thumb: u.thumbURL || '', bday: pi.birthday != null ? pi.birthday : null,
       };
       // 0.20 (dev24): verborgenes Alter, das die Suche verraten hat (alterSuchen)
-      if (p.age == null && p.id) { const a = alterAusSuche(p.id); if (a) Object.assign(p, { age: a, alterAusSuche: true, bday: bdayAusAlter(a) }); }
+      // dev79 (Nutzer 19.12.): ein gemerktes Ergebnis der Dating-Suche gilt auch vor dem Geburtsdatum (verstellbar)
+      if (p.id && !/couple/.test(p.gender || '')) { const a = alterAusSuche(p.id); if (a && a !== p.age) Object.assign(p, { age: a, alterAusSuche: true, bday: bdayAusAlter(a) }); }
       return p;
     }
     // ---- 0.20 (dev24, Nutzer 17.12.): verborgenes Alter über die Dating-Suche ermitteln ----
@@ -33338,14 +33339,15 @@ const __scGM = (() => {
     const ALTER_K = 'xh_alter_suche';   // { <ID>: { a, at } | { kein: 1, at } }
     const ALTER_NEU_MS = 180 * 864e5;   // nach einem halben Jahr neu fragen
     let alterCache = null;
-    const alterLesen = () => (alterCache || (alterCache = gm(ALTER_K, {}) || {}));
+    let alterCacheAt = 0;   // dev79: höchstens 5 s alt (andere Tabs/Geräte schreiben auch)
+    const alterLesen = () => { if (!alterCache || now() - alterCacheAt > 5000) { alterCache = gm(ALTER_K, {}) || {}; alterCacheAt = now(); } return alterCache; };
     function alterAusSuche(id) {
       const e = alterLesen()[String(id)];
       if (!e || e.kein || !e.a) return null;
       return e.a + Math.floor((now() - e.at) / 31557600000);
     }
     const bdayAusAlter = (a) => Math.round((now() - (a + 0.5) * 31557600000) / 1000);   // Mitte des Jahrgangs (±½ Jahr)
-    function alterMerken(id, v) { const m = gm(ALTER_K, {}) || {}; m[String(id)] = Object.assign({ at: now() }, v); gs(ALTER_K, m); alterCache = m; }
+    function alterMerken(id, v) { const m = gm(ALTER_K, {}) || {}; m[String(id)] = Object.assign({ at: now() }, v); gs(ALTER_K, m); alterCache = m; alterCacheAt = now(); }
     async function alterSuchen(p, { pause = () => sleep(1500 + Math.random() * 1500) } = {}) {
       if (!p || !p.id || !p.nick) return null;
       const alt = alterLesen()[String(p.id)];
@@ -34504,6 +34506,10 @@ const __scGM = (() => {
         document.documentElement.dataset.scAlterSuche = a ? String(a) : 'kein';   // für die Prüfung
         if (!a) return;
         for (const id of ['xhsc-pillen', 'xhsc-prof']) { const x = document.getElementById(id); if (x) x.remove(); }   // neu zeichnen (wie bei einer Ficklisten-Änderung)
+        // dev79: auch Listen und Abzeichen mit dem Suchergebnis
+        { const o = People.byId.get(String(p.id)); if (o && o.age !== a) Object.assign(o, { age: a, alterAusSuche: true }); }
+        for (const b of document.querySelectorAll('.xhsc-badge')) b.remove();
+        setTimeout(() => { try { decorate(); } catch (e) { /* beim nächsten Durchlauf */ } }, 0);
         try { profileBox(); } catch (e) { /* beim nächsten Durchlauf */ }
       }).catch((e) => {
         const t = String((e && e.message) || e).replace(/\/dating\?[^:\s]*/g, '/dating?…').slice(0, 200);   // ohne Suchbegriff (Nick)
@@ -34521,31 +34527,25 @@ const __scGM = (() => {
       if (!p || !h) return;
       const ini = initials() || {};
       const c = ini.counters || {};
-      // 0.19.0-fix52 (Nutzer 19.12.): das Alter, das die Profilseite jetzt zeigt, gilt – ältere Werte aus Listen (anderes
-      //  Geburtsdatum, gemerkte Seitendaten) werden angeglichen, damit Abzeichen und Karten dasselbe sagen
-      if (p.age != null && p.id) {
-        const alt = People.byId.get(p.id);
-        if (alt && alt.age !== p.age) {
-          alt.age = p.age; delete alt.alterAusSuche;
-          for (const b of document.querySelectorAll('.xhsc-badge')) b.remove();
-          setTimeout(() => { try { decorate(); } catch (e) { /* beim nächsten Durchlauf */ } }, 0);
-        }
-      }
-      { const af = SC.Angaben.alterFuer('xhamster', p.id, p.age ? [p.age] : []); if (af.von) p = Object.assign({}, p, { age: af.ages[0] }); }   // D/7
-      // dev68 (Nutzer 18.12.): verborgenes Alter auch auf dem Profil über die Dating-Suche – gemerkt, sonst einmal im Hintergrund ermitteln
-      // dev71 (App-Chat 084: Abzeichen „34 J.“ neben „30 (Suche)“): xHamsters eigenes Geburtsdatum in den Seitendaten geht vor –
-      //  dasselbe, das Listen und Abzeichen nutzen; die Suche nur, wenn es fehlt
+      // 0.19.0-fix53: kein Angleichen an das Profilalter mehr (Profilangaben kann jeder verstellen)
+      let handVon = '';
+      { const af = SC.Angaben.alterFuer('xhamster', p.id, p.age ? [p.age] : []); if (af.von) { p = Object.assign({}, p, { age: af.ages[0] }); handVon = af.von; } }   // D/7
+      // dev71: ohne Alter im Profiltext das Geburtsdatum der Seitendaten
       if (p.age == null) { const bd = (((ini.displayUserModel || {}).personalInfo) || {}).birthday; const a0 = bd != null ? ageOf(bd) : null; if (a0 && a0 >= 18 && a0 <= 99) { p = Object.assign({}, p, { age: a0 }); document.documentElement.dataset.scAlterQuelle = 'xhamster'; } }
-      if (p.age == null && p.id && !/couple/.test(p.gender || '')) {
-        document.documentElement.dataset.scAlterQuelle = 'suche';
+      // dev79 (Nutzer 19.12.: „Dating-Suche als ausschlaggebend“ – Profil und Geburtsdatum kann jeder verstellen, die Suche filtert
+      //  nach dem geprüften Alter): ein gemerktes Suchergebnis gilt vor Profiltext und Geburtsdatum; ohne gemerktes Ergebnis wird
+      //  einmal im Hintergrund gefragt. Von Hand Eingetragenes (Fickliste) geht weiter vor. Paare: die Suche kennt nur ein Alter.
+      if (!handVon && p.id && !/couple/.test(p.gender || '')) {
         const as = alterAusSuche(p.id);
-        if (as) p = Object.assign({}, p, { age: as, alterAusSuche: true, bday: bdayAusAlter(as) });
-        else xhProfilAlterSuchen(p);
+        if (as) {
+          if (p.age !== as) p = Object.assign({}, p, { age: as, alterAusSuche: true, alterProfil: p.age, bday: bdayAusAlter(as) });
+          document.documentElement.dataset.scAlterQuelle = 'suche';
+        } else xhProfilAlterSuchen(p);
       }
       const cl = classify(p, 'interaktionen');
       const bits = [`#${p.id}`];
       if (cl.label && (cl.visual || cl.ignore)) bits.push(`<b style="color:${cl.ignore ? '#e53935' : STAGE_COL[cl.stage]}">${esc(cl.label)}</b>`);
-      if (p.age != null) bits.push(p.age + ' J.' + (p.alterAusSuche ? ' <span title="Alter aus der Dating-Suche ermittelt (das Profil verbirgt es)" style="opacity:.75">(Suche)</span>' : ''));
+      if (p.age != null) bits.push(p.age + ' J.' + (p.alterAusSuche ? ` <span title="${p.alterProfil != null ? `Alter aus der Dating-Suche (Profil sagt ${p.alterProfil})` : 'Alter aus der Dating-Suche ermittelt (das Profil verbirgt es)'}" style="opacity:.75">(Suche)</span>` : ''));
       if (p.city) bits.push(esc(p.city));
       if (p.relation && p.relation !== 'none') bits.push(esc(p.relation));
       // 0.8.0: anschreibbar? (displayUserModel.canReceiveMessage: true oder ein Grund als Text), „blockiert mich“, nur für Freunde sichtbar

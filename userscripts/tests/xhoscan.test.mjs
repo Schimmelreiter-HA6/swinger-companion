@@ -340,3 +340,17 @@ test('xHamster: profilePerson liest die deutsche Seite', async () => {
   });
   assert.deepEqual(r, ['male', 46, 'female', 30, 'couple', 37]);
 });
+
+// dev79 (Nutzer 19.12.): das gemerkte Ergebnis der Dating-Suche gilt vor dem (verstellbaren) Geburtsdatum
+test('xHamster: gemerktes Suchalter gilt vor dem Geburtsdatum', async () => {
+  const r = await page.evaluate(async () => {
+    const X = window.__xh;
+    const bd = Math.round((Date.now() - 46.5 * 31557600000) / 1000);
+    window.GM_setValue('xh_alter_suche', { 77: { a: 51, at: Date.now() } });
+    await new Promise((res) => setTimeout(res, 5200));   // Zwischenspeicher höchstens 5 s
+    const mit = X.personOf({ id: 77, name: 'jung', personalInfo: { birthday: bd } });
+    const ohne = X.personOf({ id: 78, name: 'echt', personalInfo: { birthday: bd } });
+    return { mit: [mit.age, !!mit.alterAusSuche], ohne: [ohne.age, !!ohne.alterAusSuche] };
+  });
+  assert.deepEqual(r, { mit: [51, true], ohne: [46, false] });
+});
