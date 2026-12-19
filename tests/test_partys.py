@@ -392,3 +392,17 @@ async def test_gastbilder_wiederholen_und_gruende(monkeypatch) -> None:
     gb = gbm.GastBilder(None, F3M())
     assert await gb._laden("https://image-user.feig-partner.de/x/a") == (b"xy", "")
     assert await gb._laden("https://image-user.feig-partner.de/x/b") == (None, "HTTP 404")
+
+
+def test_f3media_drop_page_copies(tmp_path):
+    """0.27.2: page copies (text/html) leave the store and the disk, pictures stay."""
+    from custom_components.swinger_companion.f3media import F3Media
+
+    f3m = F3Media(None, tmp_path)
+    (tmp_path / "aa").mkdir()
+    (tmp_path / "aa" / "a.html").write_text("<html></html>")
+    (tmp_path / "aa" / "b.jpg").write_bytes(b"x")
+    f3m.files = {"a" * 64: {"file": "aa/a.html", "type": "text/html"}, "b" * 64: {"file": "aa/b.jpg", "type": "image/jpeg"}}
+    assert f3m.drop_page_copies() == 1
+    assert list(f3m.files) == ["b" * 64]
+    assert not (tmp_path / "aa" / "a.html").exists() and (tmp_path / "aa" / "b.jpg").exists()

@@ -404,3 +404,18 @@ test('Archive state on its platform: carrier URL, page as if the profile existed
   assert.ok(r.neu, 'latest state shown'); assert.ok(r.tot, 'note: deleted'); assert.ok(r.alt, 'older state');
   assert.ok(r.hinweis, 'click inside caught'); assert.ok(r.zu, 'closed without hash'); assert.equal(r.pfad, '/');
 });
+
+test('Archive tidy-up: unchanged states go, kept ones lose their page copy and take a picture (0.20.8)', async () => {
+  const r = await page.evaluate(() => {
+    const FL = window.__SC.FL, F = window.__SC.F3, kid = 'xhamster:aufr1', t = Date.now() - 1e8, u = (i) => `f3/konto/${kid}/stand/${t + i}`;
+    F.aendern([{ unit: `f3/konto/${kid}`, value: true },
+      { unit: u(1), value: { nick: 'A', daten: { about: 'x', zahlen: { v: 1 } }, seite: 'a'.repeat(64) } },
+      { unit: u(2), value: { nick: 'A', daten: { about: 'x', zahlen: { v: 2 } }, bild: 'b'.repeat(64) } },
+      { unit: u(3), value: { nick: 'A', daten: { about: 'y' } } },
+      { unit: u(4), value: { nick: 'A', daten: {} } }], 'test');
+    const n = FL.archivAufraeumen();
+    const st = F.view().konto[kid].staende;
+    return { n, zahl: st.length, seite: st.some((x) => x.seite), bild: st[0].bild === 'b'.repeat(64), about: st.map((x) => x.daten.about), wieder: FL.archivAufraeumen() };
+  });
+  assert.equal(r.zahl, 2); assert.equal(r.seite, false); assert.ok(r.bild); assert.deepEqual(r.about, ['x', 'y']); assert.equal(r.wieder, 0);
+});

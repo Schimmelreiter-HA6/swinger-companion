@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.7
+// @version      0.20.8
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -1800,6 +1800,17 @@ const __scGM = (() => {
     }
     const P = (rq) => new Promise((res, rej) => { rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); });
     async function lokal(sha) { try { const d = await db(); return (await P(d.transaction(OS).objectStore(OS).get(sha))) || null; } catch (e) { return null; } }
+    // 0.20.8 (user 19.12.: page copies are not kept): remove saved page copies from this page's store and the upload queue
+    async function seitenWeg() {
+      const d = await db(), weg = [];
+      await new Promise((res, rej) => {
+        const tx = d.transaction(OS, 'readwrite'), cur = tx.objectStore(OS).openCursor();
+        cur.onsuccess = () => { const c = cur.result; if (!c) return; if (c.value && /^text\/html/.test(String(c.value.type || ''))) { weg.push(c.key); c.delete(); } c.continue(); };
+        tx.oncomplete = res; tx.onerror = () => rej(tx.error);
+      });
+      if (weg.length) { const w = new Set(weg); SC.gs(K_UP, (SC.gm(K_UP, []) || []).filter((x) => !w.has(x))); }
+      return weg.length;
+    }
     async function lokalSetzen(sha, blob) { const d = await db(); await P(d.transaction(OS, 'readwrite').objectStore(OS).put({ blob, type: blob.type, at: SC.now() }, sha)); }
     const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
     async function shaVon(blob) { return hex(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())); }
@@ -2100,7 +2111,7 @@ const __scGM = (() => {
         if (!Number.isFinite(gesamt)) throw new Error('Video: Größe unbekannt');
       }
     }
-    return Object.freeze({ sammeln, aufnehmen, holen, hochladen, vorschauUrl, vorschauAufraeumen, originalUrl, lokal, bildInfo, shaVon, videoHls, videoWaechter, hlsTeile, mp4Teile, mediumDatei });
+    return Object.freeze({ sammeln, aufnehmen, holen, hochladen, vorschauUrl, vorschauAufraeumen, originalUrl, lokal, seitenWeg, bildInfo, shaVon, videoHls, videoWaechter, hlsTeile, mp4Teile, mediumDatei });
   })();
 
   // =====================================================================
@@ -3893,6 +3904,42 @@ const __scGM = (() => {
       }
       return false;
     }
+    // 0.20.8 (user 19.12.: "both yes"): once per device – states without a real change against the last kept one go, kept
+    //  states lose their page copy; a kept state takes the picture of a dropped one when it has none. Idempotent: a second
+    //  run (or another device after the sync) finds nothing to do.
+    function archivAufraeumen(V = F.view()) {
+      const ch = [];
+      for (const k0 of Object.values(V.konto || {})) {
+        const k = mitPf(k0), st = (k.staende || []).slice().sort((a, b) => a.at - b.at);
+        let beh = null;
+        const ohne = (x) => { const v = Object.assign({}, x); delete v.at; delete v.seite; return v; };
+        for (const x of st) {
+          const unit = U('konto', k.id, 'stand', String(x.at));
+          const neuesBild = beh && x.bild && beh.bild && x.bild !== beh.bild && x.bildHash && beh.bildHash && hamming(x.bildHash, beh.bildHash) > 6;
+          if (!beh || standGeaendert(k.pf, beh, x) || neuesBild) {
+            if (x.seite) ch.push({ unit, value: ohne(x) });
+            beh = x;
+          } else {
+            if (x.bild && !beh.bild) { beh = Object.assign({}, beh, { bild: x.bild, bildHash: x.bildHash }); ch.push({ unit: U('konto', k.id, 'stand', String(beh.at)), value: ohne(beh) }); }
+            ch.push({ unit, deleted: true });
+          }
+        }
+      }
+      for (let i = 0; i < ch.length; i += 400) F.aendern(ch.slice(i, i + 400), `script ${SC.VER} Archiv aufgeräumt`);
+      return ch.length;
+    }
+    if (window.top === window) setTimeout(async () => {
+      try {
+        // the shared list once; each page (origin) has its own media store
+        if (!SC.gm('sc_archiv_aufr_v1', 0) && Object.keys(F.view().konto || {}).length) {
+          const n = archivAufraeumen();
+          SC.gs('sc_archiv_aufr_v1', SC.now());
+          console.info(`[Swinger Companion] Profile archive tidied: ${n} changes`);
+        }
+        const kh = 'sc_archiv_aufr_v1_' + location.hostname;
+        if (!SC.gm(kh, 0)) { const m = await SC.M.seitenWeg(); SC.gs(kh, SC.now()); if (m) console.info(`[Swinger Companion] ${m} local page copies removed`); }
+      } catch (e) { console.warn('[Swinger Companion] Archiv aufräumen', e); }
+    }, 90000);
     const bildGeprueft = new Set();
     const hamming = (a, b) => { let n = 0; for (let i = 0; i < 16; i++) { let x = parseInt(a[i], 16) ^ parseInt(b[i], 16); while (x) { n += x & 1; x >>= 1; } } return n; };
     function standAblegen(pf, kid, neu, opt = {}, V = F.view()) {
@@ -4007,7 +4054,7 @@ const __scGM = (() => {
       setInterval(tick, alle);
     }
 
-    return Object.freeze({ moppelAusKonten, oeffnen, kontoAngaben, kontoDatenVon, lebendWaechter, seitenKopie, archivOeffnen, archivUrl, archivVorlage, archivHilfe, standAblegen, profilLinks, kontoUrl, historie, partyVorschlag, exportieren, importieren, vermerk, treffenEintragen, setzeStatus, kontoTot, ST, ORDER, PF_NAME, icon, statusIcon, plattform, ichFuer, ichAktiv, lage, menu, menuEintraege, waehle, schliessen, pfHier, personAngaben, eintragDialog, bezugDialog, bezugSetzen, statusSetzen, liste, toast, kontoAusEingabe, kontoId, schale, uidsMitStatus, statusVon, profilBesucht });
+    return Object.freeze({ moppelAusKonten, oeffnen, kontoAngaben, kontoDatenVon, lebendWaechter, seitenKopie, archivOeffnen, archivUrl, archivVorlage, archivHilfe, archivAufraeumen, standAblegen, profilLinks, kontoUrl, historie, partyVorschlag, exportieren, importieren, vermerk, treffenEintragen, setzeStatus, kontoTot, ST, ORDER, PF_NAME, icon, statusIcon, plattform, ichFuer, ichAktiv, lage, menu, menuEintraege, waehle, schliessen, pfHier, personAngaben, eintragDialog, bezugDialog, bezugSetzen, statusSetzen, liste, toast, kontoAusEingabe, kontoId, schale, uidsMitStatus, statusVon, profilBesucht });
   })();
 
   SC.Warteliste = (schluessel, feld, eintrag) => {

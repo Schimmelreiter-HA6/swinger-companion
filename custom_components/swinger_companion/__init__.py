@@ -261,6 +261,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await f3m.async_load()
     hass.data[DOMAIN]["f3media"] = f3m
     hass.async_add_executor_job(f3m.cleanup_parts)
+    hass.async_add_executor_job(f3m.drop_page_copies)   # 0.27.2: page copies are no longer kept
     # 0.17: Abgleich je Einheit nach docs/SYNC.md (sync_v1)
     from .app_sync import SyncHub, setup_bridges
 

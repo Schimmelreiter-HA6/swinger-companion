@@ -111,6 +111,17 @@ class F3Media:
         self.files[sha] = info
         self._save()
 
+    def drop_page_copies(self) -> int:
+        """0.27.2 (user 19.12.2026: only the profile's data and media are kept): remove saved page copies (text/html)."""
+        weg = [sha for sha, info in self.files.items() if (info or {}).get("type") == "text/html"]
+        for sha in weg:
+            rel = self.files.pop(sha, {}).get("file")
+            if rel:
+                (self.base / rel).unlink(missing_ok=True)
+        if weg:
+            self._save()
+        return len(weg)
+
     def cleanup_parts(self) -> None:
         d = self.base / ".parts"
         if d.is_dir():
