@@ -232,6 +232,28 @@ test('Karte.wissen: Moppel-Stufe aus Größe/Gewicht eines verknüpften Kontos, 
   assert.deepEqual(r.b, [1, '']);
 });
 
+// 0.20.3 (user 19.12.): only the weight or only a figure word by hand – the card shows the Moppel stage
+test('Karte.wissen: weight by hand plus own measured size, figure word by hand', async () => {
+  const r = await page.evaluate(() => {
+    const SC = window.__SC, F = SC.F3, A = SC.Angaben, now = Date.now();
+    SC.FL.plattform('joyclub', { aktiv: () => false, ich: () => ({ uid: '1' }), profil: () => null });
+    const ich = SC.FL.ichFuer('joyclub');
+    const konto = (uid, p) => [{ unit: `f3/konto/joyclub:${uid}`, value: true }, { unit: `f3/konto/joyclub:${uid}/pf`, value: 'joyclub' }, { unit: `f3/konto/joyclub:${uid}/uid`, value: uid }, { unit: `f3/konto/joyclub:${uid}/person/${p}`, value: true }];
+    const person = (p) => [{ unit: `f3/person/${p}`, value: true }, { unit: `f3/eintrag/${ich}/${p}`, value: true }, { unit: `f3/eintrag/${ich}/${p}/status`, value: 'done' }];
+    F.aendern([...person('p:hw1'), ...person('p:kb1'), ...konto('5201', 'p:hw1'), ...konto('5202', 'p:kb1'),
+      { unit: 'f3/konto/joyclub:5201/fig', value: { at: now - 400 * 864e5, p: [{ h: 160, g: 'w' }] } }], 'test');
+    const vor = SC.Karte.wissen('joyclub', '5201').moppel;
+    A.setzen(ich, 'p:hw1', { w: '110' });
+    A.setzen(ich, 'p:kb1', { kb: 'Mollig' });
+    const a = SC.Karte.wissen('joyclub', '5201'), b = SC.Karte.wissen('joyclub', '5202');
+    return { vor, a: [a.moppel, a.moppelVon], b: [b.moppel, b.moppelVon], erw: SC.Scans.moppelStufe(43) , mast: SC.Karte.figurStufe('mastschwein'), nichts: SC.Karte.figurStufe('schlank'), eigen: SC.Karte.figurStufe('Üppig') };
+  });
+  assert.equal(r.vor, 0);
+  assert.deepEqual(r.a, [r.erw, 'sc'], 'BMI from weight by hand and measured size');
+  assert.deepEqual(r.b, [1, 'sc']);
+  assert.equal(r.mast, 2, 'default word'); assert.equal(r.eigen, 2, 'own label'); assert.equal(r.nichts, 0);
+});
+
 // D/7 (Frage 16): Alter für die Einstufung – von Hand > Seite > verknüpftes Konto
 test('Angaben: alterFuer – von Hand vor der Seite, verknüpftes Konto nur ohne Alter der Seite', async () => {
   const r = await page.evaluate(() => {

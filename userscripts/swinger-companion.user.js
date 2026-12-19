@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.2
+// @version      0.20.3
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -968,6 +968,17 @@ const __scGM = (() => {
     // Stufe des eigenen Ichs (1–3) und Bezeichnungen aus den Regeln
     // 0.18 (Framework 36): Name der Quallen-Liste für alle Plattformen – Mehrzahl der höchsten Moppel-Stufe (Einstellung),
     //  sonst „Quallen“ (vorher je Plattform eigen, mit „XXL“ oder „Quallen“ als Rückfall)
+    // 0.20.3: figure word (entered by hand) → Moppel stage: own labels (singular/plural) first, then usual words for stage 1
+    function figurStufe(t, s = SC.Regeln.load()) {
+      const w = String(t || '').trim().toLowerCase();
+      if (!w) return 0;
+      const DEF = ['Mollig', 'Mollige', 'Mastschwein', 'Mastschweine', 'Qualle', 'Quallen'], eig = ((s || {}).moppel || {}).labels || [];
+      const lab = DEF.map((d, i) => String(eig[i] || d).trim().toLowerCase());
+      const def = DEF.map((d) => d.toLowerCase());
+      for (const l of [lab, def]) for (let st = 3; st >= 1; st--) if ([l[(st - 1) * 2], l[(st - 1) * 2 + 1]].some((x) => x && w.includes(x))) return st;
+      const n = /^(?:stufe\s*)?([123])$/.exec(w); if (n) return Number(n[1]);
+      return /mollig|kräftig|kraeftig|vollschlank|rund|dick|curvy|plus|bbw|large|xxl|eher etwas mehr|ein paar kilo/.test(w) ? 1 : 0;
+    }
     function quallenName(s) { try { const l = (((s || SC.Regeln.load()).moppel || {}).labels || [])[5]; return (l && String(l).trim()) || 'Quallen'; } catch (e) { return 'Quallen'; } }
     function moppelPille(stufe, s = SC.Regeln.load(), herkunft = '') {
       if (!(stufe >= 1 && stufe <= 3)) return null;
@@ -1053,11 +1064,22 @@ const __scGM = (() => {
         const m = ich && ((SC.F3.view().ich[ich] || {}).moppel || {})[id];
         // 0.20 (Nutzer 17.12.): von Hand eingetragene Größe/Gewicht (Quelle „Swinger Companion“) gehen allem vor
         const an = SC.Angaben ? SC.Angaben.fuer(pf, uid, {}, ich) : null;
-        const bmiHand = an && ((an.h && an.h.von === 'sc') || (an.w && an.w.von === 'sc')) ? SC.Angaben.bmi(an) : null;
+        let bmiHand = an && ((an.h && an.h.von === 'sc') || (an.w && an.w.von === 'sc')) ? SC.Angaben.bmi(an) : null;
+        // 0.20.3 (user 19.12.: weight entered by hand, nothing shown): the missing size or weight comes from the platform's own
+        //  measurement (Format-3 fact of this account), so one value by hand is enough
+        if (!bmiHand && an && ((an.h && an.h.von === 'sc') || (an.w && an.w.von === 'sc')) && SC.Scans && SC.Scans.fakt) {
+          const f = SC.Scans.fakt(pf, uid, 0);
+          const q = ((f && f.p) || []).find((x) => x && (x.h > 0 || x.w > 0)) || {};
+          const h = an.h && an.h.von === 'sc' ? Number(an.h.v) : Number(q.h), w = an.w && an.w.von === 'sc' ? Number(an.w.v) : Number(q.w);
+          if (h >= 100 && w > 0) bmiHand = Math.round(w / ((h / 100) ** 2) * 10) / 10;
+        }
+        // 0.20.3 (user 19.12.: figure entered by hand): a figure word by hand sets the stage when there is no BMI by hand
+        const kbHand = !bmiHand && an && an.kb && an.kb.von === 'sc' ? SC.Karte.figurStufe(an.kb.v) : 0;
         // D/7 (Körper, Frage 16): Größe und Gewicht eines verknüpften Kontos gehen einer eigenen Stufe ohne Messwert vor
         //  (z. B. xHamster „Large“, Poppen „Plus-size“ ohne Gewicht, JOYclub „Eher etwas mehr“) – eine eigene Messung bleibt vorn
         const bmiFremd = !bmiHand && an && an.h && an.w && an.h.von && an.h.von !== 'sc' && an.h.von === an.w.von && !(m && m.bmi) ? SC.Angaben.bmi(an) : null;
         if (bmiHand && SC.Scans) { out.moppel = SC.Scans.moppelStufe(bmiHand); out.moppelVon = 'sc'; }   // D/7: auch auf xHamster (dort sonst nicht vermessbar)
+        else if (kbHand >= 1) { out.moppel = kbHand; out.moppelVon = 'sc'; }
         else if (bmiFremd && SC.Scans && SC.Scans.moppelStufe(bmiFremd) >= 1) { out.moppel = SC.Scans.moppelStufe(bmiFremd); out.moppelVon = an.h.von; out.bmiFremd = bmiFremd; }
         else if (m && m.s >= 1) out.moppel = m.s;
         // 0.20 (D/6): ohne eigene Einstufung (oder nur „0“ ohne Messwert) die eines verknüpften Kontos derselben Person, mit Herkunft
@@ -1291,7 +1313,7 @@ const __scGM = (() => {
       if (sigEl) sigEl.__scTeile = [...sigEl.querySelectorAll('.sc-rahmen, .sc-pille, .sc-stapel, .sc-ring2, .sc-zeile3')];
       return true;
     }
-    return Object.freeze({ quallenName, MOPPEL, FICK, ROT, WEISS, PILLE, pille, moppelPille, fickPille, farben, farbenVon, rahmen, stapel, wissen, textFarbe, alterImText, ring, wortErsetzen, textAbstand, aufbau, alleWhitelist, alleWhitelistSetzen, zahlUndEinheit });
+    return Object.freeze({ quallenName, figurStufe, MOPPEL, FICK, ROT, WEISS, PILLE, pille, moppelPille, fickPille, farben, farbenVon, rahmen, stapel, wissen, textFarbe, alterImText, ring, wortErsetzen, textAbstand, aufbau, alleWhitelist, alleWhitelistSetzen, zahlUndEinheit });
   })();
 
   // =====================================================================

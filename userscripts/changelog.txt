@@ -1,6 +1,11 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.20.3 (19.12.2026)
+- Fickliste: Ein von Hand eingetragenes Gewicht (oder eine Größe) reicht für die Moppel-Stufe – der fehlende Wert kommt aus
+  der eigenen Messung der Plattform. Eine von Hand eingetragene Figur (z. B. „Mollig“ oder Deine eigenen Bezeichnungen)
+  setzt die Stufe, wenn es keinen BMI von Hand gibt.
+
 0.20.2 (19.12.2026)
 - Fickliste: Ein gelöschtes Profil ohne gespeicherte Seitenkopie öffnet jetzt den letzten Archivstand als Seite (Bild, Angaben,
   Text) statt des Eintrags.
