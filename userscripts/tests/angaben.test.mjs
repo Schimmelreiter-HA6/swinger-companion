@@ -73,3 +73,13 @@ test('JOYclub-Profil auf der Fickliste: Stift, ergänzte Angaben mit Herkunft; o
   assert.deepEqual(r3, { an: 'nein', stift: false, zeilen: 3 });
   await b.ctx.close();
 });
+
+test('JOYclub: cards rendered twice, first set hidden (wide screen) – the pen goes into the visible card (0.20.9)', async () => {
+  const doppelt = `<div style="display:none">${SED}</div><div class="sichtbar">${SED}</div>`;
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/profile/5001.frau.html', html: html(doppelt), gm: { sc_f3_units: units(true), sc_f3_v: 1 } });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 12000 && !(await page.evaluate(() => !!document.querySelector('.sc-angaben-stift')))) await wait(200);
+  const r = await page.evaluate(() => ({ sichtbar: !!document.querySelector('.sichtbar .sc-angaben-stift'), versteckt: !!document.querySelector('[style="display:none"] .sc-angaben-stift') }));
+  await ctx.close();
+  assert.ok(r.sichtbar, 'pen in the visible card'); assert.equal(r.versteckt, false);
+});

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.8
+// @version      0.20.9
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -14000,8 +14000,12 @@ const __scGM = (() => {
       }
       function profilAngaben() {
         // dev69 (App-Chat: mobil je Person eine eigene Karte): alle Steckbriefe mit Geschlechtssymbol; Paar auch über die Kopfzeile (Symbol 3)
-        const uppers = [...document.querySelectorAll('.profile-sed-card__upper-info')].filter((u) => u.querySelector('j-gender-icon'));
-        const upper = uppers[0] || document.querySelector('.profile-sed-card__upper-info');
+        // 0.20.9 (user 19.12., talostka on a wide screen: no pen): JOYclub renders the cards twice (phone and wide screen) and
+        //  hides one set – only the visible cards count, else the pen lands in a hidden card
+        const alleU = [...document.querySelectorAll('.profile-sed-card__upper-info')];
+        const sichtU = alleU.filter((u) => u.getClientRects().length > 0);
+        const uppers = (sichtU.length ? sichtU : alleU).filter((u) => u.querySelector('j-gender-icon'));
+        const upper = uppers[0] || sichtU[0] || alleU[0];
         const pid = flPagePid();
         const paar = !!upper && (upper.querySelectorAll('j-gender-icon').length > 1 || uppers.length > 1 || !!document.querySelector('.profile-base-info__line-1 j-gender-icon[universal-gender="3"]'));
         // dev68 (Nutzer 18.12.): Paarprofile – je Person der Fickliste eine Zeile mit Stift (Geschlecht der Seite ordnet zu)

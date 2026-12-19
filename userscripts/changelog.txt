@@ -1,6 +1,10 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.20.9 (19.12.2026)
+- JOYclub: Der Stift „Angaben nachtragen“ erscheint auch auf breiten Bildschirmen – JOYclub zeichnet die Steckbriefe doppelt
+  (Handy und breit) und blendet einen Satz aus; der Stift landete bisher im ausgeblendeten.
+
 0.20.8 (19.12.2026)
 - Profil-Archiv aufgeräumt (einmal je Gerät): Stände ohne echte Änderung gegenüber dem vorigen behaltenen Stand fallen weg,
   behaltene Stände verlieren ihre Seitenkopie; fehlt einem behaltenen Stand das Profilbild, übernimmt er es vom weggefallenen.
