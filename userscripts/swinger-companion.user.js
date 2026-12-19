@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.10
+// @version      0.20.11
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3758,7 +3758,10 @@ const __scGM = (() => {
       const kopf = traegerKopf();
       const tpl = ARCH_TPL[k.pf];
       let inhalt = '';
+      try { const an = SC.Angaben && SC.Angaben.fuer(k.pf, k.id.slice(k.pf.length + 1), {}); d.hand = (an && an.hand) || {}; } catch (e) { d.hand = {}; }
       if (tpl) { try { inhalt = tpl(d, bild, { konto: k, stand: st }) || ''; } catch (e) { console.warn('[Swinger Companion] Archivvorlage', e); } }
+      // 0.20.11 (user 19.12.: "it worked before" – 1.80 drew the profile into the page): { knoten, ersetzt } = in the page
+      if (inhalt && typeof inhalt === 'object') return inhalt;
       if (tpl && !inhalt) archivVorlageLeer = true;   // the carrier page has not built its profile view yet → try again
       if (!inhalt) {
         inhalt = `<div style="font:15px system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px">` +
@@ -3784,11 +3787,18 @@ const __scGM = (() => {
       document.body.appendChild(ov);
       setTimeout(() => ov.remove(), 10000);
     }
+    function archivSeiteWeg() {
+      document.getElementById('sc-archiv-seite')?.remove();
+      document.querySelectorAll('[data-sc-archiv-weg]').forEach((e) => { e.style.display = e.dataset.scArchivWeg === '-' ? '' : e.dataset.scArchivWeg; e.removeAttribute('data-sc-archiv-weg'); });
+    }
     let archivSig = '', archivVorlageLeer = false, archivNochmal = 0, archivHinweisSig = '';
     async function archivTraeger() {
       const m = /^#sc-archiv=([^@]+)@(\d+)/.exec(location.hash);
       const alt = document.getElementById('sc-archiv');
-      if (!m) { if (alt) { alt.remove(); document.getElementById('sc-archiv-stil')?.remove(); document.documentElement.style.overflow = ''; archivSig = ''; } return; }
+      if (!m) {
+        if (alt || document.getElementById('sc-archiv-seite')) { alt?.remove(); archivSeiteWeg(); document.getElementById('sc-archiv-stil')?.remove(); document.documentElement.style.overflow = ''; archivSig = ''; }
+        return;
+      }
       if (archivSig === m[0]) return;
       archivSig = m[0];
       // pages where the script starts before the body exists (eroNity): wait for it and for the page's own build
@@ -3870,7 +3880,30 @@ const __scGM = (() => {
         d.addEventListener('submit', (ev) => { ev.preventDefault(); archivHinweis(k); }, true);
       }, { once: true });
       archivVorlageLeer = false;
-      fr.srcdoc = await archivDokument(k, st);
+      const erg = await archivDokument(k, st);
+      archivSeiteWeg();
+      if (erg && typeof erg === 'object' && erg.knoten && erg.ersetzt && erg.ersetzt.isConnected) {
+        // like 1.80: the profile stands in the page itself – the platform's components and styles work as on a real
+        //  profile; the bar above it, the carrier's own profile area hidden
+        box.remove(); document.getElementById('sc-archiv-stil')?.remove(); document.documentElement.style.overflow = '';
+        bar.style.cssText += ';position:sticky;top:0;z-index:2147483000';
+        const seite = document.createElement('div');
+        seite.id = 'sc-archiv-seite';
+        seite.append(bar, erg.knoten);
+        erg.ersetzt.dataset.scArchivWeg = erg.ersetzt.style.display || '-';
+        erg.ersetzt.style.display = 'none';
+        erg.ersetzt.parentElement.insertBefore(seite, erg.ersetzt);
+        const fang = (ev) => {
+          if (bar.contains(ev.target)) return;
+          const a = ev.composedPath().find((e) => e && e.nodeType === 1 && /^(A|BUTTON|INPUT|SELECT|TEXTAREA|J-[A-Z-]*BUTTON|J-LINK|J-CONTEXT-MENU)$/.test(e.tagName));
+          if (!a || (erg.knoten !== a && !erg.knoten.contains(a) && !ev.composedPath().includes(erg.knoten))) return;
+          ev.preventDefault(); ev.stopPropagation();
+          archivHinweis(k);
+        };
+        seite.addEventListener('click', fang, true);
+        seite.addEventListener('submit', (ev) => { ev.preventDefault(); archivHinweis(k); }, true);
+        try { seite.scrollIntoView({ block: 'start' }); } catch (e) { /* egal */ }
+      } else fr.srcdoc = typeof erg === 'string' ? erg : '';
       if (archivVorlageLeer && archivNochmal < 12) { archivNochmal++; const sig = archivSig; setTimeout(() => { if (archivSig === sig) { archivSig = ''; archivTraeger().catch(() => {}); } }, 1500); }
       else if (!archivVorlageLeer) archivNochmal = 0;
       if (k.tot && idx === staende.length - 1 && archivHinweisSig !== m[0]) { archivHinweisSig = m[0]; archivHinweis(k); }   // once per state, not per redraw
@@ -20298,7 +20331,26 @@ const __scGM = (() => {
           `<div ${dvA('profile-sed-card-container')} class="profile-sed-card-container" style="display:flex;gap:16px;flex-wrap:wrap">${cards}</div>` +
           `</div></div></div></main>`;
       }
-      if (!IN_FRAME) SC.FL.archivVorlage('joyclub', (d, bild) => flTplProfile(d, bild, { archive: true, subline: d.tagline ? escHtml(d.tagline) : '' }));
+      if (!IN_FRAME) SC.FL.archivVorlage('joyclub', (d0, bild) => {
+        // 0.20.11: own details (by hand) fill the profile card where the stored state has nothing or differs
+        const d = Object.assign({}, d0), h = d0.hand || {};
+        const sed = JSON.parse(JSON.stringify(d0.sed || []));
+        if (h.h || h.w || h.kb) {
+          if (!sed.length) sed.push({ g: h.g === 'm' ? '1' : h.g === 'w' ? '2' : '', title: 'Steckbrief', props: {} });
+          const p = sed[0].props || (sed[0].props = {});
+          if (h.h) p['Größe'] = `${h.h} cm`;
+          if (h.w) p['Gewicht'] = `${String(h.w).replace('.', ',')} kg`;
+          if (h.kb) p['Figur'] = String(h.kb);
+        }
+        if (h.geb && sed[0] && !sed[0].age) sed[0].age = new Date().getFullYear() - Number(h.geb);
+        d.sed = sed;
+        if (!d.place && h.ort) d.place = h.ort;
+        const html = flTplProfile(d, bild, { archive: true, subline: d.tagline ? escHtml(d.tagline) : '' });
+        const live = document.querySelector('main.profile-container:not(.jaf-fl-tpl)');
+        if (!live) return html;
+        const t = document.createElement('div'); t.innerHTML = html;
+        return { knoten: t.firstElementChild, ersetzt: live };
+      });
       // ---- Lebendprüfung und Wächter (nur unsichtbar angemeldet: Profilaufrufe wären sonst Besuche) ----
       function flClassifyDoc(r, pid) {
         const html = r.html || '';
@@ -28451,7 +28503,7 @@ const __scGM = (() => {
       }
       abschnitte.forEach((e) => e.remove());
       neu.forEach((n) => c.appendChild(n));
-      return H.huelle(root, c);
+      return { knoten: c, ersetzt: root };   // 0.20.11: in the page itself
     });
     if (ON_POPPEN) {
       SC.FL.lebendWaechter('poppen', {
@@ -35366,7 +35418,7 @@ const __scGM = (() => {
         if (lab) lab.textContent = l + ':';
         if (wert) { wert.textContent = v; wert.style.whiteSpace = 'pre-wrap'; }
       });
-      return H.huelle(root, c);
+      return { knoten: c, ersetzt: root };   // 0.20.11: in the page itself
     });
     // ---- Lebendprüfung und Gedächtnis: Profilseite im Hintergrund laden (je Konto höchstens 1× am Tag) ----
     if (window.top === window) {
@@ -41488,7 +41540,7 @@ const __scGM = (() => {
         });
         if (!texte.length) { textH.remove(); textBox.remove(); }
       }
-      return H.huelle(root, c);
+      return { knoten: c, ersetzt: root };   // 0.20.11: in the page itself
     });
     if (window.top === window) {
       SC.FL.lebendWaechter('eronity', {

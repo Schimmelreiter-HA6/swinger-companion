@@ -1,6 +1,11 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.20.11 (19.12.2026)
+- Gelöschte Profile stehen wie früher (1.80) direkt in der Seite statt in einem Rahmen – die Bausteine und Stile der Plattform
+  wirken wie auf einem echten Profil (im Browser war der Steckbrief sonst verrutscht). Die Leiste steht darüber.
+- JOYclub: Deine Angaben (Größe, Gewicht, Figur, Alter, Wohnort) erscheinen im Steckbrief des gelöschten Profils.
+
 0.20.10 (19.12.2026)
 - Moppel-Stufe: Eine gespeicherte Vermessung zählt nach den heutigen BMI-Grenzen, nicht nach denen vom Tag der Messung
   (nach einer Änderung der Grenzen stimmten Pillen und Quallen-Listen sonst nicht).
