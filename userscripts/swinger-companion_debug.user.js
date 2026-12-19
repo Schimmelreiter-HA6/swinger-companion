@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.1
+// @version      0.20.2
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3140,6 +3140,9 @@ const __scGM = (() => {
         ev.preventDefault();
         const st = k && (k.staende || []).slice().reverse().find((s2) => s2.seite);
         if (st && await archivOeffnen(st.seite, k.pf)) return;
+        // 0.20.2 (user 19.12.: deleted profile maintained by hand, no page copy): show the latest archive state as a page
+        const st2 = k && (k.staende || []).slice(-1)[0];
+        if (st2 && await standSeiteOeffnen(k, st2).catch(() => false)) return;
         eintragDialog({ ich, p: x.e.person, pf });
       }
       // 0.15.1: neu zeichnen ersetzt die Knöpfe – den Fokus an derselben Stelle halten (Fire TV: sonst springt er nach
@@ -3573,6 +3576,24 @@ const __scGM = (() => {
       return (await SC.M.aufnehmen(blob)).sha;
     }
     // gespeicherte Archivkopie öffnen: Bilder aus der eigenen Ablage bzw. HA einsetzen
+    // 0.20.2: archive state without a saved page copy – a simple page from its data (picture, details, text)
+    async function standSeiteOeffnen(k, st) {
+      const h = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+      let bild = '';
+      try { if (st.bild) bild = (await SC.M.originalUrl(st.bild, k.pf)) || (await SC.M.vorschauUrl(st.bild)) || ''; } catch (e) { bild = ''; }
+      if (!bild && k.thumb && /^data:image\//.test(k.thumb)) bild = k.thumb;
+      const kopf = [st.nick || k.nick, st.typ || k.typ, st.ort, Array.isArray(st.alter) ? st.alter.join('/') : st.alter].filter(Boolean).map(h).join(' · ');
+      const zeit = st.at ? new Date(st.at).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '';
+      const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(st.nick || k.nick || 'Profil')} – Archiv</title>
+<body style="font:15px system-ui,sans-serif;background:#1d1d1d;color:#eee;margin:0;padding:16px;max-width:760px">
+<h1 style="font-size:20px;margin:0 0 4px">${h(st.nick || k.nick || '')}</h1>
+<div style="opacity:.75;margin-bottom:12px">${h(PF_NAME[k.pf] || k.pf || '')}${k.tot ? ' · gelöscht ' + h(new Date(k.tot).toLocaleDateString('de-DE')) : ''} · Archivstand ${h(zeit)}</div>
+${bild ? `<img src="${h(bild)}" style="max-width:100%;max-height:60vh;border-radius:8px;display:block;margin-bottom:12px">` : ''}
+<div style="margin-bottom:8px">${kopf}</div>${st.warum ? `<div style="opacity:.75;margin-bottom:12px">${h(st.warum)}</div>` : ''}
+<pre style="white-space:pre-wrap;font:14px system-ui">${h(archivText(st.daten))}</pre></body>`;
+      const w = window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank');
+      return !!w;
+    }
     async function archivOeffnen(sha, pf) {
       const u = await SC.M.originalUrl(sha, pf);
       if (!u) return false;
@@ -20352,12 +20373,13 @@ const __scGM = (() => {
               if (e.tries < 3) l.push(e); else setFailed(q.path, msg || 'Ignorieren fehlgeschlagen');
               Queue.set(l);
             },
-            fehlerPause: async () => { flToast('Warteliste: 5 Fehler hintereinander – 5 Minuten Pause'); await sleep(5 * 60000); },
+            fehlerPause: async () => { if (manual) flToast('Warteliste: 5 Fehler hintereinander – 5 Minuten Pause'); await sleep(5 * 60000); },
             pauseMs: () => [CONFIG.DELAY_MIN_MS, CONFIG.DELAY_MAX_MS],
           });
           void st;
         } finally { qBusy = false; releaseLock(); }
-        if (manual || done) flToast(`Warteliste: ${done} ignoriert${cnt.limitHit ? ` · Limit erreicht (${cnt.limitHit})` : ''}${Queue.all().length ? ` · ${Queue.all().length} warten noch` : ''}`, 6000);
+        // 0.20.2 (user 19.12.: background activity needs no pop-ups): result only after a manual run
+        if (manual) flToast(`Warteliste: ${done} ignoriert${cnt.limitHit ? ` · Limit erreicht (${cnt.limitHit})` : ''}${Queue.all().length ? ` · ${Queue.all().length} warten noch` : ''}`, 6000);
         return done;
       }
       // Listen-Seiten: Treffer einsammeln (alle 5 s, nur bei Änderung der Liste)
@@ -36895,7 +36917,8 @@ const __scGM = (() => {
         });
       } finally { xqFlush(); xqBusy = false; gs('xh_queue_lock', null); }
       const done = st.ok || 0;
-      if (manual || done) uiToast(`Warteliste: ${done} blockiert${Q.all().length ? ` · ${Q.all().length} warten noch` : ''}`);
+      // 0.20.2 (user 19.12.: background activity needs no pop-ups): result only after a manual run
+      if (manual) uiToast(`Warteliste: ${done} blockiert${Q.all().length ? ` · ${Q.all().length} warten noch` : ''}`);
       return done;
     }
     // 0.18 (Nutzer 14.12.: „Betrieb“ überall wie auf JOYclub): laufende Vorgänge abbrechen und die Sperren freigeben; Listen,

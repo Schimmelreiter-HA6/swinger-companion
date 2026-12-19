@@ -1,6 +1,11 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.20.2 (19.12.2026)
+- Fickliste: Ein gelöschtes Profil ohne gespeicherte Seitenkopie öffnet jetzt den letzten Archivstand als Seite (Bild, Angaben,
+  Text) statt des Eintrags.
+- xHamster und JOYclub: Die Warteliste im Hintergrund meldet sich nicht mehr mit Einblendungen, nur noch nach einem Lauf von Hand.
+
 0.20.1 (19.12.2026)
 - Alte Speicherstände aus 0.18 werden gelöscht, sobald ihr Inhalt nachweislich im neuen Speicher liegt (EroNity-Mitglieder
   und Quallen, xHamster-Kennungstabellen, JOYclub-Profilinfos). Der Tampermonkey-Speicher wird dadurch deutlich kleiner,
