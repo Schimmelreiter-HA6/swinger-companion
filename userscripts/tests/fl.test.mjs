@@ -375,3 +375,32 @@ test('Kern: SC.Papierkorb – ablegen, doppelt, frisch, herausnehmen (dev72)', a
   assert.equal(r.rest, 2); assert.equal(r.raus, 'b');
   assert.ok(r.gefunden); assert.equal(r.pn, 1); assert.ok(r.hatZeit);
 });
+
+test('Archive state on its platform: carrier URL, page as if the profile existed, steps, clicks caught (0.20.4)', async () => {
+  const r = await page.evaluate(async () => {
+    const FL = window.__SC.FL, F = window.__SC.F3;
+    const kid = 'xhamster:geloescht1', t1 = Date.now() - 864e6, t2 = Date.now() - 864e5;
+    F.aendern([{ unit: `f3/konto/${kid}`, value: true }, { unit: `f3/konto/${kid}/nick`, value: 'Weg1' }, { unit: `f3/konto/${kid}/tot`, value: Date.now() - 1000 },
+      { unit: `f3/konto/${kid}/stand/${t1}`, value: { nick: 'Weg1', typ: 'Frau', ort: 'Bonn', alter: [40], warum: 'Profilaufruf', daten: { about: 'alter Text' } } },
+      { unit: `f3/konto/${kid}/stand/${t2}`, value: { nick: 'Weg1', typ: 'Frau', ort: 'Bonn', alter: [41], warum: 'von Hand', daten: { about: 'neuer Text' } } }], 'test');
+    const k = F.view().konto[kid];
+    const url = FL.archivUrl(k);
+    location.hash = url.split('#')[1];
+    let fr;
+    for (let i = 0; i < 60 && !((fr = document.querySelector('#sc-archiv iframe')) && fr.contentDocument && /neuer Text/.test(fr.contentDocument.body.textContent)); i++) await new Promise((ok) => setTimeout(ok, 100));
+    const neu = fr.contentDocument.body.textContent;
+    const tot = !!document.getElementById('sc-archiv-tot');
+    document.querySelector('#sc-archiv button[title="älterer Stand"]').click();
+    for (let i = 0; i < 60 && !/alter Text/.test((document.querySelector('#sc-archiv iframe').contentDocument || {}).body?.textContent || ''); i++) await new Promise((ok) => setTimeout(ok, 100));
+    const alt = document.querySelector('#sc-archiv iframe').contentDocument.body.textContent;
+    document.getElementById('sc-archiv-tot')?.remove();
+    const d = document.querySelector('#sc-archiv iframe').contentDocument, a = d.createElement('a'); a.href = '/foo'; a.textContent = 'x'; d.body.append(a); a.click();
+    const hinweis = !!document.getElementById('sc-archiv-tot');
+    location.hash = '';
+    await new Promise((ok) => setTimeout(ok, 300));
+    return { url, neu: /Weg1/.test(neu) && /41/.test(neu), tot, alt: /alter Text/.test(alt), hinweis, zu: !document.getElementById('sc-archiv'), pfad: location.pathname };
+  });
+  assert.match(r.url, /^https:\/\/xhamster\.com\/#sc-archiv=xhamster%3Ageloescht1@\d+$/);
+  assert.ok(r.neu, 'latest state shown'); assert.ok(r.tot, 'note: deleted'); assert.ok(r.alt, 'older state');
+  assert.ok(r.hinweis, 'click inside caught'); assert.ok(r.zu, 'closed without hash'); assert.equal(r.pfad, '/');
+});
