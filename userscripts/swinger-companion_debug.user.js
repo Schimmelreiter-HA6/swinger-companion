@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix52
+// @version      0.19.0-fix53
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -33703,16 +33703,7 @@ const __scGM = (() => {
       if (!p || !h) return;
       const ini = initials() || {};
       const c = ini.counters || {};
-      // 0.19.0-fix52 (Nutzer 19.12.): das Alter, das die Profilseite jetzt zeigt, gilt – ältere Werte aus Listen (anderes
-      //  Geburtsdatum, gemerkte Seitendaten) werden angeglichen, damit Abzeichen und Karten dasselbe sagen
-      if (p.age != null && p.id) {
-        const alt = People.byId.get(p.id);
-        if (alt && alt.age !== p.age) {
-          alt.age = p.age; delete alt.alterAusSuche;
-          for (const b of document.querySelectorAll('.xhsc-badge')) b.remove();
-          setTimeout(() => { try { decorate(); } catch (e) { /* beim nächsten Durchlauf */ } }, 0);
-        }
-      }
+      // 0.19.0-fix53 (Nutzer 19.12.): fix52s Angleichen an das Profilalter zurückgenommen – Profilangaben kann jeder verstellen
       const cl = classify(p, 'interaktionen');
       const bits = [`#${p.id}`];
       if (cl.label && (cl.visual || cl.ignore)) bits.push(`<b style="color:${cl.ignore ? '#e53935' : STAGE_COL[cl.stage]}">${esc(cl.label)}</b>`);
