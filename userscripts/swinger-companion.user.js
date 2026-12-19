@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev81
+// @version      0.20.0-dev82
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -24640,7 +24640,7 @@ const __scGM = (() => {
     // =====================================================================================
     const PK_CHEVRON = '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a1 1 0 0 1-.71-.29l-4-4a1.003 1.003 0 1 1 1.42-1.42L12 13.1l3.3-3.18a1 1 0 1 1 1.38 1.44l-4 3.86a1 1 0 0 1-.68.28"/></svg>';
     const PK_CSS = `
-  .vaf-pk{--pk-y:#f5b800;--pk-yd:#3a2c00;--pk-f:#2b2b2b;--pk-f2:#363636;--pk-b:#3d3d3d;--pk-t:#f2f2f2;--pk-m:#9a9a9a;color:var(--pk-t);font-family:inherit}
+  .vaf-pk,.vaf-pk-sel,.vaf-pk-dd{--pk-y:#f5b800;--pk-yd:#3a2c00;--pk-f:#2b2b2b;--pk-f2:#363636;--pk-b:#3d3d3d;--pk-t:#f2f2f2;--pk-m:#9a9a9a;color:var(--pk-t);font-family:inherit}
   .vaf-pk h2.vaf-pk-h{font-size:24px;font-weight:700;margin:4px 0 18px;color:#fff}
   .vaf-pk-item{margin:0 0 20px}
   .vaf-pk-lab{display:block;font-weight:700;font-size:17px;color:#fff;margin:0 0 9px}
@@ -26044,7 +26044,7 @@ const __scGM = (() => {
     // =====================================================================================
     const SETTINGS_CSS = `
     #vaf-set{color:#e8e8e8;font-size:14px;line-height:1.45;padding-bottom:40px}
-    #vaf-set h2{font-size:18px;margin:22px 0 10px;display:flex;align-items:center;gap:12px;color:#fff}
+    #vaf-set h2{font-size:18px;margin:22px 0 10px;padding:0 12px;display:flex;align-items:center;gap:12px;color:#fff}
     #vaf-set h2 small, #vaf-set .vaf-src{font-size:12px;font-weight:400;color:#ffc21a;cursor:pointer}
     #vaf-set .vaf-card{background:#1f1f1f;border-radius:10px;padding:4px 16px;margin-bottom:6px}
     #vaf-set .vaf-r{display:flex;align-items:center;gap:14px;padding:11px 0;border-bottom:1px solid #2c2c2c}

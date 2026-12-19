@@ -260,3 +260,4 @@ ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Lis
   einigen Stunden ebenfalls 46 – sie übernimmt das Geburtsdatum nur verzögert und ist kein geprüftes Alter. Wieder wie dev71:
   Profiltext/Geburtsdatum gilt, die Suche nur ohne jedes Alter.
 - dev81 (App-Chat 099): JOYclub-Regler mit 9 px Abstand zum Kartenrand (Griff/„aus“ lagen bündig am Rand). Kosmetik 3 (xHamster) bestätigt; 2/4/5 warten auf Note10.
+- dev82 (App-Chat 100/101, Nebenbefunde Poppen): Überschriften der Einstellungen mit Innenabstand; Farbvariablen der Poppen-Auswahlfelder auch am Feld selbst (eine verschobene Zeile „Freundschaftsanfragen“ stand außerhalb von .vaf-pk und verlor Hintergrund und Pfeil). Kosmetik 1–5 bestätigt.
