@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev77
+// @version      0.20.0-dev78
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -34468,11 +34468,14 @@ const __scGM = (() => {
         if (v) info[k] = v;
       }
       // Paare heißen „We are: <Namen>, 37 years old“ (ohne das Wort couple)
-      const wir = info['We are'] || '';
-      const iam = info['I am'] || wir;
-      const age = (/(\d{1,3}) years old/.exec(iam) || [])[1];
-      const gender = (wir && !info['I am']) ? (/\b(two|2)\s+(females|women)\b|\bfemale couple\b/i.test(wir) ? 'other_couple' : 'couple')
-        : /\bcouple\b/i.test(iam) ? (/male and female couple/i.test(iam) || /^\s*[^,]*,\s*\d+ years old, couple\b/i.test(iam) ? 'couple' : 'other_couple') : /\bfemale\b/i.test(iam) ? 'female' : /\bmale\b/i.test(iam) ? 'male' : '';
+      // 0.19.0-fix52 (Nutzer 19.12.: deutsche Seite „Ich bin: …, 46 Jahre alt, männlich, …“): auch die deutschen Beschriftungen und Wörter
+      const ichBin = info['I am'] || info['Ich bin'] || '';
+      const wir = info['We are'] || info['Wir sind'] || '';
+      const iam = ichBin || wir;
+      const age = (/(\d{1,3}) (?:years old|Jahre alt)/.exec(iam) || [])[1];
+      const gender = (wir && !ichBin) ? (/\b(two|2)\s+(females|women)\b|\bfemale couple\b|zwei Frauen/i.test(wir) ? 'other_couple' : 'couple')
+        : /\bcouple\b|\bPaar\b/i.test(iam) ? (/male and female couple|Mann und Frau|Frau und Mann/i.test(iam) || /^\s*[^,]*,\s*\d+ (?:years old|Jahre alt), (?:couple|Paar)\b/i.test(iam) ? 'couple' : 'other_couple')
+          : /\bfemale\b|\bweiblich\b/i.test(iam) ? 'female' : /\bmale\b|männlich/i.test(iam) ? 'male' : '';
       return { id: String(dm.id), nick: dm.name || '', url: dm.pageURL || location.href.split(/[?#]/)[0], thumb: dm.thumbURL || '', retired: !!dm.retired, relation: dm.currentUserRelation || '', age: age ? +age : null, gender, city: info.From || '', info };
     }
     // Nachrichten-Erlaubnis je Profil merken (xh_msgok) und „blockiert mich“ (xh_blocks_me) – xHamster nennt den Grund als Text:
@@ -34518,6 +34521,16 @@ const __scGM = (() => {
       if (!p || !h) return;
       const ini = initials() || {};
       const c = ini.counters || {};
+      // 0.19.0-fix52 (Nutzer 19.12.): das Alter, das die Profilseite jetzt zeigt, gilt – ältere Werte aus Listen (anderes
+      //  Geburtsdatum, gemerkte Seitendaten) werden angeglichen, damit Abzeichen und Karten dasselbe sagen
+      if (p.age != null && p.id) {
+        const alt = People.byId.get(p.id);
+        if (alt && alt.age !== p.age) {
+          alt.age = p.age; delete alt.alterAusSuche;
+          for (const b of document.querySelectorAll('.xhsc-badge')) b.remove();
+          setTimeout(() => { try { decorate(); } catch (e) { /* beim nächsten Durchlauf */ } }, 0);
+        }
+      }
       { const af = SC.Angaben.alterFuer('xhamster', p.id, p.age ? [p.age] : []); if (af.von) p = Object.assign({}, p, { age: af.ages[0] }); }   // D/7
       // dev68 (Nutzer 18.12.): verborgenes Alter auch auf dem Profil über die Dating-Suche – gemerkt, sonst einmal im Hintergrund ermitteln
       // dev71 (App-Chat 084: Abzeichen „34 J.“ neben „30 (Suche)“): xHamsters eigenes Geburtsdatum in den Seitendaten geht vor –
@@ -34595,11 +34608,11 @@ const __scGM = (() => {
       const iamM = document.querySelector('.xh-profile-info-field--i-am');
       const iam = document.querySelector('.info-row.i-am .value') || (iamM && ([...iamM.children].find((c) => !/__label/.test(c.className)) || iamM));
       if (iam && farb) {
-        SC.Karte.alterImText(iam, cl.stage ? farb : null, cl.label || '', { muster: /\b\d{2}\s*years?\s*old\b/i });
+        SC.Karte.alterImText(iam, cl.stage ? farb : null, cl.label || '', { muster: /\b\d{2}\s*(?:years?\s*old|Jahre\s*alt)\b/i });   // fix52: auch deutsch
         if (cl.stage && cl.label && !cl.white) {
           const tw = document.createTreeWalker(iam, NodeFilter.SHOW_TEXT);
           let n;
-          while ((n = tw.nextNode())) { if (/\b(female|male|couple)\b/i.test(n.nodeValue)) { n.nodeValue = n.nodeValue.replace(/\b(female|male|couple)\b/i, cl.label); break; } }
+          while ((n = tw.nextNode())) { if (/\b(female|male|couple|weiblich|Paar)\b|männlich/i.test(n.nodeValue)) { n.nodeValue = n.nodeValue.replace(/\b(female|male|couple|weiblich|Paar)\b|männlich/i, cl.label); break; } }
         }
       }
       // Rahmen um das Profilbild

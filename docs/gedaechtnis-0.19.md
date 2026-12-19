@@ -248,3 +248,7 @@ ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Lis
 - dev76 (App-Chat 090): EroNity-Paar mobil mit nur einem Alter – Paar auch über „Paar sucht“ oder gemerkten Typ „p“.
 - dev77: main fix51 (xHamster-Profil mobil: Angaben aus `xh-profile-info-field`, Paare an „We are:“). App-Chat 091–093: EroNity-Paar
   und Poppen-Papierkorb bestätigt; xHamster-Paar war mobil gar nicht erkannt (profilePerson las nur .info-row).
+- dev78: main fix52 (Nutzer 19.12.). Versuch mit Wildschwein_AC (Geburtsdatum 5 Jahre jünger gesetzt): Profiltext und Geburtsdatum
+  der Seite zeigen 46, die Dating-Suche filtert noch nach dem alten Alter (51) – die Suche hinkt nach. Daher: das Alter der
+  Profilseite gilt und gleicht ältere Werte in People/Abzeichen an. profilePerson liest auch die deutsche Seite
+  („Ich bin“/„Wir sind“, „Jahre alt“, männlich/weiblich/Paar). App-Chat 094: Paar-Stift xHamster bestätigt.
