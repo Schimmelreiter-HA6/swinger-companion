@@ -8,6 +8,7 @@ wird mit einer Löschmarke auf derselben Einheit gelöscht (danach werden älter
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 from typing import Any
@@ -93,6 +94,7 @@ class F3Error(ValueError):
     """Ungültige Einheit oder ungültiger Wert."""
 
 
+@functools.lru_cache(maxsize=262144)
 def parse(unit: str) -> tuple[str, str, str] | None:
     """``f3/<sammlung>/<id>[/…]`` → (sammlung, id, rest) oder None, wenn die Einheit nicht vorgesehen ist."""
     for rx, _kind in _UNITS:

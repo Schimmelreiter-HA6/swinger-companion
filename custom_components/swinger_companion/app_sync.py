@@ -484,8 +484,20 @@ def fick_unit(unit: str) -> tuple[str, str] | None:
 
 
 def f3_view(hub: SyncHub) -> dict[str, dict[str, Any]]:
-    """Format 3: alle Sammlungen als Datensätze (docs/FORMAT3.md)."""
-    return f3.view(hub.persons.get(f3.F3_PID) or {})
+    """Format 3: alle Sammlungen als Datensätze (docs/FORMAT3.md).
+
+    0.27.1: einmal je Stand (``hub.seq``) gebaut und wiederverwendet – vorher baute jede Entität bei jedem Abgleich die
+    ganze Ansicht neu (über zwei Millionen Mal ``parse`` in 20 s, Hauptprozess bei 100 % CPU). Das Ergebnis ist nur
+    zum Lesen da; wer es ändern will, kopiert es.
+    """
+    units = hub.persons.get(f3.F3_PID) or {}
+    key = (hub.seq, id(units), len(units))
+    cache = getattr(hub, "_f3_view_cache", None)
+    if cache is not None and cache[0] == key:
+        return cache[1]
+    v = f3.view(units)
+    hub._f3_view_cache = (key, v)
+    return v
 
 
 def sync_of(hass: HomeAssistant) -> SyncHub:

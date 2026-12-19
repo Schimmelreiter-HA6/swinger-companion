@@ -245,3 +245,14 @@ def test_person_angaben() -> None:
     for bad in ({"geb": 1978}, {"at": 5, "h": 20}, {"at": 5, "geb": True}, {"at": 5, "g": "x"}):
         with pytest.raises(f3.F3Error):
             f3.check("f3/eintrag/i:w/p:a/angaben", bad)
+
+
+def test_view_cached_per_seq() -> None:
+    """0.27.1: die Ansicht wird je Stand einmal gebaut (vorher bei jedem Aufruf – Hauptprozess bei 100 % CPU)."""
+    hub = SyncHub(None)
+    _put(hub, "entryC", ("f3/person/p:c", True, NOW - 5000), ("f3/person/p:c/ext", {"kurz": "C"}, NOW - 5000))
+    a = f3_view(hub)
+    assert f3_view(hub) is a, "gleicher Stand → dieselbe Ansicht"
+    _put(hub, "entryC", ("f3/person/p:d", True, NOW - 4000))
+    b = f3_view(hub)
+    assert b is not a and "p:d" in b["person"], "neuer Stand → neu gebaut"
