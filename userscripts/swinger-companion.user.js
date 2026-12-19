@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0
+// @version      0.21.0-dev1
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -5017,7 +5017,19 @@ const __scGM = (() => {
   //  umzubauen: gm(schlüssel)/gs(schlüssel, objekt) bleiben, die Angabe steht im Eintrag des Mitglieds unter einem Feld.
   //  felder: { <GM-Schlüssel>: <Feld im Eintrag> }. Der alte Stand wird einmal übernommen und bleibt liegen (Rückweg zu 0.18).
   //  Vor dem Laden liest und schreibt alles wie bisher; was in der Zeit geschrieben wurde, gewinnt beim Laden.
-  SC.GmUmzug = function GmUmzug({ mem, felder, merker, gm = SC.gm, gs = SC.gs }) {
+  // 0.21 (step E, user 19.12.: all devices run 0.20, 0.18 may go): delete the old 0.18 copies once their content is
+  //  provably in the new store. keys: names or a RegExp; done: the takeover marker must be set.
+  SC.altbestandWeg = function altbestandWeg(was, keys, done = true) {
+    if (!done) return 0;
+    let n = 0;
+    try {
+      const alle = GM_listValues();
+      for (const k of alle) if (keys instanceof RegExp ? keys.test(k) : keys.includes(k)) { GM_deleteValue(k); n++; }
+    } catch (e) { return n; }
+    if (n) console.info(`[Swinger Companion] Old 0.18 data removed (${was}): ${n} keys`);
+    return n;
+  };
+  SC.GmUmzug = function GmUmzug({ mem, felder, merker, gm = SC.gm, gs = SC.gs, altWeg = false }) {
     const cache = {}, stand = {}, frueh = new Set(), dirty = new Set();
     let bereit = false, timer = null;
     const keys = Object.keys(felder);
@@ -5033,6 +5045,8 @@ const __scGM = (() => {
       bereit = true;
       await schreiben();
       if (!uebernommen) gs(merker, true);
+      // 0.21 (step E): everything is in the new store now – drop the old 0.18 keys (early writes come back and are taken over next time)
+      if (altWeg) SC.altbestandWeg(merker, keys, !!gm(merker, false));
     }
     async function schreiben() {
       timer = null;
@@ -14879,6 +14893,8 @@ const __scGM = (() => {
           await PI_MEM.flush();
           if (neu) GM_setValue('jaf_pi_v2', true);
           piBereit = true;
+          // 0.21 (step E): every single key is in jaf-pi now – drop the old 0.18 keys (through this module's GM layer)
+          if (GM_getValue('jaf_pi_v2', false)) { let n = 0; for (const k of GM_listValues()) if (/^jaf_pi_\d+$/.test(k)) { GM_deleteValue(k); n++; } if (n) console.info(`[Swinger Companion] Old 0.18 data removed (jaf_pi): ${n} keys`); }
         } catch (e) { console.warn('[Swinger Companion] JOYclub-Profilinfos', e); }
       })();
       const piGet = (id) => (piBereit ? piCache.get(String(id)) || null : GM_getValue(K_PI + id, null));
@@ -33219,7 +33235,7 @@ const __scGM = (() => {
     // 0.19 (dev): Kennungs-Tabellen der Mitglieder im Gedächtnis des Kerns (IndexedDB „xh-cache“) statt im Tampermonkey-Speicher
     const XH_MEM = SC.Gedaechtnis({ tresor: SC.Tresor({ name: 'xh-cache', ver: 1, schluessel: 'xh_dbk', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' } } }), ablage: 'members',
       journal: SC.gmJournal('xh_mem_j|'), sperre: 'xh-cache-w' });
-    const XH_UMZUG = SC.GmUmzug({ mem: XH_MEM, merker: 'xh_mem_v2', felder: { xh_nicks: 'xnick', xh_body: 'body', xh_blockinfo: 'binfo', xh_byme: 'byme', xh_type_hist: 'typ' } });   // xh_pinfo bleibt (nach Nick, höchstens 400)
+    const XH_UMZUG = SC.GmUmzug({ mem: XH_MEM, merker: 'xh_mem_v2', altWeg: true, felder: { xh_nicks: 'xnick', xh_body: 'body', xh_blockinfo: 'binfo', xh_byme: 'byme', xh_type_hist: 'typ' } });   // xh_pinfo bleibt (nach Nick, höchstens 400)
     const gm = (k, d) => XH_UMZUG.gm(k, d);
     const gs = (k, v) => XH_UMZUG.gs(k, v);
     const esc = SC.esc;
@@ -38998,6 +39014,7 @@ const __scGM = (() => {
         }
         await ErnMem.each((r) => { const a = m[r.uid]; if (!a || (r.tag || 0) >= (a[2] || 0)) m[r.uid] = [r.typ, r.alter, r.tag, r.nick]; });
         memBereit = true;
+        SC.altbestandWeg('ern_mitglieder', [K_MIT], !!SC.gm(K_MIT_V2, false));   // 0.21 (step E): read-only since 0.19, all in ern-cache
       } catch (e) { console.warn('[Swinger Companion] EroNity-Gedächtnis', e); }
     })();
     function merken(nick, typ, alter) {
@@ -39875,7 +39892,7 @@ const __scGM = (() => {
     const K_QU = 'ern_quallen';    // { nick klein: { n, t, a, ort, img, kb, bmi, paar, vm, first, at } }
     // 0.20 (D/5): die Quallen-Liste zieht ins Gedächtnis (Feld qu, Schlüssel = Nick klein); der alte Wert im
     //  Tampermonkey-Speicher bleibt als Kopie stehen und wird nicht mehr fortgeschrieben
-    const ERN_UMZUG = SC.GmUmzug({ mem: ErnMem, merker: 'ern_mem_v2', felder: { [K_QU]: 'qu' } });
+    const ERN_UMZUG = SC.GmUmzug({ mem: ErnMem, merker: 'ern_mem_v2', altWeg: true, felder: { [K_QU]: 'qu' } });
     const quallen = () => ERN_UMZUG.gm(K_QU, {}) || {};
     const QU_SEX = { w: 'Frau', p: 'Paar', m: 'Mann' };
     const QU_KB = { 10: 'Mollig', 11: 'Übergewichtig' };

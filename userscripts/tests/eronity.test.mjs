@@ -660,3 +660,20 @@ test('eroNity fix39: Quallen-Scan holt Aktivität und Bild vor der Suche nach', 
   assert.equal(aufrufe, 2, 'nur die beiden ohne „zuletzt gesehen“');
   await ctx.close();
 });
+
+// 0.21 (step E, user 19.12.: all devices on 0.20): the old 0.18 copy is removed once it is in the new store
+test('eroNity 0.21: ern_mitglieder removed after takeover, members still known', async () => {
+  const html = '<html><head></head><body id="thebody"><nav class="mobmenu"><a href="profil.php?n=Ich">Mein Profil</a><a href="logout.php?job=logout">Logout</a></nav><div class="content_box"></div></body></html>';
+  const tag = Math.floor(Date.now() / 864e5) - 10;
+  const gm = { ern_design_on: true, ern_mitglieder: { anna: ['w', '40', tag, 'Anna'] }, ern_quallen: { berta: { n: 'Berta', t: 1, bmi: 41 } } };
+  const { page, ctx } = await openPage(browser, { url: 'https://www.eronity.com/start.php', html, gm, init: 'window.__scEroTest = (E) => { window.__ero = E; };' });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 10000 && !(await page.evaluate(() => !!window.__ero))) await wait(150);
+  const r = await page.evaluate(async () => { const E = window.__ero; await E.memLaden;
+    for (let i = 0; i < 40 && GM_listValues().includes('ern_quallen'); i++) await new Promise((res) => setTimeout(res, 100));
+    return { keys: GM_listValues().filter((k) => k === 'ern_mitglieder' || k === 'ern_quallen'), v2: GM_getValue('ern_mit_v2', false), anna: E.wissen('Anna') }; });
+  await ctx.close();
+  assert.equal(r.v2, true);
+  assert.deepEqual(r.keys, [], 'old 0.18 keys gone');
+  assert.equal(r.anna && r.anna.typ, 'w', 'still known from the new store');
+});

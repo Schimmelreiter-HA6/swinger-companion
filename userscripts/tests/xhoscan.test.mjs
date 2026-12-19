@@ -354,3 +354,16 @@ test('xHamster: Suchalter nur ohne Geburtsdatum', async () => {
   });
   assert.deepEqual(r, { mitBd: [46, false], ohneBd: [40, true] });
 });
+
+// 0.21 (step E): old 0.18 tables removed once they are in the new store
+test('xHamster 0.21: old identifier tables removed after takeover', async () => {
+  const gm = { xh_body: { 21: 'Large' }, xh_nicks: { 21: { n: 'Alt', t: 1 } }, xh_aufr: 'bleibt' };
+  const m = await openPage(browser, { url: 'https://xhamster.com/', gm, init: 'window.__scXhTest = (x) => { window.__xh = x; };' });
+  for (let i = 0; i < 80 && !(await m.page.evaluate(() => !!window.__xh)); i++) await wait(100);
+  const r = await m.page.evaluate(async () => { const X = window.__xh; await X.XH_UMZUG.fertig;
+    return { keys: GM_listValues().filter((k) => /^xh_(nicks|body|blockinfo|byme|type_hist)$/.test(k)), body: X.XH_UMZUG.gm('xh_body', {})[21], andere: GM_getValue('xh_aufr', null) }; });
+  await m.ctx.close();
+  assert.deepEqual(r.keys, [], 'old keys gone');
+  assert.equal(r.body, 'Large', 'value still there');
+  assert.equal(r.andere, 'bleibt');
+});

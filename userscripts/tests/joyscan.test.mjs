@@ -343,3 +343,15 @@ test('JOY+ 0.19: Listen-Spiegel entfernt, Altbestand aufgeräumt', async () => {
   assert.ok(store.jaf_mit_weg, 'aufgeräumt vermerkt');
   assert.deepEqual(Object.keys(store).filter((k) => /^jaf_mit_(?!weg)/.test(k)), [], 'Merker gelöscht');
 });
+
+// 0.21 (step E): single jaf_pi_<id> keys removed once jaf-pi holds them
+test('JOY+ 0.21: old jaf_pi_<id> keys removed after takeover', async () => {
+  const gm = { jaf_pi_111: { nick: 'Alt1', nicks: [], type: 'Mann', ages: [70], ts: 5 } };
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/', html: JOY_HTML, api: () => null, gm, init: HOOK });
+  assert.ok(await waitFor(page, () => !!window.__joy), 'gestartet');
+  const r = await page.evaluate(async () => { const J = window.__joy; await J.piLaden;
+    return { keys: GM_listValues().filter((k) => /^jaf_pi_\d+$/.test(k)), nick: J.piGet('111') && J.piGet('111').nick }; });
+  await ctx.close();
+  assert.deepEqual(r.keys, []);
+  assert.equal(r.nick, 'Alt1');
+});
