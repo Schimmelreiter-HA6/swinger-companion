@@ -178,3 +178,178 @@ test('Liste mit Karten (Plattform mit listeKarten): Sortierknöpfe, Statusknöpf
   assert.equal(r.titel, 'Fickliste');
   assert.ok(r.st.every((x) => /^#/.test(x)), r.st.join(','));   // ohne eigenes Ich gibt es keine Statusknöpfe
 });
+
+// 0.20 (Nutzer 17.12.): eigene Angaben je eigenes Ich – von Hand vor Profil vor verknüpften Konten, Herkunft je Feld
+test('Angaben: von Hand > Profil > verknüpftes Konto, je eigenes Ich', async () => {
+  const r = await page.evaluate(() => {
+    const SC = window.__SC, F = SC.F3, A = SC.Angaben;
+    SC.FL.plattform('joyclub', { aktiv: () => false, ich: () => ({ uid: '1' }), profil: () => null });
+    const now = Date.now();
+    F.aendern([
+      { unit: 'f3/person/p:ang', value: true },
+      { unit: 'f3/eintrag/i:anna/p:ang', value: true }, { unit: 'f3/eintrag/i:anna/p:ang/status', value: 'want' },
+      { unit: 'f3/konto/joyclub:5001', value: true }, { unit: 'f3/konto/joyclub:5001/pf', value: 'joyclub' }, { unit: 'f3/konto/joyclub:5001/uid', value: '5001' }, { unit: 'f3/konto/joyclub:5001/person/p:ang', value: true },
+      { unit: 'f3/konto/poppen:9001', value: true }, { unit: 'f3/konto/poppen:9001/pf', value: 'poppen' }, { unit: 'f3/konto/poppen:9001/uid', value: '9001' }, { unit: 'f3/konto/poppen:9001/person/p:ang', value: true },
+      { unit: 'f3/konto/poppen:9001/fig', value: { at: now, p: [{ h: 165, w: 120, g: 'w' }], kb: 'mollig' } },
+    ], 'test');
+    const ohne = A.fuer('joyclub', '5001', { h: 170 });
+    A.setzen('i:anna', 'p:ang', { w: '130,5', ort: 'Aachen', g: 'x' });
+    const mit = A.fuer('joyclub', '5001', { h: 170 });
+    const fremd = A.fuer('joyclub', '5001', {}, 'i:gibtsnicht');
+    const kein = A.fuer('joyclub', '424242', {});
+    const w = SC.Karte.wissen('joyclub', '5001');
+    return { ohne: [ohne.h, ohne.w, ohne.kb], mit: [mit.h, mit.w, mit.ort, mit.g, mit.kb], hand: mit.hand, fremd, kein, moppelVon: w.moppelVon, sym: /sc-quelle-sc/.test(A.quelleSymbol('sc')) && /sc-quelle-poppen/.test(A.quelleSymbol('poppen')) };
+  });
+  assert.deepEqual(r.ohne, [{ v: 170, von: '' }, { v: 120, von: 'poppen' }, { v: 'mollig', von: 'poppen' }]);
+  assert.deepEqual(r.mit, [{ v: 170, von: '' }, { v: 130.5, von: 'sc' }, { v: 'Aachen', von: 'sc' }, undefined, { v: 'mollig', von: 'poppen' }]);
+  assert.equal(r.hand.g, undefined);
+  assert.equal(r.fremd, null); assert.equal(r.kein, null);
+  assert.equal(r.moppelVon, 'sc');
+  assert.equal(r.sym, true);
+});
+
+// D/7 (Körper): Größe/Gewicht eines verknüpften Kontos bestimmen die Moppel-Stufe, wenn die eigene Stufe keinen Messwert hat
+test('Karte.wissen: Moppel-Stufe aus Größe/Gewicht eines verknüpften Kontos, eigene Messung bleibt vorn', async () => {
+  const r = await page.evaluate(() => {
+    const SC = window.__SC, F = SC.F3, now = Date.now();
+    SC.FL.plattform('joyclub', { aktiv: () => false, ich: () => ({ uid: '1' }), profil: () => null });
+    const ich = SC.FL.ichFuer('joyclub');
+    const konto = (pf, uid, p) => [{ unit: `f3/konto/${pf}:${uid}`, value: true }, { unit: `f3/konto/${pf}:${uid}/pf`, value: pf }, { unit: `f3/konto/${pf}:${uid}/uid`, value: uid }, { unit: `f3/konto/${pf}:${uid}/person/${p}`, value: true }];
+    const person = (p) => [{ unit: `f3/person/${p}`, value: true }, { unit: `f3/eintrag/${ich}/${p}`, value: true }, { unit: `f3/eintrag/${ich}/${p}/status`, value: 'want' }];
+    F.aendern([...person('p:koe1'), ...person('p:koe2'),
+      ...konto('joyclub', '5101', 'p:koe1'), ...konto('poppen', '9101', 'p:koe1'),
+      ...konto('joyclub', '5102', 'p:koe2'), ...konto('poppen', '9102', 'p:koe2'),
+      { unit: 'f3/konto/poppen:9101/fig', value: { at: now, p: [{ h: 165, w: 120, g: 'w' }] } },
+      { unit: 'f3/konto/poppen:9102/fig', value: { at: now, p: [{ h: 165, w: 120, g: 'w' }] } },
+      { unit: `f3/ich/${ich}/moppel/joyclub:5101`, value: { s: 1, at: now } },
+      { unit: `f3/ich/${ich}/moppel/joyclub:5102`, value: { s: 1, bmi: 31, at: now } }], 'test');
+    const a = SC.Karte.wissen('joyclub', '5101'), b = SC.Karte.wissen('joyclub', '5102');
+    return { ich: !!ich, a: [a.moppel, a.moppelVon], b: [b.moppel, b.moppelVon || ''], stufe: SC.Scans.moppelStufe(44.1) };
+  });
+  assert.equal(r.ich, true);
+  assert.ok(r.stufe >= 2, String(r.stufe));
+  assert.deepEqual(r.a, [r.stufe, 'poppen']);
+  assert.deepEqual(r.b, [1, '']);
+});
+
+// D/7 (Frage 16): Alter für die Einstufung – von Hand > Seite > verknüpftes Konto
+test('Angaben: alterFuer – von Hand vor der Seite, verknüpftes Konto nur ohne Alter der Seite', async () => {
+  const r = await page.evaluate(() => {
+    const SC = window.__SC, F = SC.F3, A = SC.Angaben, j = new Date().getFullYear();
+    SC.FL.plattform('joyclub', { aktiv: () => false, ich: () => ({ uid: '1' }), profil: () => null });
+    F.aendern([
+      { unit: 'f3/person/p:alt7', value: true }, { unit: 'f3/eintrag/i:anna/p:alt7', value: true }, { unit: 'f3/eintrag/i:anna/p:alt7/status', value: 'done' },
+      { unit: 'f3/konto/joyclub:7007', value: true }, { unit: 'f3/konto/joyclub:7007/pf', value: 'joyclub' }, { unit: 'f3/konto/joyclub:7007/uid', value: '7007' }, { unit: 'f3/konto/joyclub:7007/person/p:alt7', value: true },
+    ], 'test');
+    const ohne = A.alterFuer('joyclub', '7007', [40]);
+    const leer = A.alterFuer('joyclub', '7007', []);
+    A.setzen('i:anna', 'p:alt7', { geb: j - 52 });
+    const hand = A.alterFuer('joyclub', '7007', [40]);
+    const fremd = A.alterFuer('joyclub', '99999', [33]);
+    return { ohne, leer, hand, fremd };
+  });
+  assert.deepEqual(r.ohne, { ages: [40], von: '' });
+  assert.deepEqual(r.leer, { ages: [], von: '' });
+  assert.deepEqual(r.hand, { ages: [52], von: 'sc' });
+  assert.deepEqual(r.fremd, { ages: [33], von: '' });
+});
+
+// D/7 (Typ): Geschlecht für die Einstufung – von Hand vor der Seite, sonst die Seite
+test('Angaben: geschlechtFuer – von Hand vor der Seite, sonst unverändert', async () => {
+  const r = await page.evaluate(() => {
+    const SC = window.__SC, F = SC.F3, A = SC.Angaben;
+    SC.FL.plattform('joyclub', { aktiv: () => false, ich: () => ({ uid: '1' }), profil: () => null });
+    const ich = SC.FL.ichFuer('joyclub');
+    F.aendern([
+      { unit: 'f3/person/p:gs8', value: true }, { unit: `f3/eintrag/${ich}/p:gs8`, value: true }, { unit: `f3/eintrag/${ich}/p:gs8/status`, value: 'done' },
+      { unit: 'f3/konto/joyclub:8008', value: true }, { unit: 'f3/konto/joyclub:8008/pf', value: 'joyclub' }, { unit: 'f3/konto/joyclub:8008/uid', value: '8008' }, { unit: 'f3/konto/joyclub:8008/person/p:gs8', value: true },
+    ], 'test');
+    const ohne = A.geschlechtFuer('joyclub', '8008', 'm');
+    const leer = A.geschlechtFuer('joyclub', '8008', '');
+    A.setzen(ich, 'p:gs8', { g: 'w' });
+    const hand = A.geschlechtFuer('joyclub', '8008', 'm');
+    const fremd = A.geschlechtFuer('joyclub', '99998', 'm');
+    return { ohne, leer, hand, fremd };
+  });
+  assert.deepEqual(r.ohne, { g: 'm', von: '' });
+  assert.deepEqual(r.leer, { g: '', von: '' });
+  assert.deepEqual(r.hand, { g: 'w', von: 'sc' });
+  assert.deepEqual(r.fremd, { g: 'm', von: '' });
+});
+
+test('Angaben: Paarprofil – je Person von Hand, Zuordnung über das Geschlecht (dev68)', async () => {
+  const r = await page.evaluate(() => {
+    const SC = window.__SC, F = SC.F3, A = SC.Angaben;
+    SC.FL.plattform('joyclub', { aktiv: () => false, ich: () => ({ uid: '1' }), profil: () => null });
+    const ich = SC.FL.ichFuer('joyclub');
+    const yr = new Date().getFullYear();
+    F.aendern([
+      { unit: 'f3/person/p:pa1', value: true }, { unit: `f3/eintrag/${ich}/p:pa1`, value: true }, { unit: `f3/eintrag/${ich}/p:pa1/status`, value: 'done' },
+      { unit: 'f3/person/p:pa2', value: true }, { unit: `f3/eintrag/${ich}/p:pa2`, value: true }, { unit: `f3/eintrag/${ich}/p:pa2/status`, value: 'done' },
+      { unit: 'f3/konto/joyclub:7117', value: true }, { unit: 'f3/konto/joyclub:7117/pf', value: 'joyclub' }, { unit: 'f3/konto/joyclub:7117/uid', value: '7117' },
+      { unit: 'f3/konto/joyclub:7117/person/p:pa1', value: true }, { unit: 'f3/konto/joyclub:7117/person/p:pa2', value: true },
+    ], 'test');
+    const personen = A.personenFuer('joyclub', '7117').map((x) => x.p).sort();
+    const ohne = A.alterFuer('joyclub', '7117', [40, 45], ['w', 'm']);
+    // p:pa1 ist der Mann (erste Person im Konto, auf der Seite aber an zweiter Stelle)
+    A.setzen(ich, 'p:pa1', { g: 'm', geb: yr - 50 });
+    const paar = A.fuerPaar('joyclub', '7117', [{ g: 'w', alter: 40 }, { g: 'm', alter: 45 }]);
+    const alter = A.alterFuer('joyclub', '7117', [40, 45], ['w', 'm']);
+    const ohneG = A.alterFuer('joyclub', '7117', [40, 45]);
+    const einzeln = A.alterFuer('joyclub', '7117', [40]);
+    return { personen, ohne, slots: paar.personen.map((x) => [x.p, x.slot, x.geb && x.geb.von]), alter, ohneG, einzeln };
+  });
+  assert.deepEqual(r.personen, ['p:pa1', 'p:pa2']);
+  assert.deepEqual(r.ohne, { ages: [40, 45], von: '' });
+  assert.deepEqual(r.slots.find((x) => x[0] === 'p:pa1').slice(1), [1, 'sc']);
+  assert.deepEqual(r.alter, { ages: [40, 50], von: 'sc' });
+  assert.equal(r.ohneG.von, 'sc');
+  assert.equal(r.ohneG.ages.length, 2);
+});
+
+test('Angaben: Paarprofil – Block mit Stift, Formular für beide Personen (dev68)', async () => {
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC, A = SC.Angaben;
+    const ziel = document.createElement('div'); document.body.appendChild(ziel);
+    let neu = 0;
+    const a = A.paarEinbauen(ziel, 'joyclub', '7117', [{ g: 'w', alter: 40 }, { g: 'm', alter: 45 }], () => { neu++; });
+    const zeilen = ziel.querySelectorAll('.sc-angaben-paar-person').length;
+    const nochmal = A.paarEinbauen(ziel, 'joyclub', '7117', [{ g: 'w', alter: 40 }, { g: 'm', alter: 45 }], () => {});
+    const bloecke = ziel.querySelectorAll('.sc-angaben-paar').length;
+    ziel.querySelector('.sc-angaben-paar-stift').click();
+    const form = document.getElementById('sc-angaben-form');
+    const geb = [...form.querySelectorAll('input[data-k="geb"]')];
+    geb[0].value = String(new Date().getFullYear() - 38);
+    form.querySelector('[data-a="ok"]').click();
+    await new Promise((res) => setTimeout(res, 120));
+    const frau = a.personen.find((x) => x.slot === 0).p;
+    const hand = A.lesen(SC.FL.ichFuer('joyclub'), frau);
+    ziel.remove();
+    return { zeilen, bloecke, felder: geb.length, neu, alter: hand && A.alterAus(hand.geb), gleich: !!nochmal };
+  });
+  assert.equal(r.zeilen, 2);
+  assert.equal(r.bloecke, 1);
+  assert.equal(r.felder, 2);
+  assert.equal(r.neu, 1);
+  assert.equal(r.alter, 38);
+});
+
+test('Kern: SC.Papierkorb – ablegen, doppelt, frisch, herausnehmen (dev72)', async () => {
+  const r = await page.evaluate(() => {
+    const P = window.__SC.Papierkorb, jetzt = Date.now();
+    const l = [];
+    P.ablegen(l, { uid: 'a', name: 'A', text: '1' });
+    P.ablegen(l, { uid: 'a', name: 'A', text: '1' }, { doppelt: 'schluessel' });
+    P.ablegen(l, { uid: 'a', name: 'A', text: '1' }, { doppelt: 'gleich' });
+    P.ablegen(l, { uid: 'a', name: 'A', text: '2' }, { doppelt: 'gleich' });
+    P.ablegen(l, { uid: 'b', name: 'B', text: 'x', deletedAt: jetzt - 31 * 864e5 });
+    const frisch = P.frisch(l, jetzt).map((t) => t.uid + t.text);
+    const { liste, eintrag } = P.herausnehmen(l, 'b');
+    const p = []; P.ablegen(p, { id: 'z', name: 'Z', text: '' }, { schluessel: 'id', doppelt: 'schluessel' }); P.ablegen(p, { id: 'z' }, { schluessel: 'id', doppelt: 'schluessel' });
+    return { n: l.length, frisch, rest: liste.length, raus: eintrag && eintrag.uid, gefunden: !!P.finden(p, 'z', 'id'), pn: p.length, hatZeit: l.every((t) => t.deletedAt > 0) };
+  });
+  assert.equal(r.n, 3);
+  assert.deepEqual(r.frisch, ['a1', 'a2']);
+  assert.equal(r.rest, 2); assert.equal(r.raus, 'b');
+  assert.ok(r.gefunden); assert.equal(r.pn, 1); assert.ok(r.hatZeit);
+});

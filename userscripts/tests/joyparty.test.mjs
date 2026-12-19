@@ -30,7 +30,7 @@ function poppenApi(over = {}) {
 
 // 0.18 (Nutzer 14.12.): lief im anderen Tab der Party-Scan im Hintergrund, läuft er hier selbst weiter, sobald der Tab weg ist
 // (lädt die Anmeldungsliste wie die Seite: drei leere Nachlade-Runden à 5 s – daher länger)
-// 0.19.0-fix3: Party ist angemeldet (nur angemeldete Partys werden gescannt)
+// 0.20: Party ist angemeldet (nur angemeldete Partys werden gescannt)
 test('JOYclub: unterbrochener Party-Scan (Hintergrund) läuft im wartenden Tab selbst weiter', { timeout: 120000 }, async () => {
   const gm = { jaf_owner: { uid: '9000', nick: 'Ich', seit: 1 }, jaf_lock: { tab: 'andererTab', ts: Date.now(), info: 'Opa-Scan Partys (Hintergrund)' } };
   const karte = '<section data-date="20.12.2026"><div class="card-list-ui-list-item event-card-ui" data-element-id="555"><a class="card-ui-link" href="/event/555.testparty.html">x</a><div class="card-ui-detail-btn-container"><j-button>Angemeldet</j-button></div><div class="card-ui-information-headline">Testparty</div></div></section>';
@@ -52,6 +52,11 @@ test('JOYclub: Party-Scan ignoriert nur auf angemeldeten Partys', { timeout: 600
   const l = await page.evaluate(async () => (await window.__joy.nurAngemeldet(window.__joy.readRegistrations())).map((e) => [e.id, e.ang]));
   // 0.19.0-fix5: alle Partys bleiben (gelesen für AWO), ignoriert wird nur, wo ang
   assert.deepEqual(l.sort(), [['601', true], ['602', false], ['603', true]]);
+  // Partygast-Verfall: 6 Monate ohne physische Party; ohne bekanntes Datum kein Verfall
+  const v = await page.evaluate(() => { const f = window.__joy.partyVerfallen; return [
+    f({ partyPhys: '2026-05-01' }, null, '2026-12-16'), f({ partyPhys: '2026-07-01' }, null, '2026-12-16'),
+    f({ srcs: { Party: '2026-01-10' } }, null, '2026-12-16'), f(null, { source: 'Party', seen: '2026-11-01' }, '2026-12-16'), f({}, {}, '2026-12-16')]; });
+  assert.deepEqual(v, [true, false, true, false, false]);
   await ctx.close();
 });
 

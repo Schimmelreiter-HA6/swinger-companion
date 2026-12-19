@@ -166,6 +166,38 @@ test('xHamster 0.19: Kennungs-Tabellen ziehen ins Gedächtnis um', async () => {
   assert.equal(r.andere, 'nichts', 'andere Schlüssel unverändert über den Tampermonkey-Speicher');
 });
 
+// 0.20 (dev24, Nutzer 17.12.): verborgenes Alter über die Dating-Suche (Name als Suchbegriff, Bereich halbieren)
+test('xHamster: verborgenes Alter aus der Suche', async () => {
+  const r = await page.evaluate(async () => {
+    const X = window.__xh;
+    const echt = { '7': 23 }, fetchAlt = window.fetch;
+    let n = 0;
+    window.fetch = async (url) => {
+      const u = new URL(url, location.origin);
+      if (!/\/dating/.test(u.pathname)) return fetchAlt(url);
+      n++;
+      const von = +u.searchParams.get('minAge'), bis = +u.searchParams.get('maxAge'), q = u.searchParams.get('q');
+      const users = q === 'versteckt' && echt['7'] >= von && echt['7'] <= bis ? [{ id: 7, name: 'versteckt', personalInfo: { birthday: null } }] : [];
+      const html = `<script>window.initials=${JSON.stringify({ datingListComponent: { users } })};</script>`;
+      return new Response(html, { status: 200 });
+    };
+    try {
+      window.GM_setValue('xh_alter_suche', {});
+      const a = await X.alterSuchen({ id: '7', nick: 'versteckt' }, { pause: async () => {} });
+      const anfragen = n;
+      const p = X.personOf({ id: 7, name: 'versteckt', personalInfo: {} });
+      const kein = await X.alterSuchen({ id: '8', nick: 'niemand' }, { pause: async () => {} });
+      const nochmal = n; await X.alterSuchen({ id: '8', nick: 'niemand' }, { pause: async () => {} });
+      return { a, anfragen, pAlter: p.age, pAus: !!p.alterAusSuche, kein, gemerkt: n === nochmal };
+    } finally { window.fetch = fetchAlt; }
+  });
+  assert.equal(r.a, 23);
+  assert.ok(r.anfragen <= 9, 'höchstens 9 Abfragen: ' + r.anfragen);
+  assert.equal(r.pAlter, 23); assert.equal(r.pAus, true);
+  assert.equal(r.kein, null);
+  assert.ok(r.gemerkt, '„kein Alter“ wird gemerkt');
+});
+
 // 0.19.0-fix24 (Nutzer 17.12.): xHamster schreibt „=“ in den Blätter-Links als &#x3D; – die Filter müssen erhalten bleiben
 test('xHamster: nächste Seite behält die Filter (&#x3D;)', async () => {
   const r = await page.evaluate(() => window.__xh.nextPageUrl('<a href="https://xhamster.com/dating/de/2?gender&#x3D;male&amp;maxAge&#x3D;59&amp;minAge&#x3D;59&amp;sort&#x3D;activity#result-block">2</a>', 1));
@@ -220,6 +252,66 @@ test('xHamster: Scan setzt Treffer auf die Warteliste statt selbst zu blockieren
   assert.ok(r.warteliste.length === 2 || r.xapi > 0, 'auf der Warteliste oder schon von ihr blockiert');
 });
 
+// D/7 (Frage 16): eigene Altersangabe zu einer Person der Fickliste wirkt auf die Einstufung
+test('xHamster D/7: classify nimmt das von Hand eingetragene Alter einer Person der Fickliste', async () => {
+  const FIX = JSON.parse((await import('node:fs')).readFileSync(new URL('./fixtures/f3.json', import.meta.url), 'utf8'));
+  const u = (v) => ({ ts: 20, by: 't', v });
+  const j = new Date().getFullYear();
+  const units = Object.assign({}, FIX.units, {
+    'f3/ich/i:xh': u(true), 'f3/ich/i:xh/konten': u(['xhamster:5']),
+    'f3/person/p:q': u(true), 'f3/eintrag/i:xh/p:q': u(true), 'f3/eintrag/i:xh/p:q/status': u('done'),
+    'f3/eintrag/i:xh/p:q/angaben': u({ at: 5, geb: j - 70 }),
+    'f3/konto/xhamster:77': u(true), 'f3/konto/xhamster:77/pf': u('xhamster'), 'f3/konto/xhamster:77/uid': u('77'), 'f3/konto/xhamster:77/person/p:q': u(true),
+  });
+  const m = await openPage(browser, { url: 'https://xhamster.com/', gm: { sc_f3_units: units, sc_f3_v: 1, xh_me: { id: '5', nick: 'ich' } },
+    init: 'window.__scXhTest = (x) => { window.__xh = x; };' });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 8000 && !(await m.page.evaluate(() => !!window.__xh))) await wait(100);
+  const r = await m.page.evaluate(() => {
+    const a = window.__xh.classify({ id: '77', nick: 'q', gender: 'female', age: 30 }, 'suche');
+    const b = window.__xh.classify({ id: '78', nick: 'r', gender: 'female', age: 30 }, 'suche');
+    return [a.stage, b.stage];
+  });
+  assert.ok(r[0] > r[1], JSON.stringify(r));
+  await m.ctx.close();
+});
+
+// dev69 (App-Chat: Alter über die Suche nur „fehler“): initials auch mit Leerzeichen und mit Code dahinter lesen
+test('xHamster: initialsOf – Leerzeichen und weiterer Code im Skript', async () => {
+  const r = await page.evaluate(() => {
+    const X = window.__xh;
+    return [
+      X.initialsOf('<script>window.initials={"datingListComponent":{"users":[]}};</script>'),
+      X.initialsOf('<script>window.initials = {"a":"}\\"","datingListComponent":{"users":[1]}};window.x=1;</script>'),
+      X.initialsOf('<html>nichts</html>'),
+    ].map((x) => (x && x.datingListComponent ? x.datingListComponent.users.length : null));
+  });
+  assert.deepEqual(r, [0, 1, null]);
+});
+
+// dev70 (App-Chat 082): die Dating-Suche antwortet ohne Treffer mit 404 – das ist „nicht in diesem Bereich“, kein Fehler
+test('xHamster: Alter aus der Suche – 404 heißt kein Treffer', async () => {
+  const r = await page.evaluate(async () => {
+    const X = window.__xh, fetchAlt = window.fetch;
+    window.fetch = async (url) => {
+      const u = new URL(url, location.origin);
+      if (!/\/dating/.test(u.pathname)) return fetchAlt(url);
+      const von = +u.searchParams.get('minAge'), bis = +u.searchParams.get('maxAge'), q = u.searchParams.get('q');
+      const drin = q === 'vier04' && 41 >= von && 41 <= bis;
+      if (!drin) return new Response('<html>404</html>', { status: 404 });
+      return new Response(`<script>window.initials=${JSON.stringify({ datingListComponent: { users: [{ id: 404, name: 'vier04', personalInfo: {} }] } })};</script>`, { status: 200 });
+    };
+    try {
+      window.GM_setValue('xh_alter_suche', {});
+      const a = await X.alterSuchen({ id: '404', nick: 'vier04' }, { pause: async () => {} });
+      const kein = await X.alterSuchen({ id: '405', nick: 'weg05' }, { pause: async () => {} });
+      return { a, kein };
+    } finally { window.fetch = fetchAlt; }
+  });
+  assert.equal(r.a, 41);
+  assert.equal(r.kein, null);
+});
+
 // 0.19.0-fix51 (App-Chat 092): mobile Profilseite – Felder xh-profile-info-field, Paare als „We are:“
 test('xHamster: profilePerson liest die mobile Seite (I am / We are)', async () => {
   const r = await page.evaluate(() => {
@@ -247,4 +339,18 @@ test('xHamster: profilePerson liest die deutsche Seite', async () => {
     return [mann.gender, mann.age, frau.gender, frau.age, paar.gender, paar.age];
   });
   assert.deepEqual(r, ['male', 46, 'female', 30, 'couple', 37]);
+});
+
+// dev80 (Nutzer 19.12.): ein gemerktes Suchalter gilt nur ohne Geburtsdatum in den Seitendaten
+test('xHamster: Suchalter nur ohne Geburtsdatum', async () => {
+  const r = await page.evaluate(async () => {
+    const X = window.__xh;
+    const bd = Math.round((Date.now() - 46.5 * 31557600000) / 1000);
+    window.GM_setValue('xh_alter_suche', { 77: { a: 51, at: Date.now() }, 79: { a: 40, at: Date.now() } });
+    await new Promise((res) => setTimeout(res, 5200));   // Zwischenspeicher höchstens 5 s
+    const mitBd = X.personOf({ id: 77, name: 'jung', personalInfo: { birthday: bd } });
+    const ohneBd = X.personOf({ id: 79, name: 'versteckt', personalInfo: {} });
+    return { mitBd: [mitBd.age, !!mitBd.alterAusSuche], ohneBd: [ohneBd.age, !!ohneBd.alterAusSuche] };
+  });
+  assert.deepEqual(r, { mitBd: [46, false], ohneBd: [40, true] });
 });

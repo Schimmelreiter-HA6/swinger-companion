@@ -1,6 +1,17 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.20.0 (19.12.2026)
+- Angaben von Hand zu Personen der Fickliste (Stift) wirken auf Alter, Typ und Moppel-Stufe; fehlt der Plattform eine Angabe,
+  gilt die eines verknüpften Kontos derselben Person (mit Herkunftssymbol). Auch auf Paarprofilen: je Person eine Zeile.
+- Fickliste-Karte folgt „Markierung aus“; Paar-Karte ersetzt nur das Alter der betreffenden Person.
+- xHamster: Alter aus Profiltext bzw. Geburtsdatum, ohne Angabe über die Dating-Suche (gemerkt); mobile und deutsche
+  Profilseite gelesen, Paare an „We are/Wir sind“ erkannt.
+- EroNity: Quallen-Liste sortiert und filtert nach der Stufe, die die Karte zeigt.
+- Papierkorb der Textvorlagen im Kern (JOYclub, Poppen); xHamster-Scanfenster mit Endstand und Sperren der Warteliste.
+- Einstellungen auf schmalen Bildschirmen ohne Überlauf (Poppen), Regler mit Abstand zum Rand (JOYclub).
+- Kein Hinweis „Partys nur gelesen (AWO)“ mehr über dem Eingabefeld.
+
 0.19.0 (16.12.2026)
 - Gedächtnis: Mitglieder aller vier Plattformen im verschlüsselten Speicher des Kerns (IndexedDB) mit Schreib-Journal
   und Tab-Sperre statt in Einzelschlüsseln des Tampermonkey-Speichers; alte Einträge werden kopiert, nicht gelöscht,

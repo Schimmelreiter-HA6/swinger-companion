@@ -66,6 +66,7 @@ Paarkontos), sonst `ext`.
 | `medien` | je Konto der Person, welche Bilder/Videos im Eintrag erscheinen: `{ "<konto-id>": "alle" · "person" · "keine" }` |
 | `fremdMedien` | Medien aus Konten anderer Personen, auf denen diese Person markiert ist: `true` (Standard) · `false` |
 | `verlauf[]` | `{ at, was }` |
+| `angaben` | **Von Hand (HA 0.26.4, Skript 0.20 dev45), Quelle „Swinger Companion“, nur für diese eigene Person:** `{ at, geb?, h?, w?, kb?, g?, ort? }` – Geburtsjahr, Größe (cm), Gewicht (kg), Figur, Geschlecht (`w`/`m`/`d`), Wohnort. Je Feld gilt: von Hand → Profil der Plattform → verknüpfte Konten (JOYclub, Poppen, EroNity, xHamster); wirkt auch auf Alter/Stufe und Moppel-Stufe (D/7) |
 
 Nur Personen mit `status` stehen in der Fickliste. Ein Eintrag ohne Status kann trotzdem Name, Notiz und Medienauswahl
 tragen. Ohne Status ist eine Person nur über Konto, Treffen oder Bezug sichtbar.

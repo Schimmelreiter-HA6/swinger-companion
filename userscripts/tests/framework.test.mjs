@@ -570,50 +570,6 @@ test('0.19.0-fix16: SC.Gedaechtnis.verwerfen', async () => {
 });
 
 // 0.19 (dev6, C3/2): Listen eines Blockspeichers zusätzlich im gemeinsamen Gedächtnis (je Mitglied ein Eintrag)
-test('0.19 dev6: SC.ListenSpiegel – übernimmt, spiegelt Änderungen, erkennt Abweichungen', async () => {
-  const r = await page.evaluate(async () => {
-    const SC = window.__SC;
-    const T = SC.Tresor({ name: 'sc-test-spiegel', schluessel: 'sc_test_spiegel_k', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' } } });
-    const G = SC.Gedaechtnis({ tresor: T });
-    const gmv = {};
-    const idVon = (k) => (/^\d+$/.test(k) ? k : (String(k).match(/\/profile\/(\d+)\./) || [])[1] || '');
-    const S = SC.ListenSpiegel({ mem: G, idVon, merker: 'm', gm: (k, d) => (k in gmv ? gmv[k] : d), gs: (k, v) => { gmv[k] = v; }, felder: { L: 'log', C: 'chk' } });
-    const L = new Map([['/profile/1.a.html', JSON.stringify({ n: 1 })], ['/profile/2.b.html', JSON.stringify({ n: 2 })], ['xyz', JSON.stringify({ n: 9 })]]);
-    const C = new Map([['1', JSON.stringify({ t: 5 })]]);
-    const q = () => [['L', L], ['C', C]];
-    const r1 = await S.start(q());
-    const eins = await T.DB.get('members', '1');
-    const ohne = await T.DB.get('members', '_ohne');
-    // Änderung über den Spiegel
-    L.set('/profile/3.c.html', JSON.stringify({ n: 3 })); S.aenderung('L', '/profile/3.c.html', { n: 3 });
-    L.delete('/profile/2.b.html'); S.aenderung('L', '/profile/2.b.html', undefined);
-    await S.fertig(); await G.flush();
-    const r2a = await S.start(q());   // 0.19 dev9: gerade übernommen → Vergleich erst morgen
-    gmv.m = Object.assign({}, gmv.m, { ts: 1, geprueft: 1 });
-    const r2 = await S.start(q());
-    // Änderung an der Quelle ohne Spiegel → Abweichung
-    C.set('7', JSON.stringify({ t: 1 }));
-    const abw = await S.pruefen(q());
-    gmv.m = Object.assign({}, gmv.m, { ts: 1, geprueft: 1 });
-    const r3 = await S.start(q());
-    const sieben = await T.DB.get('members', '7');
-    const zwei = await T.DB.get('members', '2');
-    return { r1, eins, ohne, r2a, r2, abw, r3, sieben, zwei, merker: !!gmv.m };
-  });
-  assert.equal(r.r1.voll, 3);
-  assert.deepEqual(r.eins, { uid: '1', log: { '/profile/1.a.html': { n: 1 } }, chk: { 1: { t: 5 } } });
-  assert.deepEqual(r.ohne.log, { xyz: { n: 9 } });
-  assert.deepEqual(r.r2a, { ok: true, spaeter: true }, 'höchstens einmal am Tag vergleichen');
-  assert.deepEqual(r.r2, { ok: true }, 'nach dem Spiegeln keine Abweichung');
-  assert.deepEqual(r.abw, ['C']);
-  assert.deepEqual(r.r3.abw, ['C']);
-  assert.deepEqual(r.sieben.chk, { 7: { t: 1 } });
-  assert.equal(r.zwei.log, undefined, 'gelöschter Eintrag ist aus dem Spiegel weg');
-  assert.equal(r.merker, true);
-});
-
-// 0.18 (Framework 22): JOYclubs Gedächtnis-Speicher aus dem Kern (SC.Blockspeicher) – lädt auf www.joyclub.de in die
-// verschlüsselte Datenbank, schreibt über das Journal und liest nach dem Neuladen dasselbe
 test('Framework 22: SC.Blockspeicher – JOYclub-Gedächtnis schreiben, verschlüsselt ablegen, nach Neuladen lesen', async () => {
   const b = await launch();
   const c = await b.newContext();
@@ -1614,4 +1570,116 @@ test('0.19 dev15: SC.WerIgnoriert hängt sich neben den Link zur Ignorierliste',
   assert.deepEqual(r.lis, ['Ignorierliste', 'Wer ignoriert mich?', 'Andere']);
   assert.deepEqual(r.cls, ['x', 'y']);
   assert.equal(r.txt, 'Wer ignoriert mich?');
+});
+
+// 0.20 (Schritt D/3): gemeinsamer Eintrag – jeder heutige Eintrag einer Plattform als Superset lesbar, nichts geht verloren
+test('Framework 40: SC.Eintrag.aus – vier Plattformen im gemeinsamen Aufbau', async () => {
+  const r = await page.evaluate(() => {
+    const E = window.__SC.Eintrag;
+    const pop = E.aus('poppen', { uid: '77', nl: 'paar_x', nick: 'Paar_X', nicks: ['Alt_X'], g: ['w', 'm'], ages: [44, 47], by: [1982, 0],
+      body: [{ h: 165, wlo: 90, whi: 90, bmi: 33.1, at: 5, src: 'Profil', fig: 6 }, null], bodyS: null, city: 'Ort', blk: { at: 1, src: 'Scan', note: 'n', opa: true },
+      rel: { single: false }, tr: { smoker: ['nein'] }, first: 1, last: 9, seen: { Suche: 9 }, pstate: 'x', fremd: { joyclub: { gewicht: 80, at: 3 } } });
+    const joy = E.aus('joyclub', { uid: '5', nick: 'Anna', type: 'Frau', ages: ['31'], img: 4, ts: 6 });
+    const xh = E.aus('xhamster', { uid: '9', xnick: { n: 'Hx', t: 7 }, byme: { nick: 'Hx', bday: '1960-01-02', g: 'male', at: 8 }, body: 'Large' });
+    const ern = E.aus('eronity', { uid: 'bea', nl: 'bea', nick: 'Bea', typ: 'Frau', alter: '52', tag: 20261216 });
+    const ernQu = E.aus('eronity', { uid: 'ola', qu: { n: 'Ola', t: 'w', a: '41', ort: 'Ulm', kb: 11, bmi: 55.8, vm: 7, img: '/content/x.jpg', ll: 'vor über zwei Monaten zuletzt gesehen.', inaktiv: true, first: 3 } });
+    return { pop, joy, xh, ern, ernQu, unbekannt: E.aus('xyz', { uid: 1 }) };
+  });
+  assert.equal(r.pop.pf, 'poppen');
+  assert.equal(r.pop.personen.length, 2);
+  assert.deepEqual(r.pop.personen[0], { g: 'w', alter: 44, jahr: 1982, koerper: { h: 165, wlo: 90, whi: 90, bmi: 33.1, figur: 6, quelle: 'Profil', at: 5 } });
+  assert.deepEqual(r.pop.personen[1], { g: 'm', alter: 47 });
+  assert.deepEqual(r.pop.sperre, { at: 1, quelle: 'Scan', notiz: 'n', opa: true });
+  assert.equal(r.pop.status.single, false);
+  assert.deepEqual(r.pop.roh, { pstate: 'x' }, 'nicht abgebildete Felder bleiben unter roh');
+  assert.deepEqual(r.pop.fremd, { joyclub: { gewicht: 80, at: 3 } });
+  assert.equal(r.joy.typ, 'Frau');
+  assert.deepEqual(r.joy.personen, [{ alter: 31 }]);
+  assert.equal(r.xh.nick, 'Hx');
+  assert.deepEqual(r.xh.personen[0], { g: 'male', geburt: { von: '1960-01-02', bis: '1960-01-02' }, koerper: { wort: 'Large' } });
+  assert.deepEqual(r.xh.durchMich, { at: 8 });
+  assert.deepEqual(r.ern.personen, [{ alter: 52 }]);
+  // 0.20 (D/5): Angaben der Quallen-Suche aus dem Gedächtnis-Feld qu
+  assert.equal(r.ernQu.nick, 'Ola'); assert.equal(r.ernQu.typ, 'Frau');
+  assert.deepEqual(r.ernQu.personen, [{ alter: 41, koerper: { bmi: 55.8, figur: 11, at: 7 } }]);
+  assert.equal(r.ernQu.ort, 'Ulm'); assert.deepEqual(r.ernQu.bild, { url: '/content/x.jpg' });
+  assert.equal(r.ernQu.status.inaktiv, true);
+  assert.equal(r.ernQu.roh && r.ernQu.roh.qu, undefined, 'qu nicht unter roh');
+  assert.equal(r.unbekannt, null);
+});
+
+// 0.20 (Schritt D/4): Fickliste liest Alter und Typ eines Kontos über den gemeinsamen Eintrag (eintrag(uid) der Plattform)
+test('Framework 41: SC.FL.kontoDatenVon – Angaben aus dem gemeinsamen Eintrag', async () => {
+  const r = await page.evaluate(async () => {
+    const FL = window.__SC.FL;
+    FL.plattform('eronity', { eintrag: () => ({ uid: 'bea', nick: 'Bea', typ: 'Frau', alter: '52' }) });
+    FL.plattform('poppen', { eintrag: async () => ({ uid: '7', g: ['w', 'm'], ages: [44, 47] }) });
+    FL.plattform('xhamster', { eintrag: async () => null });
+    const a = await FL.kontoDatenVon('eronity', 'bea'), b = await FL.kontoDatenVon('poppen', '7'), c = await FL.kontoDatenVon('xhamster', '9');
+    return { a: { ages: a.ages, gk: a.gk }, b: { ages: b.ages, gk: b.gk }, c };
+  });
+  assert.deepEqual(r.a, { ages: [52], gk: 'w' });
+  assert.deepEqual(r.b, { ages: [44, 47], gk: 'p' });
+  assert.equal(r.c, null);
+});
+
+// 0.20 (D/4 Teil 2): Einstufungs-Eingabe aus dem gemeinsamen Eintrag (Paare mit Geschlecht je Person)
+test('Framework 42: SC.Eintrag.einstufung – Gruppe, Alter, Paarhälften', async () => {
+  const r = await page.evaluate(() => {
+    const E = window.__SC.Eintrag;
+    return {
+      paar: E.einstufung(E.aus('poppen', { uid: '1', g: ['w', 'm'], ages: [44, 47] })),
+      frau: E.einstufung(E.aus('eronity', { uid: 'b', typ: 'Frau', alter: '52' })),
+      joyPaar: E.einstufung(E.aus('joyclub', { uid: '5', type: 'Paar', ages: ['40', '45'] })),
+      xh: E.einstufung(E.aus('xhamster', { uid: '9', byme: { g: 'male' } })),
+      leer: E.einstufung(null),
+    };
+  });
+  assert.deepEqual(r.paar, { gk: 'p', ages: [44, 47], g: ['w', 'm'] });
+  assert.deepEqual(r.frau, { gk: 'w', ages: [52] });
+  assert.deepEqual(r.joyPaar, { gk: 'p', ages: [40, 45] });
+  assert.deepEqual(r.xh, { gk: 'm', ages: [] });
+  assert.deepEqual(r.leer, { gk: null, ages: [] });
+});
+
+// 0.20 (Schritt D/6): Angaben verknüpfter Konten derselben Person (nur ausdrücklich verknüpft, eigene Plattform ausgenommen)
+test('Framework 43: SC.Eintrag.fremd und Moppel-Pille mit Herkunft', async () => {
+  const r = await page.evaluate(() => {
+    const SC = window.__SC;
+    const V = { konto: {
+      'joyclub:5': { pf: 'joyclub', uid: '5', person: { 'p:a': true } },
+      'poppen:7': { pf: 'poppen', uid: '7', typ: 'Frau', person: { 'p:a': true }, fig: { at: 1, p: [{ h: 160, w: 95, g: 'w' }] } },
+      'eronity:bea': { pf: 'eronity', uid: 'bea', person: { 'p:a': true, 'p:b': true } },   // Paarkonto: zählt nicht
+      'xhamster:9': { pf: 'xhamster', uid: '9', person: { 'p:z': true }, fig: { at: 1, p: [{ h: 170, w: 120 }] } },   // andere Person
+    }, ich: { 'i:x': { moppel: { 'poppen:7': { s: 2, at: 1 } } } } };
+    return { mitIch: SC.Eintrag.fremd('joyclub', '5', 'i:x', V), ohneIch: SC.Eintrag.fremd('joyclub', '5', null, V), fremdePerson: SC.Eintrag.fremd('xhamster', '9', null, V),
+      pille: (() => { const p = SC.Karte.moppelPille(2, undefined, 'poppen'); return { text: p.textContent, herkunft: p.dataset.herkunft, titel: p.title }; })() };
+  });
+  assert.deepEqual(r.mitIch, { poppen: { uid: '7', typ: 'Frau', fig: { at: 1, p: [{ h: 160, w: 95, g: 'w' }] }, moppel: 2 } });
+  assert.equal(r.ohneIch.poppen.moppel, undefined);
+  assert.deepEqual(r.fremdePerson, {});
+  assert.equal(r.pille.herkunft, 'poppen');
+  assert.match(r.pille.titel, /laut Poppen/);
+});
+
+// 0.20 (D/5): SC.GmUmzug – viele Einträge (erster Umzug) in Blöcken ins Gedächtnis, GM-Kopie bleibt
+test('0.20 D/5: SC.GmUmzug mit vielen Einträgen', async () => {
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC;
+    const T = SC.Tresor({ name: 'sc-test-umzug', schluessel: 'sc_test_umzug_k', stores: { members: { phys: 'a', keyPath: 'uid', idx: 'nl' } } });
+    const mem = SC.Gedaechtnis({ tresor: T });
+    const speicher = { qu_test: {} };
+    for (let i = 0; i < 450; i++) speicher.qu_test['n' + i] = { n: 'N' + i, bmi: 30 + (i % 20) };
+    const U = SC.GmUmzug({ mem, merker: 'qu_test_v', felder: { qu_test: 'qu' }, gm: (k, d) => (k in speicher ? speicher[k] : d), gs: (k, v) => { speicher[k] = v; } });
+    await U.fertig;
+    const n = await mem.count(), e = await mem.get('n7'), bmi0 = e && e.qu && e.qu.bmi;
+    const db = U.gm('qu_test', {}); db.n7.bmi = 99; U.gs('qu_test', db);
+    await new Promise((res) => setTimeout(res, 1800));
+    return { n, bmi: bmi0, neu: ((await mem.get('n7')) || {}).qu.bmi, merker: speicher.qu_test_v, kopie: Object.keys(speicher.qu_test).length };
+  });
+  assert.equal(r.n, 450);
+  assert.equal(r.bmi, 37);
+  assert.equal(r.neu, 99, 'spätere Änderung erreicht das Gedächtnis');
+  assert.equal(r.merker, true);
+  assert.equal(r.kopie, 450);
 });

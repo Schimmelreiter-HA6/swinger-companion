@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.19.0-fix53
+// @version      0.20.0
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -969,11 +969,18 @@ const __scGM = (() => {
     // 0.18 (Framework 36): Name der Quallen-Liste für alle Plattformen – Mehrzahl der höchsten Moppel-Stufe (Einstellung),
     //  sonst „Quallen“ (vorher je Plattform eigen, mit „XXL“ oder „Quallen“ als Rückfall)
     function quallenName(s) { try { const l = (((s || SC.Regeln.load()).moppel || {}).labels || [])[5]; return (l && String(l).trim()) || 'Quallen'; } catch (e) { return 'Quallen'; } }
-    function moppelPille(stufe, s = SC.Regeln.load()) {
+    function moppelPille(stufe, s = SC.Regeln.load(), herkunft = '') {
       if (!(stufe >= 1 && stufe <= 3)) return null;
       const lab = ((s.moppel && s.moppel.labels) || []);
       const name = lab[(stufe - 1) * 2] || ['Mollig', 'Mastschwein', 'Qualle'][stufe - 1];
-      return pille(name, MOPPEL[stufe][0], MOPPEL[stufe][1], 'Moppel-Stufe');
+      // 0.20 (D/6): Stufe aus einem verknüpften Konto – gestrichelter Rand, Herkunft im Titel
+      const p = pille(name, MOPPEL[stufe][0], MOPPEL[stufe][1], herkunft ? `Moppel-Stufe laut ${({ joyclub: 'JOYclub', poppen: 'Poppen', xhamster: 'xHamster', eronity: 'EroNity', sc: 'Deinen Angaben' })[herkunft] || herkunft}${herkunft === 'sc' ? '' : ' (verknüpftes Konto)'}` : 'Moppel-Stufe');
+      if (herkunft) { p.style.outline = '1.5px dashed currentColor'; p.style.outlineOffset = '-3px'; p.dataset.herkunft = herkunft; }
+      // 0.20 (dev63, App-Chat dev62: „kein Plattform-Symbol an der Pille“): Herkunft auch als Symbol (Stift = von Hand, sonst Plattform)
+      if (herkunft && SC.Angaben && SC.Angaben.quelleSymbol) {
+        try { const sym = SC.Angaben.quelleSymbol(herkunft, 12); if (sym) { p.insertAdjacentHTML('beforeend', sym); const q = p.lastElementChild; if (q) { q.style.marginLeft = '4px'; q.style.verticalAlign = '-2px'; } } } catch (e) { /* ohne Symbol */ }
+      }
+      return p;
     }
     function fickPille(st) {
       if (!FICK[st]) return null;
@@ -1044,7 +1051,34 @@ const __scGM = (() => {
         const ich = SC.FL.ichFuer(pf);
         const id = SC.FL.kontoId(pf, uid);
         const m = ich && ((SC.F3.view().ich[ich] || {}).moppel || {})[id];
-        if (m && m.s >= 1) out.moppel = m.s;
+        // 0.20 (Nutzer 17.12.): von Hand eingetragene Größe/Gewicht (Quelle „Swinger Companion“) gehen allem vor
+        const an = SC.Angaben ? SC.Angaben.fuer(pf, uid, {}, ich) : null;
+        const bmiHand = an && ((an.h && an.h.von === 'sc') || (an.w && an.w.von === 'sc')) ? SC.Angaben.bmi(an) : null;
+        // D/7 (Körper, Frage 16): Größe und Gewicht eines verknüpften Kontos gehen einer eigenen Stufe ohne Messwert vor
+        //  (z. B. xHamster „Large“, Poppen „Plus-size“ ohne Gewicht, JOYclub „Eher etwas mehr“) – eine eigene Messung bleibt vorn
+        const bmiFremd = !bmiHand && an && an.h && an.w && an.h.von && an.h.von !== 'sc' && an.h.von === an.w.von && !(m && m.bmi) ? SC.Angaben.bmi(an) : null;
+        if (bmiHand && SC.Scans) { out.moppel = SC.Scans.moppelStufe(bmiHand); out.moppelVon = 'sc'; }   // D/7: auch auf xHamster (dort sonst nicht vermessbar)
+        else if (bmiFremd && SC.Scans && SC.Scans.moppelStufe(bmiFremd) >= 1) { out.moppel = SC.Scans.moppelStufe(bmiFremd); out.moppelVon = an.h.von; out.bmiFremd = bmiFremd; }
+        else if (m && m.s >= 1) out.moppel = m.s;
+        // 0.20 (D/6): ohne eigene Einstufung (oder nur „0“ ohne Messwert) die eines verknüpften Kontos derselben Person, mit Herkunft
+        else if (!m || (m.s === 0 && !m.bmi)) {
+          const fr = SC.Eintrag.fremd(pf, uid, ich);
+          for (const pf2 of ['joyclub', 'poppen', 'eronity', 'xhamster']) {
+            const f = fr[pf2];
+            if (!f) continue;
+            const st = f.moppel >= 0 ? f.moppel : f.fig && SC.Scans ? SC.Scans.moppelVon(pf2, { fig: f.fig }) : 0;
+            if (st >= 1) { out.moppel = st; out.moppelVon = pf2; break; }
+          }
+          // 0.20 (dev29, App-Chat dev27: auf dem JOYclub-Profil Stufe 0) – die Plattform-Adapter der anderen Seiten fehlen
+          //  außerhalb ihrer Seite; dann wie die Fickliste-Karte über die Format-3-Einstufungen der anderen Konten der Person
+          if (!out.moppel && SC.FL.moppelAusKonten) {
+            const V = SC.F3.view(), k = V.konto[id];
+            for (const p of (k && k.personen) || []) {
+              const mo = SC.FL.moppelAusKonten(SC.F3.kontenVon(p, V), pf);
+              if (mo) { out.moppel = mo.s; out.moppelVon = mo.pf; break; }
+            }
+          }
+        }
         out.fick = (SC.FL.statusVon(pf, uid) || {})[ich] || '';
       } catch (e) { /* ohne Wissen */ }
       return out;
@@ -1205,7 +1239,7 @@ const __scGM = (() => {
         if (sigEl.__scSig === sig && (!teile || teile.every((t) => t.isConnected && sigEl.contains(t)))) return false;
         sigEl.__scSig = sig;
       }
-      const pillenAus = (inhalt, x) => (inhalt || []).map((k) => (k === 'moppel' ? moppelPille(w.moppel) : k === 'fick' ? fickPille(w.fick)
+      const pillenAus = (inhalt, x) => (inhalt || []).map((k) => (k === 'moppel' ? moppelPille(w.moppel, undefined, w.moppelVon) : k === 'fick' ? fickPille(w.fick)
         : k === 'alter' && farb && x && x.alter ? pille(String(x.alter), farb.alter, farb.alterText, x.alterTitel || '')
         : k === 'wort' && x && x.wort ? pille(String(x.wort), farb ? farb.alter : 'rgba(20,20,22,.85)', farb ? farb.alterText : '#fff', 'Stufe') : null)).filter(Boolean);   // 0.17 (Nutzer): in Altersfarbe   // 0.17: Stufenwort als Pille (xHamster)
       if (d.rahmen) {
@@ -1305,7 +1339,7 @@ const __scGM = (() => {
       `person/(${P})`, `person/(${P})/(typ|ext|ich)`, `person/(${P})/(medium/${MK})`, `person/(${P})/(medium/${MK}/personen)`, `person/(${P})/(tel|anschrift|kommentar)`,
       `konto/(${K})`, `konto/(${K})/(pf|uid|nick|typ|url|tot|thumb|fig|aktiv)`, `konto/(${K})/(person/${P})`,
       `konto/(${K})/(medium/${MK})`, `konto/(${K})/(medium/${MK}/personen)`, `konto/(${K})/(stand/[0-9]{1,16})`,
-      `eintrag/(${I}/${P})`, `eintrag/(${I}/${P})/(status|name|notiz|fremdMedien|tel|telegram)`, `eintrag/(${I}/${P})/(medien/${K})`,
+      `eintrag/(${I}/${P})`, `eintrag/(${I}/${P})/(status|name|notiz|fremdMedien|tel|telegram|angaben)`, `eintrag/(${I}/${P})/(medien/${K})`,
       `eintrag/(${I}/${P})/(verlauf/[0-9]{1,16})`,
       `treffen/(${T})`, `treffen/(${T})/(ich|konto|datum|zeit|wo|club|link|notiz)`, `treffen/(${T})/(person/${P})`,
       `bezug/(${P}\\|${P})`, `bezug/(${P}\\|${P})/(art|text)`,
@@ -2095,6 +2129,20 @@ const __scGM = (() => {
     // ---------- Plattformen ----------
     const PF = {};
     function plattform(pf, adapter) { PF[pf] = adapter; }
+    // 0.20 (Schritt D/4): Angaben eines Kontos aus dem Gedächtnis der Plattform – über den gemeinsamen Eintrag (SC.Eintrag);
+    //  eine Plattform liefert dafür nur eintrag(uid) (ihr gespeicherter Eintrag), kontoDaten(uid) bleibt als Vorrang möglich
+    const gkVon = (e) => SC.Eintrag.gruppe(e);
+    const hatKontoDaten = (pf) => !!(PF[pf] && (typeof PF[pf].kontoDaten === 'function' || typeof PF[pf].eintrag === 'function'));
+    async function kontoDatenVon(pf, uid) {
+      const A = PF[pf];
+      if (!A) return null;
+      if (typeof A.kontoDaten === 'function') return A.kontoDaten(uid);
+      if (typeof A.eintrag !== 'function') return null;
+      const roh = await A.eintrag(uid);
+      const e = roh ? SC.Eintrag.aus(pf, roh) : null;
+      if (!e) return null;
+      return { ages: (e.personen || []).map((x) => x.alter).filter((a) => a > 0), gk: gkVon(e), eintrag: e };
+    }
     const pfHier = () => Object.keys(PF).find((pf) => PF[pf].aktiv === undefined || PF[pf].aktiv()) || '';
     const kontoId = (pf, uid) => `${pf}:${String(uid).trim()}`.slice(0, 140);
 
@@ -3178,7 +3226,10 @@ const __scGM = (() => {
           const ur = obenRechts ? ul : el('div', { class: 'ecke ur' });
           const k0 = x.ks.find((k) => k.pf === pf && k.uid) || null;
           const w = k0 ? SC.Karte.wissen(pf, k0.uid) : {};
-          const mp = w.moppel ? SC.Karte.moppelPille(w.moppel) : null;
+          // 0.20 (D/6): ohne eigenes Konto oder ohne dessen Einstufung die eines anderen Kontos dieser Person (nur Konten allein
+          //  dieser Person), mit Herkunft
+          if (!w.moppel) { const mo = moppelAusKonten(x.ks, pf); if (mo) { w.moppel = mo.s; w.moppelVon = mo.pf; } }
+          const mp = w.moppel ? SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon) : null;
           if (mp) ur.append(mp);
           bild.append(...(obenRechts ? [ul] : [ul, ur]));
           // 0.17 (Entwurf 12.12.): Infozeile „[Plattform ·] Stufe · xx J.“, Rahmen in Altersfarbe mit weißen Ecken (alle auf der Whitelist)
@@ -3204,15 +3255,32 @@ const __scGM = (() => {
           };
           // 0.17 (Festlegung Nutzer): kein Hauptkonto – Typ und Alter der Person aus ihren Konten, das der eigenen Plattform
           //  zuerst, sonst JOYclub → Poppen → EroNity → xHamster (je Angabe das erste Konto, das sie hat)
-          const ang = personAngaben(x.ks, pf);
+          // D/7 (App-Chat dev55): ein von Hand eingetragenes Geburtsjahr bestimmt auch hier Alter und Stufe
+          const hAng = SC.Angaben ? (SC.Angaben.lesen(ich, x.e.person) || {}) : {};
+          const hGeb = hAng.geb || null;
+          // D/7 (Typ, App-Chat dev64): auch ein von Hand eingetragenes Geschlecht gilt auf der Karte
+          // dev70 (App-Chat 082): Paar – das Alter von Hand ersetzt nur die Hälfte dieser Person (wie auf dem Profil), nicht beide
+          const hAlter = () => {
+            let basis = null; try { basis = personAngaben(x.ks, pf); } catch (e) { basis = null; }
+            const m2 = basis && /^(\d+)\/(\d+) Jahre$/.exec(basis.alterText || '');
+            if (!m2) return [SC.Angaben.alterAus(hGeb)];
+            const zwei = [Number(m2[1]), Number(m2[2])];
+            for (const k of x.ks) {
+              if (!k || !k.pf || !k.uid) continue;
+              try { const af = SC.Angaben.alterFuer(k.pf, String(k.uid), zwei); if (af.von && af.ages.length === 2) return af.ages; } catch (e) { /* nächstes Konto */ }
+            }
+            return zwei;
+          };
+          const hExtra = () => { const o = {}; if (hGeb) o.ages = hAlter(); if (hAng.g === 'w' || hAng.g === 'm') o.g = hAng.g; return Object.keys(o).length ? o : null; };
+          const ang = personAngaben(x.ks, pf, hExtra());
           karte.append(bild, el('div', { class: 'tx' }, el('b', { text: x.name }), info),
             el('button', { class: 'stift', title: 'Eintrag bearbeiten', html: STIFT_SVG, onclick: (ev) => { ev.preventDefault(); ev.stopPropagation(); eintragDialog({ ich, p: x.e.person, pf }); } }));
           malenInfo(ang);
           const eigenK = x.ks.find((k) => k.pf === pf && k.uid && (k.personen || []).length <= 1);
-          if (!(ang.e && ang.e.stage) && eigenK && PF[pf] && typeof PF[pf].kontoDaten === 'function') {
+          if (!(ang.e && ang.e.stage) && eigenK && hatKontoDaten(pf)) {
             // 0.17 (test18): der Speicher der Plattform ist nach „Zurück“ oft noch nicht bereit – bis zu dreimal nachfragen
-            const frag = (n) => Promise.resolve(PF[pf].kontoDaten(eigenK.uid)).then((d) => {
-              const a2 = d ? personAngaben(x.ks, pf, d) : null;
+            const frag = (n) => Promise.resolve(kontoDatenVon(pf, eigenK.uid)).then((d) => {
+              const a2 = d ? personAngaben(x.ks, pf, hExtra() ? Object.assign({}, d, hExtra()) : d) : null;
               if (a2 && a2.e && a2.e.stage) { malenInfo(a2); kurzPruefen(); } else if (n < 3) setTimeout(() => frag(n + 1), 1000 * (n + 1));
             }).catch(() => { if (n < 3) setTimeout(() => frag(n + 1), 1000 * (n + 1)); });
             frag(0);
@@ -3276,6 +3344,22 @@ const __scGM = (() => {
     // Angaben einer Person aus allen ihren Konten (Festlegung: kein Hauptkonto): Reihenfolge eigene Plattform, dann
     //  JOYclub → Poppen → EroNity → xHamster; je Angabe (Typ, Alter) das erste Konto, das sie hat; Einstufung nach den Regeln
     //  der Plattform, auf der die Karte steht. extra: { ages, gk } aus dem Speicher der eigenen Plattform
+    function moppelAusKonten(ks, pf) {
+      try {
+        const V = SC.F3.view();
+        const reihe = (ks || []).filter((k) => k && k.uid && k.pf !== pf && (k.personen || []).length <= 1)
+          .sort((a, b) => (PF_RANG.indexOf(a.pf) + 1 || 99) - (PF_RANG.indexOf(b.pf) + 1 || 99));
+        for (const k of reihe) {
+          const ich2 = ichFuer(k.pf), id = kontoId(k.pf, k.uid);
+          const m = ich2 && ((V.ich[ich2] || {}).moppel || {})[id];
+          if (m && m.s >= 1) return { s: m.s, pf: k.pf };
+          const kk = V.konto[id];
+          const st = kk && kk.fig && SC.Scans ? SC.Scans.moppelVon(k.pf, { fig: kk.fig }) : 0;
+          if (st >= 1) return { s: st, pf: k.pf };
+        }
+      } catch (e) { /* ohne */ }
+      return null;
+    }
     function personAngaben(ks, pf, extra = null) {
       // Typ und Alter nur aus Konten, die allein dieser Person gehören: ein Paarkonto beschreibt zwei Menschen und
       //  darf die Angaben einer Einzelperson nicht überschreiben (test20: Frauenprofil bekam Paar-Alter)
@@ -3311,13 +3395,24 @@ const __scGM = (() => {
       const typ = String(st.typ || k.typ || '').trim();   // ohne Typ im Archiv: der des Kontos
       const roh = ((extra && extra.ages && extra.ages.length ? extra.ages : st.alter) || []).map(Number).filter((a) => a > 0).slice(0, 2);
       const t = typ.toLowerCase();
-      const gk = (extra && extra.gk) || (/paar|couple|pärchen|^p$/.test(t) ? 'p' : /frau|female|woman|weib|^w$|^f$/.test(t) ? 'w' : /mann|male|^m$/.test(t) ? 'm' : null);
+      let gk = (extra && extra.gk) || (/paar|couple|pärchen|^p$/.test(t) ? 'p' : /frau|female|woman|weib|^w$|^f$/.test(t) ? 'w' : /mann|male|^m$/.test(t) ? 'm' : null);
+      // D/7 (Typ): von Hand eingetragenes Geschlecht einer Einzelperson geht vor (Paare bleiben)
+      const gHand = extra && (extra.g === 'w' || extra.g === 'm') && gk !== 'p' ? extra.g : '';
+      if (gHand) gk = gHand;
       out.typ = typ;
       // 0.17 (test14): Kürzel nie roh anzeigen
       // 0.18 (Rückfall-Runde 1): auch englische Wörter fremder Plattformen (xHamster „female“) nie roh zeigen
-      out.typWort = { w: 'Frau', f: 'Frau', m: 'Mann', p: 'Paar' }[t] || { w: 'Frau', m: 'Mann', p: 'Paar' }[gk] || typ;
+      out.typWort = (gHand && { w: 'Frau', m: 'Mann' }[gHand]) || { w: 'Frau', f: 'Frau', m: 'Mann', p: 'Paar' }[t] || { w: 'Frau', m: 'Mann', p: 'Paar' }[gk] || typ;
       out.alterText = roh.length ? roh.map((a) => (a >= 18 && a <= 99 ? String(a) : '?')).join('/') + ' Jahre' : '';
-      if (gk) { try { out.e = SC.Regeln.einstufen({ gk, ages: roh }, 'interaktionen', SC.Regeln.fuer(k.pf || String(k.id || '').split(':')[0])); } catch (e) { out.e = null; } }
+      // 0.20 (D/4 Teil 2): mit gemeinsamem Eintrag auch das Geschlecht je Paarhälfte (Grenzen je Person)
+      const ein = extra && extra.eintrag ? SC.Eintrag.einstufung(extra.eintrag) : null;
+      const x = ein && ein.gk === gk && ein.ages.length === roh.length ? Object.assign({}, ein, { ages: roh }) : { gk, ages: roh };
+      if (gk) { try { out.e = SC.Regeln.einstufen(x, 'interaktionen', SC.Regeln.fuer(k.pf || String(k.id || '').split(':')[0])); } catch (e) { out.e = null; } }
+      // 0.20 (dev66, Nutzer 18.12.): auch die Fickliste richtet sich nach „Markierung aus“ – nicht markierte Gruppe ohne
+      //  Bezeichnung und Altersfarbe (das Typwort bleibt)
+      if (out.e && gk) {
+        try { const r = SC.Regeln.fuer(k.pf || String(k.id || '').split(':')[0]); const gr = (r && r.groups) || {}; const kk = gk === 'w' && !gr.w && gr.f ? 'f' : gk; if (!SC.Regeln.isOn() || (gr[kk] && gr[kk].visual === false)) out.e = null; } catch (e) { /* lassen */ }
+      }
       return out;
     }
     // ohne Vorschaubild des Kontos: Profilbild des letzten Archivstands oder erstes eigenes Medium
@@ -3589,7 +3684,7 @@ const __scGM = (() => {
       setInterval(tick, alle);
     }
 
-    return Object.freeze({ oeffnen, kontoAngaben, lebendWaechter, seitenKopie, archivOeffnen, standAblegen, profilLinks, kontoUrl, historie, partyVorschlag, exportieren, importieren, vermerk, treffenEintragen, setzeStatus, kontoTot, ST, ORDER, PF_NAME, icon, statusIcon, plattform, ichFuer, ichAktiv, lage, menu, menuEintraege, waehle, schliessen, pfHier, personAngaben, eintragDialog, bezugDialog, bezugSetzen, statusSetzen, liste, toast, kontoAusEingabe, kontoId, schale, uidsMitStatus, statusVon, profilBesucht });
+    return Object.freeze({ moppelAusKonten, oeffnen, kontoAngaben, kontoDatenVon, lebendWaechter, seitenKopie, archivOeffnen, standAblegen, profilLinks, kontoUrl, historie, partyVorschlag, exportieren, importieren, vermerk, treffenEintragen, setzeStatus, kontoTot, ST, ORDER, PF_NAME, icon, statusIcon, plattform, ichFuer, ichAktiv, lage, menu, menuEintraege, waehle, schliessen, pfHier, personAngaben, eintragDialog, bezugDialog, bezugSetzen, statusSetzen, liste, toast, kontoAusEingabe, kontoId, schale, uidsMitStatus, statusVon, profilBesucht });
   })();
 
   SC.Warteliste = (schluessel, feld, eintrag) => {
@@ -4419,6 +4514,387 @@ const __scGM = (() => {
   //  (Schlüssel uid) im Tresor; Zwischenspeicher im Fenster, Änderungen gesammelt etwa alle 2 s geschrieben, beim
   //  Verlassen der Seite sofort; andere Tabs erfahren es über den Kanal. Suche nach Nick über den Index „nl“.
   //  opt: { tresor, ablage = 'members', kanal?, norm, now?, warn?, fenster?, geaendert?(uid) }
+  // 0.20 (Schritt D/3): gemeinsamer Aufbau eines Mitglieds-Eintrags (Superset aller Plattformen). aus(pf, eintrag) liest einen
+  //  heute gespeicherten Eintrag einer Plattform als gemeinsamen Aufbau; die gespeicherte Form bleibt unverändert. Jede
+  //  Plattform speichert für sich; zusammengeführt wird nichts. fremd: nur aus der Fickliste-Verknüpfung (HA), mit Herkunft.
+  // =====================================================================
+  // Kern: eigene Angaben zu Personen der Fickliste (0.20, Nutzer 17.12.) – fünfte Quelle „Swinger Companion“
+  //  Je eigenes Ich (f3/eintrag/<ich>/<p>/angaben { at, geb?, h?, w?, kb?, g?, ort? }). Je Feld gilt: von Hand (Quelle 'sc')
+  //  → das Profil auf dieser Plattform (Quelle '') → verknüpfte Konten der Person (Quelle = deren Plattform).
+  // =====================================================================
+  SC.Angaben = (() => {
+    const FELDER = ['geb', 'h', 'w', 'kb', 'g', 'ort'];
+    const FAVICON = { joyclub: 'https://www.joyclub.de/favicon.ico', poppen: 'https://www.poppen.de/favicon.ico', eronity: 'https://www.eronity.com/favicon.ico', xhamster: 'https://xhamster.com/favicon.ico' };
+    const FARBE = { joyclub: '#c4122f', poppen: '#7b2cbf', eronity: '#8b0000', xhamster: '#f2631c' };
+    const RANG = ['joyclub', 'poppen', 'eronity', 'xhamster'];
+    // Person der Fickliste zu einem Konto, für die dieses Ich einen Eintrag hat (sonst null: kein Stift)
+    function personFuer(pf, uid, ich = SC.FL.ichFuer(pf)) {
+      if (!ich || !uid) return null;
+      try {
+        const V = SC.F3.view(), k = V.konto[SC.FL.kontoId(pf, uid)];
+        for (const p of (k && k.personen) || []) if (V.eintrag[`${ich}/${p}`]) return p;
+      } catch (e) { /* ohne */ }
+      return null;
+    }
+    function lesen(ich, p) { try { return (SC.F3.view().eintrag[`${ich}/${p}`] || {}).angaben || null; } catch (e) { return null; } }
+    function setzen(ich, p, a) {
+      const v = { at: SC.now() };
+      for (const f of FELDER) {
+        const x = a && a[f];
+        if (x == null || x === '') continue;
+        if (f === 'geb' || f === 'h' || f === 'w') { const n = Number(String(x).replace(',', '.')); if (Number.isFinite(n) && n > 0) v[f] = f === 'geb' ? Math.round(n) : Math.round(n * 10) / 10; }
+        else if (f === 'g') { if (['w', 'm', 'd'].includes(x)) v.g = x; }
+        else v[f] = String(x).trim().slice(0, f === 'kb' ? 40 : 80);
+      }
+      SC.F3.aendern([{ unit: `f3/eintrag/${ich}/${p}/angaben`, value: v }], `script ${SC.VER} Angaben`);
+      return v;
+    }
+    // Angaben aus verknüpften Konten (andere Plattformen) der Person: { feld: { v, von } }
+    function ausKonten(p, pf) {
+      const out = {};
+      try {
+        const V = SC.F3.view();
+        const ks = SC.F3.kontenVon(p, V).filter((k) => k && k.pf !== pf && (k.personen || []).length <= 1)
+          .sort((a, b) => (RANG.indexOf(a.pf) + 1 || 99) - (RANG.indexOf(b.pf) + 1 || 99));
+        for (const k of ks) {
+          const f = (V.konto[SC.FL.kontoId(k.pf, k.uid)] || {}).fig;
+          const x = f && Array.isArray(f.p) && f.p.length === 1 ? f.p[0] : null;
+          if (x && x.h && !out.h) out.h = { v: x.h, von: k.pf };
+          if (x && x.w && !out.w) out.w = { v: x.w, von: k.pf };
+          if (f && f.kb && !out.kb) out.kb = { v: f.kb, von: k.pf };
+        }
+        const pa = SC.FL.personAngaben ? SC.FL.personAngaben(ks, pf) : null;
+        const von0 = (ks[0] || {}).pf || '';
+        const am = pa && /^(\d{2}) Jahre$/.exec(pa.alterText || '');
+        if (am && !out.geb) out.geb = { v: new Date().getFullYear() - Number(am[1]), von: von0 };
+        const gw = pa && { Frau: 'w', Mann: 'm' }[pa.typWort];
+        if (gw && !out.g) out.g = { v: gw, von: von0 };
+        const ext = (V.person[p] || {}).ext;
+        if (ext && ext.ort && !out.ort) out.ort = { v: ext.ort, von: '' };
+      } catch (e) { /* ohne */ }
+      return out;
+    }
+    // Zusammenführen: profil = { geb?, alter?, h?, w?, kb?, g?, ort? } (was die Seite selbst zeigt)
+    function fuer(pf, uid, profil = {}, ich = SC.FL.ichFuer(pf)) {
+      const p = personFuer(pf, uid, ich);
+      if (!p) return null;
+      const hand = lesen(ich, p) || {}, fremd = ausKonten(p, pf), out = { p, ich, hand };
+      const prof = Object.assign({}, profil);
+      if (prof.alter && !prof.geb) prof.geb = new Date().getFullYear() - prof.alter;
+      for (const f of FELDER) {
+        if (hand[f] != null && hand[f] !== '') out[f] = { v: hand[f], von: 'sc' };
+        else if (prof[f] != null && prof[f] !== '') out[f] = { v: prof[f], von: '' };
+        else if (fremd[f]) out[f] = fremd[f];
+      }
+      return out;
+    }
+    const alterAus = (geb) => (geb > 1900 ? new Date().getFullYear() - geb : null);
+    // D/7 (Frage 16): Alter für die Einstufung einer Person der Fickliste – von Hand eingetragen geht vor, sonst das der Seite,
+    //  fehlt es dort, das eines verknüpften Kontos. → { ages, von } (von: 'sc', Plattform oder '' = von der Seite)
+    function alterFuer(pf, uid, ages = [], gs = []) {
+      const roh = (ages || []).map(Number).filter((n) => n > 0);
+      if (roh.length === 2) return paarAlter(pf, uid, roh, gs);   // dev68: Paare je Person
+      let a = null;
+      try { a = uid ? fuer(pf, uid, roh.length === 1 ? { alter: roh[0] } : {}) : null; } catch (e) { a = null; }
+      if (!a || !a.geb) return { ages: roh, von: '' };
+      if (a.geb.von === 'sc' && roh.length <= 1) return { ages: [alterAus(a.geb.v)], von: 'sc' };
+      if (!roh.length && a.geb.von) return { ages: [alterAus(a.geb.v)], von: a.geb.von };
+      return { ages: roh, von: '' };
+    }
+    // D/7 (Typ): Geschlecht einer Einzelperson der Fickliste für die Einstufung – von Hand eingetragen geht vor, sonst das der
+    //  Seite, fehlt es dort, das eines verknüpften Kontos. gSeite: 'w' | 'm' | '' (unbekannt). → { g, von }; Paare nie überschreiben
+    function geschlechtFuer(pf, uid, gSeite = '') {
+      let a = null;
+      try { a = uid ? fuer(pf, uid, gSeite ? { g: gSeite } : {}) : null; } catch (e) { a = null; }
+      const g = a && a.g && (a.g.v === 'w' || a.g.v === 'm') ? a.g : null;
+      if (!g) return { g: gSeite, von: '' };
+      if (g.von === 'sc') return { g: g.v, von: 'sc' };
+      if (!gSeite && g.von) return { g: g.v, von: g.von };
+      return { g: gSeite, von: '' };
+    }
+    // BMI aus den zusammengeführten Angaben (für die Moppel-Stufe)
+    const bmi = (a) => (a && a.h && a.w && a.h.v >= 100 ? Math.round(a.w.v / ((a.h.v / 100) ** 2) * 10) / 10 : null);
+    // Symbol der Herkunft: Stift = von Hand (Swinger Companion), sonst das Logo der Plattform
+    function quelleSymbol(von, size = 14) {
+      if (!von) return '';
+      if (von === 'sc') return `<span class="sc-quelle sc-quelle-sc" title="von Hand (Swinger Companion)" style="display:inline-flex;vertical-align:middle;margin-left:4px;color:#c2185b"><svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zm17.7-10.2a1 1 0 0 0 0-1.42l-2.33-2.33a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.83-1.83z" fill="currentColor"/></svg></span>`;
+      const name = { joyclub: 'JOYclub', poppen: 'Poppen', eronity: 'EroNity', xhamster: 'xHamster' }[von] || von;
+      // auf der eigenen Seite das Logo der Seite; auf fremden Seiten (dort fehlen deren Schriften/Symbole) ihr favicon über
+      //  einem Buchstaben in ihrer Farbe – lädt das Bild nicht, bleibt der Buchstabe sichtbar
+      const hier = SC.FL && SC.FL.pfHier ? SC.FL.pfHier() : '';
+      const inhalt = von === hier ? SC.scanSymbol(von, size).replace(/<svg viewBox="0 0 32 32"[\s\S]*?<\/svg><\/span>$/, '</span>')
+        : `<span style="position:relative;display:inline-block;width:${size}px;height:${size}px;border-radius:3px;background:${FARBE[von] || '#777'};color:#fff;font:700 ${Math.round(size * 0.7)}px/${size}px system-ui,sans-serif;text-align:center">${SC.esc(name[0])}<img src="${SC.esc(FAVICON[von] || '')}" alt="" width="${size}" height="${size}" style="position:absolute;inset:0;width:${size}px;height:${size}px;border-radius:3px;object-fit:contain;background:transparent"></span>`;
+      return `<span class="sc-quelle sc-quelle-${SC.esc(von)}" title="aus ${SC.esc(name)}" style="display:inline-flex;vertical-align:middle;margin-left:4px">${inhalt}</span>`;
+    }
+    const G_WORT = { w: 'Frau', m: 'Mann', d: 'divers' };
+    // Formular (überall gleich): onSave(v) bekommt die Rohwerte; leer = Profil gilt wieder
+    //  dev68 (Paare): a darf eine Liste sein (je Person { name, hand, … }); onSave bekommt dann eine Liste in derselben Reihenfolge
+    function formular(titel, a, onSave) {
+      const alt = document.getElementById('sc-angaben-form'); if (alt) alt.remove();
+      const liste = Array.isArray(a) ? a : [a];
+      const wrap = document.createElement('div');
+      wrap.id = 'sc-angaben-form';
+      wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto';
+      const stil = 'padding:7px 9px;border:1px solid #888;border-radius:6px;font:inherit;background:#fff;color:#111';
+      const felder = (x, i) => {
+        const h = x && x.hand ? x.hand : {};
+        const feld = (k, label, typ, ph) => `<label style="display:flex;flex-direction:column;gap:3px;font-size:13px">${label}<input data-i="${i}" data-k="${k}" type="${typ}" value="${SC.esc(h[k] == null ? '' : String(h[k]))}" placeholder="${SC.esc(ph || '')}" style="${stil}"></label>`;
+        const ph = (f, fn) => (x && x[f] && x[f].von !== 'sc' ? fn(x[f].v) : '');
+        const kopf = liste.length > 1 ? `<div style="grid-column:1/-1;font-weight:700;margin-top:${i ? 8 : 0}px;padding-top:${i ? 10 : 0}px;border-top:${i ? '1px solid #ddd' : '0'}">${SC.esc((x && x.name) || `Person ${i + 1}`)}</div>` : '';
+        return `${kopf}
+          ${feld('geb', 'Geburtsjahr', 'number', ph('geb', (v) => String(v)))}
+          <label style="display:flex;flex-direction:column;gap:3px;font-size:13px">Geschlecht<select data-i="${i}" data-k="g" style="${stil}"><option value="">${SC.esc(ph('g', (v) => '(' + (G_WORT[v] || v) + ')'))}</option>${['w', 'm', 'd'].map((g) => `<option value="${g}"${h.g === g ? ' selected' : ''}>${G_WORT[g]}</option>`).join('')}</select></label>
+          ${feld('h', 'Größe (cm)', 'number', ph('h', (v) => String(v)))}
+          ${feld('w', 'Gewicht (kg)', 'number', ph('w', (v) => String(v)))}
+          ${feld('kb', 'Figur', 'text', ph('kb', (v) => String(v)))}
+          ${feld('ort', 'Wohnort', 'text', ph('ort', (v) => String(v)))}`;
+      };
+      wrap.innerHTML = `<div role="dialog" aria-label="${SC.esc(titel)}" style="background:#fff;color:#111;border-radius:12px;max-width:420px;width:100%;max-height:calc(100vh - 32px);overflow:auto;padding:18px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.35)">
+        <div style="display:flex;align-items:center;gap:6px;font-weight:700;font-size:16px;margin-bottom:4px">${quelleSymbol('sc', 16)}${SC.esc(titel)}</div>
+        <div style="color:#555;font-size:12px;margin-bottom:12px">Nur für Dich (dieses eigene Ich). Leer lassen: es gilt das Profil bzw. ein verknüpftes Konto.</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${liste.map(felder).join('')}</div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+          <button type="button" data-a="weg" style="padding:8px 14px;border:1px solid #888;border-radius:8px;background:#fff;color:#111;cursor:pointer">Abbrechen</button>
+          <button type="button" data-a="ok" style="padding:8px 14px;border:0;border-radius:8px;background:#c2185b;color:#fff;font-weight:600;cursor:pointer">Speichern</button>
+        </div></div>`;
+      wrap.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-a]');
+        if (e.target === wrap || (b && b.dataset.a === 'weg')) { wrap.remove(); return; }
+        if (b && b.dataset.a === 'ok') {
+          const vs = liste.map(() => ({}));
+          wrap.querySelectorAll('[data-k]').forEach((x) => { vs[Number(x.dataset.i) || 0][x.dataset.k] = x.value; });
+          wrap.remove();
+          try { onSave(Array.isArray(a) ? vs : vs[0]); } catch (err) { console.warn('[Swinger Companion] Angaben', err); }
+        }
+      });
+      document.body.appendChild(wrap);
+      const f = wrap.querySelector('input'); if (f) f.focus();
+      return wrap;
+    }
+    // dev68 (Nutzer 18.12.: Stift auch auf Paarprofilen): Personen eines Kontos, für die dieses Ich einen Eintrag hat,
+    //  mit ihrer Stelle im Konto (i). Ein Paarkonto der Fickliste hat zwei Personen.
+    function personenFuer(pf, uid, ich = SC.FL.ichFuer(pf)) {
+      if (!ich || !uid) return [];
+      try {
+        const V = SC.F3.view(), k = V.konto[SC.FL.kontoId(pf, uid)];
+        return ((k && k.personen) || []).map((p, i) => ({ p, i })).filter((x) => V.eintrag[`${ich}/${x.p}`]);
+      } catch (e) { return []; }
+    }
+    // Paarprofil: profile = was die Seite je Person zeigt, in ihrer Reihenfolge ([{ alter?, g?, h?, w?, kb? }, …]).
+    //  Zuordnung Seite ↔ Person: über das Geschlecht, wenn es eindeutig ist; sonst in der Reihenfolge des Kontos.
+    //  → { ich, personen: [{ slot, p, name, hand, geb?, g?, h?, w?, kb?, ort? }] } oder null (keine Person der Fickliste)
+    function fuerPaar(pf, uid, profile = [], ich = SC.FL.ichFuer(pf)) {
+      const ps = personenFuer(pf, uid, ich);
+      if (!ps.length) return null;
+      const roh = ps.map((x) => Object.assign({}, x, { hand: lesen(ich, x.p) || {}, fremd: ausKonten(x.p, pf) }));
+      const gVon = (x) => x.hand.g || (x.fremd.g && x.fremd.g.v) || '';
+      const n = Math.max(2, profile.length), frei = new Set([...Array(n).keys()]);
+      for (const x of roh) {
+        const g = gVon(x); if (!g) continue;
+        const pass = [...frei].filter((j) => (profile[j] || {}).g === g);
+        if (pass.length === 1) { x.slot = pass[0]; frei.delete(pass[0]); }
+      }
+      for (const x of roh) {
+        if (x.slot != null) continue;
+        const j = frei.has(x.i) ? x.i : [...frei][0];
+        x.slot = j; frei.delete(j);
+      }
+      const personen = roh.sort((a, b) => a.slot - b.slot).map((x) => {
+        const out = { slot: x.slot, p: x.p, hand: x.hand, name: (() => { try { return SC.F3.anzeigename(ich, x.p, undefined, pf); } catch (e) { return ''; } })() };
+        const prof = Object.assign({}, profile[x.slot] || {});
+        if (prof.alter && !prof.geb) prof.geb = new Date().getFullYear() - prof.alter;
+        for (const f of FELDER) {
+          if (x.hand[f] != null && x.hand[f] !== '') out[f] = { v: x.hand[f], von: 'sc' };
+          else if (prof[f] != null && prof[f] !== '') out[f] = { v: prof[f], von: '' };
+          else if (x.fremd[f]) out[f] = x.fremd[f];
+        }
+        return out;
+      });
+      return { ich, personen };
+    }
+    // Alter eines Paares für die Einstufung (ages/gs in der Reihenfolge der Seite) → { ages, von }
+    function paarAlter(pf, uid, ages = [], gs = []) {
+      const roh = (ages || []).map(Number);
+      let a = null;
+      try {
+        a = uid ? fuerPaar(pf, uid, [0, 1].map((i) => { const o = {}; if (roh[i] > 0) o.alter = roh[i]; if (gs && gs[i]) o.g = gs[i]; return o; })) : null;
+      } catch (e) { a = null; }
+      if (!a) return { ages: roh.filter((x) => x > 0), von: '' };
+      const out = [roh[0], roh[1]];
+      let von = '';
+      for (const x of a.personen) {
+        if (!x.geb || x.slot > 1) continue;
+        if (x.geb.von === 'sc') { out[x.slot] = alterAus(x.geb.v); von = 'sc'; }
+        else if (!(out[x.slot] > 0) && x.geb.von) { out[x.slot] = alterAus(x.geb.v); von = von || x.geb.von; }
+      }
+      return { ages: von ? out.filter((x) => x > 0) : roh.filter((x) => x > 0), von };
+    }
+    // Paarprofil auf der Seite: Block mit Stift und je Person einer Zeile (nur ergänzte Angaben, mit Herkunftssymbol).
+    //  ziel: Element, an dessen Ende der Block steht; neu: () => nach dem Speichern neu zeichnen
+    function paarEinbauen(ziel, pf, uid, profile, neu, ich = SC.FL.ichFuer(pf)) {
+      if (!ziel) return null;
+      const a = fuerPaar(pf, uid, profile, ich);
+      const sig = a ? JSON.stringify(a.personen.map((x) => [x.p, x.slot, x.hand, FELDER.map((f) => x[f] && [x[f].v, x[f].von])])) : '';
+      const alt = ziel.querySelector(':scope > .sc-angaben-paar');
+      if (alt && alt.dataset.scSig === sig) return a;
+      if (alt) alt.remove();
+      if (!a) return null;
+      const box = document.createElement('div');
+      box.className = 'sc-angaben-paar';
+      box.dataset.scSig = sig;
+      box.style.cssText = 'margin:8px 0;padding:8px 10px;border-radius:8px;background:rgba(127,127,127,.12);font-size:13px;line-height:1.5';
+      const sym = (von) => quelleSymbol(von, 13);
+      const teile = (x) => {
+        const t = [];
+        if (x.geb && x.geb.von) t.push(`${alterAus(x.geb.v)} J.${sym(x.geb.von)}`);
+        if (x.g && x.g.von) t.push(`${SC.esc(G_WORT[x.g.v] || x.g.v)}${sym(x.g.von)}`);
+        if (x.h && x.h.von) t.push(`${SC.esc(String(x.h.v))} cm${sym(x.h.von)}`);
+        if (x.w && x.w.von) t.push(`${SC.esc(String(x.w.v).replace('.', ','))} kg${sym(x.w.von)}`);
+        if (x.kb && x.kb.von) t.push(`${SC.esc(String(x.kb.v))}${sym(x.kb.von)}`);
+        if (x.ort && x.ort.von) t.push(`${SC.esc(String(x.ort.v))}${sym(x.ort.von)}`);
+        return t.join(' · ') || '<span style="opacity:.7">noch nichts nachgetragen</span>';
+      };
+      box.innerHTML = `<div style="display:flex;align-items:center;gap:6px;font-weight:700">Angaben (Paar)<a href="#" class="sc-angaben-paar-stift" title="Angaben nachtragen (Swinger Companion)" style="margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-weight:600;color:#c2185b;text-decoration:none">${quelleSymbol('sc', 15)}nachtragen</a></div>`
+        + a.personen.map((x) => `<div class="sc-angaben-paar-person" data-slot="${x.slot}"><b>${SC.esc(x.name || `Person ${x.slot + 1}`)}:</b> ${teile(x)}</div>`).join('');
+      box.querySelector('.sc-angaben-paar-stift').addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        formular('Angaben nachtragen', a.personen, (vs) => { a.personen.forEach((x, i) => setzen(a.ich, x.p, vs[i])); box.dataset.scSig = ''; setTimeout(() => { try { neu && neu(); } catch (err) { /* nur Anzeige */ } }, 50); });
+      });
+      ziel.appendChild(box);
+      return a;
+    }
+    return Object.freeze({ FELDER, personFuer, personenFuer, lesen, setzen, ausKonten, fuer, fuerPaar, paarAlter, paarEinbauen, alterAus, alterFuer, geschlechtFuer, bmi, quelleSymbol, formular, G_WORT });
+  })();
+
+  SC.Eintrag = (() => {
+    const zahl = (v) => { const n = Number(v); return Number.isFinite(n) ? n : null; };
+    const ohne = (o, keys) => { const r = {}; for (const k of Object.keys(o || {})) if (!keys.includes(k)) r[k] = o[k]; return r; };
+    const leer = (v) => v == null || v === '' || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length);
+    const putz = (o) => { for (const k of Object.keys(o)) { if (o[k] && typeof o[k] === 'object' && !Array.isArray(o[k])) putz(o[k]); if (leer(o[k])) delete o[k]; } return o; };
+    const koerper = (b) => (b ? putz({ h: zahl(b.h), wlo: zahl(b.wlo), whi: zahl(b.whi), bmi: zahl(b.bmi), figur: b.fig || null, quelle: b.src || null, at: b.at || null }) : null);
+    const leser = {
+      poppen(m) {
+        const g = Array.isArray(m.g) ? m.g : [];
+        const n = Math.max(g.length, (m.ages || []).length, (m.body || []).length, 1);
+        const personen = [];
+        for (let i = 0; i < n; i++) {
+          personen.push(putz({ g: g[i] || null, alter: m.ages ? zahl(m.ages[i]) : null, geburt: m.birth && m.birth[i] ? { von: m.birth[i][0], bis: m.birth[i][1] } : null,
+            jahr: m.by ? zahl(m.by[i]) || null : null, koerper: koerper(m.body && m.body[i]), figur: m.figc ? zahl(m.figc[i]) || null : null }));
+        }
+        const st = m.rel || {}, tr = m.tr || {};
+        return {
+          nick: m.nick, nicks: m.nicks, personen, typVerlauf: m.typeHist, koerperPaar: koerper(m.bodyS),
+          ort: m.city, entfernung: m.dist, bild: putz({ url: m.avatar || null, platzhalter: m.avatarPh || null, at: m.img || null }),
+          sperre: m.blk ? putz({ at: m.blk.at, quelle: m.blk.src, notiz: m.blk.note, opa: m.blk.opa }) : null, entsperrt: m.unblk,
+          status: putz({ freund: m.friend, geloescht: m.del, rausgeworfen: m.kicked, bezahlt: m.pay, echt: m.fake, geheim: m.secret,
+            letzterLogin: m.lastLogin, angemeldet: m.signup, single: st.single, sucht: m.lf, interessiert: m.interested }),
+          merkmale: putz({ raucher: tr.smoker, sex: tr.sex, sternzeichen: tr.zodiac || m.zod, ethnie: tr.eth }),
+          verlauf: putz({ erst: m.first, zuletzt: m.last, gesehen: m.seen }),
+          roh: ohne(m, ['uid', 'nl', 'nick', 'nicks', 'g', 'ages', 'birth', 'by', 'body', 'bodyS', 'figc', 'typeHist', 'city', 'dist', 'avatar',
+            'avatarPh', 'img', 'blk', 'unblk', 'friend', 'del', 'kicked', 'pay', 'fake', 'secret', 'lastLogin', 'signup', 'rel', 'lf',
+            'interested', 'tr', 'zod', 'first', 'last', 'seen', 'fremd']),
+        };
+      },
+      joyclub(m) {
+        return {
+          nick: m.nick, nicks: m.nicks, typ: m.type, typVerlauf: m.typeHist,
+          personen: (m.ages || []).map((a) => putz({ alter: zahl(a) })),
+          bild: putz({ at: m.img || null, schluessel: m.imgKey || null }),
+          verlauf: putz({ zuletzt: m.ts }),
+          roh: ohne(m, ['uid', 'nl', 'nick', 'nicks', 'type', 'typeHist', 'ages', 'agesTs', 'img', 'imgKey', 'ts', 'fremd']),
+        };
+      },
+      xhamster(m) {
+        const b = m.byme || m.binfo || {};
+        return {
+          nick: (m.xnick && m.xnick.n) || b.nick || m.nick, typVerlauf: m.typ,
+          personen: [putz({ g: b.g || null, geburt: b.bday ? { von: b.bday, bis: b.bday } : null, koerper: m.body ? { wort: m.body } : null })],
+          durchMich: m.byme ? putz({ at: m.byme.at }) : null,
+          status: putz({ geloescht: m.binfo && m.binfo.retired ? true : null }),
+          verlauf: putz({ zuletzt: m.xnick && m.xnick.t }),
+          roh: ohne(m, ['uid', 'nl', 'xnick', 'nick', 'byme', 'binfo', 'body', 'typ', 'fremd']),
+        };
+      },
+      eronity(m) {
+        // 0.20 (D/5): Angaben der Quallen-Suche (bis 0.19 nur im Tampermonkey-Speicher) liegen im Feld qu des Gedächtnisses
+        const q = m.qu && typeof m.qu === 'object' ? m.qu : {};
+        const alter = zahl(m.alter) || (String(q.a || '').split('/').map(Number).filter(Boolean)[0]) || undefined;
+        return {
+          nick: m.nick || q.n, typ: m.typ || ({ w: 'Frau', p: 'Paar', m: 'Mann' })[q.t], personen: [putz({ alter, koerper: putz({ bmi: q.bmi, figur: q.kb, at: q.vm }) })],
+          ort: q.ort || q.rg || undefined, bild: q.img ? { url: q.img } : undefined,
+          status: putz({ letzterLogin: q.ll, inaktiv: q.inaktiv }),
+          verlauf: putz({ zuletzt: m.tag, erst: q.first }),
+          roh: ohne(m, ['uid', 'nl', 'nick', 'typ', 'alter', 'tag', 'fremd', 'qu']),
+        };
+      },
+    };
+    function aus(pf, m) {
+      if (!m || !leser[pf]) return null;
+      const e = Object.assign({ uid: String(m.uid), pf, nl: m.nl }, leser[pf](m));
+      if (m.fremd) e.fremd = m.fremd;
+      if (Array.isArray(e.personen)) e.personen = e.personen.filter((p) => !leer(p));
+      return putz(e);
+    }
+    // 0.20 (D/4 Teil 2): Eingabe für SC.Regeln.einstufen aus dem gemeinsamen Eintrag – Gruppe, Alter und bei Paaren das
+    //  Geschlecht je Person (Alter i gehört zu Person i)
+    function gruppe(e) {
+      const ps = (e && e.personen) || [];
+      if (ps.length > 1) return 'p';
+      const g = String((ps[0] && ps[0].g) || '').toLowerCase(), t = String((e && e.typ) || '').toLowerCase();
+      if (/paar|couple|pärchen/.test(t)) return 'p';
+      if (/^(w|f)$|frau|female|woman/.test(g) || /frau|female|woman/.test(t)) return 'w';
+      if (/^m$|^male|mann/.test(g) || /mann|^male/.test(t)) return 'm';
+      return null;
+    }
+    function einstufung(e) {
+      const ps = (e && e.personen) || [];
+      const gk = gruppe(e);
+      const ages = ps.map((x) => x.alter).filter((a) => a > 0);
+      const gs = ps.map((x) => { const g = String(x.g || '').toLowerCase(); return /^(w|f)$|female|frau/.test(g) ? 'w' : /^m$|^male|mann/.test(g) ? 'm' : ''; });
+      const x = { gk, ages };
+      if (gk === 'p' && ps.length === 2 && gs.every(Boolean) && ages.length === 2) x.g = gs;
+      return x;
+    }
+    // 0.20 (Schritt D/6): Angaben verknüpfter Konten derselben Person (Fickliste, Format 3) – nur wenn der Nutzer die Konten
+    //  ausdrücklich einer Person zugeordnet hat; nie über gleiche Nicks. Nur Konten, die allein dieser Person gehören.
+    //  Ergebnis: { <pf>: { uid, typ, fig, moppel (Einstufung des eigenen Ichs auf jener Plattform) } }, ohne die eigene Plattform
+    const fremdIdx = new WeakMap();
+    function personenIndex(V) {
+      let m = fremdIdx.get(V);
+      if (m) return m;
+      m = new Map();
+      for (const [id, k] of Object.entries(V.konto || {})) {
+        const ps = Object.keys((k && k.person) || {});
+        if (ps.length !== 1) continue;
+        if (!m.has(ps[0])) m.set(ps[0], []);
+        m.get(ps[0]).push(id);
+      }
+      fremdIdx.set(V, m);
+      return m;
+    }
+    function fremd(pf, uid, ich = null, V = null) {
+      const out = {};
+      try {
+        V = V || SC.F3.view();
+        const id = SC.FL.kontoId(pf, uid), k = (V.konto || {})[id];
+        const ps = Object.keys((k && k.person) || {});
+        if (ps.length !== 1) return out;
+        const mop = ich ? (((V.ich || {})[ich] || {}).moppel || {}) : {};
+        for (const id2 of personenIndex(V).get(ps[0]) || []) {
+          const k2 = V.konto[id2] || {}, pf2 = k2.pf || id2.split(':')[0];
+          if (id2 === id || pf2 === pf || out[pf2]) continue;
+          const e = { uid: k2.uid || id2.slice(pf2.length + 1) };
+          if (k2.typ) e.typ = k2.typ;
+          if (k2.fig && Array.isArray(k2.fig.p) && k2.fig.p.length) e.fig = k2.fig;
+          if (mop[id2] && mop[id2].s >= 0) e.moppel = mop[id2].s;
+          if (Object.keys(e).length > 1) out[pf2] = e;
+        }
+      } catch (e) { /* ohne Fremdangaben */ }
+      return out;
+    }
+    return { aus, gruppe, einstufung, fremd, plattformen: Object.keys(leser) };
+  })();
+
   SC.Gedaechtnis = function Gedaechtnis(opt) {
     const o = Object.assign({ ablage: 'members', now: () => Date.now(), warn: (...a) => console.warn('[Swinger Companion] Gedächtnis', ...a), fenster: window, geaendert: null }, opt);
     const DB = o.tresor.DB, A = o.ablage, now = o.now, warn = o.warn, norm = o.norm || ((t) => String(t || '').toLowerCase());
@@ -4563,8 +5039,15 @@ const __scGM = (() => {
       for (const k of [...dirty]) {
         dirty.delete(k);
         const f = felder[k], obj = cache[k] || {}, alt = stand[k] || {};
-        for (const [id, v] of Object.entries(obj)) { const j = JSON.stringify(v); if (alt[id] === j) continue; alt[id] = j; await mem.update(id, (r) => { r[f] = v; }); }
-        for (const id of Object.keys(alt)) if (!(id in obj)) { delete alt[id]; await mem.update(id, (r) => { delete r[f]; }); }
+        const aend = [];
+        for (const [id, v] of Object.entries(obj)) { const j = JSON.stringify(v); if (alt[id] === j) continue; alt[id] = j; aend.push([id, j === undefined ? v : JSON.parse(j)]); }   // Kopie: spätere Änderungen am Zwischenspeicher wirken erst beim Schreiben
+        for (const id of Object.keys(alt)) if (!(id in obj)) { delete alt[id]; aend.push([id, undefined]); }
+        // 0.20 (D/5): viele auf einmal (erster Umzug) in Blöcken direkt in die Datenbank statt je Eintrag über das Journal
+        if (aend.length > 200 && mem.schreibeViele) {
+          const recs = [];
+          for (const [id, v] of aend) { const r = Object.assign({ uid: String(id) }, (await mem.get(id)) || {}); if (v === undefined) delete r[f]; else r[f] = v; recs.push(r); }
+          await mem.schreibeViele(recs);
+        } else for (const [id, v] of aend) await mem.update(id, (r) => { if (v === undefined) delete r[f]; else r[f] = v; });
         stand[k] = alt;
       }
       await mem.flush();
@@ -4583,62 +5066,7 @@ const __scGM = (() => {
     };
   };
 
-  // 0.19 (dev6, Schritt C3/2): Listen eines Blockspeichers zusätzlich im gemeinsamen Gedächtnis führen – je Mitglied ein Eintrag
-  //  (Kennung = Profil-ID, ohne ID: Sammeleintrag „_ohne“), je Liste ein Feld { schlüssel: wert }. Der Blockspeicher bleibt
-  //  vorerst die Quelle und schreibt weiter im Format von 0.18 (Rückweg ohne Verlust); der Spiegel bekommt jede Änderung mit.
-  //  voll(): einmal alles übernehmen; pruefen(): Prüfsumme je Liste vergleichen und bei Abweichung neu übernehmen.
-  SC.ListenSpiegel = function ListenSpiegel({ mem, felder, idVon, merker, gm = SC.gm, gs = SC.gs, warn = (...a) => console.warn('[Swinger Companion] Spiegel', ...a) }) {
-    let kette = Promise.resolve();
-    const OHNE = '_ohne';
-    const hinten = (fn) => { kette = kette.then(fn).catch((e) => warn(e)); return kette; };
-    const fnv = (t) => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
-    const summe = (paare) => { let a = 0, n = 0; for (const [k, j] of paare) { a = (a + fnv(k + '\u0001' + j)) >>> 0; n++; } return n + ':' + a; };
-    function aenderung(name, k, v) {
-      const f = felder[name]; if (!f) return;
-      const id = String(idVon(k) || OHNE);
-      hinten(() => mem.update(id, (r) => { const o = r[f] || {}; if (v === undefined) delete o[k]; else o[k] = v; if (Object.keys(o).length) r[f] = o; else delete r[f]; }));
-    }
-    // quelle: [[name, Map(schlüssel → JSON)]]
-    async function _voll(quelle) {
-      const neu = new Map();
-      for (const [name, strs] of quelle) {
-        const f = felder[name]; if (!f) continue;
-        for (const [k, j] of strs) { const id = String(idVon(k) || OHNE); let r = neu.get(id); if (!r) neu.set(id, r = { uid: id }); (r[f] = r[f] || {})[k] = JSON.parse(j); }
-      }
-      const alt = [];
-      await mem.each((r) => { if (!neu.has(String(r.uid))) alt.push(String(r.uid)); });
-      const liste = [...neu.values()].concat(alt.map((u) => ({ uid: u })));
-      if (mem.schreibeViele) await mem.schreibeViele(liste);   // 0.19 (dev7): ohne Einzel-Journal, in Blöcken
-      else { for (const r of liste) mem.put(r); await mem.flush(); }
-      if (merker) gs(merker, { ts: Date.now(), n: neu.size });
-      return neu.size;
-    }
-    async function _pruefen(quelle) {
-      await mem.flush();
-      const ist = {};
-      for (const f of Object.values(felder)) ist[f] = [];
-      await mem.each((r) => { for (const f of Object.values(felder)) if (r[f]) for (const [k, v] of Object.entries(r[f])) ist[f].push([k, JSON.stringify(v)]); });
-      const abw = [];
-      for (const [name, strs] of quelle) { const f = felder[name]; if (f && summe(strs) !== summe(ist[f])) abw.push(name); }
-      return abw;
-    }
-    // in der Kette, damit keine Änderung zwischen Lesen und Schreiben verloren geht
-    const inKette = (fn) => new Promise((res, rej) => { kette = kette.then(() => fn().then(res, rej)).catch(() => {}); });
-    const voll = (quelle) => inKette(() => _voll(quelle));
-    const pruefen = (quelle) => inKette(() => _pruefen(quelle));
-    const start = (quelle) => inKette(async () => {
-      if (mem.wiederherstellen) await mem.wiederherstellen();
-      if (!gm(merker, 0)) return { voll: await _voll(quelle) };
-      // 0.19 (dev9): Vergleichen liest den ganzen Spiegel – höchstens einmal am Tag (App-Chat dev8: sonst bei jedem Seitenaufruf
-      //  rund eine Minute Last auf dem Handy)
-      { const v = gm(merker, 0); if (v && typeof v === 'object' && Date.now() - Math.max(v.geprueft || 0, v.ts || 0) < 864e5) return { ok: true, spaeter: true }; }
-      const abw = await _pruefen(quelle);
-      if (abw.length) { warn('weicht ab, neu übernommen:', abw.join(', ')); const n = await _voll(quelle); if (merker) gs(merker, Object.assign({}, gm(merker, {}), { abw, abwTs: Date.now() })); return { voll: n, abw }; }
-      if (merker) { const v = gm(merker, 0); gs(merker, Object.assign(typeof v === 'object' && v ? v : { ts: v }, { geprueft: Date.now() })); }
-      return { ok: true };
-    });
-    return { aenderung, voll, pruefen, start, fertig: () => kette };
-  };
+  // 0.20 (dev73, Nutzer 18.12.: C3 abgeschlossen): SC.ListenSpiegel entfernt – seit dev25 ungenutzt, die JOYclub-Listen bleiben im Blockspeicher.
 
   // 0.18 (Framework 22): JOYclubs Gedächtnis-Speicher im Kern (bis 0.17 im JOYclub-Modul, ab 1.98): Listen von Einträgen,
   //  verschlüsselt in der Datenbank der Seite, je Liste 64 Blöcke; Schreib-Journal im Tampermonkey-Speicher, Sperre und
@@ -5530,6 +5958,28 @@ const __scGM = (() => {
   })();
   // 0.18 (Framework 53): Textvorlagen und kommende Termine aus der gemeinsamen Ablage (für Plattformen ohne eigene Vorlagen;
   //  xHamster las sie bisher selbst, EroNity hatte keine)
+  // dev72 (Nutzer 18.12.): Papierkorb der Textvorlagen im Kern – reine Listenfunktionen, jede Plattform behält ihren Speicher
+  //  (JOYclub s.trash mit „uid“, Poppen tpl_trash mit „id“). Eintrag: { <schluessel>, name, text, deletedAt, by?, why? }
+  //  doppelt: 'nie' = immer ablegen, 'schluessel' = nicht, wenn die Kennung schon drin liegt, 'gleich' = nicht, wenn Kennung,
+  //  Name und Text gleich sind. ablegen ändert die übergebene Liste (wie bisher push) und gibt sie zurück.
+  SC.Papierkorb = Object.freeze({
+    TAGE: 30,
+    frisch: (liste, jetzt = Date.now(), tage = 30) => (liste || []).filter((t) => t && jetzt - (t.deletedAt || 0) < tage * 864e5),
+    ablegen(liste, x, { schluessel = 'uid', jetzt = Date.now(), doppelt = 'nie' } = {}) {
+      const l = liste || [];
+      if (!x) return l;
+      if (doppelt === 'schluessel' && l.some((t) => t && t[schluessel] === x[schluessel])) return l;
+      if (doppelt === 'gleich' && l.some((t) => t && t[schluessel] === x[schluessel] && t.text === x.text && t.name === x.name)) return l;
+      l.push(Object.assign({}, x, { deletedAt: x.deletedAt || jetzt }));
+      return l;
+    },
+    finden: (liste, id, schluessel = 'uid') => (liste || []).find((t) => t && t[schluessel] === id) || null,
+    herausnehmen(liste, id, schluessel = 'uid') {
+      const l = (liste || []).slice(), i = l.findIndex((t) => t && t[schluessel] === id);
+      const eintrag = i < 0 ? null : l.splice(i, 1)[0];
+      return { liste: l, eintrag };
+    },
+  });
   SC.Vorlagen = {
     async liste({ termine = 5 } = {}) {
       let tpl = [], ter = [];
@@ -7446,7 +7896,7 @@ const __scGM = (() => {
       const box = document.createElement('div');
       box.className = 'sc-ab-einst';
       box.style.cssText = `--sc-akzent:${s.akzent};font:14px/1.4 system-ui,sans-serif`;
-      const zeile = eigeneZeile || ((label, ctl, hinweis = '') => { const r = document.createElement('div'); r.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid rgba(128,128,128,.2)'; const l = document.createElement('span'); l.textContent = label; if (hinweis) { const h = document.createElement('small'); h.style.cssText = 'display:block;opacity:.65'; h.textContent = hinweis; l.appendChild(h); } r.append(l, ctl); box.appendChild(r); });
+      const zeile = eigeneZeile || ((label, ctl, hinweis = '') => { const r = document.createElement('div'); r.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid rgba(128,128,128,.2)'; const l = document.createElement('span'); l.textContent = label; if (hinweis) { const h = document.createElement('small'); h.style.cssText = 'display:block;opacity:.65'; h.textContent = hinweis; l.appendChild(h); } r.append(l, ctl); box.appendChild(r); });
       const kopf = document.createElement('div');
       kopf.innerHTML = `${titel ? `<b style="font-size:16px">${SC.esc(titel)}</b>` : ''}${einleitung ? `<div style="opacity:.7;font-size:12.5px;margin:2px 0 6px">${SC.esc(EINLEITUNG)}</div>` : ''}`;
       box.appendChild(kopf);
@@ -8839,7 +9289,7 @@ const __scGM = (() => {
         return false;
       }
       // members: [{ path?, id?, url?, day? }] – day je Mitglied überschreibt das allgemeine Datum
-      function noteSighting(members, source, day = null) {
+      function noteSighting(members, source, day = null, opts = {}) {
         if (!source || !members || !members.length) return 0;
         const l = getLog();
         const acc = getAccounts();
@@ -8851,6 +9301,9 @@ const __scGM = (() => {
           const k = (m.path && l[m.path] ? m.path : null) || byId[m.id || idOf(m.path || m.url)];
           const e = k && l[k];
           if (e && !e.unblocked && applySighting(e, source, d, 'source', 'seen')) { lc = true; n++; }
+          // 0.20 (Nutzer 16.12.): letzte Sichtung als Gast einer physischen Party (Online-Events zählen nicht)
+          const phys = source === 'Party' && d && opts.online !== true;
+          if (phys && e && !e.unblocked && (!e.partyPhys || d > e.partyPhys)) { e.partyPhys = d; lc = true; }
           const ak = m.path && acc[m.path] ? m.path : (k && acc[k] ? k : null);
           if (ak) {
             const a = Object.assign({}, acc[ak]);
@@ -8858,6 +9311,7 @@ const __scGM = (() => {
             // je Quelle: zuletzt gesehen (für die Werte beim Ansehen und das Gedächtnis)
             const sr = Object.assign({}, a.srcs || {});
             if (!(source in sr) || (d && (!sr[source] || d > sr[source]))) { sr[source] = d || sr[source] || ''; a.srcs = sr; ch = true; }
+            if (phys && (!a.partyPhys || d > a.partyPhys)) { a.partyPhys = d; ch = true; }
             if (ch) { acc[ak] = a; ac = true; }
           }
         }
@@ -9118,12 +9572,15 @@ const __scGM = (() => {
       // { group, kind: 'opa'|'oma'|'geronto'|'sd'|'sm'|null, hit (Kriterien erfüllt), active (wird ignoriert), stage, unclear, why }
       function judge(c, src, cfg = CONFIG) {
         const out = { group: null, kind: null, hit: false, active: false, stage: null, unclear: false, why: '' };
-        const type = c.type || '';
+        let type = c.type || '';
+        type = typFuerJoy(type, c.uid || (c.path ? idOf(c.path) : ''), cfg);   // D/7 (Typ)
         const g = groupOfType(type, cfg);
         out.group = g;
         if (!g) { out.why = type ? `Profiltyp „${type}“ nicht zugeordnet` : 'Profiltyp unbekannt'; return out; }
         const G = cfg.GROUPS[g];
-        const ages = (c.ages || []).filter((a) => a >= 18 && a <= 120);
+        let ages = (c.ages || []).filter((a) => a >= 18 && a <= 120);
+        // D/7 (Frage 16): Personen der Fickliste – eigene bzw. verknüpfte Altersangabe
+        { const pid = c.uid || (c.path ? idOf(c.path) : ''); if (pid && ages.length <= 2) { const af = SC.Angaben.alterFuer('joyclub', String(pid), ages); if (af.von) ages = af.ages; } }   // dev68: auch Paare
         if (!ages.length) { out.unclear = true; out.why = 'Alter unbekannt'; return out; }
         const k = g === 'p' ? (knownType(type.split('|')[0]) || type) : '';
         const paar = k === 'Männer-Paar' ? 'mm' : k === 'Frauen-Paar' ? 'ww' : null;
@@ -10849,14 +11306,18 @@ const __scGM = (() => {
       function eventInfo(doc = document) {
         const h = doc.querySelector('h1.event_name') || doc.querySelector('h1');
         const name = h ? h.textContent.trim() : '';
-        let start = '';
+        let start = '', online = false;
         for (const sc of doc.querySelectorAll('script')) {
-          const m = (sc.textContent || '').match(/"startDate"\s*:\s*"([^"]+)"/);
-          if (m) { start = m[1]; break; }
+          const t = sc.textContent || '';
+          // 0.20 (Nutzer 16.12.): Online-Events (Streams) zählen nicht als Party-Sichtung für den Verfall
+          if (/OnlineEventAttendanceMode|VirtualLocation/.test(t)) online = true;
+          const m = t.match(/"startDate"\s*:\s*"([^"]+)"/);
+          if (m && !start) start = m[1];
         }
+        if (!online) { const ort = doc.querySelector('.event_location, .event_address, .event_place'); if (ort && /^\s*(online|livestream|stream)\b/i.test(ort.textContent || '')) online = true; }
         let id = eventIdOf(location.pathname);
         if (doc !== document) { const can = doc.querySelector('link[rel="canonical"]'); try { id = eventIdOf(new URL(can.getAttribute('href'), location.origin).pathname) || id; } catch (e) { /* egal */ } }
-        return { id, name, start, date: start ? fmtDay(Date.parse(start)) : '' };
+        return { id, name, start, online, date: start ? fmtDay(Date.parse(start)) : '' };
       }
 
       // Veranstalter einer Party: Eigentümer der Event-Seite (body[data-my-user-id]), der Link unter „Veranstalter:“
@@ -10955,7 +11416,7 @@ const __scGM = (() => {
         if (window.__jafGuestSeen !== sigKey) {
           window.__jafGuestSeen = sigKey;
           const day = (ctx.ev.start && isoDay(new Date(Date.parse(ctx.ev.start)))) || dayOfDE(ctx.ev.date) || null;
-          if (angemeldetBekannt(ctx.ev.id)) try { noteSighting([...panes].map(parseGuest).filter((g) => g.id), 'Party', day); } catch (e) { /* egal */ }   // 0.19.0-fix5
+          if (angemeldetBekannt(ctx.ev.id)) try { noteSighting([...panes].map(parseGuest).filter((g) => g.id), 'Party', day, { online: ctx.ev.online }); } catch (e) { /* egal */ }   // 0.19.0-fix5
         }
         panes.forEach((li) => {
           const g = parseGuest(li);
@@ -12883,7 +13344,7 @@ const __scGM = (() => {
           evLog(`${party.name}: kein eigenes Konto angemeldet – nur gelesen, niemand ignoriert.`);
           o = getEv(); o.cur = party; o.curComplete = true; o.phase = 'next'; setEv(o); return evStep();
         }
-        noteSighting(guests.filter((g) => g.id), 'Party', pDay);
+        noteSighting(guests.filter((g) => g.id), 'Party', pDay, { online: !!info.online });
         const ctx = { white: whiteList(), blocked: blockedIdMap(), acc: accLookup() };
         const cnt = { anon: 0, extern: 0, white: 0, blocked: 0, coupleHit: 0, coupleSkip: 0, verify: 0, knownSkip: 0, checked: 0 };
         const seen = new Set();
@@ -13013,7 +13474,18 @@ const __scGM = (() => {
         return seen.sort((x, y) => srcRankOf(x) - srcRankOf(y))[0] || ALTBESTAND;
       }
       // Bezeichnung + Symbol einer Anmeldung/Karte: null = nichts ändern
-      function stageLabel(type, ages, src) {
+      // D/7 (Typ): Einzelperson der Fickliste – eigenes bzw. verknüpftes Geschlecht statt des Seitentyps (Paare bleiben)
+      function typFuerJoy(type, uid, cfg = CONFIG) {
+        if (!uid || isCoupleType(type) || !SC.Angaben) return type;
+        const tg = groupOfType(type, cfg);
+        const gs = tg === 'f' ? 'w' : tg === 'm' ? 'm' : '';
+        const gf = SC.Angaben.geschlechtFuer('joyclub', String(uid), gs);
+        return gf.von && gf.g !== gs ? (gf.g === 'w' ? 'Frau' : 'Mann') : type;
+      }
+      function stageLabel(type, ages, src, uid = '') {
+        type = typFuerJoy(type, uid);
+        // D/7: Personen der Fickliste – eigene bzw. verknüpfte Altersangabe
+        if (uid && (ages || []).length <= 2) { const af = SC.Angaben.alterFuer('joyclub', String(uid), ages || []); if (af.von) ages = af.ages; }   // dev68: auch Paare
         const grp = isCoupleType(type) ? (groupOfType(type) === 'p' ? 'p' : null) : groupOfType(type);
         if (!grp || !CONFIG.ON || !CONFIG.GROUPS[grp].visual) return null;
         const st = guestStage({ type, ages }, grp, CONFIG, src);
@@ -13067,7 +13539,7 @@ const __scGM = (() => {
             return;
           }
           const g = parseGuest(li);
-          const l = stageLabel(g.type, g.ages, src);
+          const l = stageLabel(g.type, g.ages, src, g.path ? idOf(g.path) : '');
           if (!l) return;
           li.__jafLbl = { gi: li.querySelector('j-gender-icon'), l };
           labelGenderIcon(li.__jafLbl.gi, l.label, l.icon);
@@ -13079,8 +13551,13 @@ const __scGM = (() => {
         const first = document.querySelector('.profile-base-info__line-2 > span');
         if (!first) return;
         const type = first.getAttribute('data-jaf-orig') || first.textContent.trim();
-        const l = stageLabel(type, profileAges(), viewSrc(cleanPath(location.pathname)));
-        if (!l || !l.word) return;
+        const l = stageLabel(type, SC.Angaben.alterFuer('joyclub', flPagePid(), profileAges()).ages, viewSrc(cleanPath(location.pathname)), flPagePid());   // D/7
+        // D/7 (App-Chat dev64): Prüfwert, welcher Typ wirkt; ohne Bezeichnung (z. B. Gruppe nicht markiert) den Originaltyp zurückholen
+        try { const ln = first.parentElement; if (ln) ln.dataset.scTyp = `${type}>${typFuerJoy(type, flPagePid())}|${flPagePid() || '-'}`; } catch (e) { /* egal */ }
+        if (!l || !l.word) {
+          document.querySelectorAll('.profile-base-info__line-2 > span[data-jaf-orig]').forEach((sp) => { const o = sp.getAttribute('data-jaf-orig'); if (o && sp.textContent.trim() !== o) sp.textContent = o; });
+          return;
+        }
         document.querySelectorAll('.profile-base-info__line-2 > span').forEach((sp) => {
           const t = sp.getAttribute('data-jaf-orig') || sp.textContent.trim();
           if (t !== type) return;
@@ -13093,6 +13570,125 @@ const __scGM = (() => {
         const own = document.querySelector(`j-gender-icon.profile-sed-card__gender-icon[universal-gender="${num}"]`);
         if (own) labelGenderIcon(own, l.label, l.icon);
       }
+      // 0.20 (dev21, Abnahme App-Chat dev10): Moppel-Stufe auch auf dem Profil – eigene Vermessung oder, gestrichelt, die
+      //  eines verknüpften Kontos (SC.Karte.wissen); hinter Typ und Alter in der zweiten Zeile
+      function profilMoppel() {
+        const pid = flPagePid();
+        const line = document.querySelector('.profile-base-info__line-2');
+        if (!line) return;
+        let box = line.querySelector(':scope > .sc-prof-moppel');
+        const w = pid ? SC.Karte.wissen('joyclub', pid) : {};
+        const sig = pid ? `${pid}|${w.moppel || 0}|${w.moppelVon || ''}` : '';
+        line.dataset.scMoppel = pid ? `${w.moppel || 0}${w.moppelVon ? ' ' + w.moppelVon : ''}` : 'ohne Kennung';   // für die Prüfung
+        if (box && box.dataset.sig === sig) return;
+        if (box) box.remove();
+        const p = w.moppel ? SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon) : null;
+        if (!p) return;
+        box = document.createElement('span');
+        box.className = 'sc-prof-moppel';
+        box.dataset.sig = sig;
+        box.style.cssText = 'display:inline-flex;vertical-align:middle;margin-left:8px';
+        box.appendChild(p);
+        line.appendChild(box);
+      }
+      // 0.20 (Nutzer 17.12.): Profile von Personen auf der Fickliste bekommen am Steckbrief einen Stift wie das eigene Profil.
+      //  Damit trägt man Alter, Größe, Gewicht, Figur, Geschlecht und Wohnort nach (je eigenes Ich); Lücken füllen verknüpfte
+      //  Konten. Jede so ergänzte Angabe trägt das Symbol ihrer Herkunft (Stift = von Hand, sonst Logo der Plattform).
+      function profilWerte(upper) {
+        const out = {};
+        if (!upper) return out;
+        for (const pr of upper.querySelectorAll(':scope > .profile-sed-card__property')) {
+          if (pr.classList.contains('sc-angaben-neu')) continue;
+          const head = ((pr.querySelector('.profile-sed-card__headline') || {}).textContent || '').trim();
+          const inh = pr.querySelector('.profile-sed-card__content');
+          const txt = ((inh && (inh.getAttribute('data-sc-orig') || inh.textContent)) || '').trim();
+          if (head === 'Größe') { const n = parseInt(txt, 10); if (n >= 100) out.h = n; }
+          else if (head === 'Gewicht') { const n = parseInt(txt, 10); if (n >= 25) out.w = n; }
+          else if (/^(Figur|Statur|Körperbau)$/.test(head)) out.kb = txt;
+          else if (!head && pr.classList.contains('profile-sed-card__property--filled')) {
+            const sp = pr.querySelector('span');
+            const t = ((sp && (sp.getAttribute('data-sc-orig') || sp.textContent)) || '').trim();
+            const am = /^(\d{2}) Jahre$/.exec(t); if (am) out.alter = Number(am[1]);
+            const gi = pr.querySelector('j-gender-icon'); const g = gi && { 1: 'm', 2: 'w' }[gi.getAttribute('universal-gender')]; if (g) out.g = g;
+          }
+        }
+        return out;
+      }
+      function profilAngaben() {
+        // dev69 (App-Chat: mobil je Person eine eigene Karte): alle Steckbriefe mit Geschlechtssymbol; Paar auch über die Kopfzeile (Symbol 3)
+        const uppers = [...document.querySelectorAll('.profile-sed-card__upper-info')].filter((u) => u.querySelector('j-gender-icon'));
+        const upper = uppers[0] || document.querySelector('.profile-sed-card__upper-info');
+        const pid = flPagePid();
+        const paar = !!upper && (upper.querySelectorAll('j-gender-icon').length > 1 || uppers.length > 1 || !!document.querySelector('.profile-base-info__line-1 j-gender-icon[universal-gender="3"]'));
+        // dev68 (Nutzer 18.12.): Paarprofile – je Person der Fickliste eine Zeile mit Stift (Geschlecht der Seite ordnet zu)
+        if (paar && pid) {
+          const gVon = (x) => ({ 1: 'm', 2: 'w' })[x.getAttribute('universal-gender')] || '';
+          let slots;
+          if (uppers.length > 1) slots = uppers.map((u) => { const w = profilWerte(u), gi = u.querySelector('j-gender-icon'); return { g: (gi && gVon(gi)) || w.g || '', alter: w.alter, h: w.h, w: w.w, kb: w.kb }; });
+          else {
+            const gs = [...upper.querySelectorAll('j-gender-icon')].map(gVon);
+            let ag = []; try { ag = profileAges() || []; } catch (e) { ag = []; }
+            slots = gs.map((g, i) => ({ g, alter: ag[i] }));
+          }
+          if (upper.dataset.scSig) {   // Einzel-Anzeige einer vorherigen Erkennung zurücknehmen
+            upper.dataset.scSig = '';
+            document.querySelectorAll('.sc-angaben-stift, .sc-angaben-neu').forEach((x) => x.remove());
+            document.querySelectorAll('[data-sc-orig]').forEach((x) => { x.textContent = x.getAttribute('data-sc-orig'); x.removeAttribute('data-sc-orig'); x.removeAttribute('title'); });
+          }
+          const pa = SC.Angaben.paarEinbauen(upper, 'joyclub', pid, slots, profilAngaben);
+          document.documentElement.dataset.scAngaben = pa ? 'paar-ja' : 'paar';
+          return;
+        }
+        const a = pid && upper && !paar ? SC.Angaben.fuer('joyclub', pid, profilWerte(upper)) : null;
+        document.documentElement.dataset.scAngaben = a ? 'ja' : (paar ? 'paar' : 'nein');   // für die Prüfung
+        const sig = a ? JSON.stringify([a.p, a.hand, SC.Angaben.FELDER.map((f) => a[f] && [a[f].v, a[f].von])]) : '';
+        if (upper && upper.dataset.scSig === sig) return;
+        if (upper) upper.dataset.scSig = sig;
+        // aufräumen
+        document.querySelectorAll('.sc-angaben-stift, .sc-angaben-neu').forEach((x) => x.remove());
+        document.querySelectorAll('[data-sc-orig]').forEach((x) => { x.textContent = x.getAttribute('data-sc-orig'); x.removeAttribute('data-sc-orig'); x.removeAttribute('title'); });
+        if (!a) return;
+        if (getComputedStyle(upper).position === 'static') upper.style.position = 'relative';
+        const stift = document.createElement('j-control-button');
+        stift.className = 'sc-angaben-stift';
+        stift.setAttribute('icon-only', 'true'); stift.setAttribute('variant', 'secondary');
+        stift.setAttribute('a11y-label', 'Angaben nachtragen (Swinger Companion)'); stift.setAttribute('title', 'Angaben nachtragen (Swinger Companion)');
+        stift.style.cssText = 'position:absolute;top:12px;right:12px;z-index:2';
+        stift.innerHTML = '<j-icon type="j-ico-pen"></j-icon>';
+        stift.addEventListener('click', (e) => {
+          e.preventDefault(); e.stopPropagation();
+          SC.Angaben.formular('Angaben nachtragen', a, (v) => { SC.Angaben.setzen(a.ich, a.p, v); upper.dataset.scSig = ''; setTimeout(profilAngaben, 50); });
+        });
+        upper.appendChild(stift);
+        const sym = (von) => SC.Angaben.quelleSymbol(von, 14);
+        const props = [...upper.querySelectorAll(':scope > .profile-sed-card__property')];
+        const vorlage = props.find((x) => x.querySelector('.profile-sed-card__headline'));
+        const setzeText = (elx, text, von) => {
+          if (!elx.hasAttribute('data-sc-orig')) elx.setAttribute('data-sc-orig', elx.textContent.trim());
+          const orig = elx.getAttribute('data-sc-orig');
+          elx.innerHTML = SC.esc(text) + sym(von);
+          if (orig && orig !== text) elx.setAttribute('title', `Profil: ${orig}`);
+        };
+        const zeile = (label, text, von) => {
+          const vorh = props.find((x) => ((x.querySelector('.profile-sed-card__headline') || {}).textContent || '').trim() === label);
+          if (vorh) { setzeText(vorh.querySelector('.profile-sed-card__content'), text, von); return; }
+          if (!vorlage) return;
+          const neu = vorlage.cloneNode(true);
+          neu.classList.add('sc-angaben-neu');
+          neu.querySelector('.profile-sed-card__headline').textContent = label;
+          neu.querySelector('.profile-sed-card__content').innerHTML = SC.esc(text) + sym(von);
+          upper.insertBefore(neu, stift);
+        };
+        const fremd = (f) => a[f] && a[f].von;   // nur Angaben, die nicht aus diesem Profil stammen
+        if (fremd('h')) zeile('Größe', `${a.h.v} cm`, a.h.von);
+        if (fremd('w')) zeile('Gewicht', `${String(a.w.v).replace('.', ',')} kg`, a.w.von);
+        if (fremd('kb')) zeile('Figur', String(a.kb.v), a.kb.von);
+        if (fremd('ort')) zeile('Wohnort', String(a.ort.v), a.ort.von);
+        const kopf = props.find((x) => x.classList.contains('profile-sed-card__property--filled'));
+        const kSpan = kopf && kopf.querySelector('span');
+        if (kSpan && fremd('geb')) setzeText(kSpan, `${SC.Angaben.alterAus(a.geb.v)} Jahre`, a.geb.von);
+        if (fremd('g')) zeile('Geschlecht', SC.Angaben.G_WORT[a.g.v] || a.g.v, a.g.von);
+      }
       // Mitgliedersuche, Profilbesuche, „Mögen mich“: <j-member-card> (Symbol im Shadow DOM der Karte)
       function relabelSearchCards() {
         const src = viewSrc();
@@ -13100,7 +13696,8 @@ const __scGM = (() => {
           if (card.getAttribute('age2')) return; // Paare: Symbol bleibt
           const t = typeFromGender(card.getAttribute('universal-gender'));
           const age = Number(card.getAttribute('age')) || null;
-          const l = stageLabel(t, age ? [age] : [], src);
+          const ca = card.closest('a[href*="/profile/"]');
+          const l = stageLabel(t, age ? [age] : [], src, ca ? idOf(ca.getAttribute('href')) : '');
           if (!l) return;
           const gi = card.shadowRoot && card.shadowRoot.querySelector('j-gender-icon');
           labelGenderIcon(gi, l.label, l.icon);
@@ -13109,7 +13706,9 @@ const __scGM = (() => {
       const isGroupMembersPage = () => /^\/groups\/[^/]+\/mitglieder$/.test(cleanPath(location.pathname));
       setInterval(() => {
         try {
-          if (isProfilePage()) { relabelProfile(); updateProfileSliderBadges(); }
+          // 0.20 (dev27, App-Chat dev23: Pille fehlte) – eigener Versuch vor den anderen, damit ein Fehler dort sie nicht verhindert
+          if (isProfilePage()) { try { profilAngaben(); } catch (e) { document.documentElement.dataset.scAngabenFehler = String((e && e.message) || e).slice(0, 120); } }
+          if (isProfilePage()) { try { profilMoppel(); } catch (e) { const l = document.querySelector('.profile-base-info__line-2'); if (l) l.dataset.scMoppelFehler = String((e && e.message) || e).slice(0, 120); } relabelProfile(); updateProfileSliderBadges(); }
           if (isEventPage() || isGroupMembersPage()) relabelCards();
           if (currentListPage() || isMemberSearchPage() || myJoyAnzeige()) relabelSearchCards();
         } catch (e) { /* weiter */ }
@@ -14987,7 +15586,7 @@ const __scGM = (() => {
                 st.done++; updateEventBadges(); bgUi(null, `${party.name}: gelesen`, (ei + 1) / events.length, stats());
                 return;
               }
-              noteSighting(guests.filter((g) => g.id), 'Party', partyDay);
+              noteSighting(guests.filter((g) => g.id), 'Party', partyDay, { online: !!info.online });
               const ctx = { white: whiteList(), blocked: blockedIdMap(), acc: accLookup() };
               const known = seenGuests(e.id);
               const seen = new Set(); const items = [];
@@ -16259,7 +16858,7 @@ const __scGM = (() => {
           meta.before(p);
         }
         // Moppel-Stufe und Ficklisten-Status in der zweiten Zeile vor dem Zähler
-        const mp = [SC.Karte.moppelPille(w.moppel), SC.Karte.fickPille(w.fick)].filter(Boolean);
+        const mp = [SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon), SC.Karte.fickPille(w.fick)].filter(Boolean);
         if (mp.length && z2) {
           const b = document.createElement('span');
           b.className = 'sc-cm-pillen';
@@ -17505,6 +18104,40 @@ const __scGM = (() => {
           (past(a) && past(b) ? (b.seen || '').localeCompare(a.seen || '') : 0) || (b.d || 0) - (a.d || 0);
       }
       // Was würden die Einstellungen cfg bewirken? (ohne etwas zu ändern)
+      // 0.20 (Nutzer 16.12.): Wer nur als Partygast ignoriert wurde, belegt keinen Platz mehr, wenn er 6 Monate lang auf keiner
+      //  physischen Party (kein Online-Event) mehr als Gast gesehen wurde. Ohne bekanntes Datum: kein Verfall.
+      const PARTY_VERFALL_TAGE = 183;
+      function partyZuletzt(a, e) {
+        const t = [a && a.partyPhys, e && e.partyPhys, a && a.srcs && a.srcs.Party, e && e.source === 'Party' && e.seen].filter((x) => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}/.test(x));
+        return t.length ? t.sort().pop() : '';
+      }
+      function partyVerfallen(a, e, heute = isoDay(new Date())) {
+        const z = partyZuletzt(a, e);
+        if (!z) return false;
+        return (Date.parse(heute) - Date.parse(z.slice(0, 10))) / 864e5 > PARTY_VERFALL_TAGE;
+      }
+      // täglich: abgelaufene Partygäste entsperren (nur vom Skript ignorierte, deren übrige Quellen die Regeln nicht erfüllen)
+      async function partyVerfallLauf() {
+        if (IN_FRAME || Date.now() - (gmGet('jaf_partyverfall_at', 0) || 0) < 864e5) return;
+        gmSet('jaf_partyverfall_at', Date.now());
+        const plan = planRules();
+        const acc = getAccounts(), log_ = getLog(), heute = isoDay(new Date());
+        const faellig = plan.removed.filter((p) => { const e = log_[p]; return e && (e.source === 'Party' || (acc[p] && acc[p].srcs && 'Party' in acc[p].srcs)) && partyVerfallen(acc[p], e, heute); });
+        let n = 0;
+        for (const p of faellig.slice(0, 60)) {
+          const e = log_[p];
+          if (CONFIG.DRY_RUN) { console.log('[Alter-Filter] Testlauf: würde entsperren (Partygast verfallen)', e.name); continue; }
+          try {
+            const r = await bgUnignore(idOf(p));
+            if (!r || !r.ok) continue;
+            markUnblocked(p, e, `entsperrt: seit 6 Monaten auf keiner Party mehr gesehen (zuletzt ${partyZuletzt(acc[p], e)})`);
+            try { await actJob({ path: p, url: e.url || location.origin + p, name: e.name, action: 'clean' }, 'Partyverfall'); } catch (err) { if (err.fatal) throw err; }
+            n++;
+            await sleep(rand(800, 1600));
+          } catch (err) { if (err && err.fatal) break; }
+        }
+        if (n) console.log('[Alter-Filter] Partygäste verfallen, entsperrt:', n);
+      }
       function planRules(cfg = CONFIG) {
         // 0.18 (test124): Teilzeiten messen (App-Chat: Aufbau der Einstellungen friert auf dem Handy weiter 5 min ein)
         // test125: Teilzeiten nur noch grob (je Eintrag messen kostete selbst rund 2 s bei 100 000 Einträgen)
@@ -17519,6 +18152,7 @@ const __scGM = (() => {
         };
         const acc = getAccounts(), log_ = getLog(), ign = getIgnored(), mem = getMem();
         T.lesen = performance.now() - tA;
+        const heuteTag = isoDay(new Date());
         const istWeiss = whitePruefer();
         const ignIds = new Set(Object.keys(ign).map(idOf));
         const managed = new Map();
@@ -17549,7 +18183,10 @@ const __scGM = (() => {
           const name = (a && a.name) || (e && e.name) || (m && m.name) || '';
           if (!type || istWeiss({ name, path: p })) continue;
           const ages = agesNow(p, acc, e, m);
-          const srcs = quellen(a, e, m);
+          const srcs0 = quellen(a, e, m);
+          // 0.20 (Nutzer 16.12.): Partygast seit 6 Monaten auf keiner physischen Party mehr gesehen → Party zählt nicht mehr
+          const srcs = srcs0.filter((q) => !(q === 'Party' && partyVerfallen(a, e, heuteTag)));
+          if (srcs0.length && !srcs.length) continue;
           // 0.19.0-fix4: nur als Partygast bekannt gewesen (Sichtung vergessen) → nicht als Altbestand werten
           if (!srcs.length && ((a && a.partyVergessen) || (e && e.partyVergessen) || (m && m.partyVergessen))) continue;
           const c = { type, ages, name, path: p };
@@ -17938,7 +18575,7 @@ const __scGM = (() => {
         '#c table.jaf-src{display:table!important;width:100%!important}#c table.jaf-src>tbody,#c table.jaf-src>colgroup{display:table-row-group!important}#c table.jaf-src>colgroup{display:table-column-group!important}' +
         '#c table.jaf-src tr{display:table-row!important}#c table.jaf-src td,#c table.jaf-src th{display:table-cell!important;float:none!important;max-width:none!important}' +
         '#c table.jaf-src td.td_fh,#c table.jaf-src th.td_fh{white-space:normal;overflow-wrap:normal;word-break:normal}' +
-        '#c div.jaf-nm{width:100%;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,auto);grid-auto-flow:column}#c .jaf-sl{width:100%;min-width:0}#c .jaf-awo-grid{width:100%}' +
+        '#c div.jaf-nm{width:100%;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,auto);grid-auto-flow:column}#c .jaf-sl{width:calc(100% - 18px);margin-left:9px;margin-right:9px;min-width:0}#c .jaf-awo-grid{width:100%}' +
         // 0.18 (test121, Handy): Gruppen-Tabelle – rechte Spalte war abgeschnitten, Schaltertext lag über dem Schalter
         '#c table.jaf-src{display:block!important;table-layout:auto}#c table.jaf-src>colgroup{display:none!important}#c table.jaf-src>tbody{display:block!important}' +
         '#c table.jaf-src tr{display:flex!important;flex-wrap:wrap;column-gap:10px;border-top:1px solid rgba(127,127,127,.2)}#c table.jaf-src tr.sw{border-top:0}' +
@@ -18993,6 +19630,7 @@ const __scGM = (() => {
       }
       SC.FL.plattform('joyclub', {
         name: 'JOYclub',
+        eintrag: (uid) => { const r = uid ? piGet(String(uid)) : null; return r ? Object.assign({ uid: String(uid) }, r) : null; },   // 0.20 (D/4)
         akzent: '#c71b1b',
         // 0.18 (Nutzer 12.12.: „so wie besprochen“): Karten wie Poppens freigegebene Fickliste, kein eigenes Fenster und kein
         //  Schließen-Knopf; Pillen wie auf JOYclubs Matches-Karten oben rechts im Bild, aktive Sortierung in JOYclubs Rot
@@ -20091,6 +20729,7 @@ const __scGM = (() => {
         cfgHaInit();
         autoWhiteInit();
         try { ignByCheck(); } catch (e) { console.warn('[Alter-Filter] Wer ignoriert mich', e); }
+        setTimeout(() => { partyVerfallLauf().catch((e) => console.warn('[Alter-Filter] Partyverfall', e)); }, 20000);
         if (!IN_FRAME) try { SC.WerIgnoriert.einhaengen('joyclub', { muster: new RegExp('^' + CONFIG.IGNORE_PAGE_PATH + '/?$'), oeffnen: werIgnoriertOeffnen }); } catch (e) { /* egal */ }   // 0.19 (dev15)
         if (isSettingsPage()) { await waitFor(() => document.getElementById('c'), 10000); renderSettingsSicher(); }
         await peekInit();
@@ -20371,7 +21010,7 @@ const __scGM = (() => {
       function tplStore() {
         const all = tplStoreAll(), me = tplMe();
         const s = all[me] || {};
-        s.meta = s.meta || {}; s.base = s.base || {}; s.trash = (s.trash || []).filter((t) => Date.now() - (t.deletedAt || 0) < TPL_TRASH_DAYS * 864e5);
+        s.meta = s.meta || {}; s.base = s.base || {}; s.trash = SC.Papierkorb.frisch(s.trash, Date.now(), TPL_TRASH_DAYS);   // dev72: Kern
         return s;
       }
       function tplSave(s) { const all = tplStoreAll(); all[tplMe()] = s; GM_setValue(K_TPL, all); }
@@ -20520,7 +21159,7 @@ const __scGM = (() => {
         // auf JOYclub gelöscht → Papierkorb
         for (const [id, m] of Object.entries(s.meta)) {
           if (seen.has(id)) continue;
-          if (!s.trash.some((t) => t.uid === m.uid)) s.trash.push({ uid: m.uid, name: m.name, text: m.text, deletedAt: Date.now(), by: tplBy() });
+          SC.Papierkorb.ablegen(s.trash, { uid: m.uid, name: m.name, text: m.text, by: tplBy() }, { doppelt: 'schluessel' });
           delete s.meta[id];
         }
         tplSave(s);
@@ -20573,14 +21212,14 @@ const __scGM = (() => {
         const lokal = list.map((n) => { const m = s.meta[String(n.id)]; return { ref: n, uid: m.uid, name: n.name, text: n.text, hash: m.hash, at: m.at, by: m.by }; });
         const r = await SC.Vorlagen.importieren({
           vorlagen: imp.templates, modus: mode, lokal, basis: base, max: TPL_MAX, textMax: TPL_TEXT_MAX, norm,
-          papierkorb: (uid) => s.trash.find((t) => t.uid === uid) || null,
+          papierkorb: (uid) => SC.Papierkorb.finden(s.trash, uid),
           hash: (t) => smHash(t), zuText: (t) => smToJoy(t, from, unknown), mischen: (L, R) => tplMerge(L, R, from, unknown),
           ohneBasisUeberspringen: !!opt.noBaseSkip, freierName: freeName,
           anlegen: (name, text, T, uid) => create(name, text, T.updatedAt, T.updatedBy, uid || undefined),
           loeschen: async (L, T, why) => {
             const n = L.ref, m = s.meta[String(n.id)];
             await tplApiDelete(n.id);
-            s.trash.push({ uid: m.uid, name: n.name, text: n.text, deletedAt: Date.now(), by: why === 'ersetzen' ? tplBy() : ((T && T.updatedBy) || null) });
+            SC.Papierkorb.ablegen(s.trash, { uid: m.uid, name: n.name, text: n.text, by: why === 'ersetzen' ? tplBy() : ((T && T.updatedBy) || null) });
             delete s.meta[String(n.id)];
           },
           aendern: async (L, name, text, T, how) => {
@@ -20727,7 +21366,7 @@ const __scGM = (() => {
               const res = await tplApiCreate(nm, t.text);
               const id = res && res.id;
               const s2 = tplStore();
-              s2.trash = s2.trash.filter((x) => x.uid !== t.uid);
+              s2.trash = SC.Papierkorb.herausnehmen(s2.trash, t.uid).liste;
               if (id) s2.meta[String(id)] = { uid: t.uid, name: nm, text: t.text, hash: await smHash(t.text), at: Date.now(), by: tplBy() };
               tplSave(s2);
               close(); flToast(`„${nm}“ wiederhergestellt – bitte die Textvorlagen neu öffnen.`); tplUiDirty = true;
@@ -21016,9 +21655,9 @@ const __scGM = (() => {
               m.name = name; m.text = text; m.hash = await smHash(text); m.at = (r && r.updatedAt) || Date.now(); m.by = (r && r.updatedBy) || tplBy();
             },
             loeschen: async (lid) => { await tplApiDelete(lid); delete s.meta[lid]; },
-            papierkorb: (x) => { s.trash.push({ uid: x.id || (x.lid != null ? 'j:' + x.lid : ''), name: x.name, text: x.text || '', deletedAt: Date.now(), by: x.by || null, why: x.why }); },
+            papierkorb: (x) => { SC.Papierkorb.ablegen(s.trash, { uid: x.id || (x.lid != null ? 'j:' + x.lid : ''), name: x.name, text: x.text || '', by: x.by || null, why: x.why }); },
           });
-          s.trash = s.trash.filter((t) => Date.now() - (t.deletedAt || 0) < TPL_TRASH_DAYS * 864e5);
+          s.trash = SC.Papierkorb.frisch(s.trash, Date.now(), TPL_TRASH_DAYS);
           tplSave(s); GM_setValue(K_SH_TPL, st);
           bkStat({ sent: Date.now() });
         } catch (e) { bkStat({ err: e.message || String(e) }); } finally { shTplBusy = false; }
@@ -21392,8 +22031,8 @@ const __scGM = (() => {
       // 0.13.6: eigene Events laut GraphQL (getProfileEvents) – nur diese kommen in den Kalender; null = nicht lesbar
       const EIGENE_EVENTS_Q = `query GetEventsOfUserQuery($userId: Int!, $ageRestriction: EventAgeRestriction!, $timezone: String!) { eventAttendeeAdministration {
         getProfileEvents(guestId: $userId, ageRestriction: $ageRestriction, timezone: $timezone) { __typename ... on ProfileEventList { list { eventId title startDate: start isBookmarked onGuestlist onWaitinglist } } } } }`;
-      // 0.19.0-fix3 (Nutzer 16.12.): Partygäste werden nur ignoriert, wenn eines der eigenen Konten auf der Party angemeldet
-      //  ist (Gästeliste oder Warteliste); bloßes Merken genügt nicht, Altlasten der Seite „Eventanmeldungen“ auch nicht.
+      // 0.20 (Nutzer 16.12.): Partygäste werden nur ignoriert, wenn eines der eigenen Konten auf der Party angemeldet ist
+      //  (Gästeliste oder Warteliste); bloßes Merken genügt nicht, Altlasten der Seite „Eventanmeldungen“ auch nicht.
       //  Quelle: getProfileEvents je eigenem Konto (eingeloggtes + bekannte Zweitkonten). Ist das nicht lesbar, zählen
       //  nur Partys, die die Seite selbst als angemeldet zeigt (Status A).
       const ANGEMELDET_Q = `query GetEventsOfUserQuery($userId: Int!, $ageRestriction: EventAgeRestriction!, $timezone: String!) { eventAttendeeAdministration {
@@ -21578,7 +22217,7 @@ const __scGM = (() => {
             } },
         ],
       });
-      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ memBereit: () => MEM.mode !== 'idb' || MEM.ready, partyBereinigen, gedaechtnisVerwerfen, mkSlider, jafMem: () => getMem(), jafSetze: (k, v) => gmSet(k, v), jafAcc: () => getAccounts(), jafLog: () => getLog(), jafEv: () => getEvents(), nurAngemeldet, readRegistrations, PI_MEM, LISTEN_MEM, LISTEN_SPIEGEL, spiegelStart, piLaden, piGet, piNote, fullBackup, planRules, judge, groupOfType: (t) => groupOfType(t), bigSet, memFlush, memReady: () => MEM.ready, renderSettingsSicher: () => renderSettingsSicher(), tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
+      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ memBereit: () => MEM.mode !== 'idb' || MEM.ready, partyBereinigen, gedaechtnisVerwerfen, mkSlider, jafMem: () => getMem(), jafSetze: (k, v) => gmSet(k, v), jafAcc: () => getAccounts(), jafLog: () => getLog(), jafEv: () => getEvents(), nurAngemeldet, readRegistrations, partyVerfallen, PI_MEM, LISTEN_MEM, LISTEN_SPIEGEL, spiegelStart, piLaden, piGet, piNote, fullBackup, planRules, judge, groupOfType: (t) => groupOfType(t), bigSet, memFlush, memReady: () => MEM.ready, renderSettingsSicher: () => renderSettingsSicher(), tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __jafMain, { once: true });
       else __jafMain();
@@ -22303,6 +22942,10 @@ const __scGM = (() => {
     // Ergebnis: { gk, stage 0–3, ignore, near, white, unclear, sugar, label }
     function classify(x, src, s = S()) {
       const r = { gk: null, stage: 0, ignore: false, near: false, white: '', unclear: false, sugar: '', label: '', reason: '' };
+      // D/7 (Frage 16): Personen der Fickliste – eigene bzw. verknüpfte Altersangabe (nur Einzelpersonen)
+      if (x && x.uid && (x.ages || []).length <= 2) { const af = SC.Angaben.alterFuer('poppen', String(x.uid), x.ages || [], x.g || []); if (af.von) x = Object.assign({}, x, { ages: af.ages }); }   // dev68: auch Paare
+      // D/7 (Typ): eigenes bzw. verknüpftes Geschlecht (nur Einzelpersonen)
+      if (x && x.uid && (x.g || []).length <= 1) { const gf = SC.Angaben.geschlechtFuer('poppen', String(x.uid), (x.g || [])[0] || ''); if (gf.von) x = Object.assign({}, x, { g: [gf.g] }); }
       // 0.18 (14.12.): Platzhalter-Alter (126, 2011 …) sind kein Alter – nur 18–99 zählt
       const gueltig = (x.ages || []).map(Number).filter((a) => a >= 18 && a <= 99);
       // Paare behalten ihre Liste (age[i] gehört zu gender[i], einzelWer unten), sofern eins gültig ist
@@ -23972,7 +24615,7 @@ const __scGM = (() => {
       }
       if (nameEl) {
         nameEl.parentElement.querySelector(':scope > .sc-inbox-pillen')?.remove();
-        const pl = [SC.Karte.moppelPille(w.moppel), SC.Karte.fickPille(w.fick)].filter(Boolean);
+        const pl = [SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon), SC.Karte.fickPille(w.fick)].filter(Boolean);
         if (pl.length) {
           const g = document.createElement('span');
           g.className = 'sc-inbox-pillen';
@@ -23997,12 +24640,12 @@ const __scGM = (() => {
     // =====================================================================================
     const PK_CHEVRON = '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a1 1 0 0 1-.71-.29l-4-4a1.003 1.003 0 1 1 1.42-1.42L12 13.1l3.3-3.18a1 1 0 1 1 1.38 1.44l-4 3.86a1 1 0 0 1-.68.28"/></svg>';
     const PK_CSS = `
-  .vaf-pk{--pk-y:#f5b800;--pk-yd:#3a2c00;--pk-f:#2b2b2b;--pk-f2:#363636;--pk-b:#3d3d3d;--pk-t:#f2f2f2;--pk-m:#9a9a9a;color:var(--pk-t);font-family:inherit}
+  .vaf-pk,.vaf-pk-sel,.vaf-pk-dd{--pk-y:#f5b800;--pk-yd:#3a2c00;--pk-f:#2b2b2b;--pk-f2:#363636;--pk-b:#3d3d3d;--pk-t:#f2f2f2;--pk-m:#9a9a9a;color:var(--pk-t);font-family:inherit}
   .vaf-pk h2.vaf-pk-h{font-size:24px;font-weight:700;margin:4px 0 18px;color:#fff}
   .vaf-pk-item{margin:0 0 20px}
   .vaf-pk-lab{display:block;font-weight:700;font-size:17px;color:#fff;margin:0 0 9px}
   .vaf-pk-div{height:1px;background:#2e2e2e;margin:4px 0 22px}
-  .vaf-pk-sel{position:relative;display:flex;align-items:center;gap:8px;min-height:50px;padding:0 14px 0 16px;border-radius:14px;background:var(--pk-f);border:2px solid transparent;cursor:pointer;font-size:17px;color:var(--pk-t);user-select:none;box-sizing:border-box;transition:border-color .15s}
+  .vaf-pk-sel{position:relative;display:flex;align-items:center;gap:8px;min-height:50px;max-width:100%;min-width:0;padding:0 14px 0 16px;border-radius:14px;background:var(--pk-f);border:2px solid transparent;cursor:pointer;font-size:17px;color:var(--pk-t);user-select:none;box-sizing:border-box;transition:border-color .15s}
   .vaf-pk-sel:hover{border-color:#4a4a4a}
   .vaf-pk-sel.open,.vaf-pk-sel:focus-visible{border-color:var(--pk-y);outline:none}
   .vaf-pk-sel .v{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -24402,7 +25045,7 @@ const __scGM = (() => {
       const box = rundBild(row && row.querySelector('img'));
       if (box) SC.Karte.ring(box, c.white ? farb.alter : farb.rahmen, { weiss: !!c.white, z: POP_Z.pillen });
       const w = SC.Karte.wissen('poppen', x.uid);
-      const pillen = [SC.Karte.pille(x.ages.join('/'), farb.alter, farb.alterText, c.reason || c.label), SC.Karte.moppelPille(w.moppel), SC.Karte.fickPille(w.fick)].filter(Boolean);
+      const pillen = [SC.Karte.pille(x.ages.join('/'), farb.alter, farb.alterText, c.reason || c.label), SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon), SC.Karte.fickPille(w.fick)].filter(Boolean);
       const g = document.createElement('span');
       g.className = 'sc-notif-pillen';
       g.style.cssText = 'display:inline-flex;gap:4px;margin-left:6px;vertical-align:middle;width:max-content';
@@ -24498,7 +25141,7 @@ const __scGM = (() => {
       SC.Karte.alterImText(zeile, farb, c.reason || c.label || '');
       SC.Karte.wortErsetzen(zeile, visual ? popStufenWort(c, s) : '');
       zeile.parentElement.querySelector(':scope > .sc-chat-pillen')?.remove();
-      const pl = [SC.Karte.moppelPille(w.moppel), SC.Karte.fickPille(w.fick), c.white ? SC.Karte.pille('Whitelist', '#fff', '#000', c.white) : null].filter(Boolean);
+      const pl = [SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon), SC.Karte.fickPille(w.fick), c.white ? SC.Karte.pille('Whitelist', '#fff', '#000', c.white) : null].filter(Boolean);
       if (pl.length) {
         const g = document.createElement('div');
         g.className = 'sc-chat-pillen';
@@ -24572,7 +25215,7 @@ const __scGM = (() => {
       const box = rundBild(img);
       SC.Karte.ring(box, c.white ? farb.alter : farb.rahmen, { weiss: !!c.white, z: POP_Z.pillen, innen: 'auto' });
       const w = SC.Karte.wissen('poppen', m.uid);
-      const p = SC.Karte.fickPille(w.fick) || SC.Karte.moppelPille(w.moppel);
+      const p = SC.Karte.fickPille(w.fick) || SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon);
       if (p) { p.style.setProperty('height', '16px'); p.style.setProperty('padding', '0 6px'); p.style.setProperty('font-size', '11px', 'important'); }
       SC.Karte.stapel(box.parentElement || box, [p], { ecke: 'um', abstand: -6, klasse: 'sc-st-rund', z: POP_Z.pillen });
     }
@@ -24610,7 +25253,7 @@ const __scGM = (() => {
         const metaRoot = meta && (meta.children.length ? meta : meta.parentElement);
         if (meta && row.contains(meta)) { SC.Karte.alterImText(metaRoot, farb, c.reason || c.label || ''); if (visual) SC.Karte.wortErsetzen(metaRoot, popStufenWort(c, s)); }
         else pl.push(SC.Karte.pille(ages.join('/') + ' J.', farb.alter, farb.alterText, c.reason || c.label || ''));
-        pl.push(SC.Karte.moppelPille(w.moppel), SC.Karte.fickPille(w.fick));
+        pl.push(SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon), SC.Karte.fickPille(w.fick));
         const l = pl.filter(Boolean);
         if (!l.length) continue;
         const g = document.createElement('span');
@@ -25401,7 +26044,7 @@ const __scGM = (() => {
     // =====================================================================================
     const SETTINGS_CSS = `
     #vaf-set{color:#e8e8e8;font-size:14px;line-height:1.45;padding-bottom:40px}
-    #vaf-set h2{font-size:18px;margin:22px 0 10px;display:flex;align-items:center;gap:12px;color:#fff}
+    #vaf-set h2{font-size:18px;margin:22px 0 10px;padding:0 12px;display:flex;align-items:center;gap:12px;color:#fff}
     #vaf-set h2 small, #vaf-set .vaf-src{font-size:12px;font-weight:400;color:#ffc21a;cursor:pointer}
     #vaf-set .vaf-card{background:#1f1f1f;border-radius:10px;padding:4px 16px;margin-bottom:6px}
     #vaf-set .vaf-r{display:flex;align-items:center;gap:14px;padding:11px 0;border-bottom:1px solid #2c2c2c}
@@ -25432,7 +26075,7 @@ const __scGM = (() => {
     #vaf-set .vaf-chip b{cursor:pointer;color:#a6a6a6;font-weight:400}
     #vaf-set .vaf-info{background:#1f1f1f;border-radius:10px;padding:12px 16px;display:flex;gap:40px;flex-wrap:wrap}
     #vaf-set .vaf-info b{color:#ffc21a}
-    #vaf-set .vaf-srcgrid{display:grid;grid-template-columns:150px 1fr 1fr;gap:6px 18px;align-items:center;padding:10px 0;border-bottom:1px solid #2c2c2c}
+    #vaf-set .vaf-srcgrid{display:grid;grid-template-columns:minmax(84px,150px) minmax(0,1fr) minmax(0,1fr);gap:6px 14px;align-items:center;padding:10px 0;border-bottom:1px solid #2c2c2c}
     #vaf-set .vaf-srcgrid .vaf-h{color:#8c8c8c;font-size:12px}
     #vaf-set .vaf-srcgrid.shared{grid-template-columns:1fr 1fr}
     #vaf-set .vaf-card > .vaf-srcgrid:last-child{border-bottom:0}
@@ -25447,7 +26090,7 @@ const __scGM = (() => {
     #vaf-set .vaf-ver:hover{text-decoration:underline}
     #vaf-set .vaf-hlink{font-size:13px;font-weight:400;color:#4096ff;text-decoration:none;margin-left:10px}
     #vaf-set .vaf-hlink:hover{text-decoration:underline}
-    #vaf-set .vaf-sl{position:relative;height:36px;min-width:180px;user-select:none;touch-action:none}
+    #vaf-set .vaf-sl{position:relative;height:36px;min-width:0;margin:0 9px;user-select:none;touch-action:none}
     #vaf-set .vaf-sl .t{position:absolute;top:22px;left:8px;right:8px;height:4px;background:#444;border-radius:2px}
     #vaf-set .vaf-sl .f{position:absolute;top:22px;height:4px;background:#ffc21a;border-radius:2px}
     #vaf-set .vaf-sl .h{position:absolute;top:16px;width:16px;height:16px;border-radius:50%;background:#fff;border:2px solid #ffc21a;margin-left:-8px;cursor:grab;box-sizing:border-box}
@@ -27089,7 +27732,7 @@ const __scGM = (() => {
       selbstOeffnen: true,   // 0.17 (test16): #sc-fickliste öffnet fickOeffnen(), sobald Poppens Liste steht
       oeffnen: () => fickOeffnen(), eigeneSeite: () => fickSeiteHier(),   // 0.18: Menü und Neuladen auf fremden Seiten → „Favoriten & Freunde“
       // 0.17 (test14): Typ und Alter aus Poppens Mitgliederspeicher, wenn das Archiv der Fickliste kein Alter hat
-      kontoDaten: async (uid) => { try { const m = uid ? await Members.get(String(uid)) : null; if (!m) return null; const g = m.g || []; return { ages: m.ages || [], gk: g.length > 1 ? 'p' : g[0] || null }; } catch (e) { return null; } },
+      eintrag: async (uid) => { try { return uid ? await Members.get(String(uid)) : null; } catch (e) { return null; } },   // 0.20 (D/4): Angaben über SC.Eintrag
       // 0.17 (test9, Fire TV): die Liste bleibt in Poppens Seitenrahmen – Ziel ist der Behälter der Kartenliste, solange er
       //  die Leiste mit den Einträgen nicht mit enthält (sonst verschwände sie beim Ausblenden); sonst der Hauptbereich
       listeZiel: () => {
@@ -27111,6 +27754,112 @@ const __scGM = (() => {
         });
       },
     });
+    // 0.20 (Nutzer 17.12.): eigene Angaben zu Personen der Fickliste – Stift im Kopf der Karte „Persönliche Details“
+    //  (rechts, wo Poppen Aktionen einer Karte zeigt); ergänzte Werte mit Herkunftssymbol (siehe SC.Angaben)
+    const PEN_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zm17.7-10.2a1 1 0 0 0 0-1.42l-2.33-2.33a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.83-1.83z" fill="currentColor"/></svg>';
+    function popDetailsKarte() {
+      // dev50 (App-Chat: mobil kein Stift): die Karte steht am PC in der Seitenleiste (aside), mobil in der einen Spalte
+      const labs = [...document.querySelectorAll('label')].filter((l) => l.textContent.trim() === 'Geschlecht' && l.nextElementSibling && !l.closest('form, .ant-modal, #sc-angaben-form, .sc-angaben-paar'));
+      // dev68: Paar – gemeinsamer Vorfahr beider Personen, Werte je Person in der Reihenfolge der Seite
+      if (labs.length === 2) {
+        let k = labs[0];
+        while (k && k !== document.body && !k.contains(labs[1])) k = k.parentElement;
+        const wert = (l) => { const w = l.nextElementSibling && (l.nextElementSibling.firstElementChild || l.nextElementSibling); return ((w && w.textContent) || '').trim(); };
+        const alle = [...((k && k.querySelectorAll('label')) || [])].filter((l) => !l.closest('.sc-angaben-paar'));
+        const alter = alle.filter((l) => l.textContent.trim() === 'Alter').map((l) => parseInt(wert(l), 10));
+        const slots = labs.map((l, i) => ({ g: { Frau: 'w', Mann: 'm' }[wert(l)] || '', alter: alter[i] >= 18 ? alter[i] : undefined }));
+        return { karte: null, paar: true, paarKarte: k && k !== document.body ? k : null, slots };
+      }
+      if (labs.length !== 1) return { karte: null, paar: labs.length > 1 };
+      let k = labs[0];
+      while (k && k !== document.body && !(k.querySelector && k.querySelector('h2, h3') && k.querySelectorAll('label').length > 1)) k = k.parentElement;
+      if (!k || k === document.body) { k = labs[0].parentElement && labs[0].parentElement.parentElement; }
+      // dev74 (App-Chat 086): mobil ein Label „Geschlecht“ mit „FrauMann“ und ein Umschalter je Person – Paar, Geschlecht je Person
+      //  in der Reihenfolge des Werts; Alter/Größe zeigt die Seite nur für die gewählte Person, also nur das Geschlecht zuordnen
+      const gw = (() => { const w = labs[0].nextElementSibling; return ((w && (w.getAttribute('data-sc-orig') || w.textContent)) || '').replace(/\s+/g, ''); })();
+      const pm = /^(Frau|Mann)(Frau|Mann)$/.exec(gw);
+      if (pm) return { karte: null, paar: true, paarKarte: k || null, slots: [pm[1], pm[2]].map((t) => ({ g: t === 'Frau' ? 'w' : 'm' })) };
+      return { karte: k || null, paar: false };
+    }
+    function popWerte(k) {
+      const out = {};
+      for (const l of k.querySelectorAll('label')) {
+        if (l.closest('.sc-angaben-neu')) continue;
+        const wEl = l.nextElementSibling && (l.nextElementSibling.firstElementChild || l.nextElementSibling);
+        const t = ((wEl && (wEl.getAttribute('data-sc-orig') || wEl.textContent)) || '').trim();
+        const lab = l.textContent.trim();
+        if (lab === 'Alter') { const n = parseInt(t, 10); if (n >= 18) out.alter = n; }
+        else if (lab === 'Größe') { const n = parseInt(t, 10); if (n >= 100) out.h = n; }
+        else if (lab === 'Gewicht') { const n = parseInt(t, 10); if (n >= 25) out.w = n; }
+        else if (lab === 'Figur') out.kb = t;
+        else if (lab === 'Geschlecht') { const g = { Frau: 'w', Mann: 'm' }[t]; if (g) out.g = g; }
+      }
+      return out;
+    }
+    function popAngaben() {
+      if (!profileNick()) return;
+      const { karte, paar, paarKarte, slots } = popDetailsKarte();
+      const prof = popProfil && popProfil.slug === profileNick() ? popProfil : null;
+      let uid = prof ? prof.uid : '';
+      if (!uid) { try { uid = String(uidFromAvatar(profileHeaderInfo().avatar) || ''); } catch (e) { uid = ''; } }
+      if (paar && paarKarte && uid) {   // dev68: Paarprofil
+        const pa = SC.Angaben.paarEinbauen(paarKarte, 'poppen', uid, slots || [], popAngaben);
+        document.documentElement.dataset.scAngaben = pa ? 'paar-ja' : 'paar';
+        return;
+      }
+      const a = karte && uid ? SC.Angaben.fuer('poppen', uid, popWerte(karte)) : null;
+      document.documentElement.dataset.scAngaben = a ? 'ja' : (paar ? 'paar' : 'nein');
+      if (!karte) return;
+      const sig = a ? JSON.stringify([a.p, a.hand, SC.Angaben.FELDER.map((f) => a[f] && [a[f].v, a[f].von])]) : '';
+      if (karte.dataset.scSig === sig) return;
+      karte.dataset.scSig = sig;
+      karte.querySelectorAll('.sc-angaben-stift, .sc-angaben-neu').forEach((x) => x.remove());
+      karte.querySelectorAll('[data-sc-orig]').forEach((x) => { x.textContent = x.getAttribute('data-sc-orig'); x.removeAttribute('data-sc-orig'); x.removeAttribute('title'); });
+      if (!a) return;
+      const h = karte.querySelector('h2, h3');
+      const kopf = h && h.parentElement;
+      const ziel = (kopf && kopf !== karte && kopf.nextElementSibling) || kopf || karte;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ant-btn ant-theme ant-btn-text ant-btn-icon-only sc-angaben-stift';
+      b.title = 'Angaben nachtragen (Swinger Companion)';
+      b.setAttribute('aria-label', b.title);
+      b.style.cssText = 'margin-left:auto;display:inline-flex;align-items:center;justify-content:center';
+      b.innerHTML = `<span class="ant-btn-icon">${PEN_SVG}</span>`;
+      b.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        SC.Angaben.formular('Angaben nachtragen', a, (v) => { SC.Angaben.setzen(a.ich, a.p, v); karte.dataset.scSig = ''; setTimeout(popAngaben, 50); });
+      });
+      if (ziel) ziel.appendChild(b);
+      const sym = (von) => SC.Angaben.quelleSymbol(von, 14);
+      const zeilen = [...karte.querySelectorAll('label')].map((l) => l.parentElement);
+      const vorlage = zeilen[0];
+      const setze = (wEl, text, von) => {
+        if (!wEl.hasAttribute('data-sc-orig')) wEl.setAttribute('data-sc-orig', wEl.textContent.trim());
+        const orig = wEl.getAttribute('data-sc-orig');
+        wEl.innerHTML = SC.esc(text) + sym(von);
+        if (orig && orig !== text) wEl.title = `Profil: ${orig}`;
+      };
+      const zeile = (label, text, von) => {
+        const vorh = zeilen.find((z) => z.querySelector('label').textContent.trim() === label);
+        if (vorh) { const d = vorh.querySelector('label').nextElementSibling; setze((d && (d.firstElementChild || d)) || vorh, text, von); return; }
+        if (!vorlage) return;
+        const neu = vorlage.cloneNode(true);
+        neu.classList.add('sc-angaben-neu');
+        neu.querySelector('label').textContent = label;
+        const d = neu.querySelector('label').nextElementSibling;
+        (d.firstElementChild || d).innerHTML = SC.esc(text) + sym(von);
+        vorlage.parentElement.appendChild(neu);
+      };
+      const fremd = (f) => a[f] && a[f].von;
+      if (fremd('g')) zeile('Geschlecht', SC.Angaben.G_WORT[a.g.v] || a.g.v, a.g.von);
+      if (fremd('geb')) zeile('Alter', String(SC.Angaben.alterAus(a.geb.v)), a.geb.von);
+      if (fremd('h')) zeile('Größe', `${a.h.v}cm`, a.h.von);
+      if (fremd('w')) zeile('Gewicht', `${String(a.w.v).replace('.', ',')}kg`, a.w.von);
+      if (fremd('kb')) zeile('Figur', String(a.kb.v), a.kb.von);
+      if (fremd('ort')) zeile('Wohnort', String(a.ort.v), a.ort.von);
+    }
+    setInterval(() => { try { popAngaben(); } catch (e) { document.documentElement.dataset.scAngabenFehler = String((e && e.message) || e).slice(0, 120); } }, 1500);
     // ---- Lebendprüfung und Gedächtnis: über user/info (ohne sichtbaren Besuch), je Konto höchstens 1× am Tag ----
     // flüchtige Angaben (online, zuletzt da, Zähler, Sitzungen) bleiben draußen, sonst entstünde jeden Tag ein neuer Stand
     function popStandDaten(x, tiefe = 0) {
@@ -27215,6 +27964,7 @@ const __scGM = (() => {
     function profilDeko(pi, m, uid) {
       const s = S();
       const x = { ...(m || {}), uid, nick: pi.nick, ages: (m && m.ages && m.ages.length ? m.ages : agesFromText(pi.desc)), g: (m && m.g && m.g.length ? m.g : genderFromText(pi.desc)) };
+      if (uid) { const af = SC.Angaben.alterFuer('poppen', uid, x.ages, x.g); if (af.von) x.ages = af.ages; }   // D/7: eigene/verknüpfte Angabe (dev68: Paare mit Geschlecht je Person)
       const c = classify(x, 'Profil', s);
       const visual = !!(c.gk && s.on !== false && s.groups[c.gk].visual);
       const farb = (visual || c.white) && c.gk ? SC.Karte.farben(c.stage || 0, { weiss: !!c.white, rot: !c.white && !!(c.ignore || (m && m.blk && !m.unblk)) }) : null;
@@ -27257,7 +28007,7 @@ const __scGM = (() => {
       }
       if (nameEl) {
         nameEl.parentElement.querySelector(':scope > .sc-prof-pillen')?.remove();
-        const pl = [SC.Karte.moppelPille(w.moppel), SC.Karte.fickPille(w.fick), c.white ? SC.Karte.pille('Whitelist', '#fff', '#000', c.white) : null].filter(Boolean);
+        const pl = [SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon), SC.Karte.fickPille(w.fick), c.white ? SC.Karte.pille('Whitelist', '#fff', '#000', c.white) : null].filter(Boolean);
         if (pl.length) {
           const g = document.createElement('span');
           g.className = 'sc-prof-pillen';
@@ -28875,7 +29625,7 @@ const __scGM = (() => {
       const namen = new Set(list.map((t) => tplNameKey(t.name)));
       const r = await SC.Vorlagen.importieren({
         vorlagen: data.templates, modus: 'merge', lokal, basis, max: TPL_MAX, textMax: TPL_LEN, norm: tplNameKey,
-        papierkorb: (uid) => (G.get('tpl_trash', []) || []).find((x) => x.id === uid) || null,
+        papierkorb: (uid) => SC.Papierkorb.finden(G.get('tpl_trash', []), uid, 'id'),
         hash, zuText: zuPop,
         // nur Ergänzung vorn oder hinten mischen (wie bisher hier); alles andere fragt
         mischen: (eigen, fremd) => {
@@ -29048,16 +29798,16 @@ const __scGM = (() => {
       const i = list.findIndex((x) => x.id === id);
       if (i < 0) return;
       const [t] = list.splice(i, 1);
-      const tr = bkTrashStore(); tr.push({ ...t, deletedAt: now() }); G.set('tpl_trash', tr);
+      G.set('tpl_trash', SC.Papierkorb.ablegen(bkTrashStore(), Object.assign({}, t, { deletedAt: now() }), { schluessel: 'id' }));   // dev72: Kern
       setTpls(list);
     }
     function tplRestore(id) {
-      const tr = bkTrashStore(); const i = tr.findIndex((x) => x.id === id);
-      if (i < 0) return;
-      const [t] = tr.splice(i, 1); delete t.deletedAt; G.set('tpl_trash', tr);
+      const { liste: tr, eintrag: t } = SC.Papierkorb.herausnehmen(bkTrashStore(), id, 'id');
+      if (!t) return;
+      delete t.deletedAt; G.set('tpl_trash', tr);
       const list = getTpls(); list.push(tplEnsureMeta({ ...t, updatedAt: now() })); setTpls(list);
     }
-    function tplPurgeTrash() { const tr = bkTrashStore().filter((x) => now() - (x.deletedAt || 0) < 30 * DAY); G.set('tpl_trash', tr); }
+    function tplPurgeTrash() { G.set('tpl_trash', SC.Papierkorb.frisch(bkTrashStore(), now(), 30)); }
 
     // ---------- Verdrahtung ----------
     // 2.38: Der alte Postfach-Abgleich mit dem JOYclub-Skript entfällt (JOYclub 1.96 nutzt die gemeinsame Ablage
@@ -31674,9 +32424,9 @@ const __scGM = (() => {
     function tplTrashCopy(t, why) {
       if (!t) return;
       const tr = G.get('tpl_trash', []) || [];
-      if (tr.some((x) => x.id === t.id && x.text === t.text && x.name === t.name)) return;     // schon drin
-      tr.push({ ...t, text: t.text, deletedAt: now(), why: why || '' });
-      G.set('tpl_trash', tr.filter((x) => now() - (x.deletedAt || 0) < 30 * DAY));
+      if (SC.Papierkorb.finden(tr, t.id, 'id') && tr.some((x) => x.id === t.id && x.text === t.text && x.name === t.name)) return;     // schon drin
+      SC.Papierkorb.ablegen(tr, Object.assign({}, t, { text: t.text, deletedAt: now(), why: why || '' }), { schluessel: 'id', doppelt: 'gleich' });
+      G.set('tpl_trash', SC.Papierkorb.frisch(tr, now(), 30));
     }
     // 0.18 Framework 28: Ablauf im Kern (SC.Textvorlagen.abgleich), Poppen ohne Vorrang (JOYclub gewinnt Konflikte).
     //  Hier nur Poppens Speicher (vaf2_templates, Schreibweise poppen), der gemerkte Stand (tpl_remote: Ablage-Eintrag samt rev)
@@ -32572,11 +33322,54 @@ const __scGM = (() => {
     function personOf(u) {
       if (!u || typeof u !== 'object') return null;
       const pi = u.personalInfo || {};
-      return {
+      const p = {
         id: u.id != null ? String(u.id) : '', nick: u.name || '', url: u.pageURL || '', retired: !!u.retired,
         gender: (pi.gender && pi.gender.name) || '', age: ageOf(pi.birthday), city: (pi.geo && (pi.geo.city || pi.geo.cityName)) || '',
         online: !!u.isOnline, relation: u.currentUserRelation || '', thumb: u.thumbURL || '', bday: pi.birthday != null ? pi.birthday : null,
       };
+      // 0.20 (dev24): verborgenes Alter, das die Suche verraten hat (alterSuchen)
+      // dev80: gemerktes Suchergebnis nur, wenn die Seitendaten kein Alter haben (dev79 zurückgenommen)
+      if (p.age == null && p.id) { const a = alterAusSuche(p.id); if (a) Object.assign(p, { age: a, alterAusSuche: true, bday: bdayAusAlter(a) }); }
+      return p;
+    }
+    // ---- 0.20 (dev24, Nutzer 17.12.): verborgenes Alter über die Dating-Suche ermitteln ----
+    //  xHamster filtert die Suche nach dem echten Alter, auch wenn das Profil es verbirgt (geprüft 17.12.); mit dem Namen
+    //  als Suchbegriff (q) und halbiertem Altersbereich ist das Alter nach etwa 7 Abfragen bekannt. Wer nie ein Alter
+    //  eingetragen hat (Platzhalter-Geburtstag), erscheint in keinem Bereich → „kein Alter hinterlegt“.
+    const ALTER_K = 'xh_alter_suche';   // { <ID>: { a, at } | { kein: 1, at } }
+    const ALTER_NEU_MS = 180 * 864e5;   // nach einem halben Jahr neu fragen
+    let alterCache = null;
+    let alterCacheAt = 0;   // dev79: höchstens 5 s alt (andere Tabs/Geräte schreiben auch)
+    const alterLesen = () => { if (!alterCache || now() - alterCacheAt > 5000) { alterCache = gm(ALTER_K, {}) || {}; alterCacheAt = now(); } return alterCache; };
+    function alterAusSuche(id) {
+      const e = alterLesen()[String(id)];
+      if (!e || e.kein || !e.a) return null;
+      return e.a + Math.floor((now() - e.at) / 31557600000);
+    }
+    const bdayAusAlter = (a) => Math.round((now() - (a + 0.5) * 31557600000) / 1000);   // Mitte des Jahrgangs (±½ Jahr)
+    function alterMerken(id, v) { const m = gm(ALTER_K, {}) || {}; m[String(id)] = Object.assign({ at: now() }, v); gs(ALTER_K, m); alterCache = m; alterCacheAt = now(); }
+    async function alterSuchen(p, { pause = () => sleep(1500 + Math.random() * 1500) } = {}) {
+      if (!p || !p.id || !p.nick) return null;
+      const alt = alterLesen()[String(p.id)];
+      if (alt && now() - alt.at < ALTER_NEU_MS) return alt.kein ? null : alterAusSuche(p.id);
+      const drin = async (von, bis) => {
+        const q = new URLSearchParams({ q: p.nick, minAge: String(von), maxAge: String(bis) });
+        const html = await getHtml(`${location.origin}/dating?${q}`, false, { leer404: true });
+        if (html === '') return false;   // dev70 (App-Chat 082): 404 = kein Treffer in diesem Bereich
+        const ini = initialsOf(html);
+        // dev69 (App-Chat: nur „fehler“): genauer sagen, was fehlt – Länge, ob initials gefunden, welche Teile (nur Namen)
+        if (!ini || !ini.datingListComponent) throw new Error(`Suche nicht lesbar (${String(html || '').length} Zeichen, initials ${ini ? 'ja: ' + Object.keys(ini).slice(0, 12).join(',') : (/window\.initials\s*=/.test(html || '') ? 'nicht lesbar' : 'fehlt')})`);
+        return (ini.datingListComponent.users || []).some((u) => String(u.id) === String(p.id));
+      };
+      if (!(await drin(18, 99))) { alterMerken(p.id, { kein: 1 }); return null; }
+      let lo = 18, hi = 99;
+      while (lo < hi) {
+        await pause();
+        const mid = Math.floor((lo + hi) / 2);
+        if (await drin(lo, mid)) hi = mid; else lo = mid + 1;
+      }
+      alterMerken(p.id, { a: lo });
+      return lo;
     }
     // Abstand des n-ten Neuladens nach Fehler 503: 5 s, 10 s, 20 s, 40 s … höchstens 5 Minuten, mit etwas Zufall
     function retryDelay(n, rnd = Math.random()) { return Math.round(Math.min(300000, 5000 * 2 ** Math.max(0, n - 1)) * (0.9 + 0.2 * rnd)); }
@@ -33316,8 +34109,16 @@ const __scGM = (() => {
     // Einstufung wie im poppen-Skript (eine Altersangabe je Profil, auch bei Paaren)
     // src: 'suche' (Dating) oder 'interaktionen' (Anfragen, Nachrichten, Freunde) – gilt nur, wenn die Grenzen getrennt sind
     function classify(p, src = 'suche', s = rules()) {
+      // D/7 (Typ): eigenes bzw. verknüpftes Geschlecht für Einzelpersonen der Fickliste
+      if (p && p.id && p.gender !== 'couple') {
+        const gs = p.gender === 'female' ? 'w' : p.gender === 'male' ? 'm' : '';
+        const gf = SC.Angaben.geschlechtFuer('xhamster', String(p.id), gs);
+        if (gf.von) p = Object.assign({}, p, { gender: gf.g === 'w' ? 'female' : 'male' });
+      }
       const r = { gk: groupOfGender(p && p.gender), stage: 0, ignore: false, near: false, white: '', label: '', lim: null, reason: '' };
       if (!p) return r;
+      // D/7 (Frage 16): Personen der Fickliste – eigene bzw. verknüpfte Altersangabe
+      if (p.id) { const af = SC.Angaben.alterFuer('xhamster', String(p.id), p.age ? [p.age] : []); if (af.von) p = Object.assign({}, p, { age: af.ages[0] }); }
       r.white = whiteOf(p, s);
       if (p.age == null || !r.gk) return r;
       const grp = s.groups[r.gk];
@@ -33563,7 +34364,7 @@ const __scGM = (() => {
             }
             const nickEl = it.querySelector('.username, a.event-user, div[class*="title-"] a[href*="/users/"]') || a;
             it.querySelector('.sc-xh-pillen')?.remove();
-            const l = [farb && c.stage && p.age != null ? SC.Karte.pille(String(p.age), farb.alter, farb.alterText, c.label || '') : null, SC.Karte.moppelPille(w.moppel), SC.Karte.fickPille(w.fick)].filter(Boolean);
+            const l = [farb && c.stage && p.age != null ? SC.Karte.pille(String(p.age), farb.alter, farb.alterText, c.label || '') : null, SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon), SC.Karte.fickPille(w.fick)].filter(Boolean);
             if (l.length && nickEl) { const b = document.createElement('span'); b.className = 'sc-xh-pillen'; b.style.cssText = 'display:inline-flex;gap:4px;margin:0 6px;vertical-align:middle;flex:none'; b.append(...l); nickEl.after(b); }
           }
           it.style.opacity = c.ignore && !/^\/my\//.test(location.pathname) ? '.35' : '';
@@ -33695,19 +34496,55 @@ const __scGM = (() => {
       else if (!blocksMe && ok === true && b[p.id]) { delete b[p.id]; gs('xh_blocks_me', b); }
       return { ok, why, mine, blocksMe, friendsOnly };
     }
+    // dev68: Profil ohne Alter – einmal je Person und Sitzung über die Suche fragen (alterSuchen merkt Ergebnis bzw. „kein Alter“)
+    const xhAlterGefragt = new Set();
+    function xhProfilAlterSuchen(p) {
+      if (!p || !p.id || !p.nick || xhAlterGefragt.has(p.id)) return;
+      const m = me(); if (m && m.id === p.id) return;
+      xhAlterGefragt.add(p.id);
+      alterSuchen(p).then((a) => {
+        document.documentElement.dataset.scAlterSuche = a ? String(a) : 'kein';   // für die Prüfung
+        if (!a) return;
+        for (const id of ['xhsc-pillen', 'xhsc-prof']) { const x = document.getElementById(id); if (x) x.remove(); }   // neu zeichnen (wie bei einer Ficklisten-Änderung)
+        // dev79: auch Listen und Abzeichen mit dem Suchergebnis
+        { const o = People.byId.get(String(p.id)); if (o && o.age !== a) Object.assign(o, { age: a, alterAusSuche: true }); }
+        for (const b of document.querySelectorAll('.xhsc-badge')) b.remove();
+        setTimeout(() => { try { decorate(); } catch (e) { /* beim nächsten Durchlauf */ } }, 0);
+        try { profileBox(); } catch (e) { /* beim nächsten Durchlauf */ }
+      }).catch((e) => {
+        const t = String((e && e.message) || e).replace(/\/dating\?[^:\s]*/g, '/dating?…').slice(0, 200);   // ohne Suchbegriff (Nick)
+        document.documentElement.dataset.scAlterSuche = 'fehler';
+        document.documentElement.dataset.scAlterSucheFehler = t;
+        console.warn('[xHamster+] Alter aus der Suche: ' + t);
+        recEvent('Alter aus der Suche: Fehler', { info: t });
+      });
+    }
     function profileBox() {
       if (!/^\/users\/(profiles\/)?[^/]+\/?$/.test(location.pathname) || document.getElementById('xhsc-prof')) return;
       // 0.13.16: mobil heißt der Kopf h1.username-<hash> (Meldung JOY+); sonst die erste h1 der Seite
       const h = document.querySelector('.user-name') || document.querySelector('h1[class*="username"]') || document.querySelector('main h1, h1');
-      const p = profilePerson();
+      let p = profilePerson();
       if (!p || !h) return;
       const ini = initials() || {};
       const c = ini.counters || {};
-      // 0.19.0-fix53 (Nutzer 19.12.): fix52s Angleichen an das Profilalter zurückgenommen – Profilangaben kann jeder verstellen
+      // 0.19.0-fix53: kein Angleichen an das Profilalter mehr (Profilangaben kann jeder verstellen)
+      let handVon = '';
+      { const af = SC.Angaben.alterFuer('xhamster', p.id, p.age ? [p.age] : []); if (af.von) { p = Object.assign({}, p, { age: af.ages[0] }); handVon = af.von; } }   // D/7
+      // dev71: ohne Alter im Profiltext das Geburtsdatum der Seitendaten
+      if (p.age == null) { const bd = (((ini.displayUserModel || {}).personalInfo) || {}).birthday; const a0 = bd != null ? ageOf(bd) : null; if (a0 && a0 >= 18 && a0 <= 99) { p = Object.assign({}, p, { age: a0 }); document.documentElement.dataset.scAlterQuelle = 'xhamster'; } }
+      // dev80 (Nutzer 19.12.): zurück zu dev71 – die Dating-Suche übernimmt ein geändertes Geburtsdatum nur verzögert (getestet:
+      //  51 → 46 nach einigen Stunden), sie ist kein geprüftes Alter. Gefragt wird sie nur, wenn die Seite gar kein Alter zeigt.
+      if (!handVon && p.age == null && p.id && !/couple/.test(p.gender || '')) {
+        const as = alterAusSuche(p.id);
+        if (as) {
+          if (p.age !== as) p = Object.assign({}, p, { age: as, alterAusSuche: true, alterProfil: p.age, bday: bdayAusAlter(as) });
+          document.documentElement.dataset.scAlterQuelle = 'suche';
+        } else xhProfilAlterSuchen(p);
+      }
       const cl = classify(p, 'interaktionen');
       const bits = [`#${p.id}`];
       if (cl.label && (cl.visual || cl.ignore)) bits.push(`<b style="color:${cl.ignore ? '#e53935' : STAGE_COL[cl.stage]}">${esc(cl.label)}</b>`);
-      if (p.age != null) bits.push(p.age + ' J.');
+      if (p.age != null) bits.push(p.age + ' J.' + (p.alterAusSuche ? ` <span title="${p.alterProfil != null ? `Alter aus der Dating-Suche (Profil sagt ${p.alterProfil})` : 'Alter aus der Dating-Suche ermittelt (das Profil verbirgt es)'}" style="opacity:.75">(Suche)</span>` : ''));
       if (p.city) bits.push(esc(p.city));
       if (p.relation && p.relation !== 'none') bits.push(esc(p.relation));
       // 0.8.0: anschreibbar? (displayUserModel.canReceiveMessage: true oder ein Grund als Text), „blockiert mich“, nur für Freunde sichtbar
@@ -33785,7 +34622,7 @@ const __scGM = (() => {
       if (av) SC.Karte.rahmen(av, farb && farb.rahmen, { radius: getComputedStyle(av).borderRadius || '4px' });
       // Pillen unter „I am“
       // 0.16 (test5): mobil steht der Status in einer eigenen Zeile unter „I am“ – nicht noch einmal im „I am“-Wert
-      const teile = [SC.Karte.moppelPille(w.moppel), document.querySelector('.xh-profile-info') ? null : SC.Karte.fickPille(w.fick)];
+      const teile = [SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon), document.querySelector('.xh-profile-info') ? null : SC.Karte.fickPille(w.fick)];
       if (cl.white && cl.white !== 'ich' && !(w.fick && /fickliste/i.test(cl.white))) teile.push(SC.Karte.pille(cl.white, '#ffffff', '#000', 'ausgenommen'));
       const l = teile.filter(Boolean);
       // links in den Angaben: Ficklisten-Symbol und Status
@@ -33958,6 +34795,7 @@ const __scGM = (() => {
     const xhProfilSeite = () => /^\/users\/(profiles\/)?[^/]+\/?$/.test(location.pathname);
     SC.FL.plattform('xhamster', {
       name: 'xHamster',
+      eintrag: async (uid) => { try { return uid ? await XH_MEM.get(String(uid)) : null; } catch (e) { return null; } },   // 0.20 (D/4)
       // 0.18 (Nutzer 15.12.): Karten wie auf JOYclub, Poppen und EroNity statt der Zeilenliste
       akzent: '#5c5c5c', listeKarten: true, sortAkzent: true,
       listeRand: () => { const z = document.querySelector('.center-column') ? null : document.querySelector('div.main-wrap'); if (!z) return ''; const r = z.getBoundingClientRect(); return r.left < 4 ? '0 10px' : ''; },   // 0.18.0-fix1 (test141): mobil stieß die Liste links an den Rand
@@ -33973,6 +34811,91 @@ const __scGM = (() => {
         return { uid: p.id, nick: p.nick, url: p.url, typ: p.gender || '', tot: p.retired };
       },
     });
+    // 0.20 (Nutzer 17.12.): eigene Angaben zu Personen der Fickliste – Stift im Kopf „Persönliche Daten“ wie xHamsters
+    //  eigenes Profil (edit-icon); ergänzte Werte als eigene Zeilen mit Herkunftssymbol (siehe SC.Angaben)
+    function xhAngaben() {
+      if (!xhProfilSeite()) return;
+      let blk = [...document.querySelectorAll('.personal-info-block')].find((x) => x.querySelector(':scope > .info-header')) || null;
+      const p = profilePerson(), m = me();
+      // dev50 (App-Chat: mobil fehlt „Persönliche Daten“): für Personen der Fickliste ein eigener Block unter dem Profilkopf
+      if (!blk && p && !(m && m.id === p.id) && (SC.Angaben.personFuer('xhamster', p.id) || SC.Angaben.personenFuer('xhamster', p.id).length)) {
+        blk = document.querySelector('.sc-xh-angaben-blk');
+        if (!blk) {
+          blk = document.createElement('div');
+          blk.className = 'personal-info-block sc-xh-angaben-blk';
+          blk.style.cssText = 'margin:10px;padding:10px 12px;border-radius:8px;background:rgba(127,127,127,.12)';
+          blk.innerHTML = '<div class="info-header" style="display:flex;align-items:center;gap:6px;font-weight:700;margin-bottom:6px">Persönliche Daten</div><div class="content-container"></div>';
+          const anker = document.querySelector('.user-info-section, .user-tabs, .xh-tabset');
+          const haupt = document.querySelector('div.main-wrap, main, [role="main"]');
+          if (anker && anker.parentElement) anker.parentElement.insertBefore(blk, anker.nextSibling); else if (haupt) haupt.prepend(blk); else return;
+        }
+      }
+      const fremdProf = p && !(m && m.id === p.id);
+      const werte = {};
+      if (fremdProf) {
+        if (p.age > 0) werte.alter = Number(p.age);
+        const g = { female: 'w', male: 'm' }[String(p.gender || '').toLowerCase()]; if (g) werte.g = g;
+        if (p.city) werte.ort = String(p.city).split(',')[0].trim();
+      }
+      const paar = !!(p && /couple/.test(p.gender || ''));
+      if (paar && blk && fremdProf) {   // dev68: Paarprofil (xHamster zeigt nur ein Alter und kein Geschlecht je Person)
+        const pa = SC.Angaben.paarEinbauen(blk.querySelector('.content-container') || blk, 'xhamster', p.id, [], xhAngaben);
+        document.documentElement.dataset.scAngaben = pa ? 'paar-ja' : 'paar';
+        return;
+      }
+      const a = blk && fremdProf && !paar ? SC.Angaben.fuer('xhamster', p.id, werte) : null;
+      document.documentElement.dataset.scAngaben = a ? 'ja' : (paar ? 'paar' : 'nein');
+      if (!blk) return;
+      const sig = a ? JSON.stringify([a.p, a.hand, SC.Angaben.FELDER.map((f) => a[f] && [a[f].v, a[f].von])]) : '';
+      if (blk.dataset.scSig === sig) return;
+      blk.dataset.scSig = sig;
+      blk.querySelectorAll('.sc-angaben-stift, .sc-angaben-neu').forEach((x) => x.remove());
+      blk.querySelectorAll('[data-sc-orig]').forEach((x) => { x.textContent = x.getAttribute('data-sc-orig'); x.removeAttribute('data-sc-orig'); x.removeAttribute('title'); });
+      if (!a) return;
+      const kopf = blk.querySelector('.info-header');
+      const useEl = document.querySelector('use[*|href*="icons.base"]');
+      const sprite = useEl ? (useEl.getAttribute('href') || useEl.getAttribute('xlink:href') || '') : '';
+      const datei = sprite.split('#')[0];
+      const svg = datei ? `<svg viewBox="0 0 20 20" width="20" class="icon-c3aa6"><use href="${SC.esc(datei)}#edit" xlink:href="${SC.esc(datei)}#edit"></use></svg>`
+        : '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zm17.7-10.2a1 1 0 0 0 0-1.42l-2.33-2.33a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.83-1.83z" fill="currentColor"/></svg>';
+      const stift = document.createElement('a');
+      stift.className = 'edit-icon edit-icon--static sc-angaben-stift';
+      stift.style.opacity = '1';   // xHamster zeigt den eigenen Stift erst beim Darüberfahren – dieser soll auffindbar sein
+      stift.href = '#';
+      stift.title = 'Angaben nachtragen (Swinger Companion)';
+      stift.innerHTML = `<span class="root-c3aa6 secondary-c3aa6 xh-icon">${svg}</span>`;
+      stift.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        SC.Angaben.formular('Angaben nachtragen', a, (v) => { SC.Angaben.setzen(a.ich, a.p, v); blk.dataset.scSig = ''; setTimeout(xhAngaben, 50); });
+      });
+      if (kopf) kopf.appendChild(stift);
+      const sym = (von) => SC.Angaben.quelleSymbol(von, 14);
+      const inhalt = blk.querySelector('.content-container') || blk;
+      const vor = inhalt.querySelector('.info-row.interests');
+      const zeile = (label, text, von) => {
+        const r = document.createElement('div');
+        r.className = 'info-row sc-angaben-neu';
+        r.innerHTML = `<div class="label">${SC.esc(label)}:</div><div class="value">${SC.esc(text)}${sym(von)}</div>`;
+        if (blk.classList.contains('sc-xh-angaben-blk')) r.style.cssText = 'display:flex;gap:8px;padding:2px 0';
+        if (vor) inhalt.insertBefore(r, vor); else inhalt.appendChild(r);
+      };
+      const fremd = (f) => a[f] && a[f].von;
+      if (fremd('geb')) zeile('Alter', `${SC.Angaben.alterAus(a.geb.v)} Jahre`, a.geb.von);
+      if (fremd('g')) zeile('Geschlecht', SC.Angaben.G_WORT[a.g.v] || a.g.v, a.g.von);
+      if (fremd('h')) zeile('Größe', `${a.h.v} cm`, a.h.von);
+      if (fremd('w')) zeile('Gewicht', `${String(a.w.v).replace('.', ',')} kg`, a.w.von);
+      if (fremd('kb')) zeile('Figur', String(a.kb.v), a.kb.von);
+      if (fremd('ort')) {
+        const aus = blk.querySelector('.info-row.from .value');
+        if (aus) {
+          if (!aus.hasAttribute('data-sc-orig')) aus.setAttribute('data-sc-orig', aus.textContent.trim());
+          const orig = aus.getAttribute('data-sc-orig');
+          aus.innerHTML = SC.esc(String(a.ort.v)) + sym(a.ort.von);
+          if (orig) aus.title = `Profil: ${orig}`;
+        } else zeile('Aus', String(a.ort.v), a.ort.von);
+      }
+    }
+    setInterval(() => { try { xhAngaben(); } catch (e) { document.documentElement.dataset.scAngabenFehler = String((e && e.message) || e).slice(0, 120); } }, 1500);
     function flBtnRender(wrap) {
       const l = SC.FL.lage('xhamster');
       const stt = (l && l.st) || '';
@@ -34713,10 +35636,11 @@ const __scGM = (() => {
     // =====================================================================
     const VURL_K = 'xh_vurl';        // { <Video-ID>: { u, at } } – zuletzt gesehene Videoliste (m3u8) je Video
     // 0.16: ohne = ohne Anmelde-Cookie (so sieht ein Fremder die Seite: „nur für Freunde“ ist dann markiert)
-    async function getHtml(url, ohne = false) {
+    async function getHtml(url, ohne = false, { leer404 = false } = {}) {
       for (let n = 1; n <= 4; n++) {
         const res = await W.fetch(url, { credentials: ohne ? 'omit' : 'include' });
         if (res.status === 200) return res.text();
+        if (res.status === 404 && leer404) return '';   // dev70: die Dating-Suche antwortet ohne Treffer mit 404
         if (res.status !== 503 && res.status !== 429) throw new Error(`${url}: ${res.status}`);
         await sleep(retryDelay(n));
       }
@@ -35069,6 +35993,11 @@ const __scGM = (() => {
           else if (p.retired) add('gelöscht');
           else {
             peopleAdd(Object.assign({ modelName: 'userModel' }, { id: p.id, name: p.nick, pageURL: p.url }));
+            // 0.20 (dev24): verborgenes Alter über die Suche ermitteln (einmal je Person, gemerkt)
+            if (p.age == null) {
+              try { const a = await alterSuchen(p); if (a) { p = Object.assign({}, p, { age: a, alterAusSuche: true, bday: bdayAusAlter(a) }); uiLog(`${p.nick}: Alter ${a} aus der Suche`); } }
+              catch (e) { recEvent('Alter aus der Suche: Fehler', { info: (e && e.message) || String(e) }); }
+            }
             const c = classify(p, 'interaktionen');
             vmAdd(p, c);
             const blocked = new Set((gm(K.lists, {}) || {}).blocked || []);
@@ -35407,12 +36336,23 @@ const __scGM = (() => {
     }
     // Anfangszustand einer anderen Seite holen, ohne hinzugehen
     function initialsOf(html) {
-      const i = html.indexOf('window.initials=');
+      // dev69: auch „window.initials = {“ (mit Leerzeichen)
+      const mI = /window\.initials\s*=\s*/.exec(html || '');
+      const i = mI ? mI.index : -1;
       if (i < 0) return null;
       const s = html.indexOf('{', i);
       const e = html.indexOf('</script>', s);
       if (s < 0 || e < 0) return null;
-      try { return JSON.parse(html.slice(s, e).replace(/;\s*$/, '')); } catch (x) { return null; }
+      try { return JSON.parse(html.slice(s, e).replace(/;\s*$/, '')); } catch (x) { /* dev69: folgt noch Code im selben Skript – Objekt bis zur passenden Klammer */ }
+      let tiefe = 0, str = false, esc = false;
+      for (let j = s; j < e; j++) {
+        const c = html[j];
+        if (str) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') str = false; continue; }
+        if (c === '"') str = true;
+        else if (c === '{') tiefe++;
+        else if (c === '}' && --tiefe === 0) { try { return JSON.parse(html.slice(s, j + 1)); } catch (x) { return null; } }
+      }
+      return null;
     }
     // Link zur nächsten Ergebnisseite aus dem Seitenquelltext (Muster …/dating[/<land>]/<n+1>?…#result-block)
     function nextPageUrl(html, page) {
@@ -35641,7 +36581,7 @@ const __scGM = (() => {
       if (st.sch && st.si < st.sch.length && !SC.Scans.uebernommen('xhamster')) SC.Fortsetzen.schreiben('xhamster', 'oscan', { sig: oscanSig(st), si: st.si, page: 1, url: '', at: now() });
       return st;
     }
-    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ oscanRun: () => oscanRun(), warteliste: () => Q.all(), nextPageUrl, profilePerson, XH_MEM, XH_UMZUG, oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), setFill: (b) => setFill(b), xhQueueRun: (m) => xhQueueRun(m), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
+    try { if (typeof unsafeWindow !== 'undefined' && typeof unsafeWindow.__scXhTest === 'function') unsafeWindow.__scXhTest({ classify: (p, src) => classify(p, src), oscanRun: () => oscanRun(), warteliste: () => Q.all(), nextPageUrl, alterSuchen, initialsOf, personOf, profilePerson, XH_MEM, XH_UMZUG, oscanUrl, oscanWeiter, oscanFortsetzen, oscanDone, xhSeitenListe, setPanelHtml: () => setPanelHtml(), setFill: (b) => setFill(b), xhQueueRun: (m) => xhQueueRun(m), uiStatus: (t) => uiStatus(t), uiBoxDa: () => !!document.getElementById('xhsc-box') }); } catch (e) { /* nur Tests */ }
     function oscanUrl(st) {
       // 0.19.0-fix25 (Nutzer 17.12.): eine gemerkte Seite ohne Altersfilter (vor fix24 gespeichert) nicht weiterverwenden
       if (st.url) { try { if (new URL(st.url).searchParams.has('minAge')) return st.url; } catch (e) { /* neu bauen */ } }
@@ -38074,7 +39014,13 @@ const __scGM = (() => {
       if (!e) return null;
       const alter = String(e[1]).split('/').map(Number).filter(Boolean);
       const jahre = Math.floor((heute() - e[2]) / 365.25);   // seitdem gealtert
-      return { typ: e[0], alter: alter.map((a) => a + jahre), tag: e[2] };
+      const alt = alter.map((a) => a + jahre);
+      // D/7: eigene bzw. verknüpfte Angabe zum Alter (nur für Personen der Fickliste)
+      const af = SC.Angaben.alterFuer('eronity', nk(nick), alt);
+      // D/7 (Typ): eigenes bzw. verknüpftes Geschlecht (Paare bleiben)
+      let typ = e[0];
+      if (typ !== 'p') { const gf = SC.Angaben.geschlechtFuer('eronity', nk(nick), typ === 'w' || typ === 'm' ? typ : ''); if (gf.von) typ = gf.g; }
+      return { typ, alter: af.von ? af.ages : alt, tag: e[2], alterVon: af.von };
     }
     const ignoriert = () => kurz(K_IGN, () => SC.gm(K_IGN, {}) || {});
     // ---- Einstufung nach den gemeinsamen Regeln
@@ -38472,7 +39418,7 @@ const __scGM = (() => {
           }
         }
         t.querySelector('.sc-ern-titel')?.remove();
-        const mp = [SC.Karte.moppelPille(wk.moppel), SC.Karte.fickPille(wk.fick)].filter(Boolean);
+        const mp = [SC.Karte.moppelPille(wk.moppel, undefined, wk.moppelVon), SC.Karte.fickPille(wk.fick)].filter(Boolean);
         if (mp.length) { const b = document.createElement('span'); b.className = 'sc-ern-titel'; b.style.cssText = 'display:inline-flex;gap:4px;margin-left:auto'; b.append(...mp); t.appendChild(b); }
       }
       if (!sch) return;
@@ -38502,7 +39448,7 @@ const __scGM = (() => {
         const s = schildFuer(nick0, 'interaktionen');
         // 0.16: gemeinsamer Aufbau – Rahmen um die Nachricht, Alterspille, Moppel/Fickliste hinter dem Nick
         const wk = SC.Karte.wissen('eronity', nk(nick0));
-        const mp = [SC.Karte.moppelPille(wk.moppel), SC.Karte.fickPille(wk.fick)].filter(Boolean);
+        const mp = [SC.Karte.moppelPille(wk.moppel, undefined, wk.moppelVon), SC.Karte.fickPille(wk.fick)].filter(Boolean);
         if (mp.length) { const b = document.createElement('span'); b.className = 'sc-ern-pillen'; b.style.cssText = 'display:inline-flex;gap:4px;margin-left:6px;vertical-align:middle'; b.append(...mp); a.after(b); }
         if (!s) continue;
         const farb = ernFarben(s);
@@ -38927,7 +39873,10 @@ const __scGM = (() => {
     // EroNity zeigt höchstens 1000 Treffer (100 Seiten à 10): größere Suchen werden nach Alter geteilt.
     // Danach (Schalter „selbst vermessen“) jedes Profil einmal aufrufen: BMI aus Grösse/Gewicht, sonst Stufe laut Körperbau.
     const K_QU = 'ern_quallen';    // { nick klein: { n, t, a, ort, img, kb, bmi, paar, vm, first, at } }
-    const quallen = () => SC.gm(K_QU, {}) || {};
+    // 0.20 (D/5): die Quallen-Liste zieht ins Gedächtnis (Feld qu, Schlüssel = Nick klein); der alte Wert im
+    //  Tampermonkey-Speicher bleibt als Kopie stehen und wird nicht mehr fortgeschrieben
+    const ERN_UMZUG = SC.GmUmzug({ mem: ErnMem, merker: 'ern_mem_v2', felder: { [K_QU]: 'qu' } });
+    const quallen = () => ERN_UMZUG.gm(K_QU, {}) || {};
     const QU_SEX = { w: 'Frau', p: 'Paar', m: 'Mann' };
     const QU_KB = { 10: 'Mollig', 11: 'Übergewichtig' };
     // 0.18 (Klarstellung Nutzer 13.12.): EroNitys Körperbau deckt sich mit unseren Stufen – Mollig = 1, Übergewichtig = 2
@@ -39215,13 +40164,13 @@ const __scGM = (() => {
           const k = q.vor[q.vi], x = db[k];
           scanPanel(`${name}: Aktivität und Bild nachholen ${q.vi + 1} von ${q.vor.length}`);
           if (x && !x.llAt) await quBesuch(k, x, q);
-          if (q.vi % 5 === 4) SC.gs(K_QU, db);
+          if (q.vi % 5 === 4) ERN_UMZUG.gs(K_QU, db);
           if (q.vi % 25 === 24) SC.Scans.pufferLeeren();
           q.vi++;
           SC.gs(K_SCAN, st);
           await SC.sleep(1500 + Math.random() * 2000);
         }
-      } finally { SC.gs(K_QU, db); SC.Scans.pufferLeeren(true); }
+      } finally { ERN_UMZUG.gs(K_QU, db); SC.Scans.pufferLeeren(true); }
       q.vorFertig = true; delete q.vor; SC.gs(K_SCAN, st);
       return true;
     }
@@ -39269,14 +40218,14 @@ const __scGM = (() => {
           db[k] = Object.assign({}, alt || { first: jetzt }, { n: x.n, t: sch.t, a: x.a || (alt && alt.a) || '', ort: x.ort || altOrt, rg: x.rg || (alt && alt.rg) || '', land: x.land || (alt && alt.land) || '', img: x.img || (alt && alt.img) || '', kb: Math.max(sch.kb, (alt && alt.kb) || 0), at: jetzt });
           merken(x.n, sch.t, x.a);
         }
-        SC.gs(K_QU, db);
+        ERN_UMZUG.gs(K_QU, db);
         if (!q.cry || q.start >= q.max) { q.i++; q.start = 0; q.cry = ''; q.max = 0; } else q.start += 10;
         SC.gs(K_SCAN, st);
         await SC.sleep(1500 + Math.random() * 2000);
       }
       // selbst vermessen: jedes Profil einmal (erneut nach FAKT_TAGE, 0.15.2: 14 Tage)
       // 0.14: Tatsachen gelten FAKT_TAGE lang, auch wenn ein anderes Exemplar sie geholt hat (Format 3)
-      // 0.19.0-fix21): ohne „zuletzt gesehen“ (llAt) einmal neu ansehen – für „nur aktive“ und das erste Bild
+      // 0.20 (dev25): ohne „zuletzt gesehen“ (llAt) einmal neu ansehen – für „nur aktive“ und das erste Bild
       const frisch = (k) => (ernAktivAusSync(k, db[k]) || !!db[k].llAt) && ((db[k].vm && Date.now() - db[k].vm < SC.Scans.FAKT_TAGE * 864e5) || !!SC.Scans.fakt('eronity', k));
       // 0.15.2 (test1): bei zehntausenden Einträgen in Häppchen, mit Prüfung auf Anhalten – sonst wartete ein Scan von Hand
       //  bis zu einer Minute auf das Ende dieses Hintergrundlaufs
@@ -39310,17 +40259,17 @@ const __scGM = (() => {
         scanPanel(`${name}-Suche: vermessen ${q.mi + 1} von ${q.mess.length} · ${q.gemessen} mit BMI`);
         if (x) {
           await quBesuch(k, x, q);
-          if (q.mi % 5 === 4) SC.gs(K_QU, db);
+          if (q.mi % 5 === 4) ERN_UMZUG.gs(K_QU, db);
           if (++nPuffer >= 25) { nPuffer = 0; SC.Scans.pufferLeeren(); }
         }
         q.mi++;
         SC.gs(K_SCAN, st);
         await SC.sleep(1500 + Math.random() * 2000);
       }
-      SC.gs(K_QU, db);
+      ERN_UMZUG.gs(K_QU, db);
       } finally { SC.Scans.pufferLeeren(true); }
     }
-    // 0.19.0-fix21, Nutzer 17.12.): „zuletzt gesehen“ aus der Profilseite (.lastlogin, z. B. „Treues Mitglied, vor über zwei
+    // 0.20 (dev25, Nutzer 17.12.): „zuletzt gesehen“ aus der Profilseite (.lastlogin, z. B. „Treues Mitglied, vor über zwei
     //  Monaten zuletzt gesehen.“) → inaktiv ab „vor über zwei Monaten“; Bild: Profilbild, sonst das erste Galeriebild
     const ERN_INAKTIV_RE = /vor über (?:(?:zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|\d+) Monat|(?:einem|zwei|drei|vier|fünf|\d+) Jahr)/i;
     // fix36: Aktivität und Bild von einem anderen Gerät (Home Assistant) übernehmen, wenn sie jünger sind → true, wenn bekannt
@@ -39668,6 +40617,7 @@ const __scGM = (() => {
     const ernProfilSeite = () => /\/profil\.php$/.test(location.pathname) && !!new URLSearchParams(location.search).get('n');
     SC.FL.plattform('eronity', {
       name: 'EroNity',
+      eintrag: async (uid) => { try { return uid ? await ErnMem.get(nk(uid)) : null; } catch (e) { return null; } },   // 0.20 (D/4)
       // 0.18 (Nutzer 15.12.): Karten wie auf JOYclub und Poppen statt der schlichten Zeilenliste
       akzent: '#faa900', listeKarten: true, sortAkzent: true,
       listeZiel: () => document.querySelector('.content_box'),
@@ -39699,6 +40649,93 @@ const __scGM = (() => {
           btn('Verschieben', true, () => { zu(); melden('verschieben'); })));
       },
     });
+    // 0.20 (Nutzer 17.12.): eigene Angaben zu Personen der Fickliste – Link „Angaben nachtragen“ wie EroNitys
+    //  „Profilangaben ändern“ auf dem eigenen Profil (mit EroNitys Pfeil davor); ergänzte Werte mit Herkunftssymbol (siehe SC.Angaben)
+    function ernAngaben() {
+      if (!ernProfilSeite()) return;
+      const n = new URLSearchParams(location.search).get('n');
+      const ich = ichNick();
+      if (!n || (ich && nk(ich) === nk(n))) return;
+      const labs = [...document.querySelectorAll('.content_box .labelfont')];
+      const lGew = labs.find((l) => /^(Gewicht|Grösse|Größe|Körperbau|Alter)$/.test(l.textContent.trim()));
+      const box = lGew && lGew.closest('.container-fluid');
+      // dev76 (App-Chat 090): mobil zeigt ein Paar oft nur ein gemeinsames Alter – Paar auch über „Paar sucht“ oder den gemerkten Typ
+      const paar = !!box && ([...box.querySelectorAll('.labelfont')].filter((l) => l.textContent.trim() === 'Alter').length > 1
+        || [...box.querySelectorAll('.labelfont')].some((l) => /^Paar sucht$/.test(l.textContent.trim()))
+        || (() => { try { const e = mitglieder()[nk(n)]; return !!(e && e[0] === 'p'); } catch (err) { return false; } })());
+      const werte = {};
+      if (box) for (const l of box.querySelectorAll('.labelfont')) {
+        if (l.closest('.sc-angaben-neu')) continue;
+        const v = l.nextElementSibling; if (!v) continue;
+        const t = (v.getAttribute('data-sc-orig') || v.textContent).trim();
+        const lab = l.textContent.trim();
+        if (lab === 'Alter') { const x = parseInt(t, 10); if (x >= 18) werte.alter = x; }
+        else if (lab === 'Grösse' || lab === 'Größe') { const x = parseInt(t, 10); if (x >= 100) werte.h = x; }
+        else if (lab === 'Gewicht') { const x = parseInt(t, 10); if (x >= 25) werte.w = x; }
+        else if (lab === 'Körperbau') werte.kb = t;
+        else if (lab === 'Stadt') werte.ort = t;
+        else if (lab === 'Geschlecht') { const g = { Frau: 'w', Mann: 'm' }[t]; if (g) werte.g = g; }
+      }
+      if (paar && box) {   // dev68: Paarprofil – Alter und Geschlecht je Person in der Reihenfolge der Seite
+        const labsE = [...box.querySelectorAll('.labelfont')].filter((l) => !l.closest('.sc-angaben-paar'));
+        const wert = (l) => ((l.nextElementSibling && l.nextElementSibling.textContent) || '').trim();
+        const alter = labsE.filter((l) => l.textContent.trim() === 'Alter').map((l) => parseInt(wert(l), 10));
+        const gs = labsE.filter((l) => l.textContent.trim() === 'Geschlecht').map((l) => ({ Frau: 'w', Mann: 'm' }[wert(l)] || ''));
+        const slots = alter.map((x, i) => ({ alter: x >= 18 ? x : undefined, g: gs[i] || '' }));
+        const pa = SC.Angaben.paarEinbauen(box, 'eronity', nk(n), slots, ernAngaben);
+        document.documentElement.dataset.scAngaben = pa ? 'paar-ja' : 'paar';
+        return;
+      }
+      const a = box && !paar ? SC.Angaben.fuer('eronity', nk(n), werte) : null;
+      document.documentElement.dataset.scAngaben = a ? 'ja' : (paar ? 'paar' : 'nein');
+      if (!box) return;
+      const sig = a ? JSON.stringify([a.p, a.hand, SC.Angaben.FELDER.map((f) => a[f] && [a[f].v, a[f].von])]) : '';
+      if (box.dataset.scSig === sig) return;
+      box.dataset.scSig = sig;
+      document.querySelectorAll('.sc-angaben-stift, .sc-angaben-neu').forEach((x) => x.remove());
+      box.querySelectorAll('[data-sc-orig]').forEach((x) => { x.textContent = x.getAttribute('data-sc-orig'); x.removeAttribute('data-sc-orig'); x.removeAttribute('title'); });
+      if (!a) return;
+      const cb = box.closest('.content_box');
+      const navi = cb && cb.querySelector(':scope > .navi_intern');
+      const link = document.createElement('a');
+      link.className = 'linka right sc-angaben-stift';
+      link.href = '#';
+      link.title = 'Angaben nachtragen (Swinger Companion)';
+      link.textContent = 'Angaben nachtragen';
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+        SC.Angaben.formular('Angaben nachtragen', a, (v) => { SC.Angaben.setzen(a.ich, a.p, v); box.dataset.scSig = ''; setTimeout(ernAngaben, 50); });
+      });
+      if (navi) navi.after(link); else box.prepend(link);
+      const sym = (von) => SC.Angaben.quelleSymbol(von, 14);
+      const reihen = [...box.querySelectorAll('.labelfont')].map((l) => l.parentElement);
+      const vorlage = reihen.find((r) => /^(Gewicht|Grösse|Körperbau)$/.test(r.querySelector('.labelfont').textContent.trim())) || reihen[0];
+      const zeile = (labelListe, text, von) => {
+        const vorh = reihen.find((r) => labelListe.includes(r.querySelector('.labelfont').textContent.trim()));
+        const ziel = vorh && vorh.querySelector('.labelfont').nextElementSibling;
+        if (ziel) {
+          if (!ziel.hasAttribute('data-sc-orig')) ziel.setAttribute('data-sc-orig', ziel.textContent.trim());
+          const orig = ziel.getAttribute('data-sc-orig');
+          ziel.innerHTML = SC.esc(text) + sym(von);
+          if (orig && orig !== text) ziel.title = `Profil: ${orig}`;
+          return;
+        }
+        if (!vorlage) return;
+        const neu = vorlage.cloneNode(true);
+        neu.classList.add('sc-angaben-neu');
+        neu.querySelector('.labelfont').textContent = labelListe[0];
+        neu.querySelector('.labelfont').nextElementSibling.innerHTML = SC.esc(text) + sym(von);
+        vorlage.after(neu);
+      };
+      const fremd = (f) => a[f] && a[f].von;
+      if (fremd('ort')) zeile(['Stadt'], String(a.ort.v), a.ort.von);
+      if (fremd('w')) zeile(['Gewicht'], `${String(a.w.v).replace('.', ',')} kg`, a.w.von);
+      if (fremd('h')) zeile(['Grösse', 'Größe'], `${a.h.v} cm`, a.h.von);
+      if (fremd('kb')) zeile(['Körperbau'], String(a.kb.v), a.kb.von);
+      if (fremd('geb')) zeile(['Alter'], String(SC.Angaben.alterAus(a.geb.v)), a.geb.von);
+      if (fremd('g')) zeile(['Geschlecht'], SC.Angaben.G_WORT[a.g.v] || a.g.v, a.g.von);
+    }
+    setInterval(() => { try { ernAngaben(); } catch (e) { document.documentElement.dataset.scAngabenFehler = String((e && e.message) || e).slice(0, 120); } }, 1500);
     // Angaben des Profils für das Archiv
     function ernArchiv(n, doc = document) {
       const texte = {}, angaben = {};
@@ -40448,8 +41485,8 @@ const __scGM = (() => {
       s.append(el('h1', { class: 'ern-qu-h' }, el('span', { html: QU_FIGUR(24), style: 'color:#f2a7c3;display:inline-flex;margin-right:6px' }), name + '-Liste'));
       const ign = ignoriert();
       const alle = Object.entries(quallen()).map(([k, x0]) => { const x = Object.assign({}, x0); ernAktivAusSync(k, x); return x; }).map((x) => Object.assign({}, x, { st: quStufe(x, regeln), alter: String(x.a || '').split('/').map(Number).filter(Boolean) })).filter((x) => x.st > 0)
-        // 0.19.0-fix49 (Nutzer 18.12.: Mastschwein stand hinter den Molligen): Sortierung und Stufenfilter nach der Stufe, die die Karte
-        //  zeigt (SC.Karte.wissen), sonst die der Quallen-Liste
+        // dev73 (Nutzer 18.12.: Mastschwein stand hinter den Molligen): Sortierung und Stufenfilter nach der Stufe, die die Karte zeigt
+        //  (SC.Karte.wissen – von Hand, eigene Messung, verknüpftes Konto), sonst die der Quallen-Liste
         .map((x) => { let mo = 0; try { mo = SC.Karte.wissen('eronity', nk(x.n)).moppel || 0; } catch (e) { mo = 0; } return Object.assign(x, { mo: mo || x.st }); });
       const stand = alle.reduce((m, x) => Math.max(m, x.at || x.first || 0), 0);
       s.append(el('div', { class: 'ern-qu-stand', text: stand ? `Stand: ${new Date(stand).toLocaleDateString('de-DE')}, ${new Date(stand).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : 'Stand: noch nicht gesucht' }));
@@ -40459,7 +41496,7 @@ const __scGM = (() => {
       const fStufe = el('select', {}, el('option', { value: '', text: 'alle' }), ...[1, 2, 3].map((i) => el('option', { value: String(i), text: lab(i) })), el('option', { value: 'nv', text: 'nicht vermessen' }));
       const fG = el('select', {}, el('option', { value: '', text: 'alle' }), el('option', { value: 'w', text: 'Frauen' }), el('option', { value: 'p', text: 'Paare' }));
       const fVon = el('input', { type: 'number', min: 18, max: 99, placeholder: '18' }), fBis = el('input', { type: 'number', min: 18, max: 99, placeholder: '99' });
-      // 0.19.0-fix21, Nutzer 17.12.): „nur aktive“ blendet Karteileichen aus (vor über zwei Monaten zuletzt gesehen), Haken an
+      // 0.20 (dev25, Nutzer 17.12.): „nur aktive“ blendet Karteileichen aus (vor über zwei Monaten zuletzt gesehen), Haken an
       const fAktiv = el('input', { type: 'checkbox', style: 'width:auto!important;margin:0;flex:none' }); fAktiv.checked = SC.gm('ern_qu_aktiv', true) !== false;
       const laender = [...new Set(alle.map((x) => x.rg).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de'));
       const fRg = el('select', {}, el('option', { value: '', text: 'alle' }), ...laender.map((l) => el('option', { value: l, text: l.replace('Wuerttemberg', 'Württemberg').replace('Thueringen', 'Thüringen') })), alle.some((x) => !x.rg) ? el('option', { value: '?', text: 'unbekannt' }) : null);
