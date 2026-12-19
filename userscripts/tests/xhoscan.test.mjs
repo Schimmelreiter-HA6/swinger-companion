@@ -341,16 +341,16 @@ test('xHamster: profilePerson liest die deutsche Seite', async () => {
   assert.deepEqual(r, ['male', 46, 'female', 30, 'couple', 37]);
 });
 
-// dev79 (Nutzer 19.12.): das gemerkte Ergebnis der Dating-Suche gilt vor dem (verstellbaren) Geburtsdatum
-test('xHamster: gemerktes Suchalter gilt vor dem Geburtsdatum', async () => {
+// dev80 (Nutzer 19.12.): ein gemerktes Suchalter gilt nur ohne Geburtsdatum in den Seitendaten
+test('xHamster: Suchalter nur ohne Geburtsdatum', async () => {
   const r = await page.evaluate(async () => {
     const X = window.__xh;
     const bd = Math.round((Date.now() - 46.5 * 31557600000) / 1000);
-    window.GM_setValue('xh_alter_suche', { 77: { a: 51, at: Date.now() } });
+    window.GM_setValue('xh_alter_suche', { 77: { a: 51, at: Date.now() }, 79: { a: 40, at: Date.now() } });
     await new Promise((res) => setTimeout(res, 5200));   // Zwischenspeicher höchstens 5 s
-    const mit = X.personOf({ id: 77, name: 'jung', personalInfo: { birthday: bd } });
-    const ohne = X.personOf({ id: 78, name: 'echt', personalInfo: { birthday: bd } });
-    return { mit: [mit.age, !!mit.alterAusSuche], ohne: [ohne.age, !!ohne.alterAusSuche] };
+    const mitBd = X.personOf({ id: 77, name: 'jung', personalInfo: { birthday: bd } });
+    const ohneBd = X.personOf({ id: 79, name: 'versteckt', personalInfo: {} });
+    return { mitBd: [mitBd.age, !!mitBd.alterAusSuche], ohneBd: [ohneBd.age, !!ohneBd.alterAusSuche] };
   });
-  assert.deepEqual(r, { mit: [51, true], ohne: [46, false] });
+  assert.deepEqual(r, { mitBd: [46, false], ohneBd: [40, true] });
 });

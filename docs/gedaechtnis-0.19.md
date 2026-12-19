@@ -256,3 +256,6 @@ ausgenommen, die Fremdangabe wirkt also auf Stufe, Farbe, Moppel und Quallen-Lis
   ausschlaggebend“): fix52s Angleichen an das Profilalter zurückgenommen (main). dev: ein gemerktes Suchergebnis gilt vor Profiltext
   und Geburtsdatum (personOf und Profil); ohne gemerktes Ergebnis fragt das Profil einmal im Hintergrund (auch wenn es ein Alter
   zeigt). Von Hand Eingetragenes geht vor, Paare ausgenommen. Zwischenspeicher der Suchergebnisse höchstens 5 s alt.
+- dev80 (Nutzer 19.12. 02:23): dev79 zurückgenommen. App-Chat 096: die Dating-Suche zeigte für das testweise verjüngte Profil nach
+  einigen Stunden ebenfalls 46 – sie übernimmt das Geburtsdatum nur verzögert und ist kein geprüftes Alter. Wieder wie dev71:
+  Profiltext/Geburtsdatum gilt, die Suche nur ohne jedes Alter.

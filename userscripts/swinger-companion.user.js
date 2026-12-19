@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.0-dev79
+// @version      0.20.0-dev80
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -33328,8 +33328,8 @@ const __scGM = (() => {
         online: !!u.isOnline, relation: u.currentUserRelation || '', thumb: u.thumbURL || '', bday: pi.birthday != null ? pi.birthday : null,
       };
       // 0.20 (dev24): verborgenes Alter, das die Suche verraten hat (alterSuchen)
-      // dev79 (Nutzer 19.12.): ein gemerktes Ergebnis der Dating-Suche gilt auch vor dem Geburtsdatum (verstellbar)
-      if (p.id && !/couple/.test(p.gender || '')) { const a = alterAusSuche(p.id); if (a && a !== p.age) Object.assign(p, { age: a, alterAusSuche: true, bday: bdayAusAlter(a) }); }
+      // dev80: gemerktes Suchergebnis nur, wenn die Seitendaten kein Alter haben (dev79 zurückgenommen)
+      if (p.age == null && p.id) { const a = alterAusSuche(p.id); if (a) Object.assign(p, { age: a, alterAusSuche: true, bday: bdayAusAlter(a) }); }
       return p;
     }
     // ---- 0.20 (dev24, Nutzer 17.12.): verborgenes Alter über die Dating-Suche ermitteln ----
@@ -34532,10 +34532,9 @@ const __scGM = (() => {
       { const af = SC.Angaben.alterFuer('xhamster', p.id, p.age ? [p.age] : []); if (af.von) { p = Object.assign({}, p, { age: af.ages[0] }); handVon = af.von; } }   // D/7
       // dev71: ohne Alter im Profiltext das Geburtsdatum der Seitendaten
       if (p.age == null) { const bd = (((ini.displayUserModel || {}).personalInfo) || {}).birthday; const a0 = bd != null ? ageOf(bd) : null; if (a0 && a0 >= 18 && a0 <= 99) { p = Object.assign({}, p, { age: a0 }); document.documentElement.dataset.scAlterQuelle = 'xhamster'; } }
-      // dev79 (Nutzer 19.12.: „Dating-Suche als ausschlaggebend“ – Profil und Geburtsdatum kann jeder verstellen, die Suche filtert
-      //  nach dem geprüften Alter): ein gemerktes Suchergebnis gilt vor Profiltext und Geburtsdatum; ohne gemerktes Ergebnis wird
-      //  einmal im Hintergrund gefragt. Von Hand Eingetragenes (Fickliste) geht weiter vor. Paare: die Suche kennt nur ein Alter.
-      if (!handVon && p.id && !/couple/.test(p.gender || '')) {
+      // dev80 (Nutzer 19.12.): zurück zu dev71 – die Dating-Suche übernimmt ein geändertes Geburtsdatum nur verzögert (getestet:
+      //  51 → 46 nach einigen Stunden), sie ist kein geprüftes Alter. Gefragt wird sie nur, wenn die Seite gar kein Alter zeigt.
+      if (!handVon && p.age == null && p.id && !/couple/.test(p.gender || '')) {
         const as = alterAusSuche(p.id);
         if (as) {
           if (p.age !== as) p = Object.assign({}, p, { age: as, alterAusSuche: true, alterProfil: p.age, bday: bdayAusAlter(as) });
