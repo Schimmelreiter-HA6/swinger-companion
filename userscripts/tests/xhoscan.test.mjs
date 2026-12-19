@@ -233,3 +233,18 @@ test('xHamster: profilePerson liest die mobile Seite (I am / We are)', async () 
   });
   assert.deepEqual(r, { pg: 'couple', pa: 37, pc: 'Köln', fg: 'female', fa: 44 });
 });
+
+// 0.19.0-fix52 (Nutzer 19.12.): deutsche Seite – „Ich bin: …, 46 Jahre alt, männlich“, „Wir sind: …“
+test('xHamster: profilePerson liest die deutsche Seite', async () => {
+  const r = await page.evaluate(() => {
+    const X = window.__xh;
+    const mk = (html) => { const d = document.implementation.createHTMLDocument(''); d.body.innerHTML = html; return d; };
+    const row = (k, v) => `<div class="info-row"><div class="label">${k}:</div><div class="value">${v}</div></div>`;
+    const ini = { displayUserModel: { id: 6, name: 'y' } };
+    const mann = X.profilePerson(ini, mk(row('Ich bin', 'Nick, 46 Jahre alt, männlich, heterosexuell')));
+    const frau = X.profilePerson(ini, mk(row('Ich bin', 'Nick, 30 Jahre alt, weiblich, bisexuell')));
+    const paar = X.profilePerson(ini, mk(row('Wir sind', 'Anna & Ben, 37 Jahre alt')));
+    return [mann.gender, mann.age, frau.gender, frau.age, paar.gender, paar.age];
+  });
+  assert.deepEqual(r, ['male', 46, 'female', 30, 'couple', 37]);
+});
