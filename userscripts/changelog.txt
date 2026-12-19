@@ -1,6 +1,12 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.20.12 (19.12.2026)
+- Fickliste: Von Hand angelegte Konten (z. B. ehemalige JOYclub-Profile) bekommen ihre Moppel-Pille – ihnen fehlte die
+  Plattform-Kennung, die Karte übersprang sie deshalb.
+- Moppel-Pille ohne Markierung (gestrichelter Rand, Symbol), wenn die Stufe nicht von der Plattform selbst stammt.
+- Gelöschte Profile: ✕ in der Leiste schließt nur die Leiste – man bleibt auf dem neuesten Stand des Profils.
+
 0.20.11 (19.12.2026)
 - Gelöschte Profile stehen wie früher (1.80) direkt in der Seite statt in einem Rahmen – die Bausteine und Stile der Plattform
   wirken wie auf einem echten Profil (im Browser war der Steckbrief sonst verrutscht). Die Leiste steht darüber.

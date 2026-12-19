@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.11
+// @version      0.20.12
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -986,11 +986,9 @@ const __scGM = (() => {
       const name = lab[(stufe - 1) * 2] || ['Mollig', 'Mastschwein', 'Qualle'][stufe - 1];
       // 0.20 (D/6): Stufe aus einem verknüpften Konto – gestrichelter Rand, Herkunft im Titel
       const p = pille(name, MOPPEL[stufe][0], MOPPEL[stufe][1], herkunft ? `Moppel-Stufe laut ${({ joyclub: 'JOYclub', poppen: 'Poppen', xhamster: 'xHamster', eronity: 'EroNity', sc: 'Deinen Angaben' })[herkunft] || herkunft}${herkunft === 'sc' ? '' : ' (verknüpftes Konto)'}` : 'Moppel-Stufe');
-      if (herkunft) { p.style.outline = '1.5px dashed currentColor'; p.style.outlineOffset = '-3px'; p.dataset.herkunft = herkunft; }
-      // 0.20 (dev63, App-Chat dev62: „kein Plattform-Symbol an der Pille“): Herkunft auch als Symbol (Stift = von Hand, sonst Plattform)
-      if (herkunft && SC.Angaben && SC.Angaben.quelleSymbol) {
-        try { const sym = SC.Angaben.quelleSymbol(herkunft, 12); if (sym) { p.insertAdjacentHTML('beforeend', sym); const q = p.lastElementChild; if (q) { q.style.marginLeft = '4px'; q.style.verticalAlign = '-2px'; } } } catch (e) { /* ohne Symbol */ }
-      }
+      // 0.20.12 (user 19.12.: "no mark on the pill just because the source is not the platform"): the pill looks the same
+      //  whatever its source; the source stays in the title and in data-herkunft only
+      if (herkunft) p.dataset.herkunft = herkunft;
       return p;
     }
     function fickPille(st) {
@@ -1526,7 +1524,9 @@ const __scGM = (() => {
       // 0.19.0-fix22 (Nutzer 17.12.): ein Medium ohne Inhalt (von einem älteren Stand als „null“ geschrieben) gilt als nicht da –
       //  sonst wurde das Profilbild nie wieder gesammelt
       const echt = (m) => !!(m && (m.art || m.sha || m.src || m.vid));
-      if (col === 'konto') { rec.medien = Object.values(rec.medien || {}).filter(echt); if (rec.staende) rec.staende.sort((a, b) => a.at - b.at); }
+      if (col === 'konto') {
+        rec.medien = Object.values(rec.medien || {}).filter(echt); if (rec.staende) rec.staende.sort((a, b) => a.at - b.at);
+      }
       if (col === 'person' && rec.medien) rec.medien = Object.values(rec.medien).filter(echt);
       if (col === 'eintrag') rec.verlauf = (rec.verlauf || []).sort((a, b) => a.at - b.at);
       return rec;
@@ -3175,7 +3175,7 @@ const __scGM = (() => {
         ev.preventDefault();
         // 0.20.4: on its platform, as if the profile still existed (page copy or template from the stored data)
         const au = k ? archivUrl(k) : '';
-        if (au) { if (SC.host || k.pf === pf) location.href = au; else window.open(au, '_blank'); return; }
+        if (au) { try { sessionStorage.removeItem('sc_archiv_ohne_leiste'); } catch (e) { /* egal */ } if (SC.host || k.pf === pf) location.href = au; else window.open(au, '_blank'); return; }
         eintragDialog({ ich, p: x.e.person, pf });
       }
       // 0.15.1: neu zeichnen ersetzt die Knöpfe – den Fokus an derselben Stelle halten (Fire TV: sonst springt er nach
@@ -3260,8 +3260,11 @@ const __scGM = (() => {
           const ul = el('div', { class: obenRechts ? 'ecke or' : 'ecke ul' });
           if (fp) ul.append(el('span', { class: 'p', style: `background:${fp[0]};color:${fp[1]}`, text: ST[x.e.status].label }));
           const ur = obenRechts ? ul : el('div', { class: 'ecke ur' });
-          const k0 = x.ks.find((k) => k.pf === pf && k.uid) || null;
-          const w = k0 ? SC.Karte.wissen(pf, k0.uid) : {};
+          // 0.20.12 (user 19.12.: Rasportina/Mrs_Tigermausi without a pill): accounts entered by hand have no uid unit – the id
+          //  carries it (joyclub:n:<name>); the card skipped them for the Moppel stage
+          const uidVon = (k) => k.uid || (k.id && k.id.includes(':') ? k.id.slice(k.id.indexOf(':') + 1) : '');
+          const k0 = x.ks.find((k) => k.pf === pf && uidVon(k)) || null;
+          const w = k0 ? SC.Karte.wissen(pf, uidVon(k0)) : {};
           // 0.20 (D/6): ohne eigenes Konto oder ohne dessen Einstufung die eines anderen Kontos dieser Person (nur Konten allein
           //  dieser Person), mit Herkunft
           if (!w.moppel) { const mo = moppelAusKonten(x.ks, pf); if (mo) { w.moppel = mo.s; w.moppelVon = mo.pf; } }
@@ -3840,7 +3843,14 @@ const __scGM = (() => {
       if (live && !k.tot) sel.append(new Option('aktuell (echtes Profil)', 'live'));
       for (const x of staende.slice().reverse()) sel.append(new Option(`${zeit(x)}${x.warum ? ' · ' + x.warum : ''}`, String(x.at), false, x === st));
       sel.addEventListener('change', () => { if (sel.value === 'live') location.href = live + '#sc-live'; else geh(staende.find((x) => String(x.at) === sel.value)); });
-      const zu = knopf('✕', () => { if (history.length > 1) history.back(); else location.hash = ''; }, 'Schließen');
+      // 0.20.12 (user 19.12.: "closing the bar on top keeps you on the latest state of the profile"): ✕ hides the bar for this
+      //  account (this tab) and shows the newest state
+      const leisteZu = () => { try { return sessionStorage.getItem('sc_archiv_ohne_leiste') === k.id; } catch (e) { return false; } };
+      const zu = knopf('✕', () => {
+        try { sessionStorage.setItem('sc_archiv_ohne_leiste', k.id); } catch (e) { /* nur diese Ansicht */ }
+        if (st !== staende[staende.length - 1]) geh(staende[staende.length - 1]);
+        else { bar.remove(); const b = document.getElementById('sc-archiv'); if (b && b.querySelector('iframe')) b.style.paddingTop = '0'; }
+      }, 'Leiste schließen (neuester Stand bleibt)');
       bar.append(knopf('‹', idx > 0 ? () => geh(staende[idx - 1]) : null, 'älterer Stand'), titel, sel, knopf('›', idx < staende.length - 1 ? () => geh(staende[idx + 1]) : null, 'neuerer Stand'));
       // 0.20.10 (user 19.12.: Rasportina – add size and weight): own details also for a deleted profile of the Fickliste
       try {
@@ -3857,6 +3867,7 @@ const __scGM = (() => {
         }
       } catch (e) { /* ohne Stift */ }
       bar.append(zu);
+      if (leisteZu()) bar.style.display = 'none';
       const fr = document.createElement('iframe');
       fr.setAttribute('sandbox', 'allow-same-origin');
       fr.setAttribute('style', 'flex:1;width:100%;border:0;background:transparent');

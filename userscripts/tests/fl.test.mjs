@@ -419,3 +419,4 @@ test('Archive tidy-up: unchanged states go, kept ones lose their page copy and t
   });
   assert.equal(r.zahl, 2); assert.equal(r.seite, false); assert.ok(r.bild); assert.deepEqual(r.about, ['x', 'y']); assert.equal(r.wieder, 0);
 });
+
