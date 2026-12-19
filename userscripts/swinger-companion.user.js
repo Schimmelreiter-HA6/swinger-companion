@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.4
+// @version      0.20.5
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3613,7 +3613,11 @@ const __scGM = (() => {
     //  Carrier: the own profile (or the start page) of the platform with #sc-archiv=<konto>@<stand>. A saved page copy is shown
     //  as it was; without one the module's template (SC.FL.archivVorlage) or a plain page is built from the stored data.
     const ARCH_TPL = {};
-    function archivVorlage(pfx, fn) { ARCH_TPL[pfx] = fn; }
+    let archivOhneVorlage = '';   // pf of a carrier view built before its module registered a template
+    function archivVorlage(pfx, fn) {
+      ARCH_TPL[pfx] = fn;
+      if (archivOhneVorlage === pfx) { archivOhneVorlage = ''; archivSig = ''; archivTraeger().catch((e) => console.warn('[Swinger Companion] Archiv', e)); }
+    }
     const ARCH_START = { joyclub: 'https://www.joyclub.de/', poppen: 'https://www.poppen.de/', xhamster: 'https://xhamster.com/', eronity: 'https://www.eronity.com/' };
     function archivUrl(k, at = 0, V = F.view()) {
       k = mitPf(k);
@@ -3634,9 +3638,12 @@ const __scGM = (() => {
     const hEsc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
     // carrier styles for a template: the platform's own style sheets and the page's theme classes
     function traegerKopf() {
-      const css = [...document.querySelectorAll('link[rel~="stylesheet"][href], style')].filter((e) => !e.closest('#sc-archiv')).map((e) => (e.tagName === 'LINK' ? `<link rel="stylesheet" href="${hEsc(e.href)}">` : e.outerHTML)).join('\n');
-      const at = (e) => [...e.attributes].filter((a) => a.name === 'class' || a.name.startsWith('data-') || a.name === 'theme').map((a) => `${a.name}="${hEsc(a.value)}"`).join(' ');
-      return { css, html: at(document.documentElement), body: at(document.body) };
+      const css = [...document.querySelectorAll('link[rel~="stylesheet"][href], style')].filter((e) => !e.closest('#sc-archiv')).map((e) => (e.tagName === 'LINK' ? `<link rel="stylesheet" href="${hEsc(e.href)}"${e.media ? ` media="${hEsc(e.media)}"` : ''}>` : e.outerHTML)).join('\n');
+      const at = (e) => [...e.attributes].filter((a) => a.name === 'class' || a.name === 'style' || a.name.startsWith('data-') || a.name === 'theme').map((a) => `${a.name}="${hEsc(a.value)}"`).join(' ');
+      const cs = getComputedStyle(document.body);
+      let adopt = '';   // design tokens of the platform's components (constructable style sheets)
+      try { adopt = [...(document.adoptedStyleSheets || [])].map((sh) => [...sh.cssRules].map((r) => r.cssText).join('\n')).join('\n').replace(/<\/style/gi, ''); } catch (e) { adopt = ''; }
+      return { css: css + (adopt ? `\n<style>${adopt}</style>` : '') + `\n<style>html,body{background:${cs.backgroundColor}!important;color:${cs.color}}</style>`, html: at(document.documentElement), body: at(document.body), bg: cs.backgroundColor };
     }
     async function archivDokument(k, st) {
       if (st.seite) {
@@ -3646,7 +3653,13 @@ const __scGM = (() => {
             let html = await (await fetch(u)).text(); URL.revokeObjectURL(u);
             for (const s2 of new Set(html.match(/sc-medium:[0-9a-f]{64}/g) || [])) html = html.split(s2).join((await alsDataUrl(s2.slice(10))) || 'data:,');
             html = html.replace(/<script\b[\s\S]*?<\/script>/gi, '').replace(/<div style="position:sticky;top:0;z-index:2147483647;background:#5a1414[^>]*>[^<]*<\/div>/, '');
-            return html;
+            // the carrier's own style sheets first (same platform): copies without working styles still look like the platform
+            const tk = traegerKopf();
+            if (!/<html[\s>]/i.test(html)) {   // a bare part of the page (e.g. main.profile-container) – in the carrier's frame
+              return `<!doctype html><html ${tk.html}><head><meta charset="utf-8"><base href="${hEsc(location.origin + '/')}" target="_top">${tk.css}` +
+                `<style>html,body{overflow:auto!important;height:auto!important}</style></head><body ${tk.body}>${html}</body></html>`;
+            }
+            return /<head(\s[^>]*)?>/i.test(html) ? html.replace(/<head(\s[^>]*)?>/i, (h) => h + tk.css) : tk.css + html;
           }
         } catch (e) { /* weiter mit den Daten */ }
       }
@@ -3659,6 +3672,7 @@ const __scGM = (() => {
       const tpl = ARCH_TPL[k.pf];
       let inhalt = '';
       if (tpl) { try { inhalt = tpl(d, bild, { konto: k, stand: st }) || ''; } catch (e) { console.warn('[Swinger Companion] Archivvorlage', e); } }
+      else archivOhneVorlage = k.pf;
       if (!inhalt) {
         inhalt = `<div style="font:15px system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px">` +
           `<div style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start">` +
@@ -3703,7 +3717,7 @@ const __scGM = (() => {
       if (!box) {
         box = document.createElement('div');
         box.id = 'sc-archiv';
-        box.setAttribute('style', 'position:fixed;inset:0;z-index:2147483646;display:flex;flex-direction:column;background:#fff');
+        box.setAttribute('style', `position:fixed;inset:0;z-index:2147483646;display:flex;flex-direction:column;background:${getComputedStyle(document.body).backgroundColor || '#fff'}`);
         document.body.appendChild(box);
       }
       document.documentElement.style.overflow = 'hidden';
@@ -3726,12 +3740,17 @@ const __scGM = (() => {
       bar.append(knopf('‹', idx > 0 ? () => geh(staende[idx - 1]) : null, 'älterer Stand'), titel, sel, knopf('›', idx < staende.length - 1 ? () => geh(staende[idx + 1]) : null, 'neuerer Stand'), zu);
       const fr = document.createElement('iframe');
       fr.setAttribute('sandbox', 'allow-same-origin');
-      fr.setAttribute('style', 'flex:1;width:100%;border:0;background:#fff');
+      fr.setAttribute('style', 'flex:1;width:100%;border:0;background:transparent');
       box.replaceChildren(bar, fr);
       document.title = `${st.nick || k.nick || ''} – ${PF_NAME[k.pf] || k.pf}`;
       fr.addEventListener('load', () => {
         const d = fr.contentDocument;
         if (!d) return;
+        // old copies carry our own buttons and menus (jaf-…) and closed menus of the platform – without scripts they would show
+        d.querySelectorAll('[class*="jaf-"], [id^="jaf-"], [id^="sc-"]').forEach((e) => e.remove());
+        const ruhig = d.createElement('style');
+        ruhig.textContent = 'j-context-menu, j-context-menu-item, j-dropdown, j-popover, j-tooltip, j-modal, j-dialog, dialog:not([open]) { display: none !important }';
+        d.head.append(ruhig);
         d.addEventListener('click', (ev) => {
           const a = ev.composedPath().find((e) => e && e.nodeType === 1 && /^(A|BUTTON|INPUT|SELECT|J-[A-Z-]*BUTTON|J-LINK)$/.test(e.tagName));
           if (!a) return;
@@ -20054,15 +20073,17 @@ const __scGM = (() => {
             (i === sed.length - 1 || !sed.length ? `<j-spacer class="profile-sed-card__spacer profile-sed-card__spacer--bigger"></j-spacer>${prefs}` : '') +
             `</div></j-card></div></div>`;
         }).join('');
+        // 0.20.4: JOYclub shows the name in the picture on phones (--mobile) and beside it on wide screens (--desktop)
+        const base = (v) => `<div ${dvA('profile-header__base-information')} class="profile-header__base-information profile-header__base-information--${v}"><div ${dvA('profile-base-info')} class="profile-base-info">` +
+          `<div ${dvA('profile-base-info__line-1')} class="profile-base-info__line-1"><h1 ${dvA('profile-base-info__line-1')} class="profile-base-info__user-name">${E(d.nick || '')}</h1> ${g0 ? `<j-gender-icon universal-gender="${E(g0)}" highlighted-gender="[]"></j-gender-icon>` : ''}${pen('head')}</div>` +
+          `<div ${dvA('profile-base-info__line-1')} class="profile-base-info__line-2"><span>${E(d.type || '')}</span> <span>${E(ages)}</span> <div class="profile-base-info__location-info"><span>${E(d.place || '')}</span></div></div>` +
+          (opt.subline ? `<div class="profile-base-info__line-3">${opt.subline}</div>` : '') + `</div></div>`;
         return `<main ${dvA('profile-container')} class="profile-container jaf-fl-tpl">` +
           `<div ${dvA('profile-container')}><div ${dvA('profile-header')} class="profile-header"><div ${dvA('profile-coverart')} class="profile-coverart" aria-hidden="true"></div>` +
           `<div ${dvA('profile-header__main-infos')} class="profile-header__main-infos"><div ${dvA('profile-header__pic')} class="profile-header__pic">` +
           `<div ${dvA('profile-avatar')} class="profile-avatar"><div ${dvA('profile-avatar__image-container')} class="profile-avatar__image-container"><a ${dvA('profile-avatar__image-container')} class="profile-avatar__link jaf-fl-avatar" style="${opt.editable ? 'cursor:pointer' : ''}" title="${opt.editable ? 'Profilbild ändern' : ''}">` +
-          `<div class="image-ui vue-variant adaptive" style="width:100%;height:100%">${img}</div></a><div ${dvA('profile-avatar__gradient-overlay')} class="profile-avatar__gradient-overlay"></div></div></div>${pen('img')}</div>` +
-          `<div ${dvA('profile-header__base-information')} class="profile-header__base-information profile-header__base-information--desktop"><div ${dvA('profile-base-info')} class="profile-base-info">` +
-          `<div ${dvA('profile-base-info__line-1')} class="profile-base-info__line-1"><h1 ${dvA('profile-base-info__line-1')} class="profile-base-info__user-name">${E(d.nick || '')}</h1> ${g0 ? `<j-gender-icon universal-gender="${E(g0)}" highlighted-gender="[]"></j-gender-icon>` : ''}${pen('head')}</div>` +
-          `<div ${dvA('profile-base-info__line-1')} class="profile-base-info__line-2"><span>${E(d.type || '')}</span> <span>${E(ages)}</span> <div class="profile-base-info__location-info"><span>${E(d.place || '')}</span></div></div>` +
-          (opt.subline ? `<div class="profile-base-info__line-3">${opt.subline}</div>` : '') + `</div></div></div>` +
+          `<div class="image-ui vue-variant adaptive" style="width:100%;height:100%">${img}</div></a><div ${dvA('profile-avatar__gradient-overlay')} class="profile-avatar__gradient-overlay"></div></div></div>${base('mobile')}${pen('img')}</div>` +
+          base('desktop') + `</div>` +
           `<div ${dvA('profile-header__header-slot')} class="profile-header__header-slot"><div ${dvA('profile-container__interaction-buttons')} class="profile-container__interaction-buttons">` +
           `<div ${dvA('profile-interaction-buttons')} class="profile-interaction-buttons"><div ${dvA('profile-label-interaction-button')} class="profile-label-interaction-button profile-label-interaction-button--is-big jaf-fl-proto" style="display:none"><span class="profile-clubmail-button"></span></div></div></div></div></div></div>` +
           `<div ${dvA('profile-container__body')} class="profile-container__body"><aside ${dvA('profile-sidebar-container')} class="profile-sidebar-container profile-container__sidebar">` +

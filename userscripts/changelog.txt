@@ -1,6 +1,11 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.20.5 (19.12.2026)
+- Profil-Archiv: Die JOYclub-Profilansicht erscheint auch, wenn das JOYclub-Modul erst nach der Ansicht startet; auf dem Handy
+  stehen Name, Typ, Alter und Ort wie bei JOYclub im Bild, Farben wie auf der Plattform (dunkel).
+- Gespeicherte Seitenkopien bekommen das aktuelle Design der Plattform; alte Knöpfe und Menüs aus der Kopie werden ausgeblendet.
+
 0.20.4 (19.12.2026)
 - Profil-Archiv auf allen Plattformen: Ein gelöschtes Profil (oder ein älterer Stand) erscheint auf seiner Plattform so, als gäbe es
   das Profil noch – mit der gespeicherten Kopie der Seite oder, ohne Kopie, im Aussehen eines Profils aus den gespeicherten Angaben
