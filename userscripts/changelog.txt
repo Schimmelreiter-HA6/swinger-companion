@@ -1,6 +1,14 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.20.7 (19.12.2026)
+- Gelöschte Profile auf poppen.de, xHamster und EroNity: Die heutige Profilansicht der Plattform (Dein eigenes Profil als Träger)
+  wird mit den gespeicherten Werten befüllt – Name, Bild, Typ/Alter/Ort, Angaben und Texte –, so wie das Profil heute aussähe.
+  Momentwerte (online, Entfernung, zuletzt gesehen, Aufrufe) erscheinen nicht. Was ein Stand nicht enthält, kommt aus dem
+  letzten früheren Stand, der es hat.
+- Die Ansicht wartet, bis die Plattform ihre Seite aufgebaut hat (poppen.de, EroNity), und verdeckt deren feste Leisten.
+- EroNity: Der Kopfbereich (Bild und Angaben) wird nicht mehr zusätzlich als „Text“ gespeichert.
+
 0.20.6 (19.12.2026)
 - Profil-Archiv speichert nur noch die Daten des Profils samt Bild – keine Kopien der Seite mehr – und einen neuen Stand nur,
   wenn sich am Profil wirklich etwas geändert hat. Entfernung, Zähler, Online-Status, Freundschaft, Bildadressen, die Sprache der

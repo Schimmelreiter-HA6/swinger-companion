@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.6
+// @version      0.20.7
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3638,13 +3638,71 @@ const __scGM = (() => {
     const hEsc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
     // carrier styles for a template: the platform's own style sheets and the page's theme classes
     function traegerKopf() {
-      const css = [...document.querySelectorAll('link[rel~="stylesheet"][href], style')].filter((e) => !e.closest('#sc-archiv')).map((e) => (e.tagName === 'LINK' ? `<link rel="stylesheet" href="${hEsc(e.href)}"${e.media ? ` media="${hEsc(e.media)}"` : ''}>` : e.outerHTML)).join('\n');
+      const css = [...document.querySelectorAll('link[rel~="stylesheet"][href], style')].filter((e) => !e.closest('#sc-archiv') && e.id !== 'sc-archiv-stil').map((e) => (e.tagName === 'LINK' ? `<link rel="stylesheet" href="${hEsc(e.href)}"${e.media ? ` media="${hEsc(e.media)}"` : ''}>` : e.outerHTML)).join('\n');
       const at = (e) => [...e.attributes].filter((a) => a.name === 'class' || a.name === 'style' || a.name.startsWith('data-') || a.name === 'theme').map((a) => `${a.name}="${hEsc(a.value)}"`).join(' ');
       const cs = getComputedStyle(document.body);
       let adopt = '';   // design tokens of the platform's components (constructable style sheets)
       try { adopt = [...(document.adoptedStyleSheets || [])].map((sh) => [...sh.cssRules].map((r) => r.cssText).join('\n')).join('\n').replace(/<\/style/gi, ''); } catch (e) { adopt = ''; }
       return { css: css + (adopt ? `\n<style>${adopt}</style>` : '') + `\n<style>html,body{background:${cs.backgroundColor}!important;color:${cs.color}}</style>`, html: at(document.documentElement), body: at(document.body), bg: cs.backgroundColor };
     }
+    // 0.20.6 (user 19.12.: "the own profile view of the platform, filled with the deleted profile's values"): helpers for the
+    //  modules' templates – a copy of the carrier's live profile area (today's markup and classes), refilled
+    const HILFE_WEG = 'script, noscript, iframe, [id^="sc-"], [class^="sc-"], [class*=" sc-"], [id^="jaf-"], [class*="jaf-"], [class*="xhsc"], [id^="xhsc"], [class^="vaf-"], [class*=" vaf-"], [id^="vaf-"], [class^="ern-"], [class*=" ern-"], [id^="ern-"]';
+    const archivHilfe = Object.freeze({
+      // deep copy of root; with keep only the parts on the way to (and inside) the kept elements
+      klon(root, keep = [], weg = []) {
+        if (!root) return null;
+        const c = root.cloneNode(true);
+        c.querySelectorAll(HILFE_WEG).forEach((e) => e.remove());
+        if (weg.length) c.querySelectorAll(weg.join(',')).forEach((e) => e.remove());
+        if (keep.length) {
+          const behalten = new Set(keep.flatMap((sel) => [...c.querySelectorAll(sel)]));
+          if (behalten.size) {
+            const raus = [];
+            const lauf = (e) => { for (const ch of [...e.children]) { if (behalten.has(ch)) continue; if ([...behalten].some((b) => ch.contains(b))) lauf(ch); else raus.push(ch); } };
+            lauf(c); raus.forEach((e) => e.remove());
+          }
+        }
+        return c;
+      },
+      // the copy inside shallow copies of its ancestors (their classes carry the platform's layout), as HTML
+      huelle(orig, c) {
+        let html = c.outerHTML;
+        for (let e = orig.parentElement; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+          const h = e.cloneNode(false); h.innerHTML = '\u0001'; html = h.outerHTML.replace('\u0001', html);
+        }
+        return html;
+      },
+      // first visible text of an element (keeps icons and badges beside it)
+      text(el, t) {
+        if (!el) return;
+        const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.textContent.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
+        const n = w.nextNode();
+        if (n) { n.textContent = t; let m; while ((m = w.nextNode())) m.textContent = ''; } else el.textContent = t;
+      },
+      bild(c, sel, src) {
+        let n = 0;
+        for (const im of c.querySelectorAll(sel)) {
+          n++;
+          if (!src) { im.removeAttribute('src'); im.style.visibility = 'hidden'; continue; }
+          im.setAttribute('src', src); im.removeAttribute('srcset'); im.removeAttribute('data-src'); im.removeAttribute('loading');
+          const pic = im.closest('picture'); if (pic) pic.querySelectorAll('source').forEach((x) => x.remove());
+        }
+        return n;
+      },
+      // rows: a row of the copy is the pattern, all its rows are replaced; fill(rowEl, [label, value]) sets one
+      zeilen(c, sel, rows, fill) {
+        const alle = [...c.querySelectorAll(sel)];
+        if (!alle.length) return false;
+        const proto = alle[0], box = proto.parentElement, vor = proto;
+        const neu = rows.map((r) => { const n = proto.cloneNode(true); fill(n, r); return n; });
+        neu.forEach((n) => box.insertBefore(n, vor));
+        alle.forEach((e) => e.remove());
+        return true;
+      },
+      // values that only describe the moment (online, distance, counters) are not shown in an archive
+      fluechtig: (label) => STAND_FLUECHTIG.test(String(label || '').trim()) || /online|zuletzt|letzte aktivit|last (seen|activity)|entfernung|distance|viewed|angesehen|signed up|registriert|mitglied seit|member since/i.test(String(label || '')),
+    });
     async function archivDokument(k, st) {
       // 0.20.6 (user 19.12.: the data are the profile – show it as it WOULD look today): the platform's template first,
       //  an old page copy only where there is no template or the state has no data
@@ -3670,12 +3728,21 @@ const __scGM = (() => {
       const bildSha = st.bild || ((k.staende || []).slice().reverse().find((x) => x.bild) || {}).bild;
       let bild = bildSha ? await alsDataUrl(bildSha) : '';
       if (!bild && k.thumb && /^data:image\//.test(k.thumb)) bild = k.thumb;
-      const D = st.daten && typeof st.daten === 'object' ? st.daten : {};
-      const d = Object.assign({}, D, { nick: st.nick || k.nick || '', type: st.typ || k.typ || '', place: st.ort || '', ages: [].concat(st.alter || []).filter(Boolean) });
+      // 0.20.6: what was known at that time – each part from the newest state up to this one that has it (a background check
+      //  reads less than a visit; a value one way of reading lacks did not change)
+      const bis = (k.staende || []).filter((x) => x.at <= st.at).sort((x, y) => x.at - y.at);
+      const D = {}, oben = {};
+      const voll = (v) => v != null && v !== '' && !(Array.isArray(v) && !v.length) && !(typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length);
+      for (const x of bis) {
+        if (x.daten && typeof x.daten === 'object') for (const [kk, v] of Object.entries(x.daten)) if (voll(v)) D[kk] = v;
+        for (const kk of ['nick', 'typ', 'ort', 'alter']) if (voll(x[kk])) oben[kk] = x[kk];
+      }
+      const d = Object.assign({}, D, { nick: oben.nick || k.nick || '', type: oben.typ || k.typ || '', place: oben.ort || '', ages: [].concat(oben.alter || []).filter(Boolean) });
       const kopf = traegerKopf();
       const tpl = ARCH_TPL[k.pf];
       let inhalt = '';
       if (tpl) { try { inhalt = tpl(d, bild, { konto: k, stand: st }) || ''; } catch (e) { console.warn('[Swinger Companion] Archivvorlage', e); } }
+      if (tpl && !inhalt) archivVorlageLeer = true;   // the carrier page has not built its profile view yet → try again
       if (!inhalt) {
         inhalt = `<div style="font:15px system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px">` +
           `<div style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start">` +
@@ -3700,13 +3767,16 @@ const __scGM = (() => {
       document.body.appendChild(ov);
       setTimeout(() => ov.remove(), 10000);
     }
-    let archivSig = '';
+    let archivSig = '', archivVorlageLeer = false, archivNochmal = 0, archivHinweisSig = '';
     async function archivTraeger() {
       const m = /^#sc-archiv=([^@]+)@(\d+)/.exec(location.hash);
       const alt = document.getElementById('sc-archiv');
-      if (!m) { if (alt) { alt.remove(); document.documentElement.style.overflow = ''; archivSig = ''; } return; }
+      if (!m) { if (alt) { alt.remove(); document.getElementById('sc-archiv-stil')?.remove(); document.documentElement.style.overflow = ''; archivSig = ''; } return; }
       if (archivSig === m[0]) return;
       archivSig = m[0];
+      // pages where the script starts before the body exists (eroNity): wait for it and for the page's own build
+      for (let i = 0; i < 100 && (!document.body || document.readyState === 'loading'); i++) await new Promise((r) => setTimeout(r, 100));
+      if (!document.body) { archivSig = ''; return; }
       const kid = decodeURIComponent(m[1]), at = Number(m[2]);
       let k = null;
       for (let i = 0; i < 60 && !(k = F.view().konto[kid]); i++) await new Promise((r) => setTimeout(r, 500));
@@ -3720,7 +3790,11 @@ const __scGM = (() => {
       if (!box) {
         box = document.createElement('div');
         box.id = 'sc-archiv';
-        box.setAttribute('style', `position:fixed;inset:0;z-index:2147483646;display:flex;flex-direction:column;background:${getComputedStyle(document.body).backgroundColor || '#fff'}`);
+        // the carrier page stays loaded but hidden (its fixed bars would cover the view)
+        const still = document.createElement('style'); still.id = 'sc-archiv-stil';
+        still.textContent = 'body > *:not(#sc-archiv):not(#sc-archiv-tot):not(#sc-archiv-stil) { visibility: hidden !important }';
+        document.head.appendChild(still);
+        box.setAttribute('style', `position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;background:${getComputedStyle(document.body).backgroundColor || '#fff'}`);
         document.body.appendChild(box);
       }
       document.documentElement.style.overflow = 'hidden';
@@ -3762,8 +3836,11 @@ const __scGM = (() => {
         }, true);
         d.addEventListener('submit', (ev) => { ev.preventDefault(); archivHinweis(k); }, true);
       }, { once: true });
+      archivVorlageLeer = false;
       fr.srcdoc = await archivDokument(k, st);
-      if (k.tot && idx === staende.length - 1) archivHinweis(k);
+      if (archivVorlageLeer && archivNochmal < 12) { archivNochmal++; const sig = archivSig; setTimeout(() => { if (archivSig === sig) { archivSig = ''; archivTraeger().catch(() => {}); } }, 1500); }
+      else if (!archivVorlageLeer) archivNochmal = 0;
+      if (k.tot && idx === staende.length - 1 && archivHinweisSig !== m[0]) { archivHinweisSig = m[0]; archivHinweis(k); }   // once per state, not per redraw
     }
     // a deleted profile of the Fickliste called on its platform → its latest state (#sc-live: the real page)
     function totUmleiten() {
@@ -3775,11 +3852,11 @@ const __scGM = (() => {
       return true;
     }
     if (window.top === window) {
-      window.addEventListener('hashchange', () => { archivTraeger().catch((e) => console.warn('[Swinger Companion] Archiv', e)); });
+      window.addEventListener('hashchange', () => { archivTraeger().catch((e) => { archivSig = ''; console.warn('[Swinger Companion] Archiv', e); }); });
       (async () => {
         for (const ms of [300, 1500, 4000]) { await new Promise((r) => setTimeout(r, ms)); if (totUmleiten()) return; }
       })();
-      setTimeout(() => archivTraeger().catch((e) => console.warn('[Swinger Companion] Archiv', e)), 300);
+      setTimeout(() => archivTraeger().catch((e) => { archivSig = ''; console.warn('[Swinger Companion] Archiv', e); }), 300);
     }
     // Stand im Archiv ablegen, wenn sich die Angaben geändert haben → Änderungsliste (Kopie und Bild folgen nachträglich)
     //  neu = { nick, typ, ort, alter, warum, bildUrl?, daten }, opt = { doc, url } für die Archivkopie der Seite
@@ -3787,7 +3864,7 @@ const __scGM = (() => {
     //  compared is what the profile says – not what the page around it shows (distance, counters, online, friendship,
     //  signed picture addresses, our own rows) and not the language of the page. A value that one way of reading lacks
     //  (visit vs. background check, phone vs. desktop) is no change; a new or different value is.
-    const STAND_FLUECHTIG = /^(at|warum|bild|bildHash|bildUrl|seite|stufe|kopf|zahlen|counters|imgUrl|thumb|avatar|avatar_original|avatar_urls|messageStatus|friend|secret_access|live_location|location|secondary_location|label|labels|icon|iconNamePhp|online|lastActivity|last_activity|lastSeen|last_seen|Entfernung|Fans & Freunde|Sterne|Last Activity|Profile Viewed|Signed up|User rank|Letzte Aktivität|Profil angesehen|Registriert|Rang)$/i;
+    const STAND_FLUECHTIG = /^(at|warum|bild|bildHash|bildUrl|seite|stufe|kopf|zahlen|counters|imgUrl|thumb|avatar|avatar_original|avatar_urls|messageStatus|friend|secret_access|live_location|location|secondary_location|label|labels|icon|iconNamePhp|online|lastActivity|last_activity|lastSeen|last_seen|Entfernung|Fans & Freunde|Sterne|Last Activity|Profile Viewed|Signed up|User rank|Letzte Aktivität|Profil angesehen|Registriert|Rang|distance|distance_unit|statistic|rating|responseRate|pokeStatus|rateStatus|fakecheckLoading|userState|lat|lon)$/i;
     const STAND_PF_FLUECHTIG = { xhamster: /^(info|details)$/ };   // localized display rows – the same facts are in personal/about
     function standBlaetter(x, pf, pfad = '', out = {}) {
       if (x == null || x === '') return out;
@@ -3930,7 +4007,7 @@ const __scGM = (() => {
       setInterval(tick, alle);
     }
 
-    return Object.freeze({ moppelAusKonten, oeffnen, kontoAngaben, kontoDatenVon, lebendWaechter, seitenKopie, archivOeffnen, archivUrl, archivVorlage, standAblegen, profilLinks, kontoUrl, historie, partyVorschlag, exportieren, importieren, vermerk, treffenEintragen, setzeStatus, kontoTot, ST, ORDER, PF_NAME, icon, statusIcon, plattform, ichFuer, ichAktiv, lage, menu, menuEintraege, waehle, schliessen, pfHier, personAngaben, eintragDialog, bezugDialog, bezugSetzen, statusSetzen, liste, toast, kontoAusEingabe, kontoId, schale, uidsMitStatus, statusVon, profilBesucht });
+    return Object.freeze({ moppelAusKonten, oeffnen, kontoAngaben, kontoDatenVon, lebendWaechter, seitenKopie, archivOeffnen, archivUrl, archivVorlage, archivHilfe, standAblegen, profilLinks, kontoUrl, historie, partyVorschlag, exportieren, importieren, vermerk, treffenEintragen, setzeStatus, kontoTot, ST, ORDER, PF_NAME, icon, statusIcon, plattform, ichFuer, ichAktiv, lage, menu, menuEintraege, waehle, schliessen, pfHier, personAngaben, eintragDialog, bezugDialog, bezugSetzen, statusSetzen, liste, toast, kontoAusEingabe, kontoId, schale, uidsMitStatus, statusVon, profilBesucht });
   })();
 
   SC.Warteliste = (schluessel, feld, eintrag) => {
@@ -28220,6 +28297,86 @@ const __scGM = (() => {
       }
       return o;
     }
+    // ---- 0.20.6: a deleted profile in today's look – the carrier's own profile view (hashed classes change with every
+    //  poppen.de release, so the structure is found by its parts: h1, sections with h2, rows of label + value) ----
+    if (ON_POPPEN) SC.FL.archivVorlage('poppen', (d, bild) => {
+      const H = SC.FL.archivHilfe;
+      const root = document.querySelector('main');
+      if (!root || !root.querySelector('h1') || !root.querySelector('h2')) return '';
+      const c = H.klon(root);
+      const teile = [...c.children];
+      const istAbschnitt = (e) => !!e.querySelector('h2');
+      const erster = teile.findIndex(istAbschnitt);
+      // header: name, picture, line with type/age/place; the bar with buttons and the message field goes
+      const kopfTeile = teile.slice(0, erster < 0 ? teile.length : erster);
+      // own-profile controls (edit, post box, photo/video buttons) are not part of someone else's profile
+      kopfTeile.forEach((e) => { if (e.querySelector('textarea, input:not([type="file"]):not([type="hidden"])')) e.remove(); else e.querySelectorAll('button, a.ant-btn, [role="button"], input').forEach((x) => x.remove()); });
+      teile.slice(erster).forEach((e) => { if (!istAbschnitt(e)) e.remove(); });
+      kopfTeile.forEach((e) => e.querySelectorAll('.ant-badge').forEach((x) => x.remove()));   // online dot of the carrier's own profile
+      // the name stands in the h1 and again (visible) beside the picture: every text equal to the carrier's name
+      let eigenName = ''; try { eigenName = decodeURIComponent((/\/p\/([^/?#]+)/.exec(location.pathname) || [])[1] || '').toLowerCase(); } catch (e) { eigenName = ''; }
+      const kopfNeu = [...c.children].filter((e) => !istAbschnitt(e));
+      for (const teil of kopfNeu) {
+        const tw = document.createTreeWalker(teil, NodeFilter.SHOW_TEXT);
+        for (let n = tw.nextNode(); n; n = tw.nextNode()) if (eigenName && n.textContent.trim().toLowerCase() === eigenName) n.textContent = d.nick || '';
+      }
+      const kopfImg = [...c.querySelectorAll('img')].find((im) => !im.closest('h2') && !istAbschnitt(im.closest('main > div') || im));
+      if (kopfImg) H.bild(kopfImg.parentElement, 'img', bild);
+      const api = d.api || {}, ui = api.userInfo || {}, ab = api.aboutMe || {};
+      const zeile = [d.type, (d.ages || []).length ? d.ages.join(' + ') + ' Jahre' : '', d.place || (ui.profile_location || {}).city].filter(Boolean).join(' · ');
+      // the line "Mann · 51 Jahre · Ort": the smallest element that holds all of it
+      const zeileRe = /\b(Mann|Frau|Paar|Trans\w*|Nicht[- ]binär)\b[\s\S]*\bJahre\b/;
+      if (zeile) for (const teil of [...c.children].filter((e) => !istAbschnitt(e))) {
+        for (const e of [...teil.querySelectorAll('div, span, p')].filter((x) => zeileRe.test(x.textContent) && ![...x.children].some((y) => zeileRe.test(y.textContent)))) e.textContent = zeile;
+      }
+      // the sections: one with rows and one with text are the patterns
+      const abschnitte = [...c.children].filter(istAbschnitt);
+      const mitZeilen = abschnitte.find((e) => e.querySelector('label') && /Persönliche Details/i.test((e.querySelector('h2') || {}).textContent || '')) || abschnitte.find((e) => e.querySelector('label'));
+      // keeps only the way from el up to the section (and its heading): other blocks of a pattern stay out
+      const nurPfad = (n, el) => { for (let e = el; e && e !== n; e = e.parentElement) for (const sib of [...(e.parentElement || n).children]) if (sib !== e && !sib.querySelector('h2') && sib.tagName !== 'H2') sib.remove(); };
+      const zeilenSetzen = (n, rows) => {
+        const labs = [...n.querySelectorAll('label')];
+        if (!labs.length) return;
+        labs.forEach((l) => l.parentElement.setAttribute('data-sc-zeile', ''));
+        H.zeilen(n, '[data-sc-zeile]', rows, (row, [l, v]) => { const lab = row.querySelector('label'); if (lab) { lab.textContent = l; const w = lab.nextElementSibling; if (w) { w.textContent = v; w.style.whiteSpace = 'pre-wrap'; } } });
+        const erste = n.querySelector('[data-sc-zeile]');
+        n.querySelectorAll('[data-sc-zeile]').forEach((x) => x.removeAttribute('data-sc-zeile'));
+        if (erste) nurPfad(n, erste.parentElement);
+      };
+      const mitText = abschnitte.find((e) => !e.querySelector('label') && e.querySelector('p')) || null;
+      const ziel = [];
+      const details = d.details && typeof d.details === 'object' ? Object.entries(d.details).filter(([l, v]) => l && v && !H.fluechtig(l)) : [];
+      if (details.length) ziel.push({ titel: 'Persönliche Details', zeilen: details });
+      const texte = [];
+      if (ab.description) texte.push(['Über mich', ab.description]);
+      if (ab.wishes) texte.push(['Wünsche', ab.wishes]);
+      const iv = api.interview || {};
+      const fragen = Object.keys(iv.answers || {}).filter((n) => iv.answers[n]).map((n) => `${(iv.questions || {})[n] || ''}\n${iv.answers[n]}`);
+      if (fragen.length) texte.push(['Interview', fragen.join('\n\n')]);
+      const vorl = [].concat((api.peferences || {}).sexual || []).flat().map((x) => (x && typeof x === 'object' ? x.name || x.label || x.title : x)).filter((x) => typeof x === 'string');
+      if (vorl.length) texte.push(['Vorlieben', [...new Set(vorl)].join(', ')]);
+      if (!texte.length && (d.texte || []).length) texte.push(['Über mich', d.texte.join('\n\n')]);
+      for (const [titel, text] of texte) ziel.push({ titel, text });
+      const neu = [];
+      for (const z of ziel) {
+        const proto = z.zeilen ? mitZeilen : (mitText || mitZeilen);
+        if (!proto) continue;
+        const n = proto.cloneNode(true);
+        H.text(n.querySelector('h2'), z.titel);
+        [...n.querySelectorAll('a, button')].forEach((e) => e.remove());
+        if (z.zeilen) zeilenSetzen(n, z.zeilen);
+        else if (mitText) {
+          const ps = [...n.querySelectorAll('p')], box = ps[0].parentElement;
+          ps.forEach((x) => x.remove());
+          for (const t of String(z.text).split(/\n{2,}/)) { const p = document.createElement('p'); p.textContent = t; p.style.whiteSpace = 'pre-wrap'; box.appendChild(p); }
+          nurPfad(n, box);   // sub-headings with their own texts stay out
+        } else zeilenSetzen(n, [[z.titel, z.text]]);
+        neu.push(n);
+      }
+      abschnitte.forEach((e) => e.remove());
+      neu.forEach((n) => c.appendChild(n));
+      return H.huelle(root, c);
+    });
     if (ON_POPPEN) {
       SC.FL.lebendWaechter('poppen', {
         darf: () => isOn() && !scanActive(),
@@ -35108,6 +35265,33 @@ const __scGM = (() => {
       return { nick: p.nick, typ: p.gender || '', ort: p.city || '', alter: p.age != null ? [p.age] : undefined, bildUrl: dm.thumbURL || p.thumb || '',
         daten: { info: p.info || {}, about: String(about || '').slice(0, 8000), interests, website: (p.info && p.info.Website) || '', details, zahlen, personal: dm.personalInfo || null } };
     }
+    // ---- 0.20.6: a deleted profile in today's look – the carrier's own profile view, filled with the stored values ----
+    if (window.top === window) SC.FL.archivVorlage('xhamster', (d, bild) => {
+      const H = SC.FL.archivHilfe;
+      const info = document.querySelector('.user-single-info');
+      const root = info && (document.querySelector('.layoutPage > div') || info.parentElement);
+      if (!root) return '';
+      const c = H.klon(root, ['[class*="userHeading"]', '.user-single-info']);
+      H.text(c.querySelector('h1[class*="username"], h1'), d.nick || '');
+      const unter = c.querySelector('[class*="usernameInfo"]');
+      if (unter) unter.textContent = [d.type, (d.ages || []).length ? d.ages.join(' + ') : '', d.place].filter(Boolean).join(' · ');
+      c.querySelectorAll('[class*="badges"]').forEach((e) => e.remove());
+      H.bild(c, '.user-profile-avatar img, [class*="userHeading"] img', bild);
+      const box = c.querySelector('.xh-profile-info');
+      if (box) [...box.children].filter((e) => !/xh-profile-info-field/.test(e.className)).forEach((e) => e.remove());
+      const rows = Object.entries(d.info || {}).filter(([l, v]) => l && v && !H.fluechtig(l)).map(([l, v]) => [l, String(v).replace(/P$/, '')]);
+      if ((d.interests || []).length && !rows.some(([l]) => /interest|interessen/i.test(l))) rows.push(['Interests', d.interests.join(', ')]);
+      // the text is stored as xHamster's own HTML (line breaks, links) – shown as text with its line breaks
+      if (d.about) rows.push(['About me', (new DOMParser().parseFromString(String(d.about).replace(/<br\s*\/?>/gi, '\n'), 'text/html').body.textContent || '').trim()]);
+      const proto = c.querySelector('.xh-profile-info-field--i-am') ? '.xh-profile-info-field' : '[class*="xh-profile-info-field"]:not([class*="__"])';
+      H.zeilen(c, proto, rows, (n, [l, v]) => {
+        n.className = 'xh-profile-info-field';
+        const lab = n.querySelector('[class*="__label"]'), wert = n.querySelector('[class*="__container"]') || n.lastElementChild;
+        if (lab) lab.textContent = l + ':';
+        if (wert) { wert.textContent = v; wert.style.whiteSpace = 'pre-wrap'; }
+      });
+      return H.huelle(root, c);
+    });
     // ---- Lebendprüfung und Gedächtnis: Profilseite im Hintergrund laden (je Konto höchstens 1× am Tag) ----
     if (window.top === window) {
       SC.FL.lebendWaechter('xhamster', {
@@ -41091,6 +41275,7 @@ const __scGM = (() => {
     function ernArchiv(n, doc = document) {
       const texte = {}, angaben = {};
       for (const b of doc.querySelectorAll('.content_box .h5box, .content_box .UniversialBox_text')) {
+        if (b.matches('.container-fluid') && b.querySelector('.labelfont')) continue;   // 0.20.6: the head box (picture, details) is no text
         const h = (b.querySelector('h5, b') || {}).textContent;
         const t = (b.textContent || '').replace(/\s+/g, ' ').trim();
         if (t) texte[(h || 'Text').trim().slice(0, 40) + (texte[(h || 'Text').trim().slice(0, 40)] ? ' ' + Object.keys(texte).length : '')] = t.slice(0, 2000);
@@ -41181,6 +41366,54 @@ const __scGM = (() => {
         } catch (e) { console.warn('[Swinger Companion] EroNity: großes Bild', x.key, e.message || e); }
       }
     }
+    // ---- 0.20.6: a deleted profile in today's look – the carrier's own profile view, filled with the stored values ----
+    if (window.top === window) SC.FL.archivVorlage('eronity', (d, bild) => {
+      const H = SC.FL.archivHilfe;
+      const root = [...document.querySelectorAll('.content_box')].find((b) => b.querySelector('h3') && b.querySelector('.labelfont'));
+      if (!root) return '';
+      const c = H.klon(root);
+      const kopf = c.querySelector('.h5box.container-fluid') || c.querySelector('.h5box');
+      // keep the header box and the first text section (h5 + box) as pattern; galleries, groups, buttons go
+      const h5s = [...c.querySelectorAll(':scope > h5')];
+      const textH = c.querySelector(':scope > h5#andescription') || h5s.find((h) => h.nextElementSibling && h.nextElementSibling.classList.contains('h5box') && !h.nextElementSibling.querySelector('img, a'));
+      const textBox = textH && textH.nextElementSibling;
+      [...c.children].forEach((e) => { if (e !== kopf && e !== textH && e !== textBox && !e.contains(kopf)) e.remove(); });
+      c.querySelectorAll('.profilebuttons, .eromatch, .anker, a.thebutton, .lastlogin, .norealitycheck, .navi_intern, .infobox_premium').forEach((e) => e.remove());
+      H.text(c.querySelector('h3'), d.nick || '');
+      const gWort = String((d.angaben || {}).Geschlecht || d.type || '').toLowerCase();
+      const gIcon = c.querySelector('h3 [class^="h3i_"]');
+      if (gIcon) gIcon.className = 'h3i_' + (/paar/.test(gWort) ? 'paar' : /frau|weib/.test(gWort) ? 'frau' : /trans/.test(gWort) ? 'trans' : 'mann');
+      const rechts = c.querySelector('.profileright');
+      if (!H.bild(c, 'img.modalbox_trigger', bild) && rechts && bild) {
+        const im = document.createElement('img'); im.src = bild; im.style.cssText = 'width:100%;border-radius:6px;margin-bottom:8px'; rechts.prepend(im);
+      }
+      const rows = Object.entries(d.angaben || {}).filter(([l, v]) => l && v && !H.fluechtig(l));
+      const zeilen = [...c.querySelectorAll('.labelfont')].map((l) => l.parentElement).filter((r, i, a) => a.indexOf(r) === i);
+      if (zeilen.length) {
+        const proto = zeilen.find((r) => r.querySelector('.labelfont') && r.querySelector('.labelfont').nextElementSibling) || zeilen[0];
+        const box = proto.parentElement;
+        for (const [l, v] of rows) {
+          const n = proto.cloneNode(true);
+          const lab = n.querySelector('.labelfont'); lab.textContent = l;
+          let w = lab.nextElementSibling; if (w) { w.textContent = v; w.className = 'col-xs-8'; while (w.nextElementSibling) w.nextElementSibling.remove(); }
+          box.insertBefore(n, zeilen[0]);
+        }
+        zeilen.forEach((r) => r.remove());
+        box.querySelectorAll(':scope > .spacer').forEach((e) => e.remove());
+      }
+      // older states also hold the head box as a "text" (all details run together) – not shown
+      const texte = Object.values(d.texte || {}).map((t) => String(t).trim()).filter((t) => t && !(/Geschlecht/.test(t) && /Sternzeichen|Körperbau|Gewicht/.test(t) && /Alter/.test(t)));
+      if (textH && textBox) {
+        const ende = textBox.nextSibling;
+        texte.forEach((t, i) => {
+          const h = i ? textH.cloneNode(true) : textH, b = i ? textBox.cloneNode(true) : textBox;
+          if (i) H.text(h, ''); b.textContent = t; b.style.whiteSpace = 'pre-wrap';
+          if (i) { c.insertBefore(h, ende); c.insertBefore(b, ende); }
+        });
+        if (!texte.length) { textH.remove(); textBox.remove(); }
+      }
+      return H.huelle(root, c);
+    });
     if (window.top === window) {
       SC.FL.lebendWaechter('eronity', {
         darf: () => !!ichNick(),
