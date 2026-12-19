@@ -93,7 +93,8 @@ class PartyHistorie:
         self._ts = 0   # Zeitstempel je Lauf streng steigend (zwei Läufe in derselben Millisekunde)
 
     def _view(self) -> dict[str, dict[str, Any]]:
-        return f3.view(self.hub.persons.get(f3.F3_PID) or {})["party"]
+        from .app_sync import f3_view   # 0.27.1: gemeinsame, je Stand gemerkte Ansicht
+        return f3_view(self.hub)["party"]
 
     async def async_lauf(self, now: datetime | None = None) -> int:
         """Ein Durchgang; Ergebnis: Zahl der geschriebenen Einheiten."""

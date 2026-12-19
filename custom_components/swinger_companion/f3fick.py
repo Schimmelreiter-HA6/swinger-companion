@@ -59,7 +59,8 @@ class F3Liste:
 
     # ---- lesen ----
     def _V(self) -> dict[str, dict[str, Any]]:
-        return f3.view(self.hub.persons.get(f3.F3_PID) or {})
+        from .app_sync import f3_view   # 0.27.1: gemeinsame, je Stand gemerkte Ansicht
+        return f3_view(self.hub)
 
     @property
     def ich(self) -> str | None:
