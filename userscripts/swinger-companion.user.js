@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.9
+// @version      0.20.10
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -1061,7 +1061,8 @@ const __scGM = (() => {
       try {
         const ich = SC.FL.ichFuer(pf);
         const id = SC.FL.kontoId(pf, uid);
-        const m = ich && ((SC.F3.view().ich[ich] || {}).moppel || {})[id];
+        const m0 = ich && ((SC.F3.view().ich[ich] || {}).moppel || {})[id];
+        const m = m0 && SC.Scans && SC.Scans.stufeAus ? Object.assign({}, m0, { s: SC.Scans.stufeAus(m0) }) : m0;
         // 0.20 (Nutzer 17.12.): von Hand eingetragene Größe/Gewicht (Quelle „Swinger Companion“) gehen allem vor
         const an = SC.Angaben ? SC.Angaben.fuer(pf, uid, {}, ich) : null;
         let bmiHand = an && ((an.h && an.h.von === 'sc') || (an.w && an.w.von === 'sc')) ? SC.Angaben.bmi(an) : null;
@@ -3387,7 +3388,8 @@ const __scGM = (() => {
         for (const k of reihe) {
           const ich2 = ichFuer(k.pf), id = kontoId(k.pf, k.uid);
           const m = ich2 && ((V.ich[ich2] || {}).moppel || {})[id];
-          if (m && m.s >= 1) return { s: m.s, pf: k.pf };
+          const ms = m && SC.Scans && SC.Scans.stufeAus ? SC.Scans.stufeAus(m) : m && m.s;
+          if (ms >= 1) return { s: ms, pf: k.pf };
           const kk = V.konto[id];
           const st = kk && kk.fig && SC.Scans ? SC.Scans.moppelVon(k.pf, { fig: kk.fig }) : 0;
           if (st >= 1) return { s: st, pf: k.pf };
@@ -3633,7 +3635,11 @@ const __scGM = (() => {
     function archivUrl(k, at = 0, V = F.view()) {
       k = mitPf(k);
       if (!(k.staende || []).length || !ARCH_START[k.pf]) return '';
-      const eigen = Object.values(V.ich || {}).flatMap((i) => i.konten || []).map((id) => V.konto[id] || { id }).map(mitPf).find((x) => x.pf === k.pf && !x.tot && kontoUrl(x));
+      // 0.20.10 (user 19.12.: opened as Wildschwein_AC, built on SizeQueenAC's profile): the carrier is the profile of the
+      //  account signed in on that platform – then the chosen own person, only then any own account
+      const ichHier = (() => { try { return ichFuer(k.pf, V) || ichAktiv(k.pf); } catch (e) { return null; } })();
+      const iche = [...(ichHier && V.ich[ichHier] ? [V.ich[ichHier]] : []), ...Object.values(V.ich || {})];
+      const eigen = iche.flatMap((i) => i.konten || []).map((id) => V.konto[id] || { id }).map(mitPf).find((x) => x.pf === k.pf && !x.tot && kontoUrl(x));
       const z = at || k.staende[k.staende.length - 1].at || 0;
       return ((eigen && kontoUrl(eigen)) || ARCH_START[k.pf]).split('#')[0] + '#sc-archiv=' + encodeURIComponent(k.id) + '@' + z;
     }
@@ -3803,7 +3809,7 @@ const __scGM = (() => {
         box.id = 'sc-archiv';
         // the carrier page stays loaded but hidden (its fixed bars would cover the view)
         const still = document.createElement('style'); still.id = 'sc-archiv-stil';
-        still.textContent = 'body > *:not(#sc-archiv):not(#sc-archiv-tot):not(#sc-archiv-stil) { visibility: hidden !important }';
+        still.textContent = 'body > *:not(#sc-archiv):not(#sc-archiv-tot):not(#sc-archiv-stil):not(#sc-angaben-form) { visibility: hidden !important }';
         document.head.appendChild(still);
         box.setAttribute('style', `position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;background:${getComputedStyle(document.body).backgroundColor || '#fff'}`);
         document.body.appendChild(box);
@@ -3825,7 +3831,22 @@ const __scGM = (() => {
       for (const x of staende.slice().reverse()) sel.append(new Option(`${zeit(x)}${x.warum ? ' · ' + x.warum : ''}`, String(x.at), false, x === st));
       sel.addEventListener('change', () => { if (sel.value === 'live') location.href = live + '#sc-live'; else geh(staende.find((x) => String(x.at) === sel.value)); });
       const zu = knopf('✕', () => { if (history.length > 1) history.back(); else location.hash = ''; }, 'Schließen');
-      bar.append(knopf('‹', idx > 0 ? () => geh(staende[idx - 1]) : null, 'älterer Stand'), titel, sel, knopf('›', idx < staende.length - 1 ? () => geh(staende[idx + 1]) : null, 'neuerer Stand'), zu);
+      bar.append(knopf('‹', idx > 0 ? () => geh(staende[idx - 1]) : null, 'älterer Stand'), titel, sel, knopf('›', idx < staende.length - 1 ? () => geh(staende[idx + 1]) : null, 'neuerer Stand'));
+      // 0.20.10 (user 19.12.: Rasportina – add size and weight): own details also for a deleted profile of the Fickliste
+      try {
+        const uidK = k.id.slice(k.pf.length + 1), an = SC.Angaben && SC.Angaben.fuer(k.pf, uidK, {});
+        if (an) {
+          const hand = an.hand || {}, teile = [hand.geb && `${new Date().getFullYear() - hand.geb} J.`, hand.h && `${hand.h} cm`, hand.w && `${String(hand.w).replace('.', ',')} kg`, hand.kb, hand.ort].filter(Boolean);
+          if (teile.length) titel.insertAdjacentHTML('beforeend', `<br><span style="color:#f3a3c8">Deine Angaben: ${hEsc(teile.join(' · '))}</span>`);
+          const st = knopf('✎', () => {
+            const f = SC.Angaben.formular('Angaben nachtragen', an, (v) => { SC.Angaben.setzen(an.ich, an.p, v); archivSig = ''; archivTraeger().catch(() => {}); });
+            if (f) f.style.zIndex = '2147483647';
+          }, 'Angaben nachtragen (Swinger Companion)');
+          st.classList.add('sc-archiv-stift');
+          bar.append(st);
+        }
+      } catch (e) { /* ohne Stift */ }
+      bar.append(zu);
       const fr = document.createElement('iframe');
       fr.setAttribute('sandbox', 'allow-same-origin');
       fr.setAttribute('style', 'flex:1;width:100%;border:0;background:transparent');
@@ -3835,7 +3856,8 @@ const __scGM = (() => {
         const d = fr.contentDocument;
         if (!d) return;
         // old copies carry our own buttons and menus (jaf-…) and closed menus of the platform – without scripts they would show
-        d.querySelectorAll('[class*="jaf-"], [id^="jaf-"], [id^="sc-"]').forEach((e) => e.remove());
+        //  (not our own template's classes jaf-fl-tpl… / jaf-fl-avatar – 0.20.10: removing them left the page empty)
+        d.querySelectorAll('[class*="jaf-"]:not([class*="jaf-fl-tpl"]):not(.jaf-fl-avatar), [id^="jaf-"], [id^="sc-"]').forEach((e) => e.remove());
         const ruhig = d.createElement('style');
         ruhig.textContent = 'j-context-menu, j-context-menu-item, j-dropdown, j-popover, j-tooltip, j-modal, j-dialog, dialog:not([open]) { display: none !important }';
         d.head.append(ruhig);
@@ -7550,6 +7572,9 @@ const __scGM = (() => {
         return { gk, bis: ab >= 100 ? 99 : Math.max(18, ab - 1) };
       }).filter((z) => z.bis >= 18);
     }
+    // 0.20.10 (user 19.12., nita72: measured, no pill): a stored classification keeps its BMI – the stage follows the
+    //  thresholds of today, not those of the day it was measured
+    function stufeAus(m, s = SC.Regeln.load()) { if (!m) return -1; return m.bmi > 0 ? moppelStufe(m.bmi, s) : (Number(m.s) >= 0 ? Number(m.s) : -1); }
     function moppelStufe(bmi, s = SC.Regeln.load()) {
       const b = ((s.moppel && s.moppel.bmi) || SC.Regeln.DEFAULTS.moppel.bmi).map(Number);
       if (!(bmi > 0)) return -1;
@@ -7674,7 +7699,7 @@ const __scGM = (() => {
       for (const [id, e] of Object.entries(m)) {
         if (!id.startsWith(pf + ':')) continue;
         const k = V.konto[id] || {};
-        out.push(Object.assign({ id, uid: id.slice(pf.length + 1), nick: k.nick || '', url: k.url || '', typ: k.typ || '', fig: k.fig || null }, e));
+        out.push(Object.assign({ id, uid: id.slice(pf.length + 1), nick: k.nick || '', url: k.url || '', typ: k.typ || '', fig: k.fig || null }, e, { s: stufeAus(e) }));
       }
       return out;
     }
@@ -7869,7 +7894,7 @@ const __scGM = (() => {
     }
 
     return Object.freeze({ diagnose, zeile, zahlen, bedarf, PFS, get NAME() { return Object.fromEntries(PFS.map((p) => [p, SC.pfPlus(p)])); }, name, INTERVALLE, WARTEN, FAKT_TAGE, MOPPEL_KM, einstellung, setzen, plan, juenger, letzter, zuletztIch, merken, gesperrt, sperre, beiSperre,
-      unsichtbar, tief, moppelZiele, moppelStufe, moppelVon, vermessenMerken, bmiAus, fakt, faktMerken, einstufungMerken, pufferAn, pufferLeeren, einstufungen, plattform, pruefen, standText, abschnitt, exemplar,
+      unsichtbar, tief, moppelZiele, moppelStufe, stufeAus, moppelVon, vermessenMerken, bmiAus, fakt, faktMerken, einstufungMerken, pufferAn, pufferLeeren, einstufungen, plattform, pruefen, standText, abschnitt, exemplar,
       aktivMerken, aktivVon,
       zaehlen, schnappschuss, statistik, statZeile, statText, melden, manuell, starten, laeuftIrgendwo, fremdesGeraet, fremdText, geraet, regtAlle, uebernommen,
       // 0.14.14: Tiefenscan auch für den sichtbaren Scan (gleiche Sichtbarkeits-Regeln wie im Hintergrund)
@@ -16179,7 +16204,7 @@ const __scGM = (() => {
           {   // Quallen-Seite: vermessen und keine Moppel-Stufe → ganze Rasterzelle ausblenden; sonst wieder zeigen
             const zelle = c.card.closest('li') || c.card.closest('a.member_search_result_link') || c.a;
             const m = qu && g.id ? quMoppelVon(g.id) : null;
-            const weg = !!(m && !(m.s >= 1));
+            const weg = !!(m && !(SC.Scans.stufeAus(m) >= 1));
             // per Attribut und eigener Regel (das Ausblenden des Kerns setzt display der Zellen selbst zurück)
             if (weg) zelle.setAttribute('data-sc-qu-weg', '1'); else zelle.removeAttribute('data-sc-qu-weg');
             // Sortierung der geladenen Karten über „order“ im Raster (Reihenfolge der Suche = keine Angabe)
@@ -20243,7 +20268,7 @@ const __scGM = (() => {
           const up = FL_SED_UPPER.filter((k) => P[k]).map((k) => prop(k, P[k])).join('');
           const low = Object.keys(P).filter((k) => !FL_SED_UPPER.includes(k) && P[k]).map((k) => prop(k, P[k])).join('');
           return `<div ${dvA('profile-sed-card-container__sed-card')} class="profile-sed-card-container__sed-card" style="flex:1;min-width:260px"><div ${dvA('profile-sed-card')} class="profile-sed-card"><h2 class="sr-only">${E(s.title || 'Steckbrief')}</h2>` +
-            `<j-card ${dvA('profile-sed-card').split(' ')[0]}="" hide-media=""><div ${dvA('profile-sed-card__upper-info')} class="profile-sed-card__expandable-content">` +
+            `<j-card ${dvA('profile-sed-card').split(' ')[0]} hide-media=""><div ${dvA('profile-sed-card__upper-info')} class="profile-sed-card__expandable-content">` +
             `<div ${dvA('profile-sed-card__upper-info')} class="profile-sed-card__upper-info"><div ${dvA('profile-sed-card__upper-info')} class="profile-sed-card__property profile-sed-card__property--filled">` +
             `${s.g ? `<j-gender-icon class="profile-sed-card__gender-icon" universal-gender="${E(s.g)}" highlighted-gender="[]"></j-gender-icon>` : ''} <span>${s.age ? `${s.age} Jahre` : E(s.title || '')}</span>${i === 0 ? pen('sed') : ''}</div>${up}</div>` +
             (low ? `<j-spacer class="profile-sed-card__spacer"></j-spacer><div ${dvA('profile-sed-card__upper-info')} class="profile-sed-card__lower-info">${low}</div>` : '') +

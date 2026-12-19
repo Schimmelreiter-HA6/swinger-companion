@@ -1,6 +1,13 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.20.10 (19.12.2026)
+- Moppel-Stufe: Eine gespeicherte Vermessung zählt nach den heutigen BMI-Grenzen, nicht nach denen vom Tag der Messung
+  (nach einer Änderung der Grenzen stimmten Pillen und Quallen-Listen sonst nicht).
+- Gelöschte Profile: Die Ansicht baut auf dem Profil des gerade angemeldeten Kontos auf (nicht auf dem einer anderen eigenen
+  Person) und ist im Browser nicht mehr leer (das Aufräumen alter Kopien entfernte die eigene Vorlage mit).
+- Gelöschte Profile: Stift „Angaben nachtragen“ oben in der Leiste; Deine Angaben stehen dort mit.
+
 0.20.9 (19.12.2026)
 - JOYclub: Der Stift „Angaben nachtragen“ erscheint auch auf breiten Bildschirmen – JOYclub zeichnet die Steckbriefe doppelt
   (Handy und breit) und blendet einen Satz aus; der Stift landete bisher im ausgeblendeten.
