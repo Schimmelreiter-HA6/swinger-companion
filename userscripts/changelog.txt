@@ -1,6 +1,10 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.20.17 (20.12.2026)
+- Gelöschte JOYclub-Profile: Auf einer ausgelasteten Seite wartet die Ansicht bis zu 60 s auf die echte Profilseite, statt nach 15 s
+  die alte Ersatzansicht zu zeigen.
+
 0.20.16 (20.12.2026)
 - Gelöschte JOYclub-Profile: Der Stift im Steckbrief bleibt stehen (das Aufräumen der Stifte auf der eigenen Profilseite nahm ihn
   wieder weg).

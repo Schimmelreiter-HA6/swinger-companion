@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.16
+// @version      0.20.17
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3916,7 +3916,7 @@ const __scGM = (() => {
         seite.addEventListener('submit', (ev) => { ev.preventDefault(); archivHinweis(k); }, true);
         try { seite.scrollIntoView({ block: 'start' }); } catch (e) { /* egal */ }
       } else fr.srcdoc = typeof erg === 'string' ? erg : '';
-      if (archivVorlageLeer && archivNochmal < 12) { archivNochmal++; const sig = archivSig; setTimeout(() => { if (archivSig === sig) { archivSig = ''; archivTraeger().catch(() => {}); } }, 1500); }
+      if (archivVorlageLeer && archivNochmal < 40) { archivNochmal++; const sig = archivSig; setTimeout(() => { if (archivSig === sig) { archivSig = ''; archivTraeger().catch(() => {}); } }, 1500); }
       else if (!archivVorlageLeer) archivNochmal = 0;
       if (k.tot && idx === staende.length - 1 && archivHinweisSig !== m[0]) { archivHinweisSig = m[0]; archivHinweis(k); }   // once per state, not per redraw
     }
@@ -20492,7 +20492,7 @@ const __scGM = (() => {
         if (!d.place && h.ort) d.place = h.ort;
         try { const kl = jcArchivKlon(d, bild, ctx.konto); if (kl) return kl; } catch (e) { console.warn('[Swinger Companion] Archiv (Klon)', e); }
         // the carrier's own profile builds its cards a moment after the page – wait for them (the core asks again)
-        if (document.querySelector('main.profile-container:not(.jaf-fl-tpl)') && (ctx.versuch || 0) < 10) return '';
+        if (document.querySelector('main.profile-container:not(.jaf-fl-tpl)') && (ctx.versuch || 0) < 38) return '';   // 0.20.17: a busy page needs longer than 15 s
         const html = flTplProfile(d, bild, { archive: true, subline: d.tagline ? escHtml(d.tagline) : '' });
         const live = document.querySelector('main.profile-container:not(.jaf-fl-tpl)');
         if (!live) return html;
