@@ -1,6 +1,10 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.21.13 (20.12.2026)
+- Archiv: Kontakt-Knopf wie bei JOYclub mit vier Zuständen – Merken, Bearbeiten (gemerkt), Freunde (befreundet), Wird ignoriert;
+  kein zusätzlicher Merken-Knopf mehr. Match! als weißer Knopf mit rotem Symbol (JOYclubs „highlight“).
+
 0.21.12 (20.12.2026)
 - Archiv: Knopf „Merken“ (nach dem Merken „Bearbeiten“ mit Person und Herz); der Stand merkt sich, ob das Profil gemerkt war.
 - Archiv: „Match!“ und „Weiß nicht“/„Nichts für mich“ mit JOYclubs eigenen Symbolen.
