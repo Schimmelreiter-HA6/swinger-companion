@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.21.6
+// @version      0.21.7
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4322,7 +4322,7 @@ const __scGM = (() => {
           if (!erg.knoten.dataset.scArchivFang) {
             erg.knoten.dataset.scArchivFang = '1';
             erg.knoten.addEventListener('click', (ev) => {
-              if (!erg.knoten.classList.contains('sc-archiv-ort') || (ev.target.closest && ev.target.closest('.sc-archiv-kartenstift'))) return;
+              if (!erg.knoten.classList.contains('sc-archiv-ort') || (ev.target.closest && ev.target.closest('.sc-archiv-kartenstift, .sc-archiv-frei'))) return;
               const a = ev.composedPath().find((e) => e && e.nodeType === 1 && /^(A|BUTTON|INPUT|SELECT|TEXTAREA|J-[A-Z-]*BUTTON|J-LINK|J-CONTEXT-MENU|J-PILL)$/.test(e.tagName));
               if (!a) return;
               ev.preventDefault(); ev.stopPropagation();
@@ -4336,7 +4336,7 @@ const __scGM = (() => {
           erg.ersetzt.parentElement.insertBefore(seite, erg.ersetzt);
         }
         const fang = (ev) => {
-          if (bar.contains(ev.target) || (ev.target.closest && ev.target.closest('.sc-archiv-kartenstift'))) return;
+          if (bar.contains(ev.target) || (ev.target.closest && ev.target.closest('.sc-archiv-kartenstift, .sc-archiv-frei'))) return;
           const a = ev.composedPath().find((e) => e && e.nodeType === 1 && /^(A|BUTTON|INPUT|SELECT|TEXTAREA|J-[A-Z-]*BUTTON|J-LINK|J-CONTEXT-MENU)$/.test(e.tagName));
           if (!a || (erg.knoten !== a && !erg.knoten.contains(a) && !ev.composedPath().includes(erg.knoten))) return;
           ev.preventDefault(); ev.stopPropagation();
@@ -20802,7 +20802,7 @@ const __scGM = (() => {
         const kopf = flEl('div', 'display:flex;align-items:center;gap:8px;font-weight:600;font-size:13.5px',
           `<span style="width:26px;height:26px;border-radius:50%;background:${st === 'done' ? '#c71b1b' : '#33363c'};display:inline-flex;align-items:center;justify-content:center;color:#fff">${flIcon(st, { size: 16 })}</span><span>Fickliste · ${escHtml(flLabel(st))}</span>`);
         const pen = flEl('button', 'margin-left:auto;background:none;border:0;color:inherit;opacity:.7;cursor:pointer;padding:4px', '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zm17.7-10.2a1 1 0 0 0 0-1.42l-2.33-2.33a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>');
-        pen.className = 'sc-archiv-kartenstift';   // also clickable inside the archive
+        pen.className = 'sc-archiv-frei';   // also clickable inside the archive
         pen.title = 'Ficklisteneintragung bearbeiten';
         pen.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); SC.FL.eintragDialog({ ich, p, pf: 'joyclub' }); }, true);
         kopf.appendChild(pen);
@@ -20814,7 +20814,7 @@ const __scGM = (() => {
           const wo = escHtml(t.wo || (t.link ? 'Party' : 'Treffen'));
           const wann = [t.datum ? `am ${flDatum(t.datum)}` : '', t.zeit ? `um ${t.zeit}` : ''].filter(Boolean).join(' ');
           const wo2 = t.club ? `<span style="opacity:.7;font-weight:normal">${escHtml(t.club)}</span>` : '<span style="opacity:.5;font-weight:normal;font-style:italic">unbekannt</span>';
-          return `<div class="jaf-fl-meet" style="padding:9px 0;border-bottom:1px solid rgba(128,128,128,.25)"><div style="font-weight:600">${t.link ? `<a class="sc-archiv-kartenstift" href="${escHtml(t.link)}" target="_blank" rel="noopener" style="color:#e2b04a;text-decoration:none">${wo}</a>` : wo} <span style="opacity:.7;font-weight:normal">·</span> ${wo2}</div>` +
+          return `<div class="jaf-fl-meet" style="padding:9px 0;border-bottom:1px solid rgba(128,128,128,.25)"><div style="font-weight:600">${t.link ? `<a class="sc-archiv-frei" href="${escHtml(t.link)}" target="_blank" rel="noopener" style="color:#e2b04a;text-decoration:none">${wo}</a>` : wo} <span style="opacity:.7;font-weight:normal">·</span> ${wo2}</div>` +
             (wann ? `<div style="font-size:12.5px;opacity:.7">${escHtml(wann)}</div>` : '') + (t.notiz ? `<div style="font-size:13px;margin-top:3px;white-space:pre-wrap">${escHtml(t.notiz)}</div>` : '') + '</div>';
         };
         let alle = false;
@@ -20822,14 +20822,14 @@ const __scGM = (() => {
           liste.innerHTML = (alle ? tr : tr.slice(0, 3)).map(zeile).join('') || '<div style="font-size:13px;opacity:.6;padding-top:6px">Kein Treffen eingetragen</div>';
           if (tr.length > 3) {
             const mehr = flEl('a', 'display:inline-block;margin-top:6px;color:#e2b04a;font-weight:600;font-size:13px;cursor:pointer', alle ? 'Weniger anzeigen ▴' : `Mehr anzeigen (${tr.length - 3} weitere) ▾`);
-            mehr.className = 'sc-archiv-kartenstift';
+            mehr.className = 'sc-archiv-frei';
             mehr.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); alle = !alle; malen(); }, true);
             liste.appendChild(mehr);
           }
         };
         malen();
         const zu = flEl('a', 'display:inline-block;margin-top:10px;font-weight:600;text-decoration:underline;color:inherit;cursor:pointer', 'Zu meiner Fickliste');
-        zu.className = 'jaf-fl-tolist sc-archiv-kartenstift';
+        zu.className = 'jaf-fl-tolist sc-archiv-frei';
         zu.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); SC.FL.liste('joyclub'); }, true);
         el.appendChild(zu);
         return el;

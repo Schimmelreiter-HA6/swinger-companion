@@ -1,6 +1,10 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.21.7 (20.12.2026)
+- Fickliste-Block im Archiv: Stift, Party-Link und „Zu meiner Fickliste“ fehlten (sie fielen dem Aufräumen der Kartenstifte zum
+  Opfer).
+
 0.21.6 (20.12.2026)
 - JOYclub: Der Fickliste-Block ist zurück, wo er in 1.80 stand – auf der Profilseite gleich unter der Profilnotiz (oben in der
   Seitenleiste), mit Status, Anmerkungen, Treffen (drei, „Mehr anzeigen“), Stift zum Bearbeiten und „Zu meiner Fickliste“; im
