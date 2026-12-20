@@ -1,6 +1,10 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.21.8 (20.12.2026)
+- Archiv: Der Hinweis „Dieses Profil gibt es nicht mehr …“ verschwindet mit dem Archiv – mit „Zurück“ zur Fickliste blieb er stehen
+  bzw. erschien dort.
+
 0.21.7 (20.12.2026)
 - Fickliste-Block im Archiv: Stift, Party-Link und „Zu meiner Fickliste“ fehlten (sie fielen dem Aufräumen der Kartenstifte zum
   Opfer).

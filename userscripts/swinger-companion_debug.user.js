@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.21.7
+// @version      0.21.8
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4190,6 +4190,7 @@ const __scGM = (() => {
     }
     function archivHinweis(k) {
       document.getElementById('sc-archiv-tot')?.remove();
+      if (!/^#sc-archiv=/.test(location.hash)) return;   // 0.21.8: only while an archive is shown
       const ov = document.createElement('div');
       ov.id = 'sc-archiv-tot';
       ov.setAttribute('style', 'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;pointer-events:none');
@@ -4212,6 +4213,9 @@ const __scGM = (() => {
       const m = /^#sc-archiv=([^@]+)@(\d+)/.exec(location.hash);
       const alt = document.getElementById('sc-archiv');
       if (!m) {
+        // 0.21.8 (user 20.12.: back from Rasportina to the Fickliste showed "no longer on JOYclub"): the notice belongs to the
+        //  archive and goes with it
+        document.getElementById('sc-archiv-tot')?.remove();
         // 0.21.5: the own profile page showed the archive itself – only a reload brings it back as it was
         if (document.querySelector('.sc-archiv-ort')) { location.reload(); return; }
         if (alt || document.getElementById('sc-archiv-seite')) { alt?.remove(); archivSeiteWeg(); document.getElementById('sc-archiv-stil')?.remove(); document.documentElement.style.overflow = ''; archivSig = ''; }
@@ -4361,6 +4365,8 @@ const __scGM = (() => {
     }
     if (window.top === window) {
       window.addEventListener('hashchange', () => { archivTraeger().catch((e) => { archivSig = ''; console.warn('[Swinger Companion] Archiv', e); }); });
+      // 0.21.8: a page taken from the browser's back-forward cache keeps its last state – check it again
+      window.addEventListener('pageshow', (ev) => { if (ev.persisted) { archivSig = ''; archivTraeger().catch(() => {}); } });
       (async () => {
         for (const ms of [300, 1500, 4000]) { await new Promise((r) => setTimeout(r, ms)); if (totUmleiten()) return; }
       })();
