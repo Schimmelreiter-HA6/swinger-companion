@@ -1,6 +1,10 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.21.11 (20.12.2026)
+- Archiv: „Gefällt mir“-Knopf mit JOYclubs Zuständen und Symbolen – Gefällt mir, Weiß nicht, Nichts für mich, Match! (weißer Kreis,
+  rotes Doppelherz).
+
 0.21.10 (20.12.2026)
 - Archiv: Der Knopf „Gefällt mir/Mag ich/Match“ zeigte keinen Kreis (JOYclubs Menü ohne Einträge zeichnet nichts).
 

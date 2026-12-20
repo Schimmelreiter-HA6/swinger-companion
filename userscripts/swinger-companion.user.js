@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.21.10
+// @version      0.21.11
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -20948,9 +20948,24 @@ const __scGM = (() => {
             const lw = [...box.querySelectorAll('.profile-label-interaction-button')].find((w) => w.querySelector('j-icon[type^="joyicons-voting-status"]'));
             // the like button sits in a menu of JOYclub's – copied without its items the menu draws nothing: the button alone
             box.querySelectorAll('j-context-menu').forEach((cmn) => { const akt = cmn.querySelector('[slot="activator"]'); if (akt) { akt.removeAttribute('slot'); cmn.replaceWith(akt); } else cmn.remove(); });
+            // 0.21.11 (user 20.12., with JOYclub's four states): Gefällt mir · Weiß nicht · Nichts für mich · Match!
             if (lw && like) {
-              const l = lw.querySelector('.profile-label-interaction-button__label'); if (l) l.textContent = like.t;
-              const ic = lw.querySelector('j-button j-icon, j-icon'); if (ic && like.i) ic.setAttribute('type', like.i);
+              const t = /^mag ich$/i.test(like.t) ? 'Gefällt mir' : /^match/i.test(like.t) ? 'Match!' : like.t;
+              const l = lw.querySelector('.profile-label-interaction-button__label'); if (l) l.textContent = t;
+              const ICO = { 'Gefällt mir': 'joyicons-voting-status-like', 'Weiß nicht': 'joyicons-voting-status-dont-know', 'Nichts für mich': 'joyicons-voting-status-no' };
+              const jb = lw.querySelector('j-button');
+              if (t === 'Match!' && jb) {
+                // a white circle with the red double heart
+                const b = document.createElement('span');
+                b.className = 'sc-archiv-match';
+                b.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:#fff;width:56px;height:56px';
+                b.innerHTML = '<svg viewBox="0 0 40 32" width="30" height="24" aria-hidden="true"><path fill="#d0192c" d="M14 31 3.6 20.6C.2 17.3-.9 12.6 1.3 8.4 3.8 3.8 9.9 2.6 13.8 6l.2.2.2-.2c3.9-3.4 10-2.2 12.5 2.4 2.2 4.2 1.1 8.9-2.3 12.2z"/><path fill="none" stroke="#d0192c" stroke-width="3" stroke-linecap="round" d="M27 6.5c3.6-2.5 8.6-1.2 10.6 2.6 1.8 3.5.9 7.4-1.9 10.2L27 28"/></svg>';
+                jb.replaceWith(b);
+                setTimeout(() => { const ref = box.querySelector('j-button'); const r = ref && ref.getBoundingClientRect(); if (r && r.width > 20) { b.style.width = `${Math.round(r.width)}px`; b.style.height = `${Math.round(r.height)}px`; } }, 300);
+              } else {
+                const ic = lw.querySelector('j-button j-icon, j-icon');
+                if (ic && (ICO[t] || like.i)) ic.setAttribute('type', ICO[t] || like.i);
+              }
             }
             // the Fickliste button as on a living profile
             const cm = box.querySelector('.profile-clubmail-button');
