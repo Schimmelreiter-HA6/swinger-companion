@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.21.9
+// @version      0.21.10
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -20946,10 +20946,11 @@ const __scGM = (() => {
             box.classList.add('sc-archiv-knoepfe');
             const like = d.like || null;
             const lw = [...box.querySelectorAll('.profile-label-interaction-button')].find((w) => w.querySelector('j-icon[type^="joyicons-voting-status"]'));
+            // the like button sits in a menu of JOYclub's – copied without its items the menu draws nothing: the button alone
+            box.querySelectorAll('j-context-menu').forEach((cmn) => { const akt = cmn.querySelector('[slot="activator"]'); if (akt) { akt.removeAttribute('slot'); cmn.replaceWith(akt); } else cmn.remove(); });
             if (lw && like) {
               const l = lw.querySelector('.profile-label-interaction-button__label'); if (l) l.textContent = like.t;
-              const ic = lw.querySelector('j-icon'); if (ic && like.i) ic.setAttribute('type', like.i);
-              const jb = lw.querySelector('j-button'); if (jb && like.t !== 'Gefällt mir') jb.setAttribute('variant', 'primary');
+              const ic = lw.querySelector('j-button j-icon, j-icon'); if (ic && like.i) ic.setAttribute('type', like.i);
             }
             // the Fickliste button as on a living profile
             const cm = box.querySelector('.profile-clubmail-button');
