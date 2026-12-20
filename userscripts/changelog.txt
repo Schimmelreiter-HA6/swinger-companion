@@ -1,6 +1,9 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.21.14 (20.12.2026)
+- Archiv: „Gefällt mir“ ohne Bewertung mit leerem Herz, nach der Bewertung mit vollem Herz – wie bei JOYclub.
+
 0.21.13 (20.12.2026)
 - Archiv: Kontakt-Knopf wie bei JOYclub mit vier Zuständen – Merken, Bearbeiten (gemerkt), Freunde (befreundet), Wird ignoriert;
   kein zusätzlicher Merken-Knopf mehr. Match! als weißer Knopf mit rotem Symbol (JOYclubs „highlight“).

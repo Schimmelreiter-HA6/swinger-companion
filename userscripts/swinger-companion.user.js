@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.21.13
+// @version      0.21.14
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -20964,9 +20964,16 @@ const __scGM = (() => {
                 const ic = jb.querySelector('j-icon');
                 if (ic) { ic.setAttribute('type', ICO[t]); ic.classList.add('has-match'); ic.style.color = '#d0192c'; }
               } else {
+                // 0.21.14 (user 20.12., living profile): "Gefällt mir" is the label both before voting (outline heart,
+                //  voting-status-default) and after (filled heart, voting-status-like) – the stored icon decides
                 const ic = lw.querySelector('j-button j-icon, j-icon');
-                if (ic && (ICO[t] || like.i)) ic.setAttribute('type', ICO[t] || like.i);
+                const ty = /^joyicons-voting-status-/.test(like.i || '') ? like.i : ICO[t];
+                if (ic && ty) ic.setAttribute('type', ty);
               }
+            } else if (lw) {
+              // nothing known: not voted
+              const ic = lw.querySelector('j-button j-icon, j-icon'); if (ic) ic.setAttribute('type', 'joyicons-voting-status-default');
+              const l = lw.querySelector('.profile-label-interaction-button__label'); if (l) l.textContent = 'Gefällt mir';
             }
             // 0.21.13 (user 20.12.): JOYclub's contact button has four states – Merken (person with plus), Bearbeiten (person with
             //  heart, after bookmarking), Freunde (two persons), Wird ignoriert (person with gear); older stands only know "merk"
