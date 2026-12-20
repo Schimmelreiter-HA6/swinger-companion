@@ -1,6 +1,12 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.20.14 (20.12.2026)
+- Gelöschte JOYclub-Profile: Die Ansicht ist jetzt eine Kopie Deiner eigenen, echten JOYclub-Profilseite (heutige Bausteine und
+  Stile), befüllt mit den gespeicherten Werten – Kopf, Bild, Steckbrief mit Kartenbild, Basisdaten, Texte, Vorlieben. Was nur
+  zu Deinem eigenen Profil gehört (Alben, Blog, Termine, Gruppen, Bearbeiten-Knöpfe, Mitgliedschaft), fällt weg. Die Ansicht
+  wartet, bis JOYclub Deine Seite fertig aufgebaut hat. Die leere Reiterleiste aus 0.20.13 ist wieder weg.
+
 0.20.13 (20.12.2026)
 - Gelöschte JOYclub-Profile näher am echten Profil: Reiterleiste (Übersicht, Fotos …) wie auf jedem Profil, Steckbrief mit
   allen üblichen Feldern (unbeantwortete grau als „(keine Angabe)“), Geschlecht und Alter im Kopf der Karte, Karte in normaler

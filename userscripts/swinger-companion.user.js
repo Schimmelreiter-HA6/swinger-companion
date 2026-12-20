@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.13
+// @version      0.20.14
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3762,7 +3762,7 @@ const __scGM = (() => {
       const tpl = ARCH_TPL[k.pf];
       let inhalt = '';
       try { const an = SC.Angaben && SC.Angaben.fuer(k.pf, k.id.slice(k.pf.length + 1), {}); d.hand = (an && an.hand) || {}; } catch (e) { d.hand = {}; }
-      if (tpl) { try { inhalt = tpl(d, bild, { konto: k, stand: st }) || ''; } catch (e) { console.warn('[Swinger Companion] Archivvorlage', e); } }
+      if (tpl) { try { inhalt = tpl(d, bild, { konto: k, stand: st, versuch: archivNochmal }) || ''; } catch (e) { console.warn('[Swinger Companion] Archivvorlage', e); } }
       // 0.20.11 (user 19.12.: "it worked before" – 1.80 drew the profile into the page): { knoten, ersetzt } = in the page
       if (inhalt && typeof inhalt === 'object') return inhalt;
       if (tpl && !inhalt) archivVorlageLeer = true;   // the carrier page has not built its profile view yet → try again
@@ -20347,7 +20347,113 @@ const __scGM = (() => {
           `<div ${dvA('profile-sed-card-container')} class="profile-sed-card-container" style="display:flex;gap:16px;flex-wrap:wrap">${cards}</div>` +
           `</div></div></div></main>`;
       }
-      if (!IN_FRAME) SC.FL.archivVorlage('joyclub', (d0, bild) => {
+      // 0.20.14 (user 20.12.: "Dein Ernst?" – the template still looked home-made): the carrier's own live profile (today's
+      //  JOYclub markup, every component and style) is copied and refilled with the stored values; own-profile parts go
+      function jcArchivKlon(d, bild) {
+        const live = document.querySelector('main.profile-container:not(.jaf-fl-tpl)');
+        if (!live || !live.querySelector('.profile-base-info__user-name') || !live.querySelector('.profile-sed-card-container .profile-sed-card')) return null;
+        const c = live.cloneNode(true);
+        c.classList.add('jaf-fl-tpl');
+        c.style.display = '';
+        const weg = (sel) => c.querySelectorAll(sel).forEach((e) => e.remove());
+        weg('[class*="jaf-"], [id^="jaf-"], [class^="sc-"], [class*=" sc-"], [id^="sc-"], [class*="xhsc"]');
+        weg('.profile-coverart, j-context-menu, .profile-header__top-bar, .profile-header__header-slot, .profile-container__interaction-buttons, .profile-inline-edit-button, .profile-erotic-prefs__edit, .profile-sed-card__edit, .profile-container__navigation, .profile-sidebar-container__own-profile-info-container, .profile-sidebar-container__badge-list, j-veri-icon, .profile-main-album-slider, .profile-appointment-slider, j-overlay, .cta-icon-card, .expandable-content-box__fade-overlay, .expandable-content-box__control-button');
+        c.querySelectorAll('.expandable-content-box__content-wrapper, .expandable-content-box__content-container').forEach((e) => { e.style.maxHeight = 'none'; e.style.height = 'auto'; e.style.overflow = 'visible'; });
+        c.querySelectorAll('a[href]').forEach((a) => a.removeAttribute('href'));
+        const sed = d.sed && d.sed.length ? d.sed : [{ g: '', age: 0, title: 'Steckbrief', props: {} }];
+        const g0 = (sed[0] && sed[0].g) || (/paar/i.test(d.type || '') ? '3' : /frau/i.test(d.type || '') ? '2' : /mann/i.test(d.type || '') ? '1' : '');
+        const ages = (d.ages || []).length ? `${d.ages.join(' + ')} Jahre` : '';
+        // head
+        c.querySelectorAll('.profile-base-info__user-name').forEach((h) => { h.textContent = d.nick || ''; });
+        if (g0) c.querySelectorAll('.profile-base-info__line-1 j-gender-icon').forEach((g) => g.setAttribute('universal-gender', g0));
+        c.querySelectorAll('.profile-base-info__line-2').forEach((l) => {
+          const sp = [...l.children].filter((e) => e.tagName === 'SPAN');
+          if (sp[0]) sp[0].textContent = d.type || '';
+          if (sp[1]) sp[1].textContent = ages; else if (ages && sp[0]) sp[0].insertAdjacentHTML('afterend', `<span>${escHtml(ages)}</span>`);
+          const loc = l.querySelector('.profile-base-info__location-info');
+          if (loc) { if (d.place) { (loc.querySelector('span') || loc).textContent = d.place; } else loc.remove(); }
+        });
+        const bildSetzen = (box) => {
+          if (!box) return;
+          const sp = box.querySelector('.simple-picture') || box;
+          if (bild) { const im = Object.assign(document.createElement('img'), { className: 'core-img cover', src: bild, alt: '' }); im.style.cssText = 'width:100%;height:100%;object-fit:cover;display:block'; sp.replaceChildren(im); }
+          else sp.replaceChildren();
+        };
+        c.querySelectorAll('.profile-avatar .image-ui').forEach(bildSetzen);
+        // details (Basisdaten)
+        const bsBox = c.querySelector('.profile-bs-container');
+        if (bsBox) {
+          const grid = bsBox.querySelector('.profile-bs-grid');
+          const proto = bsBox.querySelector('.profile-bs-property:not(.profile-bs-property--full-size)') || bsBox.querySelector('.profile-bs-property');
+          if ((d.bs || []).length && grid && proto) {
+            const muster = proto.cloneNode(true);
+            grid.querySelectorAll('.profile-bs-property, .profile-bs-so-property, .profile-bs-spacer').forEach((e) => e.remove());
+            for (const x of d.bs) { const n = muster.cloneNode(true); const t = n.querySelector('[class$="__title"]'), v = n.querySelector('[class$="__content"]'); if (t) t.textContent = x.t; if (v) v.textContent = x.c; grid.append(n); }
+          } else (bsBox.closest('.profile-content-card__wrapper') || bsBox).remove();
+        }
+        // texts
+        const texte = { motto: d.tagline || ((d.secs || []).find((x) => x.h === 'Motto') || {}).t, maintext: ((d.secs || []).find((x) => x.h === 'Profiltext' || x.h === 'Über mich') || {}).t,
+          like: ((d.secs || []).find((x) => x.h === 'Das mag ich') || {}).t, dislike: ((d.secs || []).find((x) => x.h === 'Das mag ich nicht') || {}).t };
+        for (const [k, t] of Object.entries(texte)) {
+          for (const sec of c.querySelectorAll(`.profile-description-${k}`)) {
+            const el = sec.querySelector(`.profile-description-${k}__text`);
+            if (!t || !el) { sec.remove(); continue; }
+            el.textContent = t; el.style.whiteSpace = 'pre-wrap';
+          }
+        }
+        c.querySelectorAll('.profile-description').forEach((e) => { if (!e.querySelector('section')) (e.closest('.expandable-content-box') || e).remove(); });
+        // profile cards (Steckbrief) with every usual field and the preferences
+        const sc = c.querySelector('.profile-sed-card-container');
+        const kartenMuster = sc.querySelector('.profile-sed-card-container__sed-card').cloneNode(true);
+        sc.querySelectorAll('.profile-sed-card-container__sed-card').forEach((e) => e.remove());
+        const keine = '(keine Angabe)';
+        sed.forEach((s, i) => {
+          const k = kartenMuster.cloneNode(true), P = s.props || {};
+          bildSetzen(k.querySelector('.profile-sed-card__image'));
+          const sg = s.g || (sed.length <= 1 ? g0 : ''), sa = s.age || (sed.length <= 1 ? (d.ages || [])[0] : (d.ages || [])[i]) || 0;
+          const kopf = k.querySelector('.profile-sed-card__property--filled');
+          if (kopf) { const gi = kopf.querySelector('j-gender-icon'); if (gi && sg) gi.setAttribute('universal-gender', sg); else if (gi) gi.remove(); const sp = kopf.querySelector('span'); if (sp) sp.textContent = sa ? `${sa} Jahre` : (s.title || ''); }
+          const fuellen = (box, keys) => {
+            if (!box) return;
+            const pr = box.querySelector('.profile-sed-card__property:not(.profile-sed-card__property--filled)');
+            if (!pr) return;
+            const m = pr.cloneNode(true);
+            box.querySelectorAll('.profile-sed-card__property:not(.profile-sed-card__property--filled)').forEach((e) => e.remove());
+            for (const key of keys) {
+              const n = m.cloneNode(true), v = P[key];
+              n.querySelector('.profile-sed-card__headline').textContent = key;
+              const ct = n.querySelector('.profile-sed-card__content'); ct.textContent = v || keine; if (!v) ct.style.opacity = '.45';
+              box.append(n);
+            }
+          };
+          const LOW_STD = ['Dominant / Devot', 'Raucher', 'Kinder'];
+          fuellen(k.querySelector('.profile-sed-card__upper-info'), FL_SED_UPPER);
+          fuellen(k.querySelector('.profile-sed-card__lower-info'), [...LOW_STD, ...Object.keys(P).filter((x) => !FL_SED_UPPER.includes(x) && !LOW_STD.includes(x) && P[x])]);
+          const pf = k.querySelector('.profile-erotic-prefs');
+          if (pf) {
+            const cat = pf.querySelector('.profile-erotic-prefs__category');
+            if (i === sed.length - 1 && (d.prefs || []).length && cat) {
+              const cm = cat.cloneNode(true), tagM = cm.querySelector('j-tag');
+              pf.querySelectorAll('.profile-erotic-prefs__category').forEach((e) => e.remove());
+              for (const pc of d.prefs) {
+                const n = cm.cloneNode(true); n.querySelector('.profile-erotic-prefs__category-title').textContent = pc.h;
+                const list = n.querySelector('.profile-erotic-prefs__category-item-list'); list.replaceChildren();
+                for (const t of pc.items) { const tg = tagM ? tagM.cloneNode(false) : document.createElement('j-tag'); tg.setAttribute('text', t); tg.textContent = t; list.append(tg); }
+                pf.append(n);
+              }
+            } else { const sp = pf.previousElementSibling; if (sp && sp.matches('j-spacer')) sp.remove(); pf.remove(); }
+          }
+          sc.append(k);
+        });
+        // other blocks of the own profile (albums, blog, events, groups, texts …) are not part of the archive: in the body only
+        //  the way to the details, the texts and the profile cards stays
+        const body = c.querySelector('.profile-container__body') || c;
+        const behalten = [...body.querySelectorAll('.profile-bs-container, .profile-description, .profile-sed-card-container')];
+        const lauf = (e) => { for (const ch of [...e.children]) { if (behalten.includes(ch)) continue; if (behalten.some((b) => ch.contains(b))) lauf(ch); else ch.remove(); } };
+        lauf(body);
+        return { knoten: c, ersetzt: live };
+      }
+      if (!IN_FRAME) SC.FL.archivVorlage('joyclub', (d0, bild, ctx = {}) => {
         // 0.20.11: own details (by hand) fill the profile card where the stored state has nothing or differs
         const d = Object.assign({}, d0), h = d0.hand || {};
         const sed = JSON.parse(JSON.stringify(d0.sed || []));
@@ -20361,15 +20467,14 @@ const __scGM = (() => {
         if (h.geb && sed[0] && !sed[0].age) sed[0].age = new Date().getFullYear() - Number(h.geb);
         d.sed = sed;
         if (!d.place && h.ort) d.place = h.ort;
+        try { const kl = jcArchivKlon(d, bild); if (kl) return kl; } catch (e) { console.warn('[Swinger Companion] Archiv (Klon)', e); }
+        // the carrier's own profile builds its cards a moment after the page – wait for them (the core asks again)
+        if (document.querySelector('main.profile-container:not(.jaf-fl-tpl)') && (ctx.versuch || 0) < 10) return '';
         const html = flTplProfile(d, bild, { archive: true, subline: d.tagline ? escHtml(d.tagline) : '' });
         const live = document.querySelector('main.profile-container:not(.jaf-fl-tpl)');
         if (!live) return html;
         const t = document.createElement('div'); t.innerHTML = html;
         const knoten = t.firstElementChild;
-        // 0.20.13: the tab bar of a profile (Übersicht, Fotos …) from the live page, without the carrier's own menu
-        const nav = live.querySelector('.profile-container__navigation');
-        const kopf = knoten.querySelector('.profile-header');
-        if (nav && kopf) { const n = nav.cloneNode(true); n.querySelectorAll('j-context-menu, .profile-container__context-menu-desktop').forEach((e) => e.remove()); kopf.after(n); }
         return { knoten, ersetzt: live };
       });
       // ---- Lebendprüfung und Wächter (nur unsichtbar angemeldet: Profilaufrufe wären sonst Besuche) ----
