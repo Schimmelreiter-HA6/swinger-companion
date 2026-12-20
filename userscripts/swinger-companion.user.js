@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.21.8
+// @version      0.21.9
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -20696,8 +20696,11 @@ const __scGM = (() => {
         const kopf = ((doc.querySelector('.profile-base-info') || {}).textContent || '').replace(/\s+/g, ' ').trim();
         const zahlen = [...doc.querySelectorAll('.profile-statistics, [class*="profile-counter"], [class*="profile-stat"]')].map((x) => x.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 20);
         const gruppen = [...doc.querySelectorAll('a[href*="/gruppe/"], a[href*="/group/"]')].map((a) => a.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 80);
+        // 0.21.9: the state of the like button ("Gefällt mir", "Mag ich", "Match") belongs to the state of the profile
+        const likeW = [...doc.querySelectorAll('.profile-interaction-buttons .profile-label-interaction-button')].find((w) => w.querySelector('j-icon[type^="joyicons-voting-status"]'));
+        const like = likeW ? { t: ((likeW.querySelector('.profile-label-interaction-button__label') || {}).textContent || '').trim(), i: ((likeW.querySelector('j-button j-icon, j-icon') || { getAttribute: () => '' }).getAttribute('type') || '') } : null;
         return { nick: d.nick, typ: d.type, ort: d.place, alter: d.ages, bildUrl: d.imgUrl,
-          daten: { tagline: d.tagline, kopf, sed: d.sed, secs: d.secs, bs: d.bs, prefs: d.prefs, zahlen, gruppen } };
+          daten: { tagline: d.tagline, kopf, sed: d.sed, secs: d.secs, bs: d.bs, prefs: d.prefs, zahlen, gruppen, like: like && like.t ? like : undefined } };
       }
       // ---- 0.20.4: archive state in the look of a JOYclub profile (template from 1.80, read-only) ----
       const FL_DV = { // Rückfall-Werte (Stand 10/2026)
@@ -20788,6 +20791,16 @@ const __scGM = (() => {
       }
       // 0.20.14 (user 20.12.: "Dein Ernst?" – the template still looked home-made): the carrier's own live profile (today's
       //  JOYclub markup, every component and style) is copied and refilled with the stored values; own-profile parts go
+      // 0.21.9: the buttons of a foreign profile (Freunde, Gefällt mir, ClubMail) as JOYclub draws them – kept as the pattern
+      //  for the archive (the own profile has none)
+      function flKnopfVorlage() {
+        const ib = document.querySelector('main.profile-container:not(.sc-archiv-ort) .profile-container__interaction-buttons');
+        if (!ib || !ib.querySelector('.profile-clubmail-button')) return;
+        const c = ib.cloneNode(true);
+        c.querySelectorAll('.jaf-fl-wrap, [class*="jaf-"], [class*="sc-"], j-context-menu-item').forEach((e) => e.remove());
+        const h = c.outerHTML.replace(/\s(href|src|srcset)="[^"]*"/g, '');
+        if (h.length < 20000 && GM_getValue('jc_knopf_vorlage', '') !== h) GM_setValue('jc_knopf_vorlage', h);
+      }
       // 0.21.6 (user 20.12.: "the Fickliste block belongs under the profile notes again, exactly where it was"): the block of
       //  1.80 on Format 3 – status, own remarks, meetings (three, more on request), the way to the list
       const flDatum = (iso) => String(iso || '').split('-').reverse().join('.');
@@ -20862,12 +20875,12 @@ const __scGM = (() => {
       //  own profile page itself takes the values of the deleted profile: texts and pictures are set in its elements, the own
       //  parts are hidden by a style. Nothing of JOYclub's is copied, so nothing starts twice. Leaving the archive reloads
       //  the page (the own profile comes back as it was).
-      const JC_ORT_WEG = ['.profile-header__header-slot', '.profile-container__context-menu-desktop', 'j-context-menu', '.profile-inline-edit-button', '.profile-sed-card__edit',
+      const JC_ORT_WEG = ['.profile-header__header-slot > :not(.sc-archiv-knoepfe)', '.profile-container__context-menu-desktop', 'j-context-menu', '.profile-inline-edit-button', '.profile-sed-card__edit',
         '.profile-erotic-prefs__edit', '.profile-sidebar-container__own-profile-info-container', '.profile-sidebar-container__badge-list', '.profile-appointment-slider',
         '.profile-item-slider', 'j-overlay', '.cta-icon-card', '.profile-sticky-header', 'j-veri-icon', '.profile-base-info__line-1 > :not(h1):not(j-gender-icon)',
         '.expandable-content-box__fade-overlay', '.expandable-content-box__control-button', '.sc-weg'];
       const JC_COVER = 'https://cfnimg.joyclub.de/profil/v3/default_coverart.png';
-      function jcArchivOrt(d, bild, konto) {
+      function jcArchivOrt(d, bild, konto, stand) {
         const live = document.querySelector('main.profile-container:not(.jaf-fl-tpl)');
         if (!live || !live.querySelector('.profile-base-info__user-name') || !live.querySelector('.profile-sed-card-container .profile-sed-card .profile-sed-card__property')) return null;
         let st = document.getElementById('sc-archiv-ort-stil');
@@ -20902,6 +20915,58 @@ const __scGM = (() => {
           if (loc) { (loc.querySelector('span') || loc).textContent = d.place || ''; weg(loc, !d.place); }
         });
         live.querySelectorAll('.profile-container__navigation j-pill').forEach((pl, i) => { if (i) pl.removeAttribute('active'); else pl.setAttribute('active', 'true'); });
+        // 0.21.9 (user 20.12.): instead of the online state "Gelöschtes Profil • Archiv-Stand vom …"
+        live.querySelectorAll('.sc-archiv-zeile3').forEach((e) => e.remove());
+        live.querySelectorAll('.profile-base-info__line-2').forEach((l) => {
+          let z = l.parentElement.querySelector('.profile-base-info__line-3');
+          if (z) z.classList.add('sc-weg');
+          z = document.createElement('div');
+          for (const a of l.attributes) if (a.name.startsWith('data-v-')) z.setAttribute(a.name, '');
+          z.className = 'profile-base-info__line-3 sc-archiv-zeile3';
+          z.style.cssText = 'opacity:.7;font-size:.95em;margin-top:2px';
+          const am = stand && stand.at ? new Date(stand.at).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
+          z.textContent = [konto && konto.tot ? 'Gelöschtes Profil' : '', am ? `Archiv-Stand vom ${am}` : 'Archiv-Stand'].filter(Boolean).join(' • ');
+          l.insertAdjacentElement('afterend', z);
+        });
+        // 0.21.9: the buttons of a foreign profile – Freunde, Gefällt mir (with the last known state), Fickliste, ClubMail
+        try {
+          live.querySelectorAll('.sc-archiv-knoepfe').forEach((e) => e.remove());
+          const slot = live.querySelector('.profile-header__header-slot');
+          let box = null;
+          const vorlage = GM_getValue('jc_knopf_vorlage', '');
+          if (vorlage) { const t = document.createElement('div'); t.innerHTML = vorlage; box = t.firstElementChild; }
+          if (!box) {
+            const dv = (c) => (FL_DV[c] || '').split(' ').filter(Boolean).map((x) => `${x}=""`).join(' ');
+            const knopf = (ico, lbl, extra = '') => `<div ${dv('profile-label-interaction-button')} class="profile-label-interaction-button profile-label-interaction-button--is-big"><j-button icon-only="true" big="true" circle="true" type="button" ${extra}><j-icon type="${ico}" size="26"></j-icon></j-button><div ${dv('profile-label-interaction-button')} class="profile-label-interaction-button__label" aria-hidden="true">${lbl}</div></div>`;
+            const t = document.createElement('div');
+            t.innerHTML = `<div ${dv('profile-container__interaction-buttons')} class="profile-container__interaction-buttons"><div ${dv('profile-interaction-buttons')} class="profile-interaction-buttons">${knopf('j-ico-users', 'Freunde')}${knopf('joyicons-voting-status-like', 'Gefällt mir')}${knopf('glyphicons-chat', 'ClubMail', 'class="profile-clubmail-button"')}</div></div>`;
+            box = t.firstElementChild;
+          }
+          if (slot && box) {
+            box.classList.add('sc-archiv-knoepfe');
+            const like = d.like || null;
+            const lw = [...box.querySelectorAll('.profile-label-interaction-button')].find((w) => w.querySelector('j-icon[type^="joyicons-voting-status"]'));
+            if (lw && like) {
+              const l = lw.querySelector('.profile-label-interaction-button__label'); if (l) l.textContent = like.t;
+              const ic = lw.querySelector('j-icon'); if (ic && like.i) ic.setAttribute('type', like.i);
+              const jb = lw.querySelector('j-button'); if (jb && like.t !== 'Gefällt mir') jb.setAttribute('variant', 'primary');
+            }
+            // the Fickliste button as on a living profile
+            const cm = box.querySelector('.profile-clubmail-button');
+            const cmW = cm && cm.closest('.profile-label-interaction-button');
+            if (cmW) {
+              const uidK = konto && konto.id ? konto.id.slice(konto.id.indexOf(':') + 1) : '';
+              const ich = SC.FL.ichAktiv('joyclub');
+              const st = (uidK && ich && (SC.FL.statusVon('joyclub', uidK) || {})[ich]) || '';
+              const w = cmW.cloneNode(true);
+              const jb = w.querySelector('j-button');
+              if (jb) { jb.classList.remove('profile-clubmail-button'); jb.setAttribute('aria-label', 'Fickliste'); jb.innerHTML = `<span style="display:inline-flex;align-items:center;justify-content:center">${flIcon(st, { size: 26 })}</span>`; if (st === 'done') jb.setAttribute('variant', 'primary'); }
+              const l = w.querySelector('.profile-label-interaction-button__label'); if (l) l.textContent = flLabel(st);
+              cmW.insertAdjacentElement('beforebegin', w);
+            }
+            slot.append(box);
+          }
+        } catch (e) { console.warn('[Swinger Companion] Archiv-Knöpfe', e); }
         // sidebar: details
         const bsBox = live.querySelector('.profile-bs-container');
         if (bsBox) {
@@ -21186,7 +21251,7 @@ const __scGM = (() => {
         if (h.geb && sed[0] && !sed[0].age) sed[0].age = new Date().getFullYear() - Number(h.geb);
         d.sed = sed;
         if (!d.place && h.ort) d.place = h.ort;
-        try { const kl = jcArchivOrt(d, bild, ctx.konto); if (kl) return kl; } catch (e) { console.warn('[Swinger Companion] Archiv (eigene Seite)', e); }
+        try { const kl = jcArchivOrt(d, bild, ctx.konto, ctx.stand); if (kl) return kl; } catch (e) { console.warn('[Swinger Companion] Archiv (eigene Seite)', e); }
         // the carrier's own profile builds its cards a moment after the page – wait for them (the core asks again)
         if (document.querySelector('main.profile-container:not(.jaf-fl-tpl)') && (ctx.versuch || 0) < 38) return '';   // 0.20.17: a busy page needs longer than 15 s
         const html = flTplProfile(d, bild, { archive: true, subline: d.tagline ? escHtml(d.tagline) : '' });
@@ -21427,7 +21492,7 @@ const __scGM = (() => {
       function flTick() {
         flPicsTick();
         const on = ownNick(); if (on && on !== GM_getValue('jaf_own_nick', '')) GM_setValue('jaf_own_nick', on);
-        if (isProfilePage() && !isOwnProfile()) { flInsertButtons(); flBesuch(); flProfilBlock(); }
+        if (isProfilePage() && !isOwnProfile()) { flInsertButtons(); flBesuch(); flProfilBlock(); flKnopfVorlage(); }
         else if (profileSubId() && flPagePid()) flInsertButtons();   // 2.22: Unterseiten des Profils
         if (/^\/clubmail\//.test(location.pathname)) flClubMail();
       }

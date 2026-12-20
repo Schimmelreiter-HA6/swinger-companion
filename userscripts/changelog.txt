@@ -1,6 +1,11 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.21.9 (20.12.2026)
+- Gelöschte JOYclub-Profile: Statt des Online-Status steht „Gelöschtes Profil • Archiv-Stand vom …“; die Knöpfe eines fremden
+  Profils sind da (Freunde, Gefällt mir/Mag ich/Match mit dem letzten bekannten Stand, Fickliste, ClubMail – Klicks zeigen den
+  Hinweis). Der Stand eines Profils merkt sich dafür den Zustand von „Gefällt mir“.
+
 0.21.8 (20.12.2026)
 - Archiv: Der Hinweis „Dieses Profil gibt es nicht mehr …“ verschwindet mit dem Archiv – mit „Zurück“ zur Fickliste blieb er stehen
   bzw. erschien dort.
