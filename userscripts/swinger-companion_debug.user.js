@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.18
+// @version      0.21.1
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -218,7 +218,8 @@ const __scGM = (() => {
     // Antwortet Home Assistant mit „retry“ (das Konto wurde gerade erst angelegt), einmal nach einer Minute erneut.
     const haAdresse = (v) => { const m = /^(https?:\/\/[^#\s]+\/api\/webhook\/[A-Za-z0-9_-]+)#([A-Za-z0-9_-]{43})$/.exec(String(v || '').trim()); return m ? { url: m[1], key: m[2] } : null; };
     const b64 = (u8) => { let x = ''; const v = new Uint8Array(u8); for (let i = 0; i < v.length; i += 0x8000) x += String.fromCharCode.apply(null, v.subarray(i, i + 0x8000)); return btoa(x); };
-    const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+    // 0.21: plain loop – Uint8Array.from with a mapper took 0.8 s for the packed list
+    const unb64 = (t) => { const x = atob(t), a = new Uint8Array(x.length); for (let i = 0; i < x.length; i++) a[i] = x.charCodeAt(i); return a; };
     const b64url = (t) => unb64(t.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (t.length % 4)) % 4));
     // 0.9.0: gemeinsame Helfer für alle Seitenmodule (vorher je Modul eine eigene Kopie)
     const haKey = (k) => crypto.subtle.importKey('raw', b64url(k), 'AES-GCM', false, ['encrypt', 'decrypt']);
@@ -1469,6 +1470,8 @@ const __scGM = (() => {
           const j = SC.gm(K_J, {}) || {};
           const us = Object.assign({}, b);
           for (const [u, x] of Object.entries(j)) if (x && (!us[u] || (us[u].ts || 0) <= (x.ts || 0))) us[u] = x;
+          // 0.21: measurements that reached the list (older script in another tab) go to their own store
+          if (SC.gm(K_MIG, 0)) { const t = teilenAlles(us); if (Object.keys(t.mess).length) { for (const u of Object.keys(t.mess)) delete us[u]; messAnwenden(t.mess); } }
           const neuRoh = await packen(us);
           if (SC.gm(K_PV, 0) !== packV) return false;   // ein anderer Tab hat inzwischen gepackt – beim nächsten Mal
           SC.gs(K_U, neuRoh); SC.gs(K_PV, packV + 1); basis = us; basisRoh = neuRoh;
@@ -1481,13 +1484,322 @@ const __scGM = (() => {
       })().finally(() => { packLaeuft = null; });
       return packLaeuft;
     }
+
+    // ---- 0.21 (user 20.12.: the script needed ages to load): measured accounts in their own store ----
+    //  Of ~178,000 units ~168,000 were measurements: accounts that only carry size, weight, activity (fig, aktiv, nick …) and
+    //  the own ich's grading (ich/<i>/moppel/<konto>). Every page unpacked and built all of them. Now: the list (sc_f3_units)
+    //  keeps the Fickliste; measurements live in this page's database (IndexedDB, per website), a small journal in the
+    //  Tampermonkey store carries new ones to the other websites and tabs, and from time to time the whole set is saved packed
+    //  in the Tampermonkey store (sc_f3_mess). That copy is read only when this website's database is empty (browser data
+    //  cleared, first visit) or older than the copy. Units, times and the sync with Home Assistant stay as they were.
+    //  An account belongs to the list when it has a link to a person, a saved state, media, a picture or is marked dead, or
+    //  when an ich, a party, an entry's media choice or a meeting names it; then all its units move there.
+    const K_MB = 'sc_f3_mess', K_MBV = 'sc_f3_mess_v', K_MBTS = 'sc_f3_mess_at', K_MJ = 'sc_f3_mess_j', K_MIG = 'sc_f3_mess_um', K_ALT = 'sc_f3_units_vor_teilung';
+    const FL_TEIL = /^(person|stand|medium|thumb|tot)$/;
+    const M = { konten: new Map(), moppelU: new Map(), moppelV: new Map(), recs: new Map(), bereit: false, schmutzig: new Set() };
+    let messFertigRes = null;
+    const messFertig = new Promise((r) => { messFertigRes = r; });
+    function messTeil(u) {
+      const t = String(u).split('/');
+      if (t[0] !== 'f3') return null;
+      if (t[1] === 'ich' && t[3] === 'moppel' && t.length >= 5) return { art: 'm', ich: t[2], kid: t.slice(4).join('/') };
+      if (t[1] === 'konto' && t.length >= 3) return { art: 'k', kid: t[2], rest: t.length > 3 ? t.slice(3).join('/') : '.' };
+      return null;
+    }
+    // accounts that belong to the list, from units [[unit, x]]
+    function flAus(eintraege, fl = new Set()) {
+      for (const [u, x] of eintraege) {
+        const t = u.split('/');
+        if (t[1] === 'konto' && t.length > 3 && FL_TEIL.test(t[3]) && x && !x.del) fl.add(t[2]);
+        else if (t[1] === 'ich' && t[3] === 'konten' && t.length === 4 && x && Array.isArray(x.v)) x.v.forEach((k) => fl.add(String(k)));
+        else if (t[1] === 'party' && t[3] === 'konto') fl.add(t.slice(4).join('/'));
+        else if (t[1] === 'eintrag' && t[4] === 'medien') fl.add(t.slice(5).join('/'));
+        else if (t[1] === 'treffen' && t[3] === 'konto' && t.length === 4 && x && typeof x.v === 'string') fl.add(x.v);
+      }
+      return fl;
+    }
+    // the whole set in list and measurements
+    function teilenAlles(us) {
+      const fl = flAus(Object.entries(us)), haupt = {}, mess = {};
+      for (const [u, x] of Object.entries(us)) {
+        const p = messTeil(u);
+        if (p && (p.art === 'm' || !fl.has(p.kid))) mess[u] = x; else haupt[u] = x;
+      }
+      return { haupt, mess };
+    }
+    // new units (aendern/empfangen) against the list us: { haupt, mess }; an account turning into a list account takes its
+    //  measured units along
+    function teilenNeu(neu, us) {
+      const fl = flAus(Object.entries(neu), flAus(Object.entries(us)));
+      const haupt = {}, mess = {};
+      for (const [u, x] of Object.entries(neu)) {
+        const p = messTeil(u);
+        if (p && (p.art === 'm' || !fl.has(p.kid))) mess[u] = x; else haupt[u] = x;
+      }
+      for (const kid of fl) {
+        const k = M.konten.get(kid);
+        if (!k || us[`f3/konto/${kid}`]) continue;
+        for (const [r, x] of Object.entries(k)) { const u = r === '.' ? `f3/konto/${kid}` : `f3/konto/${kid}/${r}`; if (!haupt[u] && !(us[u] && (us[u].ts || 0) >= (x.ts || 0))) haupt[u] = x; }
+      }
+      return { haupt, mess };
+    }
+    function messEinheit(u) {
+      const p = messTeil(u);
+      if (!p) return null;
+      if (p.art === 'm') { const m = M.moppelU.get(p.ich); return (m && m[p.kid]) || null; }
+      const k = M.konten.get(p.kid); return (k && k[p.rest]) || null;
+    }
+    function moppelObj(ich) { let o = M.moppelV.get(ich); if (!o) M.moppelV.set(ich, o = {}); return o; }
+    function messSetzen(p, x) {
+      if (p.art === 'm') {
+        let m = M.moppelU.get(p.ich); if (!m) { M.moppelU.set(p.ich, m = {}); cache = null; }
+        m[p.kid] = x;
+        const o = moppelObj(p.ich);
+        if (x.del || x.v === null || x.v === undefined) delete o[p.kid]; else o[p.kid] = x.v;
+        M.schmutzig.add(fach(`m|${p.ich}|${p.kid}`));
+      } else {
+        let k = M.konten.get(p.kid); if (!k) M.konten.set(p.kid, k = {});
+        k[p.rest] = x; M.recs.delete(p.kid);
+        M.schmutzig.add(fach(`k|${p.kid}`));
+      }
+    }
+    // newer wins; journal: also tell the other websites and tabs
+    function messAnwenden(eintraege, { journal = true, melden = true } = {}) {
+      const neu = {};
+      for (const [u, x] of Object.entries(eintraege || {})) {
+        const p = messTeil(u);
+        if (!p || !x) continue;
+        const alt = messEinheit(u);
+        if (alt && (alt.ts || 0) >= (x.ts || 0)) continue;
+        messSetzen(p, x); neu[u] = x;
+      }
+      const n = Object.keys(neu).length;
+      if (!n) return 0;
+      if (journal) {
+        const j = SC.gm(K_MJ, {}) || {};
+        for (const [u, x] of Object.entries(neu)) if (!j[u] || (j[u].ts || 0) < (x.ts || 0)) j[u] = x;
+        SC.gs(K_MJ, j);
+        sicherungBald();
+      }
+      idbBald();
+      if (melden) messMelden();
+      return n;
+    }
+    function messRec(kid) {
+      if (M.recs.has(kid)) return M.recs.get(kid);
+      const k = M.konten.get(kid);
+      let rec = null;
+      if (k && k['.'] && !k['.'].del && k['.'].v === true) {
+        rec = { id: kid, _ts: {}, _by: {}, medien: [] };
+        for (const [r, x] of Object.entries(k)) {
+          if (!x || x.del) continue;
+          rec._ts[r] = x.ts || 0; rec._by[r] = x.by || '';
+          if (r !== '.' && x.v !== null && x.v !== undefined) rec[r.split('/')[0]] = x.v;
+        }
+      }
+      M.recs.set(kid, rec);
+      return rec;
+    }
+    const messKonten = () => { const out = []; for (const kid of M.konten.keys()) { const r = messRec(kid); if (r) out.push(r); } return out; };
+    // all measured units as { unit: x } (export, sync check)
+    function messAlle() {
+      const out = {};
+      for (const [kid, k] of M.konten) for (const [r, x] of Object.entries(k)) out[r === '.' ? `f3/konto/${kid}` : `f3/konto/${kid}/${r}`] = x;
+      for (const [ich, m] of M.moppelU) for (const [kid, x] of Object.entries(m)) out[`f3/ich/${ich}/moppel/${kid}`] = x;
+      return out;
+    }
+    let messMeldenT = null;
+    function messMelden() { clearTimeout(messMeldenT); messMeldenT = setTimeout(() => { for (const fn of hoerer) { try { fn(); } catch (e) { console.warn(e); } } }, 50); }
+    // ---- this website's database ----
+    //  64 compartments, each one JSON text (reading 41,000 single records took 1.6–2.5 s, 64 texts a fraction of that);
+    //  a change rewrites only its compartment
+    const MDB = 'sc-f3-mess', MOS = 'f', FAECHER = 64;
+    const fach = (key) => { let h = 0; for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0; return (h >>> 0) % FAECHER; };
+    let mdbP = null;
+    function mdb() {
+      if (!mdbP) mdbP = new Promise((res, rej) => { const r = indexedDB.open(MDB, 2); r.onupgradeneeded = () => { const d = r.result; for (const n of [...d.objectStoreNames]) d.deleteObjectStore(n); d.createObjectStore(MOS); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+      return mdbP;
+    }
+    const idbP = (rq) => new Promise((res, rej) => { rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); });
+    let idbOk = typeof indexedDB !== 'undefined', idbT = null;
+    function idbBald() { if (!idbOk || !M.bereit) return; clearTimeout(idbT); idbT = setTimeout(() => { idbSchreiben().catch((e) => { console.warn('[Swinger Companion] Messwerte speichern', e); }); }, 800); }
+    function fachInhalte(faecher) {
+      const o = new Map([...faecher].map((f) => [f, {}]));
+      const rein = (key, v) => { const z = o.get(fach(key)); if (z) z[key] = v; };
+      for (const [kid, k] of M.konten) rein(`k|${kid}`, k);
+      for (const [ich, m] of M.moppelU) for (const [kid, x] of Object.entries(m)) rein(`m|${ich}|${kid}`, x);
+      return [...o].map(([f, z]) => [f, JSON.stringify(z)]);
+    }
+    async function idbSchreiben(meta) {
+      if (!idbOk) return;
+      const faecher = [...M.schmutzig]; M.schmutzig.clear();
+      const texte = fachInhalte(faecher);
+      const d = await mdb();
+      await new Promise((res, rej) => {
+        const tx = d.transaction(MOS, 'readwrite'), os = tx.objectStore(MOS);
+        for (const [f, t] of texte) os.put(t, f);
+        if (meta) os.put(meta, 'meta');
+        tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
+      });
+    }
+    function allesSchmutzig() { for (let f = 0; f < FAECHER; f++) M.schmutzig.add(f); }
+    async function idbLesen() {
+      const d = await mdb();
+      const tx = d.transaction(MOS), os = tx.objectStore(MOS);
+      const [keys, vals] = await Promise.all([idbP(os.getAllKeys()), idbP(os.getAll())]);
+      let meta = null;
+      for (let i = 0; i < keys.length; i++) {
+        if (keys[i] === 'meta') { meta = vals[i]; continue; }
+        let o = {};
+        try { o = JSON.parse(vals[i]); } catch (e) { continue; }
+        for (const [key, v] of Object.entries(o)) {
+          const t = key.split('|');
+          if (t[0] === 'k') { const alt = M.konten.get(t[1]); M.konten.set(t[1], alt ? Object.assign({}, v, alt) : v); }
+          else if (t[0] === 'm') {
+            const ich = t[1], kid = t.slice(2).join('|');
+            let m = M.moppelU.get(ich); if (!m) M.moppelU.set(ich, m = {});
+            if (!m[kid]) { m[kid] = v; if (v && !v.del && v.v !== null && v.v !== undefined) moppelObj(ich)[kid] = v.v; }
+          }
+        }
+      }
+      return meta;
+    }
+    // ---- one-time split of the list (keeps the former list unchanged in sc_f3_units_vor_teilung) ----
+    function aufteilen(us, roh) {
+      const t = teilenAlles(us);
+      return { haupt: t.haupt, mess: t.mess, alt: roh };
+    }
+    async function umziehen() {
+      const sperre = SC.Sperre('sc_f3_pack', { ttl: 120000 });
+      for (let i = 0; i < 60 && !(await sperre.nehmen('Fickliste aufteilen')); i++) await new Promise((r) => setTimeout(r, 2000));
+      try {
+        if (SC.gm(K_MIG, 0)) return false;   // another tab did it
+        const roh = SC.gm(K_U, null);
+        const b = await entpacken(roh), j = SC.gm(K_J, {}) || {};
+        const us = Object.assign({}, b);
+        for (const [u, x] of Object.entries(j)) if (x && (!us[u] || (us[u].ts || 0) <= (x.ts || 0))) us[u] = x;
+        const t = aufteilen(us, roh);
+        const nMess = Object.keys(t.mess).length;
+        if (nMess) {
+          if (SC.gm(K_ALT, undefined) === undefined) SC.gs(K_ALT, roh);
+          for (const [u, x] of Object.entries(t.mess)) { const p = messTeil(u); const alt = messEinheit(u); if (!alt || (alt.ts || 0) < (x.ts || 0)) messSetzen(p, x); }
+          const alleM = messAlle();
+          SC.gs(K_MB, KANN_PACKEN ? await packen(alleM) : alleM); SC.gs(K_MBV, (SC.gm(K_MBV, 0) || 0) + 1); SC.gs(K_MBTS, SC.now());
+          const neuRoh = KANN_PACKEN ? await packen(t.haupt) : t.haupt;
+          SC.gs(K_U, neuRoh); SC.gs(K_PV, (SC.gm(K_PV, 0) || 0) + 1);
+          basis = t.haupt; basisRoh = KANN_PACKEN ? neuRoh : null; lokal++;
+          const j2 = SC.gm(K_J, {}) || {};
+          for (const u of Object.keys(j2)) if (t.mess[u]) delete j2[u];
+          SC.gs(K_J, j2);
+          for (const u of Object.keys(meineJ)) if (t.mess[u]) delete meineJ[u];
+          SC.gs(K_AEND, null); SC.gs(K_V, SC.now() + Math.random());
+        }
+        SC.gs(K_MIG, SC.now());
+        if (nMess) console.info(`[Swinger Companion] Fickliste aufgeteilt: ${Object.keys(t.haupt).length} Einheiten Fickliste, ${nMess} Messwerte`);
+        return true;
+      } finally { sperre.freigeben(); }
+    }
+    // the list given unpacked (older browsers, tests): split at once
+    function umziehenSofort() {
+      const roh = SC.gm(K_U, null);
+      if (SC.gm(K_MIG, 0) || gepackt(roh) || !roh || typeof roh !== 'object') return false;
+      const j = SC.gm(K_J, {}) || {};
+      const us = Object.assign({}, roh);
+      for (const [u, x] of Object.entries(j)) if (x && (!us[u] || (us[u].ts || 0) <= (x.ts || 0))) us[u] = x;
+      const t = aufteilen(us, roh);
+      for (const [u, x] of Object.entries(t.mess)) messSetzen(messTeil(u), x);
+      if (Object.keys(t.mess).length) {
+        if (SC.gm(K_ALT, undefined) === undefined) SC.gs(K_ALT, roh);
+        SC.gs(K_U, t.haupt);
+        const j2 = SC.gm(K_J, {}) || {};
+        for (const u of Object.keys(j2)) if (t.mess[u]) delete j2[u];
+        SC.gs(K_J, j2);
+        const alleM = messAlle();
+        SC.gs(K_MB, alleM); SC.gs(K_MBV, (SC.gm(K_MBV, 0) || 0) + 1); SC.gs(K_MBTS, SC.now());
+        const bv0 = SC.gm(K_MBV, 0);
+        if (KANN_PACKEN) packen(alleM).then((x) => { if (SC.gm(K_MBV, 0) === bv0) SC.gs(K_MB, x); }).catch(() => {});
+      }
+      SC.gs(K_MIG, SC.now());
+      return true;
+    }
+    function journalAnwenden(j) {
+      const neu = {};
+      for (const [u, x] of Object.entries(j || {})) { const alt = messEinheit(u); if (x && (!alt || (alt.ts || 0) < (x.ts || 0))) neu[u] = x; }
+      return messAnwenden(neu, { journal: false, melden: false });
+    }
+    async function sicherungLesen() {
+      const roh = SC.gm(K_MB, null);
+      if (!roh) return 0;
+      const o = await entpacken(roh);
+      return journalAnwenden(o);
+    }
+    async function messLaden() {
+      try {
+        if (!SC.gm(K_MIG, 0)) {
+          if (!umziehenSofort()) await umziehen();
+        }
+        const bv = SC.gm(K_MBV, 0) || 0;
+        let meta = null;
+        if (idbOk && !M.konten.size && !M.moppelU.size) { try { meta = await idbLesen(); } catch (e) { idbOk = false; console.warn('[Swinger Companion] Messwerte: Datenbank nicht lesbar', e); } }
+        else if (idbOk) { try { meta = await idbLesen(); } catch (e) { idbOk = false; } }
+        let voll = false;
+        if (!meta || !meta.ok || (meta.bv || 0) < bv) { await sicherungLesen(); voll = true; }
+        journalAnwenden(SC.gm(K_MJ, {}) || {});
+        M.bereit = true;
+        if (idbOk) {
+          if (voll) allesSchmutzig();
+          idbSchreiben({ ok: true, bv: SC.gm(K_MBV, 0) || 0, at: SC.now() }).catch((e) => { console.warn('[Swinger Companion] Messwerte speichern', e); });
+        }
+      } catch (e) {
+        console.warn('[Swinger Companion] Messwerte laden', e);
+        M.bereit = true;
+      }
+      messFertigRes(true);
+      cache = null;   // the view takes the gradings now
+      messMelden();
+      sicherungBald(20000);
+    }
+    try { GM_addValueChangeListener(K_MJ, (n, o, nv, remote) => { if (remote && M.bereit) { if (journalAnwenden(nv)) messMelden(); } }); } catch (e) { /* egal */ }
+    // ---- the packed copy in the Tampermonkey store ----
+    let sichT = null, sichSperre = null;
+    function sicherungBald(ms = 60000) { if (window.top !== window) return; clearTimeout(sichT); sichT = setTimeout(() => { sicherungPruefen().catch((e) => console.warn('[Swinger Companion] Messwerte sichern', e)); }, ms); }
+    async function sicherungPruefen() {
+      if (!M.bereit) return false;
+      const j = SC.gm(K_MJ, {}) || {}, n = Object.keys(j).length;
+      if (!n) return false;
+      if (n < 5000 && SC.now() - (SC.gm(K_MBTS, 0) || 0) < 864e5) return false;
+      sichSperre = sichSperre || SC.Sperre('sc_f3_mess_sich', { ttl: 120000 });
+      if (!(await sichSperre.nehmen('Messwerte sichern'))) return false;
+      try {
+        journalAnwenden(SC.gm(K_MJ, {}) || {});
+        const alleM = messAlle();
+        SC.gs(K_MB, KANN_PACKEN ? await packen(alleM) : alleM);
+        const bv = (SC.gm(K_MBV, 0) || 0) + 1;
+        SC.gs(K_MBV, bv); SC.gs(K_MBTS, SC.now());
+        const j2 = SC.gm(K_MJ, {}) || {};
+        for (const [u, x] of Object.entries(j2)) { const a = alleM[u]; if (a && (a.ts || 0) >= (x.ts || 0)) delete j2[u]; }
+        SC.gs(K_MJ, j2);
+        if (idbOk) await idbSchreiben({ ok: true, bv, at: SC.now() });
+        return true;
+      } finally { sichSperre.freigeben(); }
+    }
     // 0.18 (test124, App-Chat 15.12.: Poppen /inbox hing 2,5 s, später alle paar Sekunden erneut): die Ansicht wurde nach
     //  JEDER Änderung (auch jedem Abgleich mit Home Assistant) aus allen Einheiten neu gebaut (Rechner 0,44 s, Handy ~2,5 s).
     //  Jetzt: Einheiten je Datensatz geordnet, nach einer Änderung nur die betroffenen Datensätze neu – auch in anderen Tabs,
     //  die die geänderten Einheiten aus sc_f3_aend lesen (fehlt ein Glied der Kette, wird wie bisher alles neu gebaut).
     const K_AEND = 'sc_f3_aend';
     const zaehler = { voll: 0, teil: 0 };
-    let cacheV = null, cache = null, cacheKV = null, cacheLokal = -1, cacheBereit = null, idx = null;
+    let cacheV = null, cache = null, cacheKV = null, cacheLokal = -1, cacheBereit = null, idx = null, aussen = null;
+    // 0.21: what callers see – list accounts, and measured accounts looked up by id (not listed by Object.keys/values);
+    //  each ich carries its gradings (moppel) from the measurement store
+    function aussenBauen(out) {
+      const konto = new Proxy(out.konto, {
+        get: (t, k) => (typeof k === 'string' && !Object.prototype.hasOwnProperty.call(t, k) && M.konten.has(k) ? (messRec(k) || undefined) : t[k]),
+        has: (t, k) => (k in t) || (typeof k === 'string' && M.konten.has(k) && !!messRec(k)),
+      });
+      for (const [i, rec] of Object.entries(out.ich || {})) if (M.moppelU.has(i)) rec.moppel = moppelObj(i);
+      return Object.assign({}, out, { konto });
+    }
     const satzKey = (p) => p.col + ' ' + p.id;
     // schnelle Zerlegung für den Aufbau (die Einheiten sind beim Schreiben schon mit parse() geprüft): f3/<Ablage>/<Kennung>[/Rest],
     //  Kennung bei „eintrag“ zweiteilig (i:…/p:…)
@@ -1564,16 +1876,16 @@ const __scGM = (() => {
     function view() {
       const kv = SC.gm(K_V, 0), b = bereit();
       const v = kv + ':' + lokal + ':' + (b ? 1 : 0);
-      if (cache && cacheV === v) return cache;
+      if (cache && cacheV === v) return aussen;
       const tV0 = performance.now();   // 0.18 (test124): Neuaufbau messen
       const us = einheiten();
       const ae = SC.gm(K_AEND, null);
       const stueck = cache && idx && cacheLokal === lokal && cacheBereit === b && ae && ae.v === kv && ae.vor === cacheKV && Array.isArray(ae.u);
       const out = stueck ? teilweise(us, ae.u) : ganzNeu(us);
       zaehler[stueck ? 'teil' : 'voll']++;
-      cache = out; cacheV = v; cacheKV = kv; cacheLokal = lokal; cacheBereit = b;
+      cache = out; cacheV = v; cacheKV = kv; cacheLokal = lokal; cacheBereit = b; aussen = aussenBauen(out);
       try { SC.Langsam && SC.Langsam.merke(stueck ? `Fickliste Ansicht nachführen (${ae.u.length})` : 'Fickliste Ansicht aufbauen', performance.now() - tV0, tV0); } catch (e) { /* egal */ }
-      return out;
+      return aussen;
     }
     // neuer Stand: geänderte Einheiten merken (für die anderen Tabs und die eigene Ansicht), dann die Version weiterzählen
     function weiterzaehlen(units) {
@@ -1588,12 +1900,16 @@ const __scGM = (() => {
       const by = String(quelle || `script ${SC.VER}`).slice(0, 80);
       for (const c of liste || []) {
         if (!c || !parse(c.unit)) throw new Error('Format 3: unbekannte Einheit ' + (c && c.unit));
-        const alt = us[c.unit];
+        const alt = us[c.unit] || messEinheit(c.unit);
         if (alt && alt.ts >= ts) ts = alt.ts + 1;
         neu[c.unit] = c.deleted ? { ts, by, del: true } : { ts, by, v: JSON.parse(JSON.stringify(c.value)) };
         pend[c.unit] = ts;
       }
-      ablegen(neu); SC.gs(K_P, pend); weiterzaehlen(Object.keys(neu));
+      // 0.21: measurements to their store, the rest (and accounts becoming list accounts) to the list
+      const t = teilenNeu(neu, us);
+      if (Object.keys(t.mess).length) messAnwenden(t.mess);
+      if (Object.keys(t.haupt).length) { ablegen(t.haupt); weiterzaehlen(Object.keys(t.haupt)); }
+      SC.gs(K_P, pend);
       bald();
       return ts;
     }
@@ -1604,13 +1920,18 @@ const __scGM = (() => {
       let n = 0;
       for (const it of items || []) {
         if (!it || !parse(String(it.unit || ''))) continue;
-        const ts = Number(it.ts) || 0, alt = us[it.unit];
+        const ts = Number(it.ts) || 0, alt = us[it.unit] || messEinheit(it.unit);
         if (alt && alt.ts >= ts) continue;
         neu[it.unit] = it.deleted ? { ts, by: it.by || '', del: true } : { ts, by: it.by || '', v: it.value };
         if (senden) pend[it.unit] = ts; else if (pend[it.unit] && pend[it.unit] <= ts) delete pend[it.unit];
         n++;
       }
-      if (n) { ablegen(neu); SC.gs(K_P, pend); weiterzaehlen(Object.keys(neu)); if (senden) bald(); }
+      if (n) {
+        const t = teilenNeu(neu, us);
+        if (Object.keys(t.mess).length) messAnwenden(t.mess);
+        if (Object.keys(t.haupt).length) { ablegen(t.haupt); weiterzaehlen(Object.keys(t.haupt)); }
+        SC.gs(K_P, pend); if (senden) bald();
+      }
       return n;
     }
     function ausstehend(max = 400) {
@@ -1620,8 +1941,8 @@ const __scGM = (() => {
       const out = [], weg = [];
       for (const u of Object.keys(pend)) {
         if (out.length >= max) break;
-        const x = us[u];
-        if (!x) { if (SC.now() - (pend[u] || 0) > 5 * 60000) weg.push(u); continue; }
+        const x = us[u] || messEinheit(u);
+        if (!x) { if (M.bereit && SC.now() - (pend[u] || 0) > 5 * 60000) weg.push(u); continue; }
         out.push(x.del ? { unit: u, ts: x.ts, deleted: true } : { unit: u, ts: x.ts, value: x.v });
       }
       if (weg.length) { const p2 = SC.gm(K_P, {}) || {}; for (const u of weg) delete p2[u]; SC.gs(K_P, p2); }
@@ -1726,6 +2047,7 @@ const __scGM = (() => {
       if (busy || window.top !== window) return null;
       const adr = SC.haUrl();
       if (!SC.haAdresse(adr)) return null;
+      if (!M.bereit) { await Promise.race([messFertig, new Promise((r) => setTimeout(r, 30000))]); if (!M.bereit) return null; }
       if (SC.now() - (SC.gm(K_L, 0) || 0) < 30000) return null;   // ein anderer Tab gleicht gerade ab
       busy = true; SC.gs(K_L, SC.now());
       const st = Object.assign({ seq: 0, off: 0 }, SC.gm(K_S, null) || {});
@@ -1771,7 +2093,9 @@ const __scGM = (() => {
     function beiAenderung(fn) { hoerer.add(fn); return () => hoerer.delete(fn); }
     function geladenMelden() { cache = null; for (const fn of hoerer) { try { fn(); } catch (e) { console.warn(e); } } }
     // gepackten Bestand gleich beim Start entpacken (nicht erst beim ersten Lesen)
+    try { umziehenSofort(); } catch (e) { console.warn('[Swinger Companion] Fickliste aufteilen', e); }
     try { basisAktuell(); } catch (e) { /* egal */ }
+    setTimeout(() => { messLaden(); }, 0);
     try { GM_addValueChangeListener(K_V, () => { for (const fn of hoerer) { try { fn(); } catch (e) { console.warn(e); } } }); } catch (e) { /* egal */ }
     let geplant = null;
     function bald(ms = 1500) { clearTimeout(geplant); geplant = setTimeout(() => abgleichen().catch((e) => console.warn('[Swinger Companion] Format 3 Abgleich', e)), ms); }
@@ -1781,7 +2105,7 @@ const __scGM = (() => {
       setInterval(() => bald(0), 60000);
       beiAenderung(() => { if (Object.keys(SC.gm(K_P, {}) || {}).length) bald(); });
     }
-    return Object.freeze({ ansichtZaehler: () => Object.assign({}, zaehler), parse, view, aendern, empfangen, ausstehend, quittiert, neueId, alle: () => einheiten(), bereit, packJetzt, gepackt, kontenVon, eintrag, anzeigename, fickliste, bezuegeVon, treffenVon, medienFuer, markieren, abgleichen, stand, standText, beiAenderung, bald, startAbgleich });
+    return Object.freeze({ ansichtZaehler: () => Object.assign({}, zaehler), parse, view, aendern, empfangen, ausstehend, quittiert, neueId, alle: () => Object.assign({}, messAlle(), einheiten()), bereit, messBereit: () => M.bereit, messFertig: () => messFertig, messKonten, messSichern: () => sicherungPruefen(), packJetzt, gepackt, kontenVon, eintrag, anzeigename, fickliste, bezuegeVon, treffenVon, medienFuer, markieren, abgleichen, stand, standText, beiAenderung, bald, startAbgleich });
   })();
 
   // =====================================================================
@@ -7560,7 +7884,7 @@ const __scGM = (() => {
     //  auch Vermessungen anderer Geräte mit, die währenddessen über Home Assistant ankamen
     const schnappschuss = (pf) => { const p = ((SC.gm(K_Z, {}) || {})[pf]) || {}; return { z: p.ignoriert || 0, wl: wlAnzahl(pf), v: p.vermessen || 0 }; };
     function vermessenSeit(pf, seit) {
-      try { return Object.entries(SC.F3.view().konto || {}).filter(([id, k]) => id.startsWith(pf + ':') && k && k.fig && (k.fig.at || 0) >= seit).length; } catch (e) { return 0; }
+      try { return [...Object.values(SC.F3.view().konto || {}), ...SC.F3.messKonten()].filter((k) => k && String(k.id).startsWith(pf + ':') && k.fig && (k.fig.at || 0) >= seit).length; } catch (e) { return 0; }
     }
     function statistik(pf, beginn, snap, { abgebrochen = false } = {}) {
       const z = schnappschuss(pf), v = snap || z;
@@ -8527,6 +8851,8 @@ const __scGM = (() => {
       const K_API_REC = 'jaf_api_rec';   // an/aus
       const K_API_LOG = 'jaf_api_log';   // { key: { m, path, sig, op, n, first, last, poll, isNew, feat, ex: [{ ts, when, url, status, ctx, hdr, req, res }] } }
       const K_API_TL = 'jaf_api_tl';     // Zeitleiste [{ ts, t: 'seite'|'klick'|'aufruf', … }]
+      // 0.21 (user 20.12.): the recorder was left on and wrote along on every call – off once, its records gone
+      try { if (!GM_getValue('sc_api_rec_aus_v1', 0)) { GM_setValue('sc_api_rec_aus_v1', Date.now()); GM_setValue(K_API_REC, false); GM_setValue('jaf_api_log', {}); GM_setValue(K_API_TL, []); } } catch (e) { /* egal */ }
       const K_API_FB = 'jaf_api_fb';     // Rückfälle je Vorgang { feat: { n, last, err, rec: ts bis } }
       const API_MAX_KEYS = 800;
       const API_FB_LIMIT = 5;            // so viele Rückfälle in Folge → Aufrufe dieses Vorgangs wieder mitschneiden

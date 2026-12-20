@@ -1,6 +1,19 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.21.1 (20.12.2026)
+- Schnellerer Start: Die Fickliste enthielt rund 168.000 Messwerte (Größe, Gewicht, Aktivität und Einstufung von gut 21.000
+  vermessenen Konten). Jede Seite hat sie beim Laden ausgepackt und aufbereitet. Jetzt liegen die Messwerte getrennt: in der
+  Datenbank der jeweiligen Website, neue Werte gehen über ein kleines Journal an die anderen Websites und Tabs, und von Zeit zu
+  Zeit (spätestens täglich) wird der Gesamtstand gepackt im Tampermonkey-Speicher gesichert. Diese Sicherung wird nur gelesen,
+  wenn die Datenbank der Website leer ist (Browserdaten gelöscht, erster Besuch). Die Fickliste selbst bleibt im
+  Tampermonkey-Speicher. Der Abgleich mit Home Assistant ist unverändert.
+- Beim ersten Start wird die Fickliste einmal aufgeteilt; der bisherige Stand bleibt unverändert als
+  sc_f3_units_vor_teilung erhalten.
+- Konten mit Personen-Zuordnung, gespeichertem Stand, Medien oder als gelöscht vermerkt gehören zur Fickliste; ein vermessenes
+  Konto, das auf die Fickliste kommt, nimmt seine Messwerte mit.
+- Der JOYclub-API-Rekorder wird einmal ausgeschaltet und sein Mitschnitt gelöscht.
+
 0.20.18 (20.12.2026)
 - Treffen: Ein Party-Link bei „was“ oder „wo“ wird zur Party dahinter – Name, Club, Datum und Uhrzeit aus der Event-Historie
   oder von der Event-Seite; ein so gespeichertes Treffen wird beim Öffnen nachgelesen.
