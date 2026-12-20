@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.21.5
+// @version      0.21.6
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -20782,6 +20782,75 @@ const __scGM = (() => {
       }
       // 0.20.14 (user 20.12.: "Dein Ernst?" – the template still looked home-made): the carrier's own live profile (today's
       //  JOYclub markup, every component and style) is copied and refilled with the stored values; own-profile parts go
+      // 0.21.6 (user 20.12.: "the Fickliste block belongs under the profile notes again, exactly where it was"): the block of
+      //  1.80 on Format 3 – status, own remarks, meetings (three, more on request), the way to the list
+      const flDatum = (iso) => String(iso || '').split('-').reverse().join('.');
+      function flBlockF3(kid) {
+        const V = SC.F3.view(), k = V.konto[kid];
+        const ich = SC.FL.ichAktiv('joyclub');
+        if (!k || !ich) return null;
+        const ps = k.personen || [];
+        const p = ps.find((q) => (SC.F3.eintrag(ich, q, V) || {}).status) || ps[0];
+        if (!p) return null;
+        const e = SC.F3.eintrag(ich, p, V) || {};
+        const tr = SC.F3.treffenVon(ich, p, V).sort((a, b) => `${b.datum || ''} ${b.zeit || ''}`.localeCompare(`${a.datum || ''} ${a.zeit || ''}`));
+        if (!e.status && !tr.length && !e.notiz) return null;
+        const st = e.status || '';
+        const el = flEl('div', 'margin:12px 0;padding:14px 16px;border-top:3px solid rgba(128,128,128,.35);border-radius:8px;background:rgba(128,128,128,.08)');
+        el.className = 'jaf-fl-block';
+        el.dataset.sig = JSON.stringify([kid, st, e.notiz || '', tr.map((t) => [t.id, t.wo, t.club, t.datum, t.zeit, t.notiz, t.link])]);
+        const kopf = flEl('div', 'display:flex;align-items:center;gap:8px;font-weight:600;font-size:13.5px',
+          `<span style="width:26px;height:26px;border-radius:50%;background:${st === 'done' ? '#c71b1b' : '#33363c'};display:inline-flex;align-items:center;justify-content:center;color:#fff">${flIcon(st, { size: 16 })}</span><span>Fickliste · ${escHtml(flLabel(st))}</span>`);
+        const pen = flEl('button', 'margin-left:auto;background:none;border:0;color:inherit;opacity:.7;cursor:pointer;padding:4px', '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zm17.7-10.2a1 1 0 0 0 0-1.42l-2.33-2.33a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>');
+        pen.className = 'sc-archiv-kartenstift';   // also clickable inside the archive
+        pen.title = 'Ficklisteneintragung bearbeiten';
+        pen.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); SC.FL.eintragDialog({ ich, p, pf: 'joyclub' }); }, true);
+        kopf.appendChild(pen);
+        el.appendChild(kopf);
+        if (e.notiz) el.appendChild(flEl('div', 'font-size:13px;margin-top:8px;white-space:pre-wrap;opacity:.9', escHtml(e.notiz)));
+        const liste = flEl('div', 'margin-top:4px');
+        el.appendChild(liste);
+        const zeile = (t) => {
+          const wo = escHtml(t.wo || (t.link ? 'Party' : 'Treffen'));
+          const wann = [t.datum ? `am ${flDatum(t.datum)}` : '', t.zeit ? `um ${t.zeit}` : ''].filter(Boolean).join(' ');
+          const wo2 = t.club ? `<span style="opacity:.7;font-weight:normal">${escHtml(t.club)}</span>` : '<span style="opacity:.5;font-weight:normal;font-style:italic">unbekannt</span>';
+          return `<div class="jaf-fl-meet" style="padding:9px 0;border-bottom:1px solid rgba(128,128,128,.25)"><div style="font-weight:600">${t.link ? `<a class="sc-archiv-kartenstift" href="${escHtml(t.link)}" target="_blank" rel="noopener" style="color:#e2b04a;text-decoration:none">${wo}</a>` : wo} <span style="opacity:.7;font-weight:normal">·</span> ${wo2}</div>` +
+            (wann ? `<div style="font-size:12.5px;opacity:.7">${escHtml(wann)}</div>` : '') + (t.notiz ? `<div style="font-size:13px;margin-top:3px;white-space:pre-wrap">${escHtml(t.notiz)}</div>` : '') + '</div>';
+        };
+        let alle = false;
+        const malen = () => {
+          liste.innerHTML = (alle ? tr : tr.slice(0, 3)).map(zeile).join('') || '<div style="font-size:13px;opacity:.6;padding-top:6px">Kein Treffen eingetragen</div>';
+          if (tr.length > 3) {
+            const mehr = flEl('a', 'display:inline-block;margin-top:6px;color:#e2b04a;font-weight:600;font-size:13px;cursor:pointer', alle ? 'Weniger anzeigen ▴' : `Mehr anzeigen (${tr.length - 3} weitere) ▾`);
+            mehr.className = 'sc-archiv-kartenstift';
+            mehr.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); alle = !alle; malen(); }, true);
+            liste.appendChild(mehr);
+          }
+        };
+        malen();
+        const zu = flEl('a', 'display:inline-block;margin-top:10px;font-weight:600;text-decoration:underline;color:inherit;cursor:pointer', 'Zu meiner Fickliste');
+        zu.className = 'jaf-fl-tolist sc-archiv-kartenstift';
+        zu.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); SC.FL.liste('joyclub'); }, true);
+        el.appendChild(zu);
+        return el;
+      }
+      // on the profile page of a member: first in the sidebar's badge list (directly under the profile note), else after the note
+      function flProfilBlock() {
+        const pid = flPagePid();
+        const alt = [...document.querySelectorAll('.jaf-fl-block')].filter((b) => !b.closest('.sc-archiv-ort'));
+        if (!pid || document.querySelector('.sc-archiv-ort')) { alt.forEach((b) => b.remove()); return; }
+        const blk = flBlockF3('joyclub:' + pid);
+        if (!blk) { alt.forEach((b) => b.remove()); return; }
+        const listen = [...document.querySelectorAll('j-list.profile-sidebar-container__badge-list')];
+        const liste = listen.find((l) => visible(l)) || listen[0];
+        const nh = noteHost();
+        const anker = nh && (nh.closest('j-expandable-content-box') || nh.closest('j-setting-container') || nh);
+        if (!liste && !anker) return;
+        const da = alt[0];
+        if (da && da.dataset.sig === blk.dataset.sig && (liste ? da.parentElement === liste && liste.firstElementChild === da : true)) return;
+        alt.forEach((b) => b.remove());
+        if (liste) liste.prepend(blk); else anker.insertAdjacentElement('afterend', blk);
+      }
       // 0.21.5 (user 20.12.: "it is so hard to bring back what worked"): the copy of the whole profile (0.20.14–0.21.4) made
       //  JOYclub's page components start a second time – the tab froze for up to a minute and pictures stayed empty. Now the
       //  own profile page itself takes the values of the deleted profile: texts and pictures are set in its elements, the own
@@ -20835,10 +20904,21 @@ const __scGM = (() => {
           if ((d.bs || []).length && grid && proto) {
             const muster = proto.cloneNode(true);
             grid.querySelectorAll('.profile-bs-property, .profile-bs-so-property, .profile-bs-spacer').forEach((e) => e.remove());
-            for (const x of d.bs) { const n = muster.cloneNode(true); const t = n.querySelector('[class$="__title"]'), v = n.querySelector('[class$="__content"]'); if (t) t.textContent = x.t; if (v) v.textContent = x.c; grid.append(n); }
+            for (const x of d.bs) { const n = muster.cloneNode(true); const t = n.querySelector('[class$="__title"]'), v = n.querySelector('[class$="__content"]'); if (t) t.textContent = x.t; if (v) { v.textContent = x.c; v.style.opacity = ''; } grid.append(n); }
+            weg(bsBox, false);
+          } else if (grid) {
+            // 0.21.6 (user 20.12.): nothing saved – the frame stays with "(keine Angabe)", as in the profile card
+            grid.querySelectorAll('.profile-bs-property, .profile-bs-so-property').forEach((n) => { const v = n.querySelector('[class$="__content"]'); if (v) { v.textContent = '(keine Angabe)'; v.style.opacity = '.45'; } });
             weg(bsBox, false);
           } else weg(bsBox, true);
         }
+        // 0.21.6: the Fickliste block where it stood in 1.80 – first under the notes of the sidebar
+        try {
+          live.querySelectorAll('.jaf-fl-block').forEach((e) => e.remove());
+          const blk = konto && flBlockF3(konto.id);
+          const aside = live.querySelector('.profile-sidebar-container');
+          if (blk && aside) { const bl = aside.querySelector('.profile-sidebar-container__badge-list'); if (bl) bl.insertAdjacentElement('beforebegin', blk); else aside.append(blk); }
+        } catch (e) { /* ohne Block */ }
         // texts
         const texte = { motto: d.tagline || ((d.secs || []).find((x) => x.h === 'Motto') || {}).t, maintext: ((d.secs || []).find((x) => x.h === 'Profiltext' || x.h === 'Über mich') || {}).t,
           like: ((d.secs || []).find((x) => x.h === 'Das mag ich') || {}).t, dislike: ((d.secs || []).find((x) => x.h === 'Das mag ich nicht') || {}).t };
@@ -21341,7 +21421,7 @@ const __scGM = (() => {
       function flTick() {
         flPicsTick();
         const on = ownNick(); if (on && on !== GM_getValue('jaf_own_nick', '')) GM_setValue('jaf_own_nick', on);
-        if (isProfilePage() && !isOwnProfile()) { flInsertButtons(); flBesuch(); }
+        if (isProfilePage() && !isOwnProfile()) { flInsertButtons(); flBesuch(); flProfilBlock(); }
         else if (profileSubId() && flPagePid()) flInsertButtons();   // 2.22: Unterseiten des Profils
         if (/^\/clubmail\//.test(location.pathname)) flClubMail();
       }

@@ -1,6 +1,12 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.21.6 (20.12.2026)
+- JOYclub: Der Fickliste-Block ist zurück, wo er in 1.80 stand – auf der Profilseite gleich unter der Profilnotiz (oben in der
+  Seitenleiste), mit Status, Anmerkungen, Treffen (drei, „Mehr anzeigen“), Stift zum Bearbeiten und „Zu meiner Fickliste“; im
+  Archiv eines gelöschten Profils an derselben Stelle.
+- Archiv ohne gespeicherte Basisdaten: Der Rahmen bleibt mit „(keine Angabe)“ stehen.
+
 0.21.5 (20.12.2026)
 - Gelöschte JOYclub-Profile: Die eigene Profilseite selbst zeigt das gelöschte Profil – Name, Infozeile, Profilbild, Steckbrief,
   Basisdaten und Texte werden in ihre Elemente eingesetzt, das Eigene ausgeblendet, das Titelbild ist JOYclubs Standardmuster.
