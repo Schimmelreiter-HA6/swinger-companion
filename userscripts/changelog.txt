@@ -1,6 +1,10 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.21.3 (20.12.2026)
+- Die Sicherheitskopie der bisherigen Fickliste liegt in der Datenbank der Website statt im Tampermonkey-Speicher (Tampermonkey
+  reicht seinen ganzen Speicher vor jedem Skriptstart an die Seite); eine schon angelegte wird dorthin umgezogen.
+
 0.21.2 (20.12.2026)
 - Gelöschte JOYclub-Profile: Die Ansicht behält den Aufbau eines Profils – Titelbild (JOYclubs Muster), Kopf, Reiter, Seitenleiste
   und Inhaltsspalte; nur Eigenes (eigene Knöpfe und Menüs, Mitgliedschaft, Abzeichen) und Inhalte, die nicht gespeichert sind

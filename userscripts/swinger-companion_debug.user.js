@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.21.2
+// @version      0.21.3
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -1664,6 +1664,22 @@ const __scGM = (() => {
       }
       return meta;
     }
+    // 0.21.3 (user 20.12.: the script started much later than ever): the former list is kept in this website's database,
+    //  not in the Tampermonkey store – Tampermonkey hands its whole store to every page before the script starts
+    async function altSichern(roh) {
+      try {
+        if (!idbOk || roh === undefined || roh === null) return false;
+        const d = await mdb();
+        const da = await idbP(d.transaction(MOS).objectStore(MOS).get('vor_teilung'));
+        if (!da) await new Promise((res, rej) => { const tx = d.transaction(MOS, 'readwrite'); tx.objectStore(MOS).put({ at: SC.now(), roh }, 'vor_teilung'); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+        return true;
+      } catch (e) { console.warn('[Swinger Companion] Sicherung der Fickliste', e); return false; }
+    }
+    async function altUmziehen() {
+      const roh = SC.gm(K_ALT, undefined);
+      if (roh === undefined) return;
+      if (await altSichern(roh)) { try { GM_deleteValue(K_ALT); } catch (e) { /* egal */ } }
+    }
     // ---- one-time split of the list (keeps the former list unchanged in sc_f3_units_vor_teilung) ----
     function aufteilen(us, roh) {
       const t = teilenAlles(us);
@@ -1681,7 +1697,7 @@ const __scGM = (() => {
         const t = aufteilen(us, roh);
         const nMess = Object.keys(t.mess).length;
         if (nMess) {
-          if (SC.gm(K_ALT, undefined) === undefined) SC.gs(K_ALT, roh);
+          altSichern(roh);
           for (const [u, x] of Object.entries(t.mess)) { const p = messTeil(u); const alt = messEinheit(u); if (!alt || (alt.ts || 0) < (x.ts || 0)) messSetzen(p, x); }
           const alleM = messAlle();
           SC.gs(K_MB, KANN_PACKEN ? await packen(alleM) : alleM); SC.gs(K_MBV, (SC.gm(K_MBV, 0) || 0) + 1); SC.gs(K_MBTS, SC.now());
@@ -1709,7 +1725,7 @@ const __scGM = (() => {
       const t = aufteilen(us, roh);
       for (const [u, x] of Object.entries(t.mess)) messSetzen(messTeil(u), x);
       if (Object.keys(t.mess).length) {
-        if (SC.gm(K_ALT, undefined) === undefined) SC.gs(K_ALT, roh);
+        altSichern(roh);
         SC.gs(K_U, t.haupt);
         const j2 = SC.gm(K_J, {}) || {};
         for (const u of Object.keys(j2)) if (t.mess[u]) delete j2[u];
@@ -2096,6 +2112,7 @@ const __scGM = (() => {
     try { umziehenSofort(); } catch (e) { console.warn('[Swinger Companion] Fickliste aufteilen', e); }
     try { basisAktuell(); } catch (e) { /* egal */ }
     setTimeout(() => { messLaden(); }, 0);
+    setTimeout(() => { altUmziehen().catch(() => {}); }, 3000);
     try { GM_addValueChangeListener(K_V, () => { for (const fn of hoerer) { try { fn(); } catch (e) { console.warn(e); } } }); } catch (e) { /* egal */ }
     let geplant = null;
     function bald(ms = 1500) { clearTimeout(geplant); geplant = setTimeout(() => abgleichen().catch((e) => console.warn('[Swinger Companion] Format 3 Abgleich', e)), ms); }

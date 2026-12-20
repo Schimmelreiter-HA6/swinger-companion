@@ -36,7 +36,9 @@ test('0.21: the list is split once – measurements leave sc_f3_units, a copy of
   for (const x of MESS) assert.equal(liste[x], undefined, `${x} not in the list`);
   for (const x of ['f3/konto/joyclub:fl/fig', 'f3/konto/joyclub:9000/nick', 'f3/eintrag/i:a/p:x/status']) assert.ok(liste[x], `${x} stays`);
   assert.ok(store.sc_f3_mess_um, 'split noted');
-  assert.deepEqual(store.sc_f3_units_vor_teilung, UNITS, 'former list kept unchanged');
+  assert.equal(store.sc_f3_units_vor_teilung, undefined, 'former list not in the Tampermonkey store');
+  for (let i = 0; i < 30 && !(await page.evaluate(() => new Promise((res) => { const r = indexedDB.open('sc-f3-mess'); r.onsuccess = () => { try { const q = r.result.transaction('f').objectStore('f').get('vor_teilung'); q.onsuccess = () => res(!!q.result); q.onerror = () => res(false); } catch (e) { res(false); } }; r.onerror = () => res(false); }))); i++) await wait(100);
+  assert.deepEqual(await page.evaluate(() => new Promise((res) => { const r = indexedDB.open('sc-f3-mess'); r.onsuccess = () => { const q = r.result.transaction('f').objectStore('f').get('vor_teilung'); q.onsuccess = () => res(q.result && q.result.roh); }; })), UNITS, 'former list kept unchanged in the website database');
   assert.ok((store.sc_f3_mess_v || 0) >= 1, 'copy written');
   const r = await page.evaluate(() => {
     const V = window.__SC.F3.view();
@@ -136,7 +138,7 @@ test('0.21: the packed list is split too (after unpacking)', async () => {
   assert.deepEqual(r.fig, { at: 2, p: [{ h: 160, w: 110 }] });
   assert.deepEqual(r.mop, { s: 2, at: 5, bmi: 41 });
   assert.equal(r.status, 'want');
-  assert.equal(b.store.sc_f3_units_vor_teilung, gepackt, 'former packed list kept');
+  assert.equal(b.store.sc_f3_units_vor_teilung, undefined, 'not in the Tampermonkey store');
   assert.match(String(b.store.sc_f3_units), /^z1:/);
   assert.ok(String(b.store.sc_f3_units).length < gepackt.length, 'list smaller');
   await b.ctx.close();
