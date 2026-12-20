@@ -1,6 +1,10 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.20.16 (20.12.2026)
+- Gelöschte JOYclub-Profile: Der Stift im Steckbrief bleibt stehen (das Aufräumen der Stifte auf der eigenen Profilseite nahm ihn
+  wieder weg).
+
 0.20.15 (20.12.2026)
 - Gelöschte JOYclub-Profile: Stift „Angaben nachtragen“ oben rechts im Steckbrief wie bei einem lebenden Profil; nach dem
   Speichern zeigt die Ansicht die neuen Werte.

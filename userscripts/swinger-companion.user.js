@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.15
+// @version      0.20.16
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3906,7 +3906,7 @@ const __scGM = (() => {
         erg.ersetzt.style.display = 'none';
         erg.ersetzt.parentElement.insertBefore(seite, erg.ersetzt);
         const fang = (ev) => {
-          if (bar.contains(ev.target) || (ev.target.closest && ev.target.closest('.sc-angaben-stift'))) return;
+          if (bar.contains(ev.target) || (ev.target.closest && ev.target.closest('.sc-archiv-kartenstift'))) return;
           const a = ev.composedPath().find((e) => e && e.nodeType === 1 && /^(A|BUTTON|INPUT|SELECT|TEXTAREA|J-[A-Z-]*BUTTON|J-LINK|J-CONTEXT-MENU)$/.test(e.tagName));
           if (!a || (erg.knoten !== a && !erg.knoten.contains(a) && !ev.composedPath().includes(erg.knoten))) return;
           ev.preventDefault(); ev.stopPropagation();
@@ -20455,7 +20455,7 @@ const __scGM = (() => {
           if (upper) {
             upper.style.position = 'relative';
             const stift = document.createElement('j-control-button');
-            stift.className = 'sc-angaben-stift';
+            stift.className = 'sc-archiv-kartenstift';   // own class: the page's pen tidy-up (.sc-angaben-stift) must leave it
             stift.setAttribute('icon-only', 'true'); stift.setAttribute('variant', 'secondary');
             stift.setAttribute('a11y-label', 'Angaben nachtragen (Swinger Companion)'); stift.setAttribute('title', 'Angaben nachtragen (Swinger Companion)');
             stift.style.cssText = 'position:absolute;top:12px;right:12px;z-index:2';
