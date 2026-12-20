@@ -1,6 +1,11 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.21.2 (20.12.2026)
+- Gelöschte JOYclub-Profile: Die Ansicht behält den Aufbau eines Profils – Titelbild (JOYclubs Muster), Kopf, Reiter, Seitenleiste
+  und Inhaltsspalte; nur Eigenes (eigene Knöpfe und Menüs, Mitgliedschaft, Abzeichen) und Inhalte, die nicht gespeichert sind
+  (Alben, Dates, Gruppen, Blog …), fallen weg. Die gespeicherten Bilder des Kontos stehen als Bilderreihe oben.
+
 0.21.1 (20.12.2026)
 - Schnellerer Start: Die Fickliste enthielt rund 168.000 Messwerte (Größe, Gewicht, Aktivität und Einstufung von gut 21.000
   vermessenen Konten). Jede Seite hat sie beim Laden ausgepackt und aufbereitet. Jetzt liegen die Messwerte getrennt: in der

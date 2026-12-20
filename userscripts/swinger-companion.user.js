@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.21.1
+// @version      0.21.2
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -20755,7 +20755,12 @@ const __scGM = (() => {
         c.style.display = '';
         const weg = (sel) => c.querySelectorAll(sel).forEach((e) => e.remove());
         weg('[class*="jaf-"], [id^="jaf-"], [class^="sc-"], [class*=" sc-"], [id^="sc-"], [class*="xhsc"]');
-        weg('.profile-coverart, j-context-menu, .profile-header__top-bar, .profile-header__header-slot, .profile-container__interaction-buttons, .profile-inline-edit-button, .profile-erotic-prefs__edit, .profile-sed-card__edit, .profile-container__navigation, .profile-sidebar-container__own-profile-info-container, .profile-sidebar-container__badge-list, j-veri-icon, .profile-main-album-slider, .profile-appointment-slider, j-overlay, .cta-icon-card, .expandable-content-box__fade-overlay, .expandable-content-box__control-button');
+        // 0.21.2 (user 20.12.: "what does it have in common with a living profile? not much"): the layout of a profile stays –
+        //  cover, header, tabs, sidebar and content column; only what belongs to the own profile or to content we do not
+        //  have goes (own buttons and menus, membership, badges, albums, dates, groups, blog …)
+        weg('.profile-sticky-header, j-context-menu, .profile-header__top-bar, .profile-header__header-slot, .profile-container__context-menu-desktop, .profile-container__interaction-buttons, .profile-inline-edit-button, .profile-erotic-prefs__edit, .profile-sed-card__edit, .profile-sidebar-container__own-profile-info-container, .profile-sidebar-container__badge-list, j-veri-icon, .profile-appointment-slider, .profile-item-slider, j-overlay, .cta-icon-card, .expandable-content-box__fade-overlay, .expandable-content-box__control-button');
+        c.querySelectorAll('.profile-coverart .image-ui').forEach((e) => e.replaceChildren());   // no own cover picture: JOYclub's pattern
+        c.querySelectorAll('.profile-container__navigation j-pill').forEach((pl, i) => { if (i) pl.removeAttribute('active'); else pl.setAttribute('active', 'true'); });
         c.querySelectorAll('.expandable-content-box__content-wrapper, .expandable-content-box__content-container').forEach((e) => { e.style.maxHeight = 'none'; e.style.height = 'auto'; e.style.overflow = 'visible'; });
         c.querySelectorAll('a[href]').forEach((a) => a.removeAttribute('href'));
         const sed = d.sed && d.sed.length ? d.sed : [{ g: '', age: 0, title: 'Steckbrief', props: {} }];
@@ -20865,12 +20870,25 @@ const __scGM = (() => {
             upper.appendChild(stift);
           }
         } catch (e) { /* ohne Stift */ }
-        // other blocks of the own profile (albums, blog, events, groups, texts …) are not part of the archive: in the body only
-        //  the way to the details, the texts and the profile cards stays
-        const body = c.querySelector('.profile-container__body') || c;
-        const behalten = [...body.querySelectorAll('.profile-bs-container, .profile-description, .profile-sed-card-container')];
-        const lauf = (e) => { for (const ch of [...e.children]) { if (behalten.includes(ch)) continue; if (behalten.some((b) => ch.contains(b))) lauf(ch); else ch.remove(); } };
-        lauf(body);
+        // 0.21.2: the saved pictures of the account in the place of the album row (top of the content column)
+        try {
+          const V = SC.F3.view(), gesehen = new Set();
+          const alle = [...((konto && konto.medien) || []), ...((konto && konto.personen) || []).flatMap((p) => (V.person[p] && V.person[p].medien) || [])];
+          const ms = alle.filter((m) => m && m.sha && (m.art || 'bild') === 'bild' && !gesehen.has(m.sha) && gesehen.add(m.sha)).slice(0, 12);
+          const ziel = c.querySelector('.profile-container__content .profile-main-page') || c.querySelector('.profile-container__content');
+          if (ms.length && ziel) {
+            const reihe = document.createElement('div');
+            reihe.className = 'sc-archiv-bilder';
+            reihe.style.cssText = 'display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:16px';
+            for (const m of ms) {
+              const im = document.createElement('img');
+              im.alt = ''; im.style.cssText = 'height:160px;width:120px;object-fit:cover;border-radius:12px;flex:0 0 auto;background:rgba(255,255,255,.06)';
+              reihe.append(im);
+              SC.M.vorschauUrl(m.sha).then((u) => { if (u) im.src = u; else im.remove(); }).catch(() => im.remove());
+            }
+            ziel.prepend(reihe);
+          }
+        } catch (e) { /* ohne Bilder */ }
         return { knoten: c, ersetzt: live };
       }
       if (!IN_FRAME) SC.FL.archivVorlage('joyclub', (d0, bild, ctx = {}) => {
