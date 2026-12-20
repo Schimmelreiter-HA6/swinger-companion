@@ -1,6 +1,12 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.20.18 (20.12.2026)
+- Treffen: Ein Party-Link bei „was“ oder „wo“ wird zur Party dahinter – Name, Club, Datum und Uhrzeit aus der Event-Historie
+  oder von der Event-Seite; ein so gespeichertes Treffen wird beim Öffnen nachgelesen.
+- „Party wählen …“ beachtet das eingetragene Datum: Partys bis eine Woche davor oder danach, die nächste zuerst; ohne Treffer
+  der Hinweis, den Link einzufügen.
+
 0.20.17 (20.12.2026)
 - Gelöschte JOYclub-Profile: Auf einer ausgelasteten Seite wartet die Ansicht bis zu 60 s auf die echte Profilseite, statt nach 15 s
   die alte Ersatzansicht zu zeigen.

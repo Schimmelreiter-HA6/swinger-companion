@@ -69,7 +69,7 @@ test('Eintragsdialog: neues Profil „Gefickt“ mit Treffen, Kontakt, eigener N
     const inputs = d.box.querySelectorAll('input, textarea');
     const by = (ph) => [...inputs].find((i) => (i.placeholder || '').startsWith(ph));
     by('Party').value = 'Party X'; by('Club').value = 'Club Y';
-    d.box.querySelector('input[type=date]').value = '2026-12-01';
+    d.box.querySelector('.tr .zeit input').value = '01.12.2026';   // 0.20.18: text, day, month or year
     by('Ficknotiz').value = 'schön';
     by('z. B. Vorname').value = 'Nina';
     const pn = d.box.querySelector('.ro').textContent;

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.17
+// @version      0.20.18
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -2510,6 +2510,58 @@ const __scGM = (() => {
         .filter((x) => !ql || [x.name, x.club, x.wo].join(' ').toLowerCase().includes(ql))
         .sort((a, b) => Date.parse(b.start) - Date.parse(a.start)).map(partyAlsTreffen);
     }
+    // 0.20.18 (user 20.12.: a party link in "was" or "wo" gave no proper entry): the party behind a link – from the history,
+    //  a platform's own memory, else the event page itself (schema.org Event: name, start, place)
+    const eventIdAus = (t) => (String(t || '').match(/joyclub\.de\/event\/(\d+)/) || [])[1] || '';
+    const istLink = (t) => /^https?:\/\/\S+$/i.test(String(t || '').trim());
+    function seiteHolen(url) {
+      return new Promise((res, rej) => GM_xmlhttpRequest({ method: 'GET', url, timeout: 30000,
+        onload: (r) => (r.status >= 200 && r.status < 300 ? res(r.responseText) : rej(new Error('HTTP ' + r.status))), onerror: () => rej(new Error('Netzwerk')), ontimeout: () => rej(new Error('Zeitüberschreitung')) }));
+    }
+    function partyAusSeite(html, url) {
+      const d = new DOMParser().parseFromString(String(html || ''), 'text/html');
+      let ev = null;
+      for (const sc of d.querySelectorAll('script[type="application/ld+json"]')) {
+        try { const o = JSON.parse(sc.textContent); for (const x of [].concat(o && o['@graph'] ? o['@graph'] : o)) if (x && /Event$/.test(String(x['@type'] || ''))) { ev = x; break; } } catch (e) { /* weiter */ }
+        if (ev) break;
+      }
+      const name = String((ev && ev.name) || ((d.querySelector('h1') || {}).textContent || '')).trim();
+      if (!name) return null;
+      const pl = (ev && typeof ev.location === 'object' && ev.location) || {}, ad = (pl && typeof pl.address === 'object' && pl.address) || {};
+      const club = [pl.name, ad.addressLocality].filter(Boolean).map((x) => String(x).trim()).filter((x, i, a) => a.indexOf(x) === i).join(', ');
+      return Object.assign(partyAlsTreffen({ name, start: (ev && ev.startDate) || '', club, link: url }), { aus: 'link' });
+    }
+    async function partyAusLink(t, V = F.view()) {
+      const roh = String(t || '').trim();
+      if (!istLink(roh)) return null;
+      const id = eventIdAus(roh), url = id ? roh.split('#')[0].split('?')[0] : roh;
+      const h = Object.values(V.party || {}).find((x) => x.link && x.start && (x.link.split('?')[0] === url || (id && eventIdAus(x.link) === id)));
+      if (h) return Object.assign(partyAlsTreffen(h), { link: h.link || url });
+      for (const a of Object.values(PF)) if (a && a.partyAusLink) { try { const x = await a.partyAusLink(url); if (x) return x; } catch (e) { /* weiter */ } }
+      try { return partyAusSeite(await seiteHolen(url), url); } catch (e) { console.warn('[Swinger Companion] Party-Link', e.message); return null; }
+    }
+    // 0.20.18 (user 20.12.): the date of a meeting may be a day, a month or a year – „29.03.2024“, „03.2024“, „März 2024“,
+    //  „2024“; kept as 2024-03-29, 2024-03 or 2024. „Party wählen …“ shows exactly the parties of that day, month or year.
+    const MONATE = ['jan', 'feb', 'mär', 'apr', 'mai', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dez'];
+    function datumLesen(t) {
+      const x = String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      if (!x) return '';
+      const j4 = (y) => (y.length === 2 ? (Number(y) > 50 ? '19' : '20') + y : y);
+      const ok = (y, m, d) => { const iso = `${y}-${pad2(m)}${d ? '-' + pad2(d) : ''}`; if (m < 1 || m > 12) return null; if (d) { const dt = new Date(`${iso}T12:00:00`); if (isNaN(dt) || dt.getDate() !== d) return null; } return iso; };
+      let m;
+      if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(x))) return ok(m[1], +m[2], +m[3]);
+      if ((m = /^(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})$/.exec(x))) return ok(j4(m[3]), +m[2], +m[1]);
+      if ((m = /^(\d{4})-(\d{1,2})$/.exec(x))) return ok(m[1], +m[2]);
+      if ((m = /^(\d{1,2})[./](\d{4})$/.exec(x))) return ok(m[2], +m[1]);
+      if ((m = /^([a-zä]{3})[a-zä]*\.? (\d{4})$/.exec(x)) && MONATE.includes(m[1])) return ok(m[2], MONATE.indexOf(m[1]) + 1);
+      if ((m = /^(\d{4})$/.exec(x))) return m[1];
+      return null;
+    }
+    const datumAnzeige = (iso) => { const t = String(iso || '').split('-'); return t.reverse().join('.'); };
+    function umDatum(l, iso) {
+      if (!iso) return l;
+      return l.filter((x) => x.datum && (x.datum === iso || x.datum.startsWith(iso + '-')));
+    }
     // Vorschlag: Party der eigenen Person (eines ihrer Konten stand darauf), Ende höchstens 2 Tage her oder läuft noch
     function partyVorschlag(ich, V = F.view()) {
       const eigene = new Set(((V.ich[ich] || {}).konten) || []);
@@ -2550,19 +2602,38 @@ const __scGM = (() => {
       const trZeilen = [];
       const trZeile = (t = {}) => {
         const f = { wo: el('input', { value: t.wo || '', placeholder: 'Party / Anlass' }), club: el('input', { value: t.club || '', placeholder: 'Club / Ort' }),
-          datum: el('input', { type: 'date', value: t.datum || '' }), zeit: el('input', { type: 'time', value: t.zeit || '' }),
+          datum: el('input', { value: datumAnzeige(t.datum || ''), placeholder: 'TT.MM.JJJJ oder MM.JJJJ', inputmode: 'text', style: 'width:12em' }), zeit: el('input', { type: 'time', value: t.zeit || '' }),
           notiz: el('textarea', { placeholder: 'Ficknotiz' }), link: t.link || '' };
         f.notiz.value = t.notiz || '';
         const linkEl = el('a', { class: 'link', target: '_blank', rel: 'noopener', text: 'Party-Link', style: f.link ? '' : 'display:none' });
         if (f.link) linkEl.href = f.link;
         const z = { id: t.id || null, f, alt: t, weg: false, dom: null };
-        const uebernehmen = (x) => { f.wo.value = x.wo || f.wo.value; f.club.value = x.club || f.club.value; if (x.datum) f.datum.value = x.datum; if (x.zeit) f.zeit.value = x.zeit; if (x.link) { f.link = x.link; linkEl.href = x.link; linkEl.style.display = ''; } };
+        const uebernehmen = (x) => { f.wo.value = x.wo || f.wo.value; f.club.value = x.club || f.club.value; if (x.datum) f.datum.value = datumAnzeige(x.datum); if (x.zeit) f.zeit.value = x.zeit; if (x.link) { f.link = x.link; linkEl.href = x.link; linkEl.style.display = ''; } };
+        // 0.20.18: a link pasted into "was" or "wo" becomes the party behind it
+        const linkPruefen = async (feld) => {
+          const t = feld.value.trim();
+          if (!istLink(t)) return;
+          feld.disabled = true;
+          const alt = feld.placeholder; feld.value = ''; feld.placeholder = 'Party wird gelesen …';
+          let x = null;
+          try { x = await partyAusLink(t); } finally { feld.disabled = false; feld.placeholder = alt; }
+          if (x) { uebernehmen(x); toast(`Party übernommen: ${x.wo}${x.datum ? ' am ' + x.datum.split('-').reverse().join('.') : ''}`); }
+          else { feld.value = ''; f.link = t; linkEl.href = t; linkEl.style.display = ''; toast('Party-Link gemerkt – Name, Ort und Datum ließen sich nicht lesen'); }
+        };
+        for (const feld of [f.wo, f.club]) {
+          feld.addEventListener('paste', () => setTimeout(() => linkPruefen(feld), 0));
+          feld.addEventListener('change', () => linkPruefen(feld));
+        }
+        // a meeting saved with only the link (as before 0.20.18): read it now
+        for (const feld of [f.wo, f.club]) if (istLink(feld.value) && !(feld === f.club && f.wo.value && !istLink(f.wo.value))) { setTimeout(() => linkPruefen(feld), 0); break; }
         const partyBtn = el('button', { class: 'btn klein', text: 'Party wählen …', onclick: async () => {
+          const q = istLink(f.wo.value) ? '' : f.wo.value, datum = datumLesen(f.datum.value);
+          if (datum === null) { toast('Datum nicht erkannt – z. B. 29.03.2024, 03.2024 oder März 2024'); return; }
           let l2 = [];
-          try { l2 = (a && a.partys ? await a.partys(f.wo.value) : []) || []; } catch (e) { l2 = []; }
+          try { l2 = (a && a.partys ? await a.partys(q, datum) : []) || []; } catch (e) { l2 = []; }
           const links = new Set(l2.map((x) => x.link).filter(Boolean));
-          l2 = [...l2, ...historie(f.wo.value).filter((x) => !x.link || !links.has(x.link))];
-          if (!l2.length) { toast('Keine passende Party gefunden'); return; }
+          l2 = umDatum([...l2, ...historie(q).filter((x) => !x.link || !links.has(x.link))], datum);
+          if (!l2.length) { toast(datum ? `Keine gespeicherte Party ${datum.length === 10 ? 'am' : 'im'} ${datumAnzeige(datum)} – den Link der Party bei „was“ oder „wo“ einfügen` : 'Keine passende Party gefunden', 5000); return; }
           const { box: b2, zu: zu2 } = overlay();
           b2.append(el('h2', { text: 'Party wählen' }), ...l2.slice(0, 40).map((x) => el('div', { class: 'zeile', style: 'grid-template-columns:1fr', html: `<div><b>${esc(x.wo || '')}</b><div class="klein">${esc([x.club, x.datum, x.zeit, x.aus === 'historie' ? 'besucht/gemerkt' : ''].filter(Boolean).join(' · '))}</div></div>`,
             onclick: () => { uebernehmen(x); zu2(); } })),
@@ -2660,7 +2731,7 @@ const __scGM = (() => {
           if (nm !== (e.name || '')) ch.push({ unit: U('eintrag', l.ich, p, 'name'), value: nm || null });
           if (notiz.value !== (e.notiz || '')) ch.push({ unit: U('eintrag', l.ich, p, 'notiz'), value: notiz.value.slice(0, 8000) || null });
           for (const z of trZeilen) {
-            const v = { wo: z.f.wo.value.trim(), club: z.f.club.value.trim(), datum: z.f.datum.value, zeit: z.f.zeit.value, notiz: z.f.notiz.value, link: z.f.link };
+            const v = { wo: z.f.wo.value.trim(), club: z.f.club.value.trim(), datum: datumLesen(z.f.datum.value) || z.f.datum.value.trim(), zeit: z.f.zeit.value, notiz: z.f.notiz.value, link: z.f.link };
             if (z.weg) { if (z.id) ch.push({ unit: U('treffen', z.id), deleted: true }); continue; }
             if (!z.id && !Object.values(v).some(Boolean)) continue;
             const id = z.id || F.neueId('t');
@@ -4121,7 +4192,7 @@ const __scGM = (() => {
       setInterval(tick, alle);
     }
 
-    return Object.freeze({ moppelAusKonten, oeffnen, kontoAngaben, kontoDatenVon, lebendWaechter, seitenKopie, archivOeffnen, archivUrl, archivVorlage, archivHilfe, archivAufraeumen, archivNeu, standAblegen, profilLinks, kontoUrl, historie, partyVorschlag, exportieren, importieren, vermerk, treffenEintragen, setzeStatus, kontoTot, ST, ORDER, PF_NAME, icon, statusIcon, plattform, ichFuer, ichAktiv, lage, menu, menuEintraege, waehle, schliessen, pfHier, personAngaben, eintragDialog, bezugDialog, bezugSetzen, statusSetzen, liste, toast, kontoAusEingabe, kontoId, schale, uidsMitStatus, statusVon, profilBesucht });
+    return Object.freeze({ partyAusLink, partyAusSeite, datumLesen, umDatum, moppelAusKonten, oeffnen, kontoAngaben, kontoDatenVon, lebendWaechter, seitenKopie, archivOeffnen, archivUrl, archivVorlage, archivHilfe, archivAufraeumen, archivNeu, standAblegen, profilLinks, kontoUrl, historie, partyVorschlag, exportieren, importieren, vermerk, treffenEintragen, setzeStatus, kontoTot, ST, ORDER, PF_NAME, icon, statusIcon, plattform, ichFuer, ichAktiv, lage, menu, menuEintraege, waehle, schliessen, pfHier, personAngaben, eintragDialog, bezugDialog, bezugSetzen, statusSetzen, liste, toast, kontoAusEingabe, kontoId, schale, uidsMitStatus, statusVon, profilBesucht });
   })();
 
   SC.Warteliste = (schluessel, feld, eintrag) => {
@@ -20112,9 +20183,9 @@ const __scGM = (() => {
           return { uid: pid, nick, url: location.origin + cleanPath(profileSubId() ? profileSubMain() : location.pathname), typ: profileType() || '' };
         },
         profilnotiz: () => { if (!isProfilePage()) return null; const nh = noteHost(); return nh ? (nh.getAttribute('value') || '').trim() : null; },
-        partys: async (q) => {
+        partys: async (q, datum) => {
           const ctx = flCtxEvent(flPagePid());
-          const l = flPartyList(q || '', 15);
+          const l = flPartyList(q || '', datum ? 100000 : 15);   // 0.20.18: with a date all remembered parties (the core picks)
           if (ctx && !l.some((e) => e.id === ctx.id)) l.unshift(ctx);
           return l.map((e) => {
             const t = flEvStart(e), d = t ? new Date(t) : null, pad = (n) => String(n).padStart(2, '0');
@@ -20907,7 +20978,7 @@ const __scGM = (() => {
           .filter((e) => e.t && e.t <= endToday.getTime() && e.name);
         all.sort((a, b) => b.t - a.t);
         const own = (e) => /angemeldet|warteliste/i.test(e.status || '');
-        if (q) { const k = norm(q); return all.filter((e) => norm(`${e.name} ${e.club || ''} ${e.location || ''}`).includes(k)).slice(0, 50); }
+        if (q) { const k = norm(q); return all.filter((e) => norm(`${e.name} ${e.club || ''} ${e.location || ''}`).includes(k)).slice(0, Math.max(50, n)); }
         const todays = all.filter((e) => e.t >= today0.getTime());
         const past = all.filter((e) => e.t < today0.getTime()).slice(0, n);
         return [...todays, ...past].sort((a, b) => (own(b) - own(a)) || (b.t - a.t));
