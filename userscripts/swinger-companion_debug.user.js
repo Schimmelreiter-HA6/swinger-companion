@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.21.4
+// @version      0.21.5
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -4212,6 +4212,8 @@ const __scGM = (() => {
       const m = /^#sc-archiv=([^@]+)@(\d+)/.exec(location.hash);
       const alt = document.getElementById('sc-archiv');
       if (!m) {
+        // 0.21.5: the own profile page showed the archive itself – only a reload brings it back as it was
+        if (document.querySelector('.sc-archiv-ort')) { location.reload(); return; }
         if (alt || document.getElementById('sc-archiv-seite')) { alt?.remove(); archivSeiteWeg(); document.getElementById('sc-archiv-stil')?.remove(); document.documentElement.style.overflow = ''; archivSig = ''; }
         return;
       }
@@ -4313,10 +4315,26 @@ const __scGM = (() => {
         bar.style.cssText += ';position:sticky;top:0;z-index:2147483000';
         const seite = document.createElement('div');
         seite.id = 'sc-archiv-seite';
-        seite.append(bar, erg.knoten);
-        erg.ersetzt.dataset.scArchivWeg = erg.ersetzt.style.display || '-';
-        erg.ersetzt.style.display = 'none';
-        erg.ersetzt.parentElement.insertBefore(seite, erg.ersetzt);
+        if (erg.imOrt) {
+          // 0.21.5: the page itself shows the profile – the bar goes above it, clicks in it are caught there
+          seite.append(bar);
+          erg.knoten.parentElement.insertBefore(seite, erg.knoten);
+          if (!erg.knoten.dataset.scArchivFang) {
+            erg.knoten.dataset.scArchivFang = '1';
+            erg.knoten.addEventListener('click', (ev) => {
+              if (!erg.knoten.classList.contains('sc-archiv-ort') || (ev.target.closest && ev.target.closest('.sc-archiv-kartenstift'))) return;
+              const a = ev.composedPath().find((e) => e && e.nodeType === 1 && /^(A|BUTTON|INPUT|SELECT|TEXTAREA|J-[A-Z-]*BUTTON|J-LINK|J-CONTEXT-MENU|J-PILL)$/.test(e.tagName));
+              if (!a) return;
+              ev.preventDefault(); ev.stopPropagation();
+              archivHinweis(k);
+            }, true);
+          }
+        } else {
+          seite.append(bar, erg.knoten);
+          erg.ersetzt.dataset.scArchivWeg = erg.ersetzt.style.display || '-';
+          erg.ersetzt.style.display = 'none';
+          erg.ersetzt.parentElement.insertBefore(seite, erg.ersetzt);
+        }
         const fang = (ev) => {
           if (bar.contains(ev.target) || (ev.target.closest && ev.target.closest('.sc-archiv-kartenstift'))) return;
           const a = ev.composedPath().find((e) => e && e.nodeType === 1 && /^(A|BUTTON|INPUT|SELECT|TEXTAREA|J-[A-Z-]*BUTTON|J-LINK|J-CONTEXT-MENU)$/.test(e.tagName));
@@ -20764,6 +20782,166 @@ const __scGM = (() => {
       }
       // 0.20.14 (user 20.12.: "Dein Ernst?" – the template still looked home-made): the carrier's own live profile (today's
       //  JOYclub markup, every component and style) is copied and refilled with the stored values; own-profile parts go
+      // 0.21.5 (user 20.12.: "it is so hard to bring back what worked"): the copy of the whole profile (0.20.14–0.21.4) made
+      //  JOYclub's page components start a second time – the tab froze for up to a minute and pictures stayed empty. Now the
+      //  own profile page itself takes the values of the deleted profile: texts and pictures are set in its elements, the own
+      //  parts are hidden by a style. Nothing of JOYclub's is copied, so nothing starts twice. Leaving the archive reloads
+      //  the page (the own profile comes back as it was).
+      const JC_ORT_WEG = ['.profile-header__header-slot', '.profile-container__context-menu-desktop', 'j-context-menu', '.profile-inline-edit-button', '.profile-sed-card__edit',
+        '.profile-erotic-prefs__edit', '.profile-sidebar-container__own-profile-info-container', '.profile-sidebar-container__badge-list', '.profile-appointment-slider',
+        '.profile-item-slider', 'j-overlay', '.cta-icon-card', '.profile-sticky-header', 'j-veri-icon', '.profile-base-info__line-1 > :not(h1):not(j-gender-icon)',
+        '.expandable-content-box__fade-overlay', '.expandable-content-box__control-button', '.sc-weg'];
+      const JC_COVER = 'https://cfnimg.joyclub.de/profil/v3/default_coverart.png';
+      function jcArchivOrt(d, bild, konto) {
+        const live = document.querySelector('main.profile-container:not(.jaf-fl-tpl)');
+        if (!live || !live.querySelector('.profile-base-info__user-name') || !live.querySelector('.profile-sed-card-container .profile-sed-card .profile-sed-card__property')) return null;
+        let st = document.getElementById('sc-archiv-ort-stil');
+        if (!st) { st = document.createElement('style'); st.id = 'sc-archiv-ort-stil'; document.head.append(st); }
+        st.textContent = `${JC_ORT_WEG.map((x) => `main.sc-archiv-ort ${x}`).join(', ')} { display: none !important }
+          main.sc-archiv-ort .expandable-content-box__content-wrapper, main.sc-archiv-ort .expandable-content-box__content-container { max-height: none !important; height: auto !important; overflow: visible !important }`;
+        live.classList.add('sc-archiv-ort');
+        const weg = (e, ja) => { if (e) e.classList.toggle('sc-weg', !!ja); };
+        const sed = d.sed && d.sed.length ? d.sed : [{ g: '', age: 0, title: 'Steckbrief', props: {} }];
+        const g0 = (sed[0] && sed[0].g) || (/paar/i.test(d.type || '') ? '3' : /frau/i.test(d.type || '') ? '2' : /mann/i.test(d.type || '') ? '1' : '');
+        const ages = (d.ages || []).length ? `${d.ages.join(' + ')} Jahre` : '';
+        // pictures: the picture element's sources would win over the img, so they go
+        const bildIn = (box, url) => {
+          const sp = box && (box.querySelector('.simple-picture') || box);
+          if (!sp) return;
+          sp.querySelectorAll('source').forEach((x) => x.remove());
+          let im = sp.querySelector('img:not(.img-pane)');
+          if (!url) { if (im) im.style.visibility = 'hidden'; return; }
+          if (!im) { im = document.createElement('img'); im.className = 'core-img cover'; sp.append(im); }
+          im.removeAttribute('srcset'); im.removeAttribute('data-src'); im.src = url; im.style.cssText = 'width:100%;height:100%;object-fit:cover;display:block';
+        };
+        live.querySelectorAll('.profile-coverart .image-ui').forEach((b) => { bildIn(b, JC_COVER); const im = b.querySelector('img:not(.img-pane)'); if (im) im.style.objectFit = 'contain'; });
+        live.querySelectorAll('.profile-avatar .image-ui').forEach((b) => bildIn(b, bild));
+        // head
+        live.querySelectorAll('.profile-base-info__user-name').forEach((h) => { h.textContent = d.nick || ''; });
+        live.querySelectorAll('.profile-base-info__line-1 j-gender-icon').forEach((g) => { if (g0) g.setAttribute('universal-gender', g0); weg(g, !g0); });
+        live.querySelectorAll('.profile-base-info__line-2').forEach((l) => {
+          const sp = [...l.children].filter((e) => e.tagName === 'SPAN');
+          if (sp[0]) sp[0].textContent = d.type || '';
+          if (sp[1]) sp[1].textContent = ages;
+          const loc = l.querySelector('.profile-base-info__location-info');
+          if (loc) { (loc.querySelector('span') || loc).textContent = d.place || ''; weg(loc, !d.place); }
+        });
+        live.querySelectorAll('.profile-container__navigation j-pill').forEach((pl, i) => { if (i) pl.removeAttribute('active'); else pl.setAttribute('active', 'true'); });
+        // sidebar: details
+        const bsBox = live.querySelector('.profile-bs-container');
+        if (bsBox) {
+          const grid = bsBox.querySelector('.profile-bs-grid');
+          const proto = grid && (grid.querySelector('.profile-bs-property:not(.profile-bs-property--full-size)') || grid.querySelector('.profile-bs-property'));
+          if ((d.bs || []).length && grid && proto) {
+            const muster = proto.cloneNode(true);
+            grid.querySelectorAll('.profile-bs-property, .profile-bs-so-property, .profile-bs-spacer').forEach((e) => e.remove());
+            for (const x of d.bs) { const n = muster.cloneNode(true); const t = n.querySelector('[class$="__title"]'), v = n.querySelector('[class$="__content"]'); if (t) t.textContent = x.t; if (v) v.textContent = x.c; grid.append(n); }
+            weg(bsBox, false);
+          } else weg(bsBox, true);
+        }
+        // texts
+        const texte = { motto: d.tagline || ((d.secs || []).find((x) => x.h === 'Motto') || {}).t, maintext: ((d.secs || []).find((x) => x.h === 'Profiltext' || x.h === 'Über mich') || {}).t,
+          like: ((d.secs || []).find((x) => x.h === 'Das mag ich') || {}).t, dislike: ((d.secs || []).find((x) => x.h === 'Das mag ich nicht') || {}).t };
+        for (const [k, t] of Object.entries(texte)) {
+          for (const sec of live.querySelectorAll(`.profile-description-${k}`)) {
+            const el = sec.querySelector(`.profile-description-${k}__text`);
+            if (el && t) { el.textContent = t; el.style.whiteSpace = 'pre-wrap'; }
+            weg(sec, !(el && t));
+          }
+        }
+        live.querySelectorAll('.profile-description').forEach((e) => weg(e.closest('.expandable-content-box') || e, !Object.values(texte).some(Boolean)));
+        // profile cards: the first card of the page, one more per further person
+        const sc = live.querySelector('.profile-sed-card-container');
+        sc.querySelectorAll('.sc-archiv-zusatz').forEach((e) => e.remove());
+        const karten = [...sc.querySelectorAll('.profile-sed-card-container__sed-card')];
+        karten.slice(1).forEach((e) => weg(e, true));
+        const keine = '(keine Angabe)', LOW_STD = ['Dominant / Devot', 'Raucher', 'Kinder'];
+        sed.forEach((s, i) => {
+          let k = karten[0];
+          if (i) { k = karten[0].cloneNode(true); k.classList.add('sc-archiv-zusatz'); k.querySelectorAll('.sc-archiv-kartenstift').forEach((e) => e.remove()); sc.append(k); }
+          weg(k, false);
+          const P = s.props || {};
+          k.querySelectorAll('.profile-sed-card__image').forEach((b) => bildIn(b, bild));
+          const sg = s.g || (sed.length <= 1 ? g0 : ''), sa = s.age || (sed.length <= 1 ? (d.ages || [])[0] : (d.ages || [])[i]) || 0;
+          const kopf = k.querySelector('.profile-sed-card__property--filled');
+          if (kopf) { const gi = kopf.querySelector('j-gender-icon'); if (gi) { if (sg) gi.setAttribute('universal-gender', sg); weg(gi, !sg); } const sp = kopf.querySelector('span'); if (sp) sp.textContent = sa ? `${sa} Jahre` : (s.title || ''); }
+          const fuellen = (box, keys) => {
+            const pr = box && box.querySelector('.profile-sed-card__property:not(.profile-sed-card__property--filled)');
+            if (!pr) return;
+            const m = pr.cloneNode(true);
+            m.querySelectorAll('.sc-archiv-kartenstift').forEach((e) => e.remove());
+            box.querySelectorAll('.profile-sed-card__property:not(.profile-sed-card__property--filled)').forEach((e) => e.remove());
+            for (const key of keys) {
+              const n = m.cloneNode(true), v = P[key];
+              n.querySelector('.profile-sed-card__headline').textContent = key;
+              const ct = n.querySelector('.profile-sed-card__content'); ct.textContent = v || keine; ct.style.opacity = v ? '' : '.45';
+              box.append(n);
+            }
+          };
+          fuellen(k.querySelector('.profile-sed-card__upper-info'), FL_SED_UPPER);
+          fuellen(k.querySelector('.profile-sed-card__lower-info'), [...LOW_STD, ...Object.keys(P).filter((x) => !FL_SED_UPPER.includes(x) && !LOW_STD.includes(x) && P[x])]);
+          const pf = k.querySelector('.profile-erotic-prefs');
+          if (pf) {
+            const cat = pf.querySelector('.profile-erotic-prefs__category');
+            const zeigen = i === sed.length - 1 && (d.prefs || []).length && cat;
+            if (zeigen) {
+              const cm = cat.cloneNode(true), tagM = cm.querySelector('j-tag');
+              pf.querySelectorAll('.profile-erotic-prefs__category').forEach((e) => e.remove());
+              for (const pc of d.prefs) {
+                const n = cm.cloneNode(true); n.querySelector('.profile-erotic-prefs__category-title').textContent = pc.h;
+                const list = n.querySelector('.profile-erotic-prefs__category-item-list'); list.replaceChildren();
+                for (const t of pc.items) { const tg = tagM ? tagM.cloneNode(false) : document.createElement('j-tag'); tg.setAttribute('text', t); tg.textContent = t; list.append(tg); }
+                pf.append(n);
+              }
+            }
+            weg(pf, !zeigen);
+            const sp = pf.previousElementSibling; if (sp && sp.matches('j-spacer')) weg(sp, !zeigen);
+          }
+        });
+        // the pen of a living profile, top right in the first card
+        try {
+          live.querySelectorAll('.sc-archiv-kartenstift').forEach((e) => e.remove());
+          const uidK = konto && konto.id ? konto.id.slice(konto.id.indexOf(':') + 1) : '';
+          const an = uidK && SC.Angaben.fuer('joyclub', uidK, {});
+          const upper = an && karten[0].querySelector('.profile-sed-card__upper-info');
+          if (upper) {
+            upper.style.position = 'relative';
+            const stift = document.createElement('j-control-button');
+            stift.className = 'sc-archiv-kartenstift';
+            stift.setAttribute('icon-only', 'true'); stift.setAttribute('variant', 'secondary');
+            stift.setAttribute('a11y-label', 'Angaben nachtragen (Swinger Companion)'); stift.setAttribute('title', 'Angaben nachtragen (Swinger Companion)');
+            stift.style.cssText = 'position:absolute;top:12px;right:12px;z-index:2';
+            stift.innerHTML = '<j-icon type="j-ico-pen"></j-icon>';
+            stift.addEventListener('click', (e) => {
+              e.preventDefault(); e.stopPropagation();
+              const f = SC.Angaben.formular('Angaben nachtragen', an, (v) => { SC.Angaben.setzen(an.ich, an.p, v); SC.FL.archivNeu(); });
+              if (f) f.style.zIndex = '2147483647';
+            }, true);
+            upper.appendChild(stift);
+          }
+        } catch (e) { /* ohne Stift */ }
+        // the saved pictures of the account and its persons as the row of pictures on top of the content column
+        try {
+          live.querySelectorAll('.sc-archiv-bilder').forEach((e) => e.remove());
+          const V = SC.F3.view(), gesehen = new Set();
+          const alle = [...((konto && konto.medien) || []), ...((konto && konto.personen) || []).flatMap((p) => (V.person[p] && V.person[p].medien) || [])];
+          const ms = alle.filter((m) => m && m.sha && (m.art || 'bild') === 'bild' && !gesehen.has(m.sha) && gesehen.add(m.sha)).slice(0, 12);
+          const ziel = live.querySelector('.profile-container__content .profile-main-page') || live.querySelector('.profile-container__content');
+          if (ms.length && ziel) {
+            const reihe = document.createElement('div');
+            reihe.className = 'sc-archiv-bilder';
+            reihe.style.cssText = 'display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:16px';
+            for (const m of ms) {
+              const im = document.createElement('img');
+              im.alt = ''; im.style.cssText = 'height:160px;width:120px;object-fit:cover;border-radius:12px;flex:0 0 auto;background:rgba(255,255,255,.06)';
+              reihe.append(im);
+              SC.M.vorschauUrl(m.sha).then((u) => { if (u) im.src = u; else im.remove(); }).catch(() => im.remove());
+            }
+            ziel.prepend(reihe);
+          }
+        } catch (e) { /* ohne Bilder */ }
+        return { knoten: live, ersetzt: live, imOrt: true };
+      }
       function jcArchivKlon(d, bild, konto) {
         const live = document.querySelector('main.profile-container:not(.jaf-fl-tpl)');
         if (!live || !live.querySelector('.profile-base-info__user-name') || !live.querySelector('.profile-sed-card-container .profile-sed-card')) return null;
@@ -20922,7 +21100,7 @@ const __scGM = (() => {
         if (h.geb && sed[0] && !sed[0].age) sed[0].age = new Date().getFullYear() - Number(h.geb);
         d.sed = sed;
         if (!d.place && h.ort) d.place = h.ort;
-        try { const kl = jcArchivKlon(d, bild, ctx.konto); if (kl) return kl; } catch (e) { console.warn('[Swinger Companion] Archiv (Klon)', e); }
+        try { const kl = jcArchivOrt(d, bild, ctx.konto); if (kl) return kl; } catch (e) { console.warn('[Swinger Companion] Archiv (eigene Seite)', e); }
         // the carrier's own profile builds its cards a moment after the page – wait for them (the core asks again)
         if (document.querySelector('main.profile-container:not(.jaf-fl-tpl)') && (ctx.versuch || 0) < 38) return '';   // 0.20.17: a busy page needs longer than 15 s
         const html = flTplProfile(d, bild, { archive: true, subline: d.tagline ? escHtml(d.tagline) : '' });

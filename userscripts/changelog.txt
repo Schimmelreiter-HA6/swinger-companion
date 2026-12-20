@@ -1,6 +1,12 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.21.5 (20.12.2026)
+- Gelöschte JOYclub-Profile: Die eigene Profilseite selbst zeigt das gelöschte Profil – Name, Infozeile, Profilbild, Steckbrief,
+  Basisdaten und Texte werden in ihre Elemente eingesetzt, das Eigene ausgeblendet, das Titelbild ist JOYclubs Standardmuster.
+  Die bisherige Kopie der ganzen Profilseite ließ JOYclubs Seitenbausteine ein zweites Mal starten: Der Tab hing bis zu einer
+  Minute, Bilder blieben leer. Verlassen des Archivs lädt die Seite neu (das eigene Profil erscheint wie gewohnt).
+
 0.21.4 (20.12.2026)
 - Rekorder (JOYclub-API, xHamster) laufen nur noch, wenn sie im Menü eingeschaltet sind – auf den Entwicklerkonten liefen sie von
   selbst und schrieben bei jedem Aufruf ihren Mitschnitt (xHamster gut 2 MB) neu; Tampermonkey reichte jede Änderung an alle
