@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.21.11
+// @version      0.21.12
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -20699,8 +20699,10 @@ const __scGM = (() => {
         // 0.21.9: the state of the like button ("Gefällt mir", "Mag ich", "Match") belongs to the state of the profile
         const likeW = [...doc.querySelectorAll('.profile-interaction-buttons .profile-label-interaction-button')].find((w) => w.querySelector('j-icon[type^="joyicons-voting-status"]'));
         const like = likeW ? { t: ((likeW.querySelector('.profile-label-interaction-button__label') || {}).textContent || '').trim(), i: ((likeW.querySelector('j-button j-icon, j-icon') || { getAttribute: () => '' }).getAttribute('type') || '') } : null;
+        // 0.21.12: "Merken" turns into "Bearbeiten" once the profile is bookmarked
+        const merk = [...doc.querySelectorAll('.profile-interaction-buttons .profile-label-interaction-button__label')].map((e) => (e.textContent || '').trim()).find((x) => /^(Merken|Bearbeiten)$/.test(x));
         return { nick: d.nick, typ: d.type, ort: d.place, alter: d.ages, bildUrl: d.imgUrl,
-          daten: { tagline: d.tagline, kopf, sed: d.sed, secs: d.secs, bs: d.bs, prefs: d.prefs, zahlen, gruppen, like: like && like.t ? like : undefined } };
+          daten: { tagline: d.tagline, kopf, sed: d.sed, secs: d.secs, bs: d.bs, prefs: d.prefs, zahlen, gruppen, like: like && like.t ? like : undefined, merk: merk ? merk === 'Bearbeiten' : undefined } };
       }
       // ---- 0.20.4: archive state in the look of a JOYclub profile (template from 1.80, read-only) ----
       const FL_DV = { // Rückfall-Werte (Stand 10/2026)
@@ -20939,7 +20941,7 @@ const __scGM = (() => {
             const dv = (c) => (FL_DV[c] || '').split(' ').filter(Boolean).map((x) => `${x}=""`).join(' ');
             const knopf = (ico, lbl, extra = '') => `<div ${dv('profile-label-interaction-button')} class="profile-label-interaction-button profile-label-interaction-button--is-big"><j-button icon-only="true" big="true" circle="true" type="button" ${extra}><j-icon type="${ico}" size="26"></j-icon></j-button><div ${dv('profile-label-interaction-button')} class="profile-label-interaction-button__label" aria-hidden="true">${lbl}</div></div>`;
             const t = document.createElement('div');
-            t.innerHTML = `<div ${dv('profile-container__interaction-buttons')} class="profile-container__interaction-buttons"><div ${dv('profile-interaction-buttons')} class="profile-interaction-buttons">${knopf('j-ico-users', 'Freunde')}${knopf('joyicons-voting-status-like', 'Gefällt mir')}${knopf('glyphicons-chat', 'ClubMail', 'class="profile-clubmail-button"')}</div></div>`;
+            t.innerHTML = `<div ${dv('profile-container__interaction-buttons')} class="profile-container__interaction-buttons"><div ${dv('profile-interaction-buttons')} class="profile-interaction-buttons">${knopf('j-ico-users', 'Freunde')}${knopf('joyicons-add-user', 'Merken')}${knopf('joyicons-voting-status-like', 'Gefällt mir')}${knopf('glyphicons-chat', 'ClubMail', 'class="profile-clubmail-button"')}</div></div>`;
             box = t.firstElementChild;
           }
           if (slot && box) {
@@ -20948,23 +20950,38 @@ const __scGM = (() => {
             const lw = [...box.querySelectorAll('.profile-label-interaction-button')].find((w) => w.querySelector('j-icon[type^="joyicons-voting-status"]'));
             // the like button sits in a menu of JOYclub's – copied without its items the menu draws nothing: the button alone
             box.querySelectorAll('j-context-menu').forEach((cmn) => { const akt = cmn.querySelector('[slot="activator"]'); if (akt) { akt.removeAttribute('slot'); cmn.replaceWith(akt); } else cmn.remove(); });
-            // 0.21.11 (user 20.12., with JOYclub's four states): Gefällt mir · Weiß nicht · Nichts für mich · Match!
+            // 0.21.11/12 (user 20.12., with JOYclub's four states and its own icons): Gefällt mir · Weiß nicht · Nichts für mich · Match!
             if (lw && like) {
               const t = /^mag ich$/i.test(like.t) ? 'Gefällt mir' : /^match/i.test(like.t) ? 'Match!' : like.t;
               const l = lw.querySelector('.profile-label-interaction-button__label'); if (l) l.textContent = t;
-              const ICO = { 'Gefällt mir': 'joyicons-voting-status-like', 'Weiß nicht': 'joyicons-voting-status-dont-know', 'Nichts für mich': 'joyicons-voting-status-no' };
+              const ICO = { 'Gefällt mir': 'joyicons-voting-status-like', 'Weiß nicht': 'joyicons-voting-status-dont-know', 'Nichts für mich': 'joyicons-voting-status-no', 'Match!': 'joyicons-voting-status-match' };
               const jb = lw.querySelector('j-button');
               if (t === 'Match!' && jb) {
-                // a white circle with the red double heart
+                // a white circle with the red match icon
                 const b = document.createElement('span');
                 b.className = 'sc-archiv-match';
-                b.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:#fff;width:56px;height:56px';
-                b.innerHTML = '<svg viewBox="0 0 40 32" width="30" height="24" aria-hidden="true"><path fill="#d0192c" d="M14 31 3.6 20.6C.2 17.3-.9 12.6 1.3 8.4 3.8 3.8 9.9 2.6 13.8 6l.2.2.2-.2c3.9-3.4 10-2.2 12.5 2.4 2.2 4.2 1.1 8.9-2.3 12.2z"/><path fill="none" stroke="#d0192c" stroke-width="3" stroke-linecap="round" d="M27 6.5c3.6-2.5 8.6-1.2 10.6 2.6 1.8 3.5.9 7.4-1.9 10.2L27 28"/></svg>';
+                b.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:#fff;width:56px;height:56px;color:#d0192c';
+                b.innerHTML = '<j-icon type="joyicons-voting-status-match" size="26"></j-icon>';
                 jb.replaceWith(b);
                 setTimeout(() => { const ref = box.querySelector('j-button'); const r = ref && ref.getBoundingClientRect(); if (r && r.width > 20) { b.style.width = `${Math.round(r.width)}px`; b.style.height = `${Math.round(r.height)}px`; } }, 300);
               } else {
                 const ic = lw.querySelector('j-button j-icon, j-icon');
                 if (ic && (ICO[t] || like.i)) ic.setAttribute('type', ICO[t] || like.i);
+              }
+            }
+            // 0.21.12 (user 20.12.): Merken – after bookmarking JOYclub shows "Bearbeiten" with the person and heart; templates
+            //  from the phone have no such button, so it is added after Freunde
+            {
+              let mw = [...box.querySelectorAll('.profile-label-interaction-button')].find((w) => /^(Merken|Bearbeiten)$/.test(((w.querySelector('.profile-label-interaction-button__label') || {}).textContent || '').trim()));
+              if (!mw) {
+                const fw = [...box.querySelectorAll('.profile-label-interaction-button')].find((w) => w.querySelector('j-icon[type="j-ico-users"]')) || box.querySelector('.profile-label-interaction-button');
+                if (fw) { mw = fw.cloneNode(true); fw.insertAdjacentElement('afterend', mw); }
+              }
+              if (mw) {
+                const ja = d.merk === true;
+                const l = mw.querySelector('.profile-label-interaction-button__label'); if (l) l.textContent = ja ? 'Bearbeiten' : 'Merken';
+                const ic = mw.querySelector('j-icon'); if (ic) ic.setAttribute('type', ja ? 'joyicons-user-heart' : 'joyicons-add-user');
+                const jb = mw.querySelector('j-button'); if (jb) jb.setAttribute('aria-label', ja ? 'Bearbeiten' : 'Merken');
               }
             }
             // the Fickliste button as on a living profile

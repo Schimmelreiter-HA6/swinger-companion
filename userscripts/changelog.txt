@@ -1,6 +1,10 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.21.12 (20.12.2026)
+- Archiv: Knopf „Merken“ (nach dem Merken „Bearbeiten“ mit Person und Herz); der Stand merkt sich, ob das Profil gemerkt war.
+- Archiv: „Match!“ und „Weiß nicht“/„Nichts für mich“ mit JOYclubs eigenen Symbolen.
+
 0.21.11 (20.12.2026)
 - Archiv: „Gefällt mir“-Knopf mit JOYclubs Zuständen und Symbolen – Gefällt mir, Weiß nicht, Nichts für mich, Match! (weißer Kreis,
   rotes Doppelherz).
