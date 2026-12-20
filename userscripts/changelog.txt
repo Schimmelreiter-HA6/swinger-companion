@@ -1,6 +1,10 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.20.15 (20.12.2026)
+- Gelöschte JOYclub-Profile: Stift „Angaben nachtragen“ oben rechts im Steckbrief wie bei einem lebenden Profil; nach dem
+  Speichern zeigt die Ansicht die neuen Werte.
+
 0.20.14 (20.12.2026)
 - Gelöschte JOYclub-Profile: Die Ansicht ist jetzt eine Kopie Deiner eigenen, echten JOYclub-Profilseite (heutige Bausteine und
   Stile), befüllt mit den gespeicherten Werten – Kopf, Bild, Steckbrief mit Kartenbild, Basisdaten, Texte, Vorlieben. Was nur

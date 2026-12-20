@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.14
+// @version      0.20.15
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -3790,6 +3790,7 @@ const __scGM = (() => {
       document.body.appendChild(ov);
       setTimeout(() => ov.remove(), 10000);
     }
+    function archivNeu() { archivSig = ''; archivTraeger().catch((e) => console.warn('[Swinger Companion] Archiv', e)); }
     function archivSeiteWeg() {
       document.getElementById('sc-archiv-seite')?.remove();
       document.querySelectorAll('[data-sc-archiv-weg]').forEach((e) => { e.style.display = e.dataset.scArchivWeg === '-' ? '' : e.dataset.scArchivWeg; e.removeAttribute('data-sc-archiv-weg'); });
@@ -3905,7 +3906,7 @@ const __scGM = (() => {
         erg.ersetzt.style.display = 'none';
         erg.ersetzt.parentElement.insertBefore(seite, erg.ersetzt);
         const fang = (ev) => {
-          if (bar.contains(ev.target)) return;
+          if (bar.contains(ev.target) || (ev.target.closest && ev.target.closest('.sc-angaben-stift'))) return;
           const a = ev.composedPath().find((e) => e && e.nodeType === 1 && /^(A|BUTTON|INPUT|SELECT|TEXTAREA|J-[A-Z-]*BUTTON|J-LINK|J-CONTEXT-MENU)$/.test(e.tagName));
           if (!a || (erg.knoten !== a && !erg.knoten.contains(a) && !ev.composedPath().includes(erg.knoten))) return;
           ev.preventDefault(); ev.stopPropagation();
@@ -4120,7 +4121,7 @@ const __scGM = (() => {
       setInterval(tick, alle);
     }
 
-    return Object.freeze({ moppelAusKonten, oeffnen, kontoAngaben, kontoDatenVon, lebendWaechter, seitenKopie, archivOeffnen, archivUrl, archivVorlage, archivHilfe, archivAufraeumen, standAblegen, profilLinks, kontoUrl, historie, partyVorschlag, exportieren, importieren, vermerk, treffenEintragen, setzeStatus, kontoTot, ST, ORDER, PF_NAME, icon, statusIcon, plattform, ichFuer, ichAktiv, lage, menu, menuEintraege, waehle, schliessen, pfHier, personAngaben, eintragDialog, bezugDialog, bezugSetzen, statusSetzen, liste, toast, kontoAusEingabe, kontoId, schale, uidsMitStatus, statusVon, profilBesucht });
+    return Object.freeze({ moppelAusKonten, oeffnen, kontoAngaben, kontoDatenVon, lebendWaechter, seitenKopie, archivOeffnen, archivUrl, archivVorlage, archivHilfe, archivAufraeumen, archivNeu, standAblegen, profilLinks, kontoUrl, historie, partyVorschlag, exportieren, importieren, vermerk, treffenEintragen, setzeStatus, kontoTot, ST, ORDER, PF_NAME, icon, statusIcon, plattform, ichFuer, ichAktiv, lage, menu, menuEintraege, waehle, schliessen, pfHier, personAngaben, eintragDialog, bezugDialog, bezugSetzen, statusSetzen, liste, toast, kontoAusEingabe, kontoId, schale, uidsMitStatus, statusVon, profilBesucht });
   })();
 
   SC.Warteliste = (schluessel, feld, eintrag) => {
@@ -20349,7 +20350,7 @@ const __scGM = (() => {
       }
       // 0.20.14 (user 20.12.: "Dein Ernst?" – the template still looked home-made): the carrier's own live profile (today's
       //  JOYclub markup, every component and style) is copied and refilled with the stored values; own-profile parts go
-      function jcArchivKlon(d, bild) {
+      function jcArchivKlon(d, bild, konto) {
         const live = document.querySelector('main.profile-container:not(.jaf-fl-tpl)');
         if (!live || !live.querySelector('.profile-base-info__user-name') || !live.querySelector('.profile-sed-card-container .profile-sed-card')) return null;
         const c = live.cloneNode(true);
@@ -20445,6 +20446,28 @@ const __scGM = (() => {
           }
           sc.append(k);
         });
+        // 0.20.15 (user 20.12.: "editing the profile card details must work, as on a living profile"): the pen of a living
+        //  profile, top right in the first card
+        try {
+          const uidK = konto && konto.id ? konto.id.slice(konto.id.indexOf(':') + 1) : '';
+          const an = uidK && SC.Angaben.fuer('joyclub', uidK, {});
+          const upper = an && c.querySelector('.profile-sed-card__upper-info');
+          if (upper) {
+            upper.style.position = 'relative';
+            const stift = document.createElement('j-control-button');
+            stift.className = 'sc-angaben-stift';
+            stift.setAttribute('icon-only', 'true'); stift.setAttribute('variant', 'secondary');
+            stift.setAttribute('a11y-label', 'Angaben nachtragen (Swinger Companion)'); stift.setAttribute('title', 'Angaben nachtragen (Swinger Companion)');
+            stift.style.cssText = 'position:absolute;top:12px;right:12px;z-index:2';
+            stift.innerHTML = '<j-icon type="j-ico-pen"></j-icon>';
+            stift.addEventListener('click', (e) => {
+              e.preventDefault(); e.stopPropagation();
+              const f = SC.Angaben.formular('Angaben nachtragen', an, (v) => { SC.Angaben.setzen(an.ich, an.p, v); SC.FL.archivNeu(); });
+              if (f) f.style.zIndex = '2147483647';
+            }, true);
+            upper.appendChild(stift);
+          }
+        } catch (e) { /* ohne Stift */ }
         // other blocks of the own profile (albums, blog, events, groups, texts …) are not part of the archive: in the body only
         //  the way to the details, the texts and the profile cards stays
         const body = c.querySelector('.profile-container__body') || c;
@@ -20467,7 +20490,7 @@ const __scGM = (() => {
         if (h.geb && sed[0] && !sed[0].age) sed[0].age = new Date().getFullYear() - Number(h.geb);
         d.sed = sed;
         if (!d.place && h.ort) d.place = h.ort;
-        try { const kl = jcArchivKlon(d, bild); if (kl) return kl; } catch (e) { console.warn('[Swinger Companion] Archiv (Klon)', e); }
+        try { const kl = jcArchivKlon(d, bild, ctx.konto); if (kl) return kl; } catch (e) { console.warn('[Swinger Companion] Archiv (Klon)', e); }
         // the carrier's own profile builds its cards a moment after the page – wait for them (the core asks again)
         if (document.querySelector('main.profile-container:not(.jaf-fl-tpl)') && (ctx.versuch || 0) < 10) return '';
         const html = flTplProfile(d, bild, { archive: true, subline: d.tagline ? escHtml(d.tagline) : '' });
