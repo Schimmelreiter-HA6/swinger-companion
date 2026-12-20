@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.20.12
+// @version      0.20.13
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -20309,12 +20309,17 @@ const __scGM = (() => {
           : (opt.editable ? `<div class="profile-erotic-prefs"><h3 class="profile-erotic-prefs__headline">Vorlieben${pen('prefs')}</h3><div style="opacity:.6">keine Angaben</div></div>` : '');
         const cards = (sed.length ? sed : [{ g: g0, age: (d.ages || [])[0] || 0, title: 'Steckbrief', props: {} }]).map((s, i) => {
           const P = s.props || {};
-          const up = FL_SED_UPPER.filter((k) => P[k]).map((k) => prop(k, P[k])).join('');
-          const low = Object.keys(P).filter((k) => !FL_SED_UPPER.includes(k) && P[k]).map((k) => prop(k, P[k])).join('');
-          return `<div ${dvA('profile-sed-card-container__sed-card')} class="profile-sed-card-container__sed-card" style="flex:1;min-width:260px"><div ${dvA('profile-sed-card')} class="profile-sed-card"><h2 class="sr-only">${E(s.title || 'Steckbrief')}</h2>` +
+          // 0.20.13 (user 20.12.: "only rudimentary like the real profile"): JOYclub lists every field of the upper block,
+          //  unanswered ones greyed as „(keine Angabe)“ – the archive does the same
+          const up = FL_SED_UPPER.map((k) => (P[k] ? prop(k, P[k]) : prop(k, '(keine Angabe)').replace('class="profile-sed-card__content"', 'class="profile-sed-card__content" style="opacity:.45"'))).join('');
+          const LOW_STD = ['Dominant / Devot', 'Raucher', 'Kinder'];
+          const keine = (k) => prop(k, '(keine Angabe)').replace('class="profile-sed-card__content"', 'class="profile-sed-card__content" style="opacity:.45"');
+          const low = [...LOW_STD, ...Object.keys(P).filter((k) => !FL_SED_UPPER.includes(k) && !LOW_STD.includes(k) && P[k])].map((k) => (P[k] ? prop(k, P[k]) : keine(k))).join('');
+          const sg = s.g || (sed.length <= 1 ? g0 : ''), sa = s.age || (sed.length <= 1 ? (d.ages || [])[0] : (d.ages || [])[i]) || 0;
+          return `<div ${dvA('profile-sed-card-container__sed-card')} class="profile-sed-card-container__sed-card" style="flex:1 1 300px;max-width:580px"><div ${dvA('profile-sed-card')} class="profile-sed-card"><h2 class="sr-only">${E(s.title || 'Steckbrief')}</h2>` +
             `<j-card ${dvA('profile-sed-card').split(' ')[0]} hide-media=""><div ${dvA('profile-sed-card__upper-info')} class="profile-sed-card__expandable-content">` +
             `<div ${dvA('profile-sed-card__upper-info')} class="profile-sed-card__upper-info"><div ${dvA('profile-sed-card__upper-info')} class="profile-sed-card__property profile-sed-card__property--filled">` +
-            `${s.g ? `<j-gender-icon class="profile-sed-card__gender-icon" universal-gender="${E(s.g)}" highlighted-gender="[]"></j-gender-icon>` : ''} <span>${s.age ? `${s.age} Jahre` : E(s.title || '')}</span>${i === 0 ? pen('sed') : ''}</div>${up}</div>` +
+            `${sg ? `<j-gender-icon class="profile-sed-card__gender-icon" universal-gender="${E(sg)}" highlighted-gender="[]"></j-gender-icon>` : ''} <span>${sa ? `${sa} Jahre` : E(s.title || '')}</span>${i === 0 ? pen('sed') : ''}</div>${up}</div>` +
             (low ? `<j-spacer class="profile-sed-card__spacer"></j-spacer><div ${dvA('profile-sed-card__upper-info')} class="profile-sed-card__lower-info">${low}</div>` : '') +
             (i === sed.length - 1 || !sed.length ? `<j-spacer class="profile-sed-card__spacer profile-sed-card__spacer--bigger"></j-spacer>${prefs}` : '') +
             `</div></j-card></div></div>`;
@@ -20360,7 +20365,12 @@ const __scGM = (() => {
         const live = document.querySelector('main.profile-container:not(.jaf-fl-tpl)');
         if (!live) return html;
         const t = document.createElement('div'); t.innerHTML = html;
-        return { knoten: t.firstElementChild, ersetzt: live };
+        const knoten = t.firstElementChild;
+        // 0.20.13: the tab bar of a profile (Übersicht, Fotos …) from the live page, without the carrier's own menu
+        const nav = live.querySelector('.profile-container__navigation');
+        const kopf = knoten.querySelector('.profile-header');
+        if (nav && kopf) { const n = nav.cloneNode(true); n.querySelectorAll('j-context-menu, .profile-container__context-menu-desktop').forEach((e) => e.remove()); kopf.after(n); }
+        return { knoten, ersetzt: live };
       });
       // ---- Lebendprüfung und Wächter (nur unsichtbar angemeldet: Profilaufrufe wären sonst Besuche) ----
       function flClassifyDoc(r, pid) {

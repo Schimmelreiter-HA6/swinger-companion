@@ -1,6 +1,11 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.20.13 (20.12.2026)
+- Gelöschte JOYclub-Profile näher am echten Profil: Reiterleiste (Übersicht, Fotos …) wie auf jedem Profil, Steckbrief mit
+  allen üblichen Feldern (unbeantwortete grau als „(keine Angabe)“), Geschlecht und Alter im Kopf der Karte, Karte in normaler
+  Breite.
+
 0.20.12 (19.12.2026)
 - Fickliste: Von Hand angelegte Konten (z. B. ehemalige JOYclub-Profile) bekommen ihre Moppel-Pille – ihnen fehlte die
   Plattform-Kennung, die Karte übersprang sie deshalb.
