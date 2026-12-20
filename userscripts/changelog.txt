@@ -1,6 +1,11 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.21.4 (20.12.2026)
+- Rekorder (JOYclub-API, xHamster) laufen nur noch, wenn sie im Menü eingeschaltet sind – auf den Entwicklerkonten liefen sie von
+  selbst und schrieben bei jedem Aufruf ihren Mitschnitt (xHamster gut 2 MB) neu; Tampermonkey reichte jede Änderung an alle
+  Tabs weiter und bremste so alle Seiten. Einmalig ausgeschaltet und geleert.
+
 0.21.3 (20.12.2026)
 - Die Sicherheitskopie der bisherigen Fickliste liegt in der Datenbank der Website statt im Tampermonkey-Speicher (Tampermonkey
   reicht seinen ganzen Speicher vor jedem Skriptstart an die Seite); eine schon angelegte wird dorthin umgezogen.

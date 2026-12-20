@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.21.3
+// @version      0.21.4
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -8869,7 +8869,7 @@ const __scGM = (() => {
       const K_API_LOG = 'jaf_api_log';   // { key: { m, path, sig, op, n, first, last, poll, isNew, feat, ex: [{ ts, when, url, status, ctx, hdr, req, res }] } }
       const K_API_TL = 'jaf_api_tl';     // Zeitleiste [{ ts, t: 'seite'|'klick'|'aufruf', … }]
       // 0.21 (user 20.12.): the recorder was left on and wrote along on every call – off once, its records gone
-      try { if (!GM_getValue('sc_api_rec_aus_v1', 0)) { GM_setValue('sc_api_rec_aus_v1', Date.now()); GM_setValue(K_API_REC, false); GM_setValue('jaf_api_log', {}); GM_setValue(K_API_TL, []); } } catch (e) { /* egal */ }
+      try { if (!GM_getValue('sc_api_rec_aus_v2', 0)) { GM_setValue('sc_api_rec_aus_v2', Date.now()); GM_setValue('sc_api_rec_aus_v1', Date.now()); GM_setValue(K_API_REC, false); GM_setValue('jaf_api_log', {}); GM_setValue(K_API_TL, []); } } catch (e) { /* egal */ }
       const K_API_FB = 'jaf_api_fb';     // Rückfälle je Vorgang { feat: { n, last, err, rec: ts bis } }
       const API_MAX_KEYS = 800;
       const API_FB_LIMIT = 5;            // so viele Rückfälle in Folge → Aufrufe dieses Vorgangs wieder mitschneiden
@@ -9029,7 +9029,7 @@ const __scGM = (() => {
         let on = false, forced = [];
         try {
           // 2.24: auch für die Testkonten des Entwicklers (siehe recGateUpdate), unabhängig vom Schalter
-          on = !!GM_getValue(K_API_REC, false) || !!GM_getValue('jaf_rec_gate', false);
+          on = !!GM_getValue(K_API_REC, false);   // 0.21.4: no longer on by itself for the developer's accounts
           const fb = GM_getValue(K_API_FB, {}) || {};
           forced = Object.entries(fb).filter(([, x]) => x && x.rec && x.rec > Date.now()).map(([f]) => f);
         } catch (e) { /* egal */ }
@@ -34604,7 +34604,10 @@ const __scGM = (() => {
     // zusätzlich ein- oder ausschalten
     const REC_ACC = ['f3b089c35fe3edb1', '3335eb505cd61f71', 'c419378fba25fd78'];
     const recGate = () => SC.DEBUG || !!gm('xh_rec_gate', false);
-    const recOn = () => { const v = gm(K.recOn, null); return v === null ? recGate() : !!v; };
+    // 0.21.4 (user 20.12.: everything slow): on the developer's accounts the recorder ran by default and rewrote its 2 MB record
+    //  in every xHamster tab after each request – Tampermonkey passed each write to all tabs. Now only by the menu switch.
+    const recOn = () => !!gm(K.recOn, false);
+    try { if (!gm('xh_rec_aus_v1', 0)) { gs('xh_rec_aus_v1', now()); gs(K.recOn, false); GM_deleteValue(K.rec); } } catch (e) { /* egal */ }
     // 0.18 Framework 26: Testkonto-Erkennung im Kern
     const recGateUpdate = (nick) => SC.Rekorder.testkonto({ konten: REC_ACC, nick, gate: { get: () => gm('xh_rec_gate', false), set: (v) => gs('xh_rec_gate', v) } });
     const testMsgs = () => new Set(gm(K.tests, []) || []);
