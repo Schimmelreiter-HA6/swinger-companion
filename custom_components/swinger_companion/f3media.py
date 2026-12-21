@@ -23,6 +23,27 @@ F3_DIR = "_f3"
 STORE_KEY = "swinger_companion.f3media"
 TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif",
          "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm", "text/html": "html"}
+ALLGEMEIN = ("", "application/octet-stream", "binary/octet-stream", "application/binary", "application/x-download")
+
+
+def typ_aus(b: bytes) -> str | None:
+    """0.27.3: type of a file from its first bytes (pictures and videos the script sends)."""
+    if b[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if b[:4] == b"\x89PNG":
+        return "image/png"
+    if b[:4] == b"GIF8":
+        return "image/gif"
+    if b[:4] == b"RIFF" and b[8:12] == b"WEBP":
+        return "image/webp"
+    if b[4:8] == b"ftyp":
+        br = b[8:12]
+        return "image/avif" if br in (b"avif", b"avis") else "video/quicktime" if br == b"qt  " else "video/mp4"
+    if b[:4] == b"\x1aE\xdf\xa3":
+        return "video/webm"
+    return None
+
+
 MAX_SIZE = 1 << 30          # 1 GB je Datei
 MAX_PART = 4 << 20          # 4 MB je Stück
 PART_TTL = 7 * 86400        # unfertige Uploads nach einer Woche verwerfen
@@ -75,7 +96,8 @@ class F3Media:
         sha = _ok_sha(sha)
         if sha in self.files:
             return {"done": True, "info": self.files[sha]}
-        if mime not in TYPES:
+        # 0.27.3: some picture servers send application/octet-stream – then the file's first bytes decide (at the end)
+        if mime not in TYPES and mime not in ALLGEMEIN:
             raise F3MediaError("Typ nicht erlaubt")
         if not isinstance(size, int) or not 0 < size <= MAX_SIZE or not isinstance(off, int) or off < 0:
             raise F3MediaError("size/off")
@@ -98,6 +120,12 @@ class F3Media:
         if h.hexdigest() != sha:
             part.unlink(missing_ok=True)
             raise F3MediaError("SHA-256 stimmt nicht – neu senden")
+        if mime not in TYPES:
+            with part.open("rb") as f:
+                mime = typ_aus(f.read(16)) or ""
+            if mime not in TYPES:
+                part.unlink(missing_ok=True)
+                raise F3MediaError("Typ nicht erlaubt")
         rel = f"{sha[:2]}/{sha}.{TYPES[mime]}"
         dst = self.base / rel
         dst.parent.mkdir(parents=True, exist_ok=True)

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.22.2
+// @version      0.22.3
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -2360,13 +2360,34 @@ const __scGM = (() => {
     async function vorschauSetzen(sha, thumb) {
       try { const d = await db(); await P(d.transaction(OS, 'readwrite').objectStore(OS).put({ thumb, at: SC.now() }, 't:' + sha)); } catch (e) { /* Datenbank gesperrt: dann ohne */ }
     }
+    // 0.22.3 (user 21.12.: pictures did not reach Home Assistant): JOYclub's picture server answers application/octet-stream;
+    //  Home Assistant refused such files and the queue dropped them. The type is taken from the file's first bytes then.
+    const ALLG = /^(|application\/octet-stream|binary\/octet-stream|application\/binary|application\/x-download)$/i;
+    async function typAus(blob) {
+      const t = String((blob && blob.type) || '').split(';')[0].trim();
+      if (!ALLG.test(t)) return t;
+      const b = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
+      const s4 = (i) => String.fromCharCode(b[i], b[i + 1], b[i + 2], b[i + 3]);
+      if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+      if (b[0] === 0x89 && s4(1).slice(0, 3) === 'PNG') return 'image/png';
+      if (s4(0) === 'GIF8') return 'image/gif';
+      if (s4(0) === 'RIFF' && s4(8) === 'WEBP') return 'image/webp';
+      if (s4(4) === 'ftyp') { const br = s4(8); return /^avi[fs]$/.test(br) ? 'image/avif' : br === 'qt  ' ? 'video/quicktime' : 'video/mp4'; }
+      if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'video/webm';
+      return t || 'application/octet-stream';
+    }
+    async function mitTyp(blob) {
+      const t = await typAus(blob);
+      return t && t !== blob.type ? new Blob([blob], { type: t }) : blob;
+    }
     // Datei laden (auch fremde Adressen, mit den Cookies der Seite)
     function holen(url) {
       return new Promise((res, rej) => GM_xmlhttpRequest({ method: 'GET', url, responseType: 'blob', timeout: 60000,
-        onload: (r) => (r.status >= 200 && r.status < 300 && r.response ? res(r.response) : rej(new Error('HTTP ' + r.status))), onerror: () => rej(new Error('Netzwerk')), ontimeout: () => rej(new Error('Zeitüberschreitung')) }));
+        onload: (r) => (r.status >= 200 && r.status < 300 && r.response ? mitTyp(r.response).then(res, () => res(r.response)) : rej(new Error('HTTP ' + r.status))), onerror: () => rej(new Error('Netzwerk')), ontimeout: () => rej(new Error('Zeitüberschreitung')) }));
     }
     // Datei aufnehmen: lokal ablegen, Vorschau, zum Hochladen vormerken → { sha, px?, dhash? }
     async function aufnehmen(blob) {
+      blob = await mitTyp(blob);
       const sha = await shaVon(blob);
       let info = {};
       if (/^image\//.test(blob.type)) { try { info = await bildInfo(blob); } catch (e) { /* kein lesbares Bild */ } }
@@ -2411,16 +2432,21 @@ const __scGM = (() => {
       upBusy = true;
       let n = 0;
       try {
-        const have = new Set(((await SC.haFrage(adr, { kind: 'f3have', shas: up.slice(0, 500) })) || {}).have || []);
-        for (const sha of up.slice(0, 500)) {
-          if (have.has(sha)) { up = up.filter((x) => x !== sha); continue; }
+        // 0.22.3: the whole queue in steps of 500 – before, only its first 500 were looked at, and files that live on another
+        //  website (they stay queued there) could keep this website's newer files from ever being sent
+        const have = new Set();
+        for (let i = 0; i < up.length; i += 500) for (const x of (((await SC.haFrage(adr, { kind: 'f3have', shas: up.slice(i, i + 500) })) || {}).have || [])) have.add(x);
+        up = up.filter((x) => !have.has(x)); SC.gs(K_UP, up);
+        for (const sha of [...up]) {
+          if (n >= 200) break;
           const l = await lokal(sha);
           if (!l || !l.blob) continue;   // liegt auf einer anderen Seite: dort wird es hochgeladen
           const buf = new Uint8Array(await l.blob.arrayBuffer());
           let abgelehnt = '';
+          const mime = await typAus(new Blob([buf.subarray(0, 16)], { type: String(l.type || l.blob.type || '').split(';')[0] }));
           for (let off = 0; off < buf.length;) {
             const part = buf.subarray(off, off + PART);
-            const r = await SC.haFrage(adr, { kind: 'f3put', sha, mime: String(l.type || l.blob.type).split(';')[0], size: buf.length, off, data: SC.b64(part) });
+            const r = await SC.haFrage(adr, { kind: 'f3put', sha, mime, size: buf.length, off, data: SC.b64(part) });
             if (!r) throw new Error('Home Assistant antwortet nicht');
             if (!r.ok) { abgelehnt = r.error || 'abgelehnt'; break; }   // z. B. Dateityp: nicht die ganze Warteschlange aufhalten
             if (r.done) break;
@@ -2432,6 +2458,22 @@ const __scGM = (() => {
         }
         SC.gs(K_UP, up);
       } finally { upBusy = false; }
+      return n;
+    }
+    // 0.22.3: once per website – files of the list kept here but missing in Home Assistant (dropped by the old type check)
+    //  go back into the queue; f3have sorts out what Home Assistant has
+    async function nachreichen() {
+      const K = 'sc_m_nachgereicht_' + location.hostname;
+      if (SC.gm(K, 0) >= 1 || window.top !== window || !SC.haAdresse(SC.haUrl())) return 0;
+      const V = F.view(), shas = new Set();
+      for (const k of Object.values(V.konto)) for (const m of k.medien || []) if (m.sha) shas.add(m.sha);
+      for (const pr of Object.values(V.person)) for (const m of pr.medien || []) if (m.sha) shas.add(m.sha);
+      const up = SC.gm(K_UP, []) || [], da = new Set(up);
+      let n = 0;
+      for (const sha of shas) { if (da.has(sha)) continue; const l = await lokal(sha); if (l && l.blob) { up.push(sha); da.add(sha); n++; } }
+      if (n) SC.gs(K_UP, up.slice(-5000));
+      SC.gs(K, 1);
+      if (n) { console.info(`[Swinger Companion] ${n} Dateien erneut zum Hochladen vorgemerkt`); setTimeout(() => hochladen().catch(() => {}), 2000); }
       return n;
     }
     async function ausHa(sha, w) {
@@ -2631,7 +2673,7 @@ const __scGM = (() => {
         if (!Number.isFinite(gesamt)) throw new Error('Video: Größe unbekannt');
       }
     }
-    return Object.freeze({ sammeln, aufnehmen, holen, hochladen, vorschauUrl, vorschauAufraeumen, originalUrl, lokal, seitenWeg, bildInfo, shaVon, videoHls, videoWaechter, hlsTeile, mp4Teile, mediumDatei });
+    return Object.freeze({ sammeln, aufnehmen, holen, hochladen, nachreichen, typAus, vorschauUrl, vorschauAufraeumen, originalUrl, lokal, seitenWeg, bildInfo, shaVon, videoHls, videoWaechter, hlsTeile, mp4Teile, mediumDatei });
   })();
 
   // =====================================================================
@@ -4561,6 +4603,7 @@ const __scGM = (() => {
     //  (visit vs. background check, phone vs. desktop) is no change; a new or different value is.
     const STAND_FLUECHTIG = /^(at|warum|bild|bildHash|bildUrl|seite|stufe|kopf|zahlen|counters|imgUrl|thumb|avatar|avatar_original|avatar_urls|messageStatus|friend|secret_access|live_location|location|secondary_location|label|labels|icon|iconNamePhp|online|lastActivity|last_activity|lastSeen|last_seen|Entfernung|Fans & Freunde|Sterne|Last Activity|Profile Viewed|Signed up|User rank|Letzte Aktivität|Profil angesehen|Registriert|Rang|distance|distance_unit|statistic|rating|responseRate|pokeStatus|rateStatus|fakecheckLoading|userState|lat|lon)$/i;
     const STAND_PF_FLUECHTIG = { xhamster: /^(info|details)$/ };   // localized display rows – the same facts are in personal/about
+    const STAND_PF_BLATT_WEG = { xhamster: /^url$/ };   // 0.22.3: search links beside the interests change with the visitor's filter
     function standBlaetter(x, pf, pfad = '', out = {}) {
       if (x == null || x === '') return out;
       if (Array.isArray(x)) {
@@ -4572,15 +4615,23 @@ const __scGM = (() => {
         const ks = Object.keys(x);
         // eroNity numbers its texts by their place on the page ("Text", "Text 2" …) – the set of texts counts
         if (ks.length && ks.every((k) => /^Text(e)?( ?\d+)?$/i.test(k))) { out[pfad] = new Set(Object.values(x).map((v) => String(v).replace(/\s+/g, ' ').trim()).filter(Boolean)); return out; }
-        for (const k of ks) if (!STAND_FLUECHTIG.test(k) && !(pfad === '.daten' && STAND_PF_FLUECHTIG[pf] && STAND_PF_FLUECHTIG[pf].test(k))) standBlaetter(x[k], pf, pfad + '.' + k, out);
+        for (const k of ks) if (!STAND_FLUECHTIG.test(k) && !(pfad === '.daten' && STAND_PF_FLUECHTIG[pf] && STAND_PF_FLUECHTIG[pf].test(k)) && !(STAND_PF_BLATT_WEG[pf] && STAND_PF_BLATT_WEG[pf].test(k))) standBlaetter(x[k], pf, pfad + '.' + k, out);
         return out;
       }
-      out[pfad] = String(x).replace(/\s+/g, ' ').trim();
+      // 0.22.3: "Witten, Germany" and "Witten Germany" (two ways of reading) are the same place
+      out[pfad] = String(x).replace(/[\s,;·•]+/g, ' ').trim();
       return out;
     }
+    // 0.22.3 (user 21.12.: 34 states of one xHamster profile): the comparison is against what the recent states together
+    //  knew – one way of reading lacks the texts, the next has them again; that came back as a "change" every time.
+    //  alt may be a list of states (oldest first); a later value wins, an empty one does not erase.
     function standGeaendert(pf, alt, neu) {
-      if (!alt) return true;
-      const a = standBlaetter(alt, pf), b = standBlaetter(neu, pf);
+      if (!alt || (Array.isArray(alt) && !alt.length)) return true;
+      const a = {};
+      for (const x of Array.isArray(alt) ? alt : [alt]) for (const [pfad, v] of Object.entries(standBlaetter(x, pf))) {
+        if (v instanceof Set) { const w = a[pfad]; a[pfad] = w instanceof Set ? new Set([...w, ...v]) : v; } else if (v !== '') a[pfad] = v;
+      }
+      const b = standBlaetter(neu, pf);
       for (const [pfad, v] of Object.entries(b)) {
         const w = a[pfad];
         if (v instanceof Set) { if (w instanceof Set ? [...v].some((x) => !w.has(x)) : v.size > 0) return true; }
@@ -4596,13 +4647,14 @@ const __scGM = (() => {
       for (const k0 of Object.values(V.konto || {})) {
         const k = mitPf(k0), st = (k.staende || []).slice().sort((a, b) => a.at - b.at);
         let beh = null;
+        const behalten = [];
         const ohne = (x) => { const v = Object.assign({}, x); delete v.at; delete v.seite; return v; };
         for (const x of st) {
           const unit = U('konto', k.id, 'stand', String(x.at));
           const neuesBild = beh && x.bild && beh.bild && x.bild !== beh.bild && x.bildHash && beh.bildHash && hamming(x.bildHash, beh.bildHash) > 6;
-          if (!beh || standGeaendert(k.pf, beh, x) || neuesBild) {
+          if (!beh || standGeaendert(k.pf, behalten.slice(-10), x) || neuesBild) {
             if (x.seite) ch.push({ unit, value: ohne(x) });
-            beh = x;
+            beh = x; behalten.push(x);
           } else {
             if (x.bild && !beh.bild) { beh = Object.assign({}, beh, { bild: x.bild, bildHash: x.bildHash }); ch.push({ unit: U('konto', k.id, 'stand', String(beh.at)), value: ohne(beh) }); }
             ch.push({ unit, deleted: true });
@@ -4630,7 +4682,7 @@ const __scGM = (() => {
       const k = V.konto[kid] || {}, staende = k.staende || [], letzt = staende.slice(-1)[0];
       const bildUrl = /^https:\/\//.test(neu.bildUrl || '') ? neu.bildUrl : '';
       const n2 = Object.assign({}, neu); delete n2.bildUrl;
-      if (!standGeaendert(pf, letzt, n2)) {
+      if (!standGeaendert(pf, staende.slice().sort((x, y) => x.at - y.at).slice(-10), n2)) {
         // unchanged data: a new profile picture alone is a change too (checked once per page and account)
         const altSt = staende.slice().reverse().find((x) => x.bild) || {};
         if (bildUrl && !bildGeprueft.has(kid)) {
@@ -44215,7 +44267,7 @@ const __scGM = (() => {
       GM_registerMenuCommand('Fickliste exportieren (Sicherung)', () => SC.FL.exportieren().catch((e) => SC.FL.toast('Export fehlgeschlagen: ' + e.message)));
       GM_registerMenuCommand('Fickliste importieren', () => SC.FL.importieren());
     } catch (e) { /* ältere Tampermonkey-Version */ }
-    setTimeout(() => SC.M.hochladen().catch(() => {}), 20000);
+    setTimeout(() => (SC.M.nachreichen ? SC.M.nachreichen() : Promise.resolve()).catch(() => {}).then(() => SC.M.hochladen()).catch(() => {}), 20000);
     setInterval(() => SC.M.hochladen().catch(() => {}), 10 * 60000);
   }
   SC.starten();

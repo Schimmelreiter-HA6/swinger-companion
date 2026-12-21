@@ -122,3 +122,18 @@ test('an anchor with praefix writes its blocks to the second script and restores
     assert.ok(r.A.vaf2_mir_meta, 'meta stays in the main store');
   } finally { await r.ctx.close(); }
 });
+
+test('0.22.3: file type from the first bytes when a server answers application/octet-stream', async () => {
+  const r = await auf({ a: {}, tm: false });
+  try {
+    const t = await r.page.evaluate(async () => {
+      const M = window.__SC.M, b = (arr, type) => new Blob([new Uint8Array(arr)], { type });
+      return [await M.typAus(b([0xff, 0xd8, 0xff, 0xe0, 0, 0], 'application/octet-stream')),
+        await M.typAus(b([82, 73, 70, 70, 0, 0, 0, 0, 87, 69, 66, 80, 86, 80, 56, 32], 'application/octet-stream')),
+        await M.typAus(b([0x89, 80, 78, 71, 13, 10], '')),
+        await M.typAus(b([0, 0, 0, 32, 102, 116, 121, 112, 105, 115, 111, 109], 'binary/octet-stream')),
+        await M.typAus(b([1, 2, 3], 'image/jpeg'))];
+    });
+    assert.deepEqual(t, ['image/jpeg', 'image/webp', 'image/png', 'video/mp4', 'image/jpeg']);
+  } finally { await r.ctx.close(); }
+});

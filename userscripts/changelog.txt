@@ -1,6 +1,16 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.22.3 (21.12.2026)
+- Fehler behoben: Bilder kamen nicht in Home Assistant an. JOYclubs Bildserver liefert sie als application/octet-stream;
+  Home Assistant lehnte solche Dateien ab, und die Warteschlange verwarf sie. Der Dateityp kommt jetzt aus den ersten Bytes
+  der Datei. Einmal je Seite werden die hier liegenden Dateien der Fickliste, die Home Assistant fehlen, erneut vorgemerkt.
+- Hochladen: die ganze Warteschlange wird durchgesehen (vorher nur ihre ersten 500 – Dateien einer anderen Seite konnten
+  neuere dieser Seite dauerhaft blockieren).
+- Profil-Archiv: verglichen wird mit dem, was die letzten Stände zusammen wussten – bei xHamster entstand sonst bei jedem
+  Wechsel zwischen vollständigem und knappem Auslesen ein neuer Stand. Suchlinks neben den xHamster-Interessen zählen
+  nicht; „Witten, Germany“ und „Witten Germany“ sind derselbe Ort. Vorhandene Stände bleiben (noch) unverändert.
+
 0.22.2 (21.12.2026)
 - Fehler behoben: Ein Eintrag der Fickliste konnte sich verdoppeln. Kam die Verknüpfung Konto → Person aus Home Assistant, bevor
   die Messwerte geladen waren, blieb das Konto selbst bei den Messwerten; auf der Profilseite war es dann unbekannt, und ein
