@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.22.0
+// @version      0.22.1
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -20882,10 +20882,20 @@ const __scGM = (() => {
         const like = likeW ? { t: ((likeW.querySelector('.profile-label-interaction-button__label') || {}).textContent || '').trim(), i: ((likeW.querySelector('j-button j-icon, j-icon') || { getAttribute: () => '' }).getAttribute('type') || '') } : null;
         // 0.21.13: JOYclub's contact button (ProfileContactButton) – Merken (none) · Bearbeiten (bookmarked) · Freunde (friend) ·
         //  Wird ignoriert (ignored)
+        // 0.22.1 (user 21.12.): the badges of the sidebar – verified, visitors, forum posts, member since …
+        const badges = [];
+        const bl = doc.querySelector('j-list.profile-sidebar-container__badge-list');
+        if (bl) for (const it of bl.querySelectorAll('j-list-item')) {
+          const t = [...it.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ').replace(/\s+/g, ' ').trim();
+          if (!t) continue;
+          const ic = it.querySelector('[slot="image"] j-icon'), box = it.querySelector('[slot="image"]'), de = it.querySelector('[slot="description"]');
+          badges.push({ t, d: de ? de.textContent.replace(/\s+/g, ' ').trim() : undefined, i: ic ? ic.getAttribute('type') : undefined,
+            c: box ? [...box.classList].filter((c) => /^profile-badge__icon--/.test(c)) : undefined });
+        }
         const KST = { 'Merken': 'none', 'Bearbeiten': 'bookmarked', 'Freunde': 'friend', 'Wird ignoriert': 'ignored' };
         const kontakt = [...doc.querySelectorAll('.profile-interaction-buttons .profile-label-interaction-button__label')].map((e) => KST[(e.textContent || '').trim()]).find(Boolean);
         return { nick: d.nick, typ: d.type, ort: d.place, alter: d.ages, bildUrl: d.imgUrl,
-          daten: { tagline: d.tagline, kopf, sed: d.sed, secs: d.secs, bs: d.bs, prefs: d.prefs, zahlen, gruppen, like: like && like.t ? like : undefined, kontakt } };
+          daten: { tagline: d.tagline, kopf, sed: d.sed, secs: d.secs, bs: d.bs, prefs: d.prefs, zahlen, gruppen, like: like && like.t ? like : undefined, kontakt, badges: badges.length ? badges : undefined } };
       }
       // ---- 0.20.4: archive state in the look of a JOYclub profile (template from 1.80, read-only) ----
       const FL_DV = { // Rückfall-Werte (Stand 10/2026)
@@ -21061,7 +21071,7 @@ const __scGM = (() => {
       //  parts are hidden by a style. Nothing of JOYclub's is copied, so nothing starts twice. Leaving the archive reloads
       //  the page (the own profile comes back as it was).
       const JC_ORT_WEG = ['.profile-header__header-slot > :not(.sc-archiv-knoepfe)', '.profile-container__context-menu-desktop', 'j-context-menu', '.profile-inline-edit-button', '.profile-sed-card__edit',
-        '.profile-erotic-prefs__edit', '.profile-sidebar-container__own-profile-info-container', '.profile-sidebar-container__badge-list', '.profile-appointment-slider',
+        '.profile-erotic-prefs__edit', '.profile-sidebar-container__own-profile-info-container', '.profile-sidebar-container__badge-list:not(.sc-archiv-badges)', '.profile-appointment-slider',
         '.profile-item-slider', 'j-overlay', '.cta-icon-card', '.profile-sticky-header', 'j-veri-icon', '.profile-base-info__line-1 > :not(h1):not(j-gender-icon)',
         '.expandable-content-box__fade-overlay', '.expandable-content-box__control-button', '.sc-weg'];
       const JC_COVER = 'https://cfnimg.joyclub.de/profil/v3/default_coverart.png';
@@ -21207,6 +21217,30 @@ const __scGM = (() => {
           const aside = live.querySelector('.profile-sidebar-container');
           if (blk && aside) { const bl = aside.querySelector('.profile-sidebar-container__badge-list'); if (bl) bl.insertAdjacentElement('beforebegin', blk); else aside.append(blk); }
         } catch (e) { /* ohne Block */ }
+        // 0.22.1 (user 21.12.): the stored badges in JOYclub's own list (the own profile's list as the pattern)
+        try {
+          live.querySelectorAll('.sc-archiv-badges').forEach((e) => e.remove());
+          const aside = live.querySelector('.profile-sidebar-container');
+          const org = aside && aside.querySelector('j-list.profile-sidebar-container__badge-list:not(.sc-archiv-badges)');
+          const muster = org && org.querySelector('j-list-item');
+          if ((d.badges || []).length && org && muster) {
+            const l = org.cloneNode(false);
+            l.classList.add('sc-archiv-badges');
+            for (const b of d.badges) {
+              const it = muster.cloneNode(true);
+              [...it.childNodes].forEach((n) => { if (n.nodeType === 3) n.remove(); });
+              const box = it.querySelector('[slot="image"]');
+              if (box) { [...box.classList].filter((c) => /^profile-badge__icon--/.test(c)).forEach((c) => box.classList.remove(c)); (b.c || []).forEach((c) => box.classList.add(c)); }
+              const ic = it.querySelector('[slot="image"] j-icon'); if (ic && b.i) ic.setAttribute('type', b.i);
+              let de = it.querySelector('[slot="description"]');
+              if (b.d) { if (!de) { de = document.createElement('div'); de.setAttribute('slot', 'description'); for (const a of (box ? box.getAttributeNames() : [])) if (/^data-v-/.test(a)) de.setAttribute(a, ''); it.append(de); } de.textContent = b.d; } else if (de) de.remove();
+              it.append(document.createTextNode(' ' + b.t));
+              l.append(it);
+            }
+            const blk = aside.querySelector('.jaf-fl-block');
+            (blk || org).insertAdjacentElement(blk ? 'afterend' : 'beforebegin', l);
+          }
+        } catch (e) { console.warn('[Swinger Companion] Archiv-Abzeichen', e); }
         // texts
         const texte = { motto: d.tagline || ((d.secs || []).find((x) => x.h === 'Motto') || {}).t, maintext: ((d.secs || []).find((x) => x.h === 'Profiltext' || x.h === 'Über mich') || {}).t,
           like: ((d.secs || []).find((x) => x.h === 'Das mag ich') || {}).t, dislike: ((d.secs || []).find((x) => x.h === 'Das mag ich nicht') || {}).t };

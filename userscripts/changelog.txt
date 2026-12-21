@@ -1,6 +1,10 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.22.1 (21.12.2026)
+- Archiv: Die Abzeichen der Seitenleiste (Verifiziertes Mitglied, Besucher, Forenbeiträge, Angemeldet seit …) gehören zum
+  gespeicherten Stand und erscheinen im Archiv in JOYclubs eigener Liste.
+
 0.22.0 (21.12.2026)
 - Schnellerer Start: Die Sicherungskopien (Messwerte sc_f3_mess, Rettungsanker von poppen vaf2_mir_* und JOYclub jaf_anc|*,
   zusammen rund 5 MB) liegen im neuen zweiten Skript „Swinger Companion – Sicherung“. Es läuft nur auf <Seite>/sc-sicherung;
