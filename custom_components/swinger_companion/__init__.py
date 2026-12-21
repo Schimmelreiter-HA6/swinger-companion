@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import hashlib
 import json
 import logging
 import re
@@ -171,7 +172,19 @@ def _unlink(base: Path, files: list[str]) -> None:
 def thumb_url(entry: ConfigEntry, data: Any, pid: str) -> str | None:
     # 0.23: aus Format 3 – das erste Bild der Person als Vorschaubild
     bild = next((m for m in data.medien(pid) if m["art"] != "video"), None)
-    return f3m_url(entry, bild["sha"], 160) if bild else None
+    if bild:
+        return f3m_url(entry, bild["sha"], 160)
+    # 0.27.3: no picture of the person yet – the newest archived profile picture, else the account's small picture
+    p = data.person(pid) or {}
+    if p.get("_profilbild"):
+        return f3m_url(entry, p["_profilbild"], 160)
+    kt = p.get("_kthumb")
+    if not kt:
+        return None
+    # served from its own address (a data: URL would put kilobytes into every state's attributes); the hash changes the address
+    #  when the picture changes
+    h = hashlib.sha1(kt.encode()).hexdigest()[:12]
+    return f"/api/swinger_companion/kthumb/{entry.entry_id}/{pid}?h={h}&s={sign(entry.data[CONF_SIGN], entry.entry_id, 'kthumb', pid)}"
 
 
 def f3m_url(entry: ConfigEntry, sha: str, w: int | None = None) -> str:
@@ -508,6 +521,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SCConfigEntry) -> bool:
         hass.http.register_view(ThumbView())
         hass.http.register_view(PicView())
         hass.http.register_view(F3MView())
+        hass.http.register_view(KThumbView())
         hass.data[f"{DOMAIN}_view"] = True
     webhook.async_register(hass, DOMAIN, f"Swinger Companion {entry.title}", entry.data[CONF_WEBHOOK_ID],
                            _handle_webhook, allowed_methods=["POST"], local_only=False)
@@ -953,6 +967,28 @@ class ThumbView(HomeAssistantView):
                             headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
+class KThumbView(HomeAssistantView):
+    """0.27.3: the small picture of a person's account (from the script) when Home Assistant has no picture of the person."""
+
+    url = "/api/swinger_companion/kthumb/{entry_id}/{pid}"
+    name = "api:swinger_companion:kthumb"
+    requires_auth = False
+
+    async def get(self, request: web.Request, entry_id: str, pid: str) -> web.Response:
+        hass: HomeAssistant = request.app["hass"]
+        entry = hass.config_entries.async_get_entry(entry_id)
+        if entry is None or entry.domain != DOMAIN or not hasattr(entry, "runtime_data"):
+            return web.Response(status=HTTPStatus.NOT_FOUND)
+        if request.query.get("s") != sign(entry.data[CONF_SIGN], entry_id, "kthumb", pid):
+            return web.Response(status=HTTPStatus.NOT_FOUND)
+        kt = (entry.runtime_data.fick.person(pid) or {}).get("_kthumb") or ""
+        m = re.match(r"^data:(image/(?:jpeg|png|webp));base64,(.+)$", kt)
+        if not m:
+            return web.Response(status=HTTPStatus.NOT_FOUND)
+        return web.Response(body=base64.b64decode(m.group(2)), content_type=m.group(1),
+                            headers={"Cache-Control": "private, max-age=86400"})
+
+
 class PicView(HomeAssistantView):
     """Full pictures of the Fickliste, reachable only with a signed address."""
 
@@ -979,7 +1015,7 @@ class PicView(HomeAssistantView):
 @callback
 def person_view(entry: SCConfigEntry, p: dict[str, Any]) -> dict[str, Any]:
     """A person summary with its signed picture addresses (small picture and all full pictures); 0.23: Format 3."""
-    out = {k: v for k, v in p.items() if k not in ("pic_keys", "notes_full", "app", "_medien")}
+    out = {k: v for k, v in p.items() if k not in ("pic_keys", "notes_full", "app", "_medien", "_profilbild", "_kthumb")}
     fick = entry.runtime_data.fick
     out["thumb"] = thumb_url(entry, fick, p["id"])
     medien = fick.medien(p["id"])

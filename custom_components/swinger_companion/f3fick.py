@@ -122,6 +122,20 @@ class F3Liste:
             "bezug": bezug,
         }
         p["_medien"] = self._medien(V, ich, pid, e, konten)
+        # 0.27.3 (user 21.12.: cards without a picture in Home Assistant although the script shows one): when the person has
+        #  no picture of its own yet, the newest archived profile picture (a file here) or the account's small picture
+        reihe = eigene + [k for k in konten if k not in eigene]
+        bild = None
+        for k in reihe:
+            for st in sorted(k.get("staende") or [], key=lambda x: x.get("at") or 0, reverse=True):
+                sha = st.get("bild")
+                if isinstance(sha, str) and sha and (self.f3m is None or self.f3m.info(sha)):
+                    bild = sha
+                    break
+            if bild:
+                break
+        p["_profilbild"] = bild
+        p["_kthumb"] = next((k["thumb"] for k in reihe if isinstance(k.get("thumb"), str) and k["thumb"].startswith("data:image/")), None)
         return p
 
     def _medien(self, V: dict, ich: str, pid: str, e: dict, konten: list) -> list[dict[str, Any]]:
