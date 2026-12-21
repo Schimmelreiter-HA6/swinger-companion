@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.22.1
+// @version      0.22.2
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -1675,7 +1675,9 @@ const __scGM = (() => {
       }
       for (const kid of fl) {
         const k = M.konten.get(kid);
-        if (!k || us[`f3/konto/${kid}`]) continue;
+        // 0.22.2: also when the list has the account's root already (a person link arriving before the measurement store was
+        //  loaded left the root behind – the account was invisible and a second person was created)
+        if (!k) continue;
         for (const [r, x] of Object.entries(k)) { const u = r === '.' ? `f3/konto/${kid}` : `f3/konto/${kid}/${r}`; if (!haupt[u] && !(us[u] && (us[u].ts || 0) >= (x.ts || 0))) haupt[u] = x; }
       }
       return { haupt, mess };
@@ -1738,6 +1740,27 @@ const __scGM = (() => {
       return rec;
     }
     const messKonten = () => { const out = []; for (const kid of M.konten.keys()) { const r = messRec(kid); if (r) out.push(r); } return out; };
+    // 0.22.2 (user 21.12.: an entry of the Fickliste doubled): accounts of the list whose units (root, fields) sit in the
+    //  measurement store move to the list – the view builds an account only from its root in the list
+    function flZurueck() {
+      if (!M.bereit || !M.konten.size) return 0;
+      const us = einheiten(), fl = flAus(Object.entries(us)), hoch = {};
+      for (const [kid, k] of [...M.konten]) {
+        const ist = fl.has(kid) || Object.entries(k).some(([r, x]) => x && !x.del && FL_TEIL.test(r.split('/')[0]));
+        if (!ist) continue;
+        for (const [r, x] of Object.entries(k)) { const u = r === '.' ? `f3/konto/${kid}` : `f3/konto/${kid}/${r}`; if (!(us[u] && (us[u].ts || 0) >= (x.ts || 0))) hoch[u] = x; }
+        M.konten.delete(kid); M.recs.delete(kid); M.schmutzig.add(fach(`k|${kid}`));
+      }
+      const n = Object.keys(hoch).length;
+      if (n) {
+        ablegen(hoch); weiterzaehlen(Object.keys(hoch)); cache = null;
+        idbBald(); messMelden();
+        console.info(`[Swinger Companion] ${n} Einheiten von Konten der Fickliste aus den Messwerten zurückgeholt`);
+      }
+      return n;
+    }
+    let flZurueckT = null;
+    const flZurueckBald = () => { if (!M.bereit) return; clearTimeout(flZurueckT); flZurueckT = setTimeout(() => { try { flZurueck(); } catch (e) { console.warn('[Swinger Companion] Fickliste zurückholen', e); } }, 1500); };
     // all measured units as { unit: x } (export, sync check)
     function messAlle() {
       const out = {};
@@ -1922,6 +1945,7 @@ const __scGM = (() => {
         console.warn('[Swinger Companion] Messwerte laden', e);
         M.bereit = true;
       }
+      try { flZurueck(); } catch (e) { console.warn('[Swinger Companion] Fickliste zurückholen', e); }
       messFertigRes(true);
       cache = null;   // the view takes the gradings now
       messMelden();
@@ -2078,6 +2102,7 @@ const __scGM = (() => {
       if (Object.keys(t.mess).length) messAnwenden(t.mess);
       if (Object.keys(t.haupt).length) { ablegen(t.haupt); weiterzaehlen(Object.keys(t.haupt)); }
       SC.gs(K_P, pend);
+      if (!M.bereit || Object.keys(t.haupt).some((u) => /^f3\/konto\//.test(u))) flZurueckBald();
       bald();
       return ts;
     }
@@ -2099,6 +2124,7 @@ const __scGM = (() => {
         if (Object.keys(t.mess).length) messAnwenden(t.mess);
         if (Object.keys(t.haupt).length) { ablegen(t.haupt); weiterzaehlen(Object.keys(t.haupt)); }
         SC.gs(K_P, pend); if (senden) bald();
+        if (!M.bereit || Object.keys(t.haupt).some((u) => /^f3\/konto\//.test(u))) flZurueckBald();
       }
       return n;
     }
@@ -2274,7 +2300,7 @@ const __scGM = (() => {
       setInterval(() => bald(0), 60000);
       beiAenderung(() => { if (Object.keys(SC.gm(K_P, {}) || {}).length) bald(); });
     }
-    return Object.freeze({ ansichtZaehler: () => Object.assign({}, zaehler), parse, view, aendern, empfangen, ausstehend, quittiert, neueId, alle: () => Object.assign({}, messAlle(), einheiten()), bereit, messBereit: () => M.bereit, messFertig: () => messFertig, messKonten, messSichern: () => sicherungPruefen(), packJetzt, gepackt, kontenVon, eintrag, anzeigename, fickliste, bezuegeVon, treffenVon, medienFuer, markieren, abgleichen, stand, standText, beiAenderung, bald, startAbgleich });
+    return Object.freeze({ ansichtZaehler: () => Object.assign({}, zaehler), parse, view, aendern, empfangen, ausstehend, quittiert, neueId, alle: () => Object.assign({}, messAlle(), einheiten()), bereit, messBereit: () => M.bereit, messFertig: () => messFertig, messKonten, flZurueck, messSichern: () => sicherungPruefen(), packJetzt, gepackt, kontenVon, eintrag, anzeigename, fickliste, bezuegeVon, treffenVon, medienFuer, markieren, abgleichen, stand, standText, beiAenderung, bald, startAbgleich });
   })();
 
   // =====================================================================
@@ -2873,6 +2899,9 @@ const __scGM = (() => {
       setTimeout(() => document.addEventListener('click', weg, true), 0);
     }
     async function waehle(k, pf = pfHier()) {
+      // 0.22.2: right after the page loads the measurement store may still be loading – an account known only there would
+      //  look new and get a second person
+      if (F.messBereit && !F.messBereit()) { try { await Promise.race([F.messFertig(), new Promise((r) => setTimeout(r, 15000))]); } catch (e) { /* weiter */ } }
       const l = lage(pf);
       if (!l) return;
       if (!l.ich) { const i = await ichWaehlen(); if (!i) return; l.ich = i; }

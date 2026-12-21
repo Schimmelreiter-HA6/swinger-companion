@@ -143,3 +143,24 @@ test('0.21: the packed list is split too (after unpacking)', async () => {
   assert.ok(String(b.store.sc_f3_units).length < gepackt.length, 'list smaller');
   await b.ctx.close();
 });
+
+test('0.22.2: a list account whose root stayed among the measurements is fetched back (no second person)', async () => {
+  const a = await auf({ sc_f3_units: UNITS, sc_f3_v: 1 });
+  const gm = Object.assign({}, a.store);
+  await a.ctx.close();
+  // the link to a person reached the list while the account itself stayed in the measurement store
+  const t = Date.now();
+  gm.sc_f3_journal = Object.assign({}, gm.sc_f3_journal || {}, {
+    'f3/konto/joyclub:m1/person/p:y': { ts: t, by: 'HA', v: true }, 'f3/person/p:y': { ts: t, by: 'HA', v: true },
+    'f3/eintrag/i:a/p:y': { ts: t, by: 'HA', v: true }, 'f3/eintrag/i:a/p:y/status': { ts: t, by: 'HA', v: 'done' } });
+  const b = await auf(gm);
+  for (let i = 0; i < 50 && !(await b.page.evaluate(() => window.__SC.F3.messBereit())); i++) await wait(100);
+  const r = await b.page.evaluate(() => { const F = window.__SC.F3, V = F.view(), k = V.konto['joyclub:m1'] || {};
+    return { personen: k.personen, nick: k.nick, fig: k.fig, gelistet: Object.keys(V.konto).includes('joyclub:m1'), mess: F.messKonten().map((x) => x.id) }; });
+  assert.deepEqual(r.personen, ['p:y']);
+  assert.equal(r.nick, 'Gemessen');
+  assert.deepEqual(r.fig, { at: 2, p: [{ h: 160, w: 110 }] });
+  assert.equal(r.gelistet, true);
+  assert.ok(!r.mess.includes('joyclub:m1'), 'no longer among the measurements');
+  await b.ctx.close();
+});

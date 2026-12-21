@@ -1,6 +1,12 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.22.2 (21.12.2026)
+- Fehler behoben: Ein Eintrag der Fickliste konnte sich verdoppeln. Kam die Verknüpfung Konto → Person aus Home Assistant, bevor
+  die Messwerte geladen waren, blieb das Konto selbst bei den Messwerten; auf der Profilseite war es dann unbekannt, und ein
+  neuer Status legte eine zweite Person an. Konten der Fickliste werden jetzt aus den Messwerten zurückgeholt (beim Laden und
+  nach jedem Abgleich), und die Statuswahl wartet, bis die Messwerte geladen sind.
+
 0.22.1 (21.12.2026)
 - Archiv: Die Abzeichen der Seitenleiste (Verifiziertes Mitglied, Besucher, Forenbeiträge, Angemeldet seit …) gehören zum
   gespeicherten Stand und erscheinen im Archiv in JOYclubs eigener Liste.
