@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.21.14
+// @version      0.21.15
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -44,6 +44,8 @@ const __scZeit = (() => {
   const marke = (name, extra, zeit) => { try { if (z[name] != null) return; z[name] = Math.round(zeit != null ? zeit : performance.now()) + (extra != null ? ' (' + extra + ')' : ''); } catch (e) { /* egal */ } };
   try { for (const p of performance.getEntriesByType('paint')) marke(p.name === 'first-paint' ? 'erstesBildVorSkript' : 'erstesInhaltVorSkript', null, p.startTime); } catch (e) { /* egal */ }
   marke('skriptStart', document.readyState + (document.body ? ', body da' : ', ohne body'));
+  // 0.21.15: when the page's answer arrived – skriptStart minus antwortDa is what Tampermonkey needs to start the script
+  try { const n = performance.getEntriesByType('navigation')[0]; if (n) { marke('antwortStart', null, n.responseStart); marke('antwortDa', null, n.responseEnd); } } catch (e) { /* egal */ }
   try { new PerformanceObserver((l) => { for (const p of l.getEntries()) marke(p.name === 'first-paint' ? 'erstesBild' : 'erstesInhalt', null, p.startTime); }).observe({ type: 'paint', buffered: false }); } catch (e) { /* ohne */ }
   return marke;
 })();
@@ -1677,8 +1679,23 @@ const __scGM = (() => {
     }
     async function altUmziehen() {
       const roh = SC.gm(K_ALT, undefined);
-      if (roh === undefined) return;
-      if (await altSichern(roh)) { try { GM_deleteValue(K_ALT); } catch (e) { /* egal */ } }
+      if (roh !== undefined && (await altSichern(roh))) { try { GM_deleteValue(K_ALT); } catch (e) { /* egal */ } }
+      // 0.21.15 (user 21.12.: the script still starts late): values no code reads any more – the Fickliste of Format 2
+      //  (jaf_fl, replaced by Format 3) and the old bookmark keys – leave the Tampermonkey store (about 1 MB that was handed
+      //  to every page) and are kept unchanged in this website's database under 'gm_alt'
+      if (!/joyclub\.de$/.test(location.hostname) || !idbOk) return;
+      const TOT = ['jaf_fl', 'jaf_bkm_meta', 'jaf_bkm_fick'];
+      const werte = {};
+      for (const k of TOT) { const v = SC.gm(k, undefined); if (v !== undefined) werte[k] = v; }
+      if (!Object.keys(werte).length) return;
+      try {
+        const d = await mdb();
+        const da = (await idbP(d.transaction(MOS).objectStore(MOS).get('gm_alt'))) || { at: SC.now(), werte: {} };
+        for (const [k, v] of Object.entries(werte)) if (!(k in da.werte)) da.werte[k] = v;
+        await new Promise((res, rej) => { const tx = d.transaction(MOS, 'readwrite'); tx.objectStore(MOS).put(da, 'gm_alt'); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+        const chk = await idbP(d.transaction(MOS).objectStore(MOS).get('gm_alt'));
+        for (const k of Object.keys(werte)) if (chk && chk.werte && k in chk.werte) { try { GM_deleteValue(k); } catch (e) { /* egal */ } }
+      } catch (e) { console.warn('[Swinger Companion] alte Werte umziehen', e); }
     }
     // ---- one-time split of the list (keeps the former list unchanged in sc_f3_units_vor_teilung) ----
     function aufteilen(us, roh) {

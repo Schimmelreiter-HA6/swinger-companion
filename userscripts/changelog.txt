@@ -1,6 +1,12 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.21.15 (21.12.2026)
+- Start: nicht mehr gelesene Werte (alte Fickliste aus Format 2, alte Lesezeichen-Schlüssel, zusammen etwa 1 MB) ziehen aus dem
+  Tampermonkey-Speicher in die Datenbank von JOYclub um (Schlüssel gm_alt) – Tampermonkey reicht seinen ganzen Speicher vor
+  jedem Skriptstart weiter.
+- Zeitmarken: antwortStart/antwortDa (Antwort der Seite) zusätzlich zu skriptStart.
+
 0.21.14 (20.12.2026)
 - Archiv: „Gefällt mir“ ohne Bewertung mit leerem Herz, nach der Bewertung mit vollem Herz – wie bei JOYclub.
 
