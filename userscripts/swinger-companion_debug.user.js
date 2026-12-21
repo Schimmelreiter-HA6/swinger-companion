@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.21.15
+// @version      0.22.0
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -12,6 +12,7 @@
 // @match        https://www.eronity.com/*
 // @match        https://eronity.com/*
 // @icon         https://raw.githubusercontent.com/Schimmelreiter/swinger-companion/main/custom_components/swinger_companion/brand/icon.png
+// @exclude      https://*/sc-sicherung*
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_deleteValue
@@ -354,6 +355,140 @@ const __scGM = (() => {
   // 0.18 (Framework, docs/framework-0.18.md): Adapter je Plattform. Das Framework fragt nur über dieses Register;
   //  alles ist optional: fehlt eine Methode, liefert rufe() undefined, fehlt eine Fähigkeit, gilt „kann nicht“.
   //  Neue Methoden und Fähigkeiten brechen so keinen bestehenden Adapter.
+  // 0.22 (user 21.12.: the script loads late): Tampermonkey hands the whole store to every page before the script starts – on
+  //  every page of every site. The three backup copies (measurements sc_f3_mess, poppen's anchor vaf2_mir_*, JOYclub's anchor
+  //  jaf_anc|*) were more than half of it and are only read after the browser was reset. They now live in a second, small
+  //  script ("Swinger Companion – Sicherung") that runs only on <site>/sc-sicherung; this script reaches it through a hidden
+  //  frame of the same site. Its store is Tampermonkey's as well, so the copies still survive "clear browsing data".
+  //  Without the second script (or outside Tampermonkey, e.g. in JOY+) everything stays in this script's store as before.
+  SC.Nebenspeicher = (() => {
+    const PFAD = '/sc-sicherung';
+    const ERLAUBT = /^(sc_f3_mess$|vaf2_mir_(m_\d+|arch|q)$|jaf_anc\|)/;
+    const K_ST = 'sc_tresor_st';   // { ok, at, v } – last contact
+    // JOY+ Roh calls itself Tampermonkey; its shim carries popSlot – there the second script cannot exist
+    const tm = (() => { try { return typeof GM_info !== 'undefined' && /tampermonkey/i.test(GM_info.scriptHandler || '') && !('popSlot' in GM_info); } catch (e) { return false; } })();
+    let rahmen = null, bereit = null, zu = null, nr = 0;
+    const offen = new Map();
+    function hoeren(ev) {
+      if (!rahmen || ev.source !== rahmen.contentWindow || ev.origin !== location.origin) return;
+      const m = ev.data;
+      if (!m || m.sct !== 1) return;
+      if (m.bereit) { if (bereit) bereit.res(m.v || '?'); return; }
+      const w = offen.get(m.id); if (!w) return;
+      offen.delete(m.id); clearTimeout(w.t);
+      if (m.ok) w.res(m); else w.rej(new Error(m.err || 'Sicherung: Fehler'));
+    }
+    function schliessen() {
+      clearTimeout(zu); zu = null;
+      if (rahmen) { try { rahmen.remove(); } catch (e) { /* egal */ } }
+      rahmen = null; bereit = null;
+      window.removeEventListener('message', hoeren);
+      for (const [, w] of offen) { clearTimeout(w.t); w.rej(new Error('Sicherung geschlossen')); }
+      offen.clear();
+    }
+    function oeffnen() {
+      if (bereit) return bereit.p;
+      let res, rej;
+      const p = new Promise((a, b) => { res = a; rej = b; });
+      bereit = { p, res, rej };
+      window.addEventListener('message', hoeren);
+      const f = document.createElement('iframe');
+      f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
+      f.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;border:0;opacity:0;pointer-events:none';
+      f.src = location.origin + PFAD + '#' + Date.now().toString(36);
+      rahmen = f;
+      (document.body || document.documentElement).appendChild(f);
+      const t = setTimeout(() => rej(new Error('Sicherungs-Skript antwortet nicht')), 25000);
+      p.then((v) => { clearTimeout(t); try { GM_setValue(K_ST, { ok: true, at: Date.now(), v }); } catch (e) { /* egal */ } },
+        () => { clearTimeout(t); try { GM_setValue(K_ST, { ok: false, at: Date.now() }); } catch (e) { /* egal */ } schliessen(); });
+      return p;
+    }
+    async function rufen(op, daten) {
+      await oeffnen();
+      clearTimeout(zu); zu = setTimeout(schliessen, 15000);
+      const id = 'q' + (++nr) + Math.random().toString(36).slice(2, 6);
+      return new Promise((res, rej) => {
+        const t = setTimeout(() => { offen.delete(id); rej(new Error('Sicherung: keine Antwort')); }, 60000);
+        offen.set(id, { res, rej, t });
+        rahmen.contentWindow.postMessage(Object.assign({ sct: 1, id, op }, daten), location.origin);
+      });
+    }
+    // usable here at all: Tampermonkey, top window, not the backup page itself; after a failed contact wait 6 hours
+    function moeglich() {
+      if (!tm || window.top !== window || location.pathname.startsWith(PFAD)) return false;
+      const st = GM_getValue(K_ST, null);
+      return !(st && !st.ok && Date.now() - (st.at || 0) < 6 * 3600e3);
+    }
+    return {
+      PFAD, ERLAUBT, moeglich, tm,
+      status: () => GM_getValue(K_ST, null),
+      setzen: (werte) => rufen('setzen', { werte }),
+      holen: (keys) => rufen('holen', { keys }).then((m) => m.werte || {}),
+      loeschen: (keys) => rufen('loeschen', { keys }),
+      liste: (pre) => rufen('liste', { pre: pre || '' }).then((m) => m.keys || []),
+    };
+  })();
+  // the backup copies: in the second script when it answers, else in this script's store (as before)
+  SC.Ablage = (() => {
+    const T = SC.Nebenspeicher;
+    const imTresor = (k) => T.ERLAUBT.test(k);
+    // write; values that reached the second script leave this script's store
+    async function setzen(werte) {
+      const ks = Object.keys(werte).filter(imTresor);
+      if (ks.length && T.moeglich()) {
+        try {
+          const w = {}; for (const k of ks) w[k] = werte[k];
+          const r = await T.setzen(w);
+          const ok = new Set((r.gesetzt || []));
+          for (const k of Object.keys(werte)) {
+            if (ok.has(k)) { try { GM_deleteValue(k); } catch (e) { /* egal */ } } else GM_setValue(k, werte[k]);
+          }
+          return true;
+        } catch (e) { console.warn('[Swinger Companion] Sicherung über das zweite Skript', e && e.message); }
+      }
+      for (const [k, v] of Object.entries(werte)) GM_setValue(k, v);
+      return false;
+    }
+    async function holenViele(keys) {
+      const out = {}, fehlt = [];
+      for (const k of keys) { const v = GM_getValue(k, undefined); if (v !== undefined) out[k] = v; else if (imTresor(k)) fehlt.push(k); }
+      if (fehlt.length && T.moeglich()) {
+        try { Object.assign(out, await T.holen(fehlt)); } catch (e) { console.warn('[Swinger Companion] Sicherung lesen', e && e.message); }
+      }
+      return out;
+    }
+    const holen = async (k, d) => { const o = await holenViele([k]); return o[k] === undefined ? d : o[k]; };
+    async function loeschen(keys) {
+      for (const k of keys) { try { GM_deleteValue(k); } catch (e) { /* egal */ } }
+      const ks = keys.filter(imTresor);
+      if (ks.length && T.moeglich()) { try { await T.loeschen(ks); } catch (e) { /* egal */ } }
+    }
+    // once per start (delayed, one tab at a time): copies still in this script's store move over
+    async function umziehen() {
+      if (!T.moeglich()) return 0;
+      let keys = [];
+      try { keys = (GM_listValues() || []).filter(imTresor); } catch (e) { return 0; }
+      if (!keys.length) return 0;
+      const go = async () => {
+        let n = 0;
+        for (let i = 0; i < keys.length; i += 8) {
+          const teil = keys.slice(i, i + 8), w = {};
+          for (const k of teil) { const v = GM_getValue(k, undefined); if (v !== undefined) w[k] = v; }
+          if (!Object.keys(w).length) continue;
+          const r = await T.setzen(w);
+          for (const k of r.gesetzt || []) { try { GM_deleteValue(k); n++; } catch (e) { /* egal */ } }
+        }
+        if (n) console.info(`[Swinger Companion] ${n} Sicherungskopien ins Sicherungs-Skript umgezogen`);
+        return n;
+      };
+      try {
+        if (navigator.locks) return await navigator.locks.request('sc-tresor-umzug', { ifAvailable: true }, (l) => (l ? go() : 0));
+        return await go();
+      } catch (e) { console.warn('[Swinger Companion] Umzug der Sicherungskopien', e && e.message); return 0; }
+    }
+    if (T.moeglich()) setTimeout(() => { umziehen(); }, 12000);
+    return { setzen, holen, holenViele, loeschen, umziehen, imTresor };
+  })();
   SC.Plattform = (() => {
     const A = {};
     const setzen = (pf, teile) => { A[pf] = Object.assign({}, A[pf] || {}, teile || {}); return A[pf]; };
@@ -1717,7 +1852,7 @@ const __scGM = (() => {
           altSichern(roh);
           for (const [u, x] of Object.entries(t.mess)) { const p = messTeil(u); const alt = messEinheit(u); if (!alt || (alt.ts || 0) < (x.ts || 0)) messSetzen(p, x); }
           const alleM = messAlle();
-          SC.gs(K_MB, KANN_PACKEN ? await packen(alleM) : alleM); SC.gs(K_MBV, (SC.gm(K_MBV, 0) || 0) + 1); SC.gs(K_MBTS, SC.now());
+          await SC.Ablage.setzen({ [K_MB]: KANN_PACKEN ? await packen(alleM) : alleM }); SC.gs(K_MBV, (SC.gm(K_MBV, 0) || 0) + 1); SC.gs(K_MBTS, SC.now());
           const neuRoh = KANN_PACKEN ? await packen(t.haupt) : t.haupt;
           SC.gs(K_U, neuRoh); SC.gs(K_PV, (SC.gm(K_PV, 0) || 0) + 1);
           basis = t.haupt; basisRoh = KANN_PACKEN ? neuRoh : null; lokal++;
@@ -1750,7 +1885,7 @@ const __scGM = (() => {
         const alleM = messAlle();
         SC.gs(K_MB, alleM); SC.gs(K_MBV, (SC.gm(K_MBV, 0) || 0) + 1); SC.gs(K_MBTS, SC.now());
         const bv0 = SC.gm(K_MBV, 0);
-        if (KANN_PACKEN) packen(alleM).then((x) => { if (SC.gm(K_MBV, 0) === bv0) SC.gs(K_MB, x); }).catch(() => {});
+        if (KANN_PACKEN) packen(alleM).then((x) => { if (SC.gm(K_MBV, 0) === bv0) return SC.Ablage.setzen({ [K_MB]: x }); }).catch(() => {});
       }
       SC.gs(K_MIG, SC.now());
       return true;
@@ -1761,7 +1896,7 @@ const __scGM = (() => {
       return messAnwenden(neu, { journal: false, melden: false });
     }
     async function sicherungLesen() {
-      const roh = SC.gm(K_MB, null);
+      const roh = await SC.Ablage.holen(K_MB, null);
       if (!roh) return 0;
       const o = await entpacken(roh);
       return journalAnwenden(o);
@@ -1806,7 +1941,7 @@ const __scGM = (() => {
       try {
         journalAnwenden(SC.gm(K_MJ, {}) || {});
         const alleM = messAlle();
-        SC.gs(K_MB, KANN_PACKEN ? await packen(alleM) : alleM);
+        await SC.Ablage.setzen({ [K_MB]: KANN_PACKEN ? await packen(alleM) : alleM });
         const bv = (SC.gm(K_MBV, 0) || 0) + 1;
         SC.gs(K_MBV, bv); SC.gs(K_MBTS, SC.now());
         const j2 = SC.gm(K_MJ, {}) || {};
@@ -6372,23 +6507,32 @@ const __scGM = (() => {
         MEM.ancStep = 'Sperre erhalten';
         const a = GM_getValue(K_ANC, null) || { h: {} };
         a.h = a.h || {};
-        let size = 0, wrote = 0;
+        let wrote = 0;
         const n = {};
+        // 0.22: packed blocks go through SC.Ablage (second script when it answers); a.z keeps each block's size, which
+        //  replaces reading the block back (the first time it is taken from the blocks still in this script's store)
+        if (!a.z) { a.z = {}; for (const name of BIG_KEYS) for (let b = 0; b < MEM_NB; b++) { const v = GM_getValue(ANC_PRE + name + '|' + b, ''); if (v) a.z[name + '|' + b] = v.length; } }
+        let neu = {}, weg = [];
+        const raus = async () => {
+          if (Object.keys(neu).length) { MEM.ancStep = 'speichern'; await SC.Ablage.setzen(neu); }
+          if (weg.length) await SC.Ablage.loeschen(weg);
+          neu = {}; weg = [];
+        };
         for (const name of BIG_KEYS) {
           n[name] = memSt(name).strs.size;
           for (let b = 0; b < MEM_NB; b++) {
             const bk = name + '|' + b, s = memBucketJson(name, b), h = String(memFnv(s)) + ':' + s.length;
-            if (full || a.h[bk] !== h || (s.length > 2 && !GM_getValue(ANC_PRE + bk, ''))) {
+            if (full || a.h[bk] !== h || (s.length > 2 && !a.z[bk])) {
               MEM.ancStep = bk + ' (' + s.length + ' Zeichen)';
-              if (s.length <= 2) GM_deleteValue(ANC_PRE + bk);
-              else { MEM.ancStep += ' packen'; const z = await memGzip(s); MEM.ancStep += ' speichern'; GM_setValue(ANC_PRE + bk, z); }
+              if (s.length <= 2) { weg.push(ANC_PRE + bk); delete a.z[bk]; }
+              else { MEM.ancStep += ' packen'; const z = await memGzip(s); neu[ANC_PRE + bk] = z; a.z[bk] = z.length; }
               a.h[bk] = h; wrote++;
-              if (wrote % 8 === 0) await SC.sleep(30);
+              if (wrote % 8 === 0) { await raus(); await SC.sleep(30); }
             }
-            const z = s.length > 2 ? GM_getValue(ANC_PRE + bk, '') : '';
-            size += z ? z.length : 0;
           }
         }
+        await raus();
+        const size = Object.values(a.z).reduce((x, y) => x + (y || 0), 0);
         a.n = n; a.total = Object.values(n).reduce((x, y) => x + y, 0); a.size = size; a.ts = Date.now(); if (full) a.full = a.ts;
         MEM.ancStep = 'Anker speichern';
         GM_setValue(K_ANC, a);
@@ -6434,10 +6578,11 @@ const __scGM = (() => {
     // Rettungsanker → Gedächtnis (vorhandene Einträge bleiben)
     async function memAnchorRestore() {
       let n = 0;
+      const alle = await SC.Ablage.holenViele(BIG_KEYS.flatMap((name) => [...Array(MEM_NB).keys()].map((b) => ANC_PRE + name + '|' + b)));
       for (const name of BIG_KEYS) {
         const st = memSt(name);
         for (let b = 0; b < MEM_NB; b++) {
-          const z = GM_getValue(ANC_PRE + name + '|' + b, '');
+          const z = alle[ANC_PRE + name + '|' + b] || '';
           if (!z) continue;
           let obj; try { obj = JSON.parse(await memGunzip(z)); } catch (e) { continue; }
           for (const [k, v] of Object.entries(obj)) { if (st.strs.has(k)) continue; memPut(st, k, JSON.stringify(v)); memDirty(name, k, v, false); n++; }
@@ -6545,6 +6690,17 @@ const __scGM = (() => {
   //       zusatz: [{ k, lesen(), zurueck(liste) }], frage(meta, n) → bool, meldung(t) → { text, weg }, hinweis(t), nachher() }
   SC.Anker = function Anker(o) {
     const B = o.bloecke || 32, DAY = 864e5, G = o.G, DB = o.DB;
+    // 0.22: with o.praefix (name in the Tampermonkey store = praefix + key) the packed blocks go through SC.Ablage (second
+    //  script when it answers); without it through G as before
+    const voll = (k) => (o.praefix != null ? o.praefix : '') + k;
+    async function ablSetzen(w) {
+      if (o.praefix != null) return SC.Ablage.setzen(w);
+      for (const [k, v] of Object.entries(w)) G.set(k, v);
+    }
+    async function ablHolen(keys) {
+      if (o.praefix != null) return SC.Ablage.holenViele(keys);
+      const out = {}; for (const k of keys) { const v = G.get(k, ''); if (v) out[k] = v; } return out;
+    }
     async function gzB64(str) {
       const buf = await new Response(new Blob([str]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
       return SC.b64(new Uint8Array(buf));
@@ -6560,6 +6716,8 @@ const __scGM = (() => {
     }
     async function schreiben(force = false) {
       const meta = G.get('mir_meta', null) || {};
+      const gr = Object.assign({}, meta.gr || {});
+      if (!meta.gr) for (let b = 0; b < B; b++) { const k = voll('mir_m_' + b), v = G.get('mir_m_' + b, ''); if (v) gr[k] = String(v).length; }
       const old = (meta.v || 1) < o.v;   // älteres Format: einmal alle Blöcke neu schreiben
       if (!force && !old && o.now() - (meta.at || 0) < 20 * 3600000) return meta;
       if (!(await o.Lock.take('mirror', 'Rettungsanker'))) return meta;
@@ -6570,13 +6728,18 @@ const __scGM = (() => {
         if (zuSchreiben.size) {
           const bl = new Map([...zuSchreiben].map((b) => [b, []]));
           await DB.each(o.ablage, (m) => { n++; const arr = bl.get(block(m.uid)); if (arr) { const x = {}; for (const f of o.felder) if (m[f] !== undefined) x[f] = m[f]; arr.push(o.zuschnitt ? o.zuschnitt(x) : x); } });
-          for (const [b, arr] of bl) { G.set('mir_m_' + b, await gzB64(JSON.stringify(arr))); await o.sleep(0); }
+          // 0.22: the packed blocks go through SC.Ablage (second script when it answers); their sizes are kept in the meta
+          const neu = {};
+          for (const [b, arr] of bl) { neu[voll('mir_m_' + b)] = await gzB64(JSON.stringify(arr)); await o.sleep(0); }
+          await ablSetzen(neu);
+          for (const [k, v] of Object.entries(neu)) gr[k] = String(v).length;
         } else n = meta.n || 0;
         G.set('mir_dirty', []);
-        for (const z of o.zusatz || []) G.set(z.k, await gzB64(JSON.stringify(await z.lesen())));
-        let size = 0; for (let b = 0; b < B; b++) size += String(G.get('mir_m_' + b, '') || '').length;
-        for (const z of o.zusatz || []) size += String(G.get(z.k, '') || '').length;
-        const out = { at: o.now(), full: full ? o.now() : (meta.full || 0), n, size, v: o.v };
+        const zneu = {};
+        for (const z of o.zusatz || []) zneu[voll(z.k)] = await gzB64(JSON.stringify(await z.lesen()));
+        if (Object.keys(zneu).length) { await ablSetzen(zneu); for (const [k, v] of Object.entries(zneu)) gr[k] = String(v).length; }
+        let size = 0; for (const v of Object.values(gr)) size += v || 0;
+        const out = { at: o.now(), full: full ? o.now() : (meta.full || 0), n, size, v: o.v, gr };
         G.set('mir_meta', out);
         return out;
       } finally { o.Lock.release('mirror'); }
@@ -6593,8 +6756,9 @@ const __scGM = (() => {
       const tt = o.meldung('Stelle aus dem Rettungsanker wieder her …');
       try {
         let n = 0;
+        const alle = await ablHolen([...Array(B).keys()].map((b) => voll('mir_m_' + b)).concat((o.zusatz || []).map((z) => voll(z.k))));
         for (let b = 0; b < B; b++) {
-          const raw = G.get('mir_m_' + b, ''); if (!raw) continue;
+          const raw = alle[voll('mir_m_' + b)] || ''; if (!raw) continue;
           const arr = JSON.parse(await unGzB64(raw));
           const fresh = [];
           for (const x of arr) {
@@ -6609,7 +6773,7 @@ const __scGM = (() => {
           await DB.putMany(o.ablage, fresh); n += fresh.length;
           tt.text(`Rettungsanker: Block ${b + 1}/${B} …`);
         }
-        for (const z of o.zusatz || []) { const r = G.get(z.k, ''); if (r) await z.zurueck(JSON.parse(await unGzB64(r))); }
+        for (const z of o.zusatz || []) { const r = alle[voll(z.k)] || ''; if (r) await z.zurueck(JSON.parse(await unGzB64(r))); }
         if (o.nachher) o.nachher();
         tt.text(`Wiederhergestellt: ${n.toLocaleString('de-DE')} Mitglieder.`); tt.weg(8000);
         return true;
@@ -34090,7 +34254,7 @@ const __scGM = (() => {
     const MIR_FIELDS = ['uid', 'nick', 'nicks', 'g', 'ages', 'ageAt', 'birth', 'by', 'zod', 'first', 'last', 'body', 'bodyUnk', 'figc', 'blk', 'unblk', 'friend', 'pstate', 'msg', 'del', 'tr', 'lf', 'fake'];
     var ANKER = null;   // var: Members meldet Änderungen schon, bevor diese Zeile erreicht ist
     function mirMark(uid) { if (ANKER) ANKER.markieren(uid); }
-    ANKER = SC.Anker({ G, DB, Lock, ablage: 'members', felder: MIR_FIELDS, v: MIR_V, bloecke: 32, norm, now, sleep,
+    ANKER = SC.Anker({ G, praefix: 'vaf2_', DB, Lock, ablage: 'members', felder: MIR_FIELDS, v: MIR_V, bloecke: 32, norm, now, sleep,
       zuschnitt: (x) => { if (x.blk && x.blk.note != null) { const { note, ...b } = x.blk; x.blk = b; } return x; },
       zusatz: [
         { k: 'mir_q', lesen: () => DB.all('queue'), zurueck: async (l) => { for (const it of l) if (!(await DB.get('queue', it.uid))) await DB.put('queue', it); } },

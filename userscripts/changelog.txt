@@ -1,6 +1,14 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.22.0 (21.12.2026)
+- Schnellerer Start: Die Sicherungskopien (Messwerte sc_f3_mess, Rettungsanker von poppen vaf2_mir_* und JOYclub jaf_anc|*,
+  zusammen rund 5 MB) liegen im neuen zweiten Skript „Swinger Companion – Sicherung“. Es läuft nur auf <Seite>/sc-sicherung;
+  das Hauptskript erreicht es über einen unsichtbaren Rahmen derselben Seite. Vorhandene Kopien ziehen 12 s nach dem Start um.
+  Ohne das zweite Skript (oder außerhalb von Tampermonkey) bleibt alles im Speicher des Hauptskripts; nach einem
+  vergeblichen Versuch wartet das Skript 6 Stunden bis zum nächsten.
+- Das Hauptskript läuft nicht auf <Seite>/sc-sicherung (@exclude).
+
 0.21.15 (21.12.2026)
 - Start: nicht mehr gelesene Werte (alte Fickliste aus Format 2, alte Lesezeichen-Schlüssel, zusammen etwa 1 MB) ziehen aus dem
   Tampermonkey-Speicher in die Datenbank von JOYclub um (Schlüssel gm_alt) – Tampermonkey reicht seinen ganzen Speicher vor
