@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion – Sicherung
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      1.0.0
+// @version      1.0.1
 // @description  Keeps the backup copies of Swinger Companion (measurements, anchors) so they are not handed to every page. / Hält die Sicherungskopien von Swinger Companion, damit sie nicht jeder Seite mitgegeben werden.
 // @match        https://www.joyclub.de/sc-sicherung*
 // @match        https://www.eronity.com/sc-sicherung*
@@ -34,7 +34,7 @@
       document.documentElement.innerHTML = '<head><meta charset="utf-8"><title>Swinger Companion – Sicherung</title></head>' +
         '<body style="font:16px system-ui,sans-serif;margin:2em;max-width:40em">' +
         '<h1 style="font-size:1.3em">Swinger Companion – Sicherung</h1>' +
-        `<p>Dieses Skript hält ${n.length} Sicherungskopien (${(groesse / 1048576).toFixed(1)} MB) für Swinger Companion.</p>` +
+        `<p>Dieses Skript hält ${n.length} Sicherungskopien (${(groesse / 1048576).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB) für Swinger Companion.</p>` +
         '<p>This script keeps the backup copies of Swinger Companion.</p></body>';
     };
     if (document.documentElement) zeigen(); else document.addEventListener('DOMContentLoaded', zeigen, { once: true });
