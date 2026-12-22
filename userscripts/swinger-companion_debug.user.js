@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.22.7
+// @version      0.22.8
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -9223,8 +9223,6 @@ const __scGM = (() => {
       const GM_setValue = (k, v) => (OWNER_BLOCK ? undefined : __jafBin && __jafBin.on(k) ? __jafBin.set(k, v) : __jafGmSet(k, v));
       const GM_deleteValue = (k) => (OWNER_BLOCK ? undefined : __jafBin && __jafBin.on(k) ? __jafBin.del(k) : __jafGmDel(k));
       const GM_listValues = () => { const l = __jafGmList(); return __jafBin && __jafBin.ready() ? l.filter((k) => !__jafBin.on(k)).concat(__jafBin.keys()) : l; };
-      // ---------- Briefkasten: Abgleich mit dem Skript auf Poppen (ab 1.90) ----------
-      const BK_ME = 'joyclub', BK_OTHER = 'poppen';
       // ---------- Gemeinsame Ablage „opa-gemeinsam“ im Briefkasten (ab 1.96, Formatdefinition: docs/FORMAT.md) ----------
       const SH_VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '';
       // Briefkasten in die besuchte Seite einbetten (nur im obersten Fenster, nur einmal je Tab)
@@ -10198,8 +10196,6 @@ const __scGM = (() => {
         gmSet(K_REGION, all);
         if (wasRuhr !== (region === 'ruhr')) ruhrNames(CONFIG.GROUPS, wasRuhr);
       }
-      // Ruhrgebiets-Wörter in Anzeigetexten
-      function ruhrText(s) { return SC.OpaText.ruhr(s); }   // 0.18: Kern
       // 0.10.0: Testmodus ist der gemeinsame Schalter „expert.dryRun“ aller Seiten (vorher ein eigener JOYclub-Schalter)
       Object.defineProperty(CONFIG, 'DRY_RUN', { enumerable: true, configurable: true,
         get: () => { const e = (SC.gm(SC.Regeln.K, {}) || {})['expert.dryRun']; return !!(e && typeof e === 'object' && 'v' in e ? e.v : SC.Regeln.DEFAULTS.expert.dryRun); },
@@ -10361,25 +10357,6 @@ const __scGM = (() => {
         if (i < 0) e.modGroups.push({ key: g.key, name: g.name }); else e.modGroups[i] = { key: g.key || e.modGroups[i].key, name: g.name };
         w[k] = e;
         gmSet(K_WHITE, w);
-      }
-      // bekannte Moderatoren von Gruppe g, die dort nicht mehr Moderator sind → Gruppe entfernen;
-      // ohne verbleibende Gruppe und ohne andere Begründung fliegen sie von der Whitelist. Rückgabe: diese Ex-Moderatoren
-      function dropFormerModerators(g, currentMods) {
-        const w = getDynWhite();
-        const cur = currentMods.map((m) => norm(m.name));
-        const former = [];
-        let ch = false;
-        for (const [k, e] of Object.entries(w)) {
-          if (!e.modGroups.some((x) => sameGroup(x, g)) || cur.includes(k)) continue;
-          e.modGroups = e.modGroups.filter((x) => !sameGroup(x, g));
-          ch = true;
-          if (!e.modGroups.length && !(e.reasons || []).length) {
-            delete w[k];
-            if (!WHITELIST.some((x) => norm(x.name) === k)) former.push({ name: e.name, url: e.url, path: e.url ? cleanPath(new URL(e.url, location.origin).pathname) : '' });
-          }
-        }
-        if (ch) gmSet(K_WHITE, w);
-        return former;
       }
       const dynReasons = (e) => (e.reasons || []).concat((e.modGroups || []).map((g) => MOD_PREFIX + g.name));
       const idOf = (p) => (String(p || '').match(/\/(?:profile|my)\/(\d+)\./) || [])[1] || '';
@@ -10770,7 +10747,6 @@ const __scGM = (() => {
         const v = g === 'p' ? row[who || 'm'] : row;
         return [v[0], v[1], SC.Regeln.ignTop(v[2])];
       };
-      const stageOf = (age, v) => (age == null ? null : age <= v[0] ? 1 : age <= v[1] ? 2 : 3);
       // Einordnung eines Mitglieds { type, ages } für eine Quelle:
       // { group, kind: 'opa'|'oma'|'geronto'|'sd'|'sm'|null, hit (Kriterien erfüllt), active (wird ignoriert), stage, unclear, why }
       // 0.17 (Grundsatz 12.12.): die Einstufung selbst rechnet der Kern (SC.Regeln.einstufen); hier nur die Übersetzung
@@ -11558,7 +11534,7 @@ const __scGM = (() => {
 
       // ---------- Sternzeichen → Geburtszeitraum eingrenzen ----------
       // 0.18 (Framework): Rechnung im Kern (SC.Geburt)
-      const ZODIAC = SC.Geburt.ZEICHEN, zodiacName = SC.Geburt.zeichenName, applyZodiac = SC.Geburt.sternzeichen;
+      const zodiacName = SC.Geburt.zeichenName, applyZodiac = SC.Geburt.sternzeichen;
       // Sternzeichen aus dem Steckbrief: Einzelprofil → [Zeichen]; Paar → je Person { g: universal-gender, age, sign }
       // (die Steckbriefe stehen doppelt im DOM – erstes Vorkommen zählt)
       function profileSigns(doc = document, ages = []) {
@@ -12139,7 +12115,6 @@ const __scGM = (() => {
       const getOpa = () => gmGet(K_OPA, { running: false });
       const setOpa = (o) => gmSet(K_OPA, Object.assign({}, o, { ts: Date.now() }));
       const isGroupsPage = () => cleanPath(location.pathname) === CONFIG.GROUPS_PATH;
-      const groupsUrl = () => location.origin + CONFIG.GROUPS_PATH + '/';
       const opaStale = (o) => !o.ts || Date.now() - o.ts > 10 * 60 * 1000;
 
       const opaLog = (msg) => { log(msg); const o = getOpa(); o.log = (o.log || []).concat(`${fmtTs(Date.now())} ${msg}`).slice(-200); gmSet(K_OPA, o); };
@@ -12695,7 +12670,6 @@ const __scGM = (() => {
         });
       }
 
-      const alterTextPille = (root, farb, titel) => SC.Karte.alterImText(root, farb, titel);
       // Grund aus dem Protokoll (= Text, den das Skript in die Profilnotiz schreibt)
       function logNoteText(e) {
         if (!e || !e.ts) return '';
@@ -15890,7 +15864,6 @@ const __scGM = (() => {
       // regelmäßig an Home Assistant (Swinger Companion ab 0.6.3, Nachrichtenart „rec“) und bietet einen Scan-Lauf an.
       const REC_ACC = ['f3b089c35fe3edb1', '3335eb505cd61f71', '70f6d322f35464f9'];
       const recGate = () => SC.DEBUG || !!GM_getValue('jaf_rec_gate', false);
-      const recSha16 = SC.sha16;
       let recMenuDone = false;
       // 0.18 Framework 26: Ablauf im Kern (SC.Rekorder), hier nur Speicher, Schritte und Meldungen
       async function recGateUpdate() {
@@ -15941,32 +15914,6 @@ const __scGM = (() => {
         GM_setValue(K_API_LOG, {}); GM_setValue(K_API_TL, []);
         // Diagnose mit leeren: Fehlschläge und Typen-Info
         gmSet(K_FAILED, {}); gmSet(K_EVFAIL, []); gmSet(K_MS_FAIL, []); gmSet(K_MS_SINGLE, {}); gmSet(K_TYPES, {});
-      }
-      function apiRecControl() {
-        const w = document.createElement('div');
-        w.style.cssText = 'display:flex;gap:12px;align-items:center;flex-wrap:wrap';
-        const lb = document.createElement('label');
-        lb.style.cssText = 'display:flex;gap:6px;align-items:center;cursor:pointer';
-        const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!GM_getValue(K_API_REC, false);
-        lb.appendChild(cb); lb.appendChild(document.createTextNode('an'));
-        const info = document.createElement('span');
-        info.className = 'jaf-api-info';
-        const warn = document.createElement('div');
-        warn.style.cssText = 'flex-basis:100%;color:#ffb300;font-size:12.5px';
-        const upd = () => {
-          const st = apiRecStats(); info.textContent = `${st.n} erfasst, davon ${st.neu} neu`;
-          const fb = GM_getValue(K_API_FB, {}) || {};
-          const l = Object.entries(fb).filter(([, x]) => x && x.rec > Date.now());
-          warn.textContent = l.length ? l.map(([f, x]) => `Schnittstelle geändert? „${f}“ fiel ${x.n}× auf die Seite zurück (zuletzt ${apiLocal(x.last)}: ${x.err}) – Mitschnitt läuft, bitte bei Gelegenheit exportieren.`).join(' ') : '';
-        };
-        cb.addEventListener('change', () => { GM_setValue(K_API_REC, cb.checked); upd(); });
-        const ex = document.createElement('a'); ex.href = '#'; ex.textContent = 'Exportieren';
-        ex.addEventListener('click', async (e) => { e.preventDefault(); await apiRecDownload(); upd(); });
-        const cl = document.createElement('a'); cl.href = '#'; cl.textContent = 'Leeren';
-        cl.addEventListener('click', (e) => { e.preventDefault(); apiRecClear(); upd(); });
-        w.append(lb, info, ex, cl, warn);
-        upd();
-        return w;
       }
 
       // ---------- Sonderseiten ohne laufenden Scan: Wartung → zur angegebenen Uhrzeit bzw. 5, 10, 15 … 30 min neu laden; „nicht gefunden“ → 1× neu laden ----------
@@ -17591,7 +17538,6 @@ const __scGM = (() => {
         if (l === 'oma' || l === 'omma' || l === norm(CONFIG.GROUPS.f.names.one[2])) return 'oma';
         return 'opa';
       }
-      const KIND_NAMES = { opa: opaT('Opa'), oma: opaT('Oma'), geronto: 'Geronto-Paar', sd: 'Sugar Daddy', sm: 'Sugar Mom' };
       const kindArg = (k) => k;
       // eigene Notizzeile zerlegen: { kind, label, source, ts }
       function parseOwnLine(text) {
@@ -18398,7 +18344,7 @@ const __scGM = (() => {
                   return true;
                 },
                 // nicht mehr Moderator: Gruppe aus dem Eintrag; ohne weitere Gruppe und Begründung fliegt er von der Whitelist
-                //  und wird erneut geprüft (wie bisher dropFormerModerators)
+                //  und wird erneut geprüft
                 entfernen: async (k) => {
                   const w = getDynWhite(); const e = w[k];
                   if (!e) return null;
@@ -20454,14 +20400,6 @@ const __scGM = (() => {
           tr.appendChild(th); tr.appendChild(td); tbody.appendChild(tr);
           return td;
         };
-        const onOff = (k) => {
-          const s = document.createElement('select');
-          s.className = 'f_select';
-          s.innerHTML = '<option value="1">An</option><option value="0">Aus</option>';
-          s.value = d[k] ? '1' : '0';
-          s.addEventListener('change', () => { d[k] = s.value === '1'; changed(); });
-          return s;
-        };
         const num = (k, unit, min, max) => {
           const w = document.createElement('span');
           w.innerHTML = `<input type="number" class="form-control" style="display:inline-block;width:100px" min="${min}" max="${max}"> ${unit}`;
@@ -21511,150 +21449,6 @@ const __scGM = (() => {
         } catch (e) { /* ohne Bilder */ }
         return { knoten: live, ersetzt: live, imOrt: true };
       }
-      function jcArchivKlon(d, bild, konto) {
-        const live = document.querySelector('main.profile-container:not(.jaf-fl-tpl)');
-        if (!live || !live.querySelector('.profile-base-info__user-name') || !live.querySelector('.profile-sed-card-container .profile-sed-card')) return null;
-        const c = live.cloneNode(true);
-        c.classList.add('jaf-fl-tpl');
-        c.style.display = '';
-        const weg = (sel) => c.querySelectorAll(sel).forEach((e) => e.remove());
-        weg('[class*="jaf-"], [id^="jaf-"], [class^="sc-"], [class*=" sc-"], [id^="sc-"], [class*="xhsc"]');
-        // 0.21.2 (user 20.12.: "what does it have in common with a living profile? not much"): the layout of a profile stays –
-        //  cover, header, tabs, sidebar and content column; only what belongs to the own profile or to content we do not
-        //  have goes (own buttons and menus, membership, badges, albums, dates, groups, blog …)
-        weg('.profile-sticky-header, j-context-menu, .profile-header__top-bar, .profile-header__header-slot, .profile-container__context-menu-desktop, .profile-container__interaction-buttons, .profile-inline-edit-button, .profile-erotic-prefs__edit, .profile-sed-card__edit, .profile-sidebar-container__own-profile-info-container, .profile-sidebar-container__badge-list, j-veri-icon, .profile-appointment-slider, .profile-item-slider, j-overlay, .cta-icon-card, .expandable-content-box__fade-overlay, .expandable-content-box__control-button');
-        c.querySelectorAll('.profile-coverart .image-ui').forEach((e) => e.replaceChildren());   // no own cover picture: JOYclub's pattern
-        c.querySelectorAll('.profile-container__navigation j-pill').forEach((pl, i) => { if (i) pl.removeAttribute('active'); else pl.setAttribute('active', 'true'); });
-        c.querySelectorAll('.expandable-content-box__content-wrapper, .expandable-content-box__content-container').forEach((e) => { e.style.maxHeight = 'none'; e.style.height = 'auto'; e.style.overflow = 'visible'; });
-        c.querySelectorAll('a[href]').forEach((a) => a.removeAttribute('href'));
-        const sed = d.sed && d.sed.length ? d.sed : [{ g: '', age: 0, title: 'Steckbrief', props: {} }];
-        const g0 = (sed[0] && sed[0].g) || (/paar/i.test(d.type || '') ? '3' : /frau/i.test(d.type || '') ? '2' : /mann/i.test(d.type || '') ? '1' : '');
-        const ages = (d.ages || []).length ? `${d.ages.join(' + ')} Jahre` : '';
-        // head
-        c.querySelectorAll('.profile-base-info__user-name').forEach((h) => { h.textContent = d.nick || ''; });
-        if (g0) c.querySelectorAll('.profile-base-info__line-1 j-gender-icon').forEach((g) => g.setAttribute('universal-gender', g0));
-        c.querySelectorAll('.profile-base-info__line-2').forEach((l) => {
-          const sp = [...l.children].filter((e) => e.tagName === 'SPAN');
-          if (sp[0]) sp[0].textContent = d.type || '';
-          if (sp[1]) sp[1].textContent = ages; else if (ages && sp[0]) sp[0].insertAdjacentHTML('afterend', `<span>${escHtml(ages)}</span>`);
-          const loc = l.querySelector('.profile-base-info__location-info');
-          if (loc) { if (d.place) { (loc.querySelector('span') || loc).textContent = d.place; } else loc.remove(); }
-        });
-        const bildSetzen = (box) => {
-          if (!box) return;
-          const sp = box.querySelector('.simple-picture') || box;
-          if (bild) { const im = Object.assign(document.createElement('img'), { className: 'core-img cover', src: bild, alt: '' }); im.style.cssText = 'width:100%;height:100%;object-fit:cover;display:block'; sp.replaceChildren(im); }
-          else sp.replaceChildren();
-        };
-        c.querySelectorAll('.profile-avatar .image-ui').forEach(bildSetzen);
-        // details (Basisdaten)
-        const bsBox = c.querySelector('.profile-bs-container');
-        if (bsBox) {
-          const grid = bsBox.querySelector('.profile-bs-grid');
-          const proto = bsBox.querySelector('.profile-bs-property:not(.profile-bs-property--full-size)') || bsBox.querySelector('.profile-bs-property');
-          if ((d.bs || []).length && grid && proto) {
-            const muster = proto.cloneNode(true);
-            grid.querySelectorAll('.profile-bs-property, .profile-bs-so-property, .profile-bs-spacer').forEach((e) => e.remove());
-            for (const x of d.bs) { const n = muster.cloneNode(true); const t = n.querySelector('[class$="__title"]'), v = n.querySelector('[class$="__content"]'); if (t) t.textContent = x.t; if (v) v.textContent = x.c; grid.append(n); }
-          } else (bsBox.closest('.profile-content-card__wrapper') || bsBox).remove();
-        }
-        // texts
-        const texte = { motto: d.tagline || ((d.secs || []).find((x) => x.h === 'Motto') || {}).t, maintext: ((d.secs || []).find((x) => x.h === 'Profiltext' || x.h === 'Über mich') || {}).t,
-          like: ((d.secs || []).find((x) => x.h === 'Das mag ich') || {}).t, dislike: ((d.secs || []).find((x) => x.h === 'Das mag ich nicht') || {}).t };
-        for (const [k, t] of Object.entries(texte)) {
-          for (const sec of c.querySelectorAll(`.profile-description-${k}`)) {
-            const el = sec.querySelector(`.profile-description-${k}__text`);
-            if (!t || !el) { sec.remove(); continue; }
-            el.textContent = t; el.style.whiteSpace = 'pre-wrap';
-          }
-        }
-        c.querySelectorAll('.profile-description').forEach((e) => { if (!e.querySelector('section')) (e.closest('.expandable-content-box') || e).remove(); });
-        // profile cards (Steckbrief) with every usual field and the preferences
-        const sc = c.querySelector('.profile-sed-card-container');
-        const kartenMuster = sc.querySelector('.profile-sed-card-container__sed-card').cloneNode(true);
-        sc.querySelectorAll('.profile-sed-card-container__sed-card').forEach((e) => e.remove());
-        const keine = '(keine Angabe)';
-        sed.forEach((s, i) => {
-          const k = kartenMuster.cloneNode(true), P = s.props || {};
-          bildSetzen(k.querySelector('.profile-sed-card__image'));
-          const sg = s.g || (sed.length <= 1 ? g0 : ''), sa = s.age || (sed.length <= 1 ? (d.ages || [])[0] : (d.ages || [])[i]) || 0;
-          const kopf = k.querySelector('.profile-sed-card__property--filled');
-          if (kopf) { const gi = kopf.querySelector('j-gender-icon'); if (gi && sg) gi.setAttribute('universal-gender', sg); else if (gi) gi.remove(); const sp = kopf.querySelector('span'); if (sp) sp.textContent = sa ? `${sa} Jahre` : (s.title || ''); }
-          const fuellen = (box, keys) => {
-            if (!box) return;
-            const pr = box.querySelector('.profile-sed-card__property:not(.profile-sed-card__property--filled)');
-            if (!pr) return;
-            const m = pr.cloneNode(true);
-            box.querySelectorAll('.profile-sed-card__property:not(.profile-sed-card__property--filled)').forEach((e) => e.remove());
-            for (const key of keys) {
-              const n = m.cloneNode(true), v = P[key];
-              n.querySelector('.profile-sed-card__headline').textContent = key;
-              const ct = n.querySelector('.profile-sed-card__content'); ct.textContent = v || keine; if (!v) ct.style.opacity = '.45';
-              box.append(n);
-            }
-          };
-          const LOW_STD = ['Dominant / Devot', 'Raucher', 'Kinder'];
-          fuellen(k.querySelector('.profile-sed-card__upper-info'), FL_SED_UPPER);
-          fuellen(k.querySelector('.profile-sed-card__lower-info'), [...LOW_STD, ...Object.keys(P).filter((x) => !FL_SED_UPPER.includes(x) && !LOW_STD.includes(x) && P[x])]);
-          const pf = k.querySelector('.profile-erotic-prefs');
-          if (pf) {
-            const cat = pf.querySelector('.profile-erotic-prefs__category');
-            if (i === sed.length - 1 && (d.prefs || []).length && cat) {
-              const cm = cat.cloneNode(true), tagM = cm.querySelector('j-tag');
-              pf.querySelectorAll('.profile-erotic-prefs__category').forEach((e) => e.remove());
-              for (const pc of d.prefs) {
-                const n = cm.cloneNode(true); n.querySelector('.profile-erotic-prefs__category-title').textContent = pc.h;
-                const list = n.querySelector('.profile-erotic-prefs__category-item-list'); list.replaceChildren();
-                for (const t of pc.items) { const tg = tagM ? tagM.cloneNode(false) : document.createElement('j-tag'); tg.setAttribute('text', t); tg.textContent = t; list.append(tg); }
-                pf.append(n);
-              }
-            } else { const sp = pf.previousElementSibling; if (sp && sp.matches('j-spacer')) sp.remove(); pf.remove(); }
-          }
-          sc.append(k);
-        });
-        // 0.20.15 (user 20.12.: "editing the profile card details must work, as on a living profile"): the pen of a living
-        //  profile, top right in the first card
-        try {
-          const uidK = konto && konto.id ? konto.id.slice(konto.id.indexOf(':') + 1) : '';
-          const an = uidK && SC.Angaben.fuer('joyclub', uidK, {});
-          const upper = an && c.querySelector('.profile-sed-card__upper-info');
-          if (upper) {
-            upper.style.position = 'relative';
-            const stift = document.createElement('j-control-button');
-            stift.className = 'sc-archiv-kartenstift';   // own class: the page's pen tidy-up (.sc-angaben-stift) must leave it
-            stift.setAttribute('icon-only', 'true'); stift.setAttribute('variant', 'secondary');
-            stift.setAttribute('a11y-label', 'Angaben nachtragen (Swinger Companion)'); stift.setAttribute('title', 'Angaben nachtragen (Swinger Companion)');
-            stift.style.cssText = 'position:absolute;top:12px;right:12px;z-index:2';
-            stift.innerHTML = '<j-icon type="j-ico-pen"></j-icon>';
-            stift.addEventListener('click', (e) => {
-              e.preventDefault(); e.stopPropagation();
-              const f = SC.Angaben.formular('Angaben nachtragen', an, (v) => { SC.Angaben.setzen(an.ich, an.p, v); SC.FL.archivNeu(); });
-              if (f) f.style.zIndex = '2147483647';
-            }, true);
-            upper.appendChild(stift);
-          }
-        } catch (e) { /* ohne Stift */ }
-        // 0.21.2: the saved pictures of the account in the place of the album row (top of the content column)
-        try {
-          const V = SC.F3.view(), gesehen = new Set();
-          const alle = [...((konto && konto.medien) || []), ...((konto && konto.personen) || []).flatMap((p) => (V.person[p] && V.person[p].medien) || [])];
-          const ms = alle.filter((m) => m && m.sha && (m.art || 'bild') === 'bild' && !gesehen.has(m.sha) && gesehen.add(m.sha)).slice(0, 12);
-          const ziel = c.querySelector('.profile-container__content .profile-main-page') || c.querySelector('.profile-container__content');
-          if (ms.length && ziel) {
-            const reihe = document.createElement('div');
-            reihe.className = 'sc-archiv-bilder';
-            reihe.style.cssText = 'display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:16px';
-            for (const m of ms) {
-              const im = document.createElement('img');
-              im.alt = ''; im.style.cssText = 'height:160px;width:120px;object-fit:cover;border-radius:12px;flex:0 0 auto;background:rgba(255,255,255,.06)';
-              reihe.append(im);
-              SC.M.vorschauUrl(m.sha).then((u) => { if (u) im.src = u; else im.remove(); }).catch(() => im.remove());
-            }
-            ziel.prepend(reihe);
-          }
-        } catch (e) { /* ohne Bilder */ }
-        return { knoten: c, ersetzt: live };
-      }
       if (!IN_FRAME) SC.FL.archivVorlage('joyclub', (d0, bild, ctx = {}) => {
         // 0.20.11: own details (by hand) fill the profile card where the stored state has nothing or differs
         const d = Object.assign({}, d0), h = d0.hand || {};
@@ -21948,7 +21742,6 @@ const __scGM = (() => {
           i.focus();
         });
       }
-      const fmtDate = (iso) => { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}.${m[2]}.${m[1]}` : ''; };
       // ---- Hilfen für Popups ----
       const FL_BOX_CSS = POPUP_BOX_CSS.replace('max-width:440px', 'max-width:600px');
       const FL_INPUT_CSS = 'background:#2a2c31;border:1px solid #4a4f53;border-radius:6px;color:#fff;padding:6px 8px;font:14px system-ui,sans-serif;box-sizing:border-box';
@@ -23484,12 +23277,6 @@ const __scGM = (() => {
         const uid = sessionId(); if (!uid) return;
         const path = GM_getValue('jaf_own_path', '') || `/profile/${uid}.html`;
         await SC.Ich.eintragen({ pf: 'joyclub', uid, nick: ownNick() || '', url: 'https://www.joyclub.de' + path });   // 0.18: Kern
-      }
-      async function shIchIds() {
-        const l = await SC.Ich.liste([]);   // 0.18: Kern
-        const ids = new Set(l.map((i) => i.id || `${i.pf}:${i.uid}`));
-        if (shMyIch()) ids.add(shMyIch());
-        return { ids, list: l };
       }
       async function shCheckOwner(remoteTpl) {
         shOwnerOk = await SC.ablageGehoertMir(remoteTpl || [], [shMyIch()]);
@@ -27726,22 +27513,6 @@ const __scGM = (() => {
     function scanLiveAdd(r) { if (scanLive && r) addRes(scanLive, r); }
     const scanActive = () => { const s = Scan.live(); return !!(s && s.running); };   // 0.15.2: mit Prüfung auf veraltete Läufe
 
-    function statsHtml(total) {
-      return `<span>Mitglieder gelesen</span><b>${fmtN(total.total)}</b><span>Über der Grenze</span><b>${fmtN(total.hits)}</b>` +
-        `<span>Neu auf der Warteliste</span><b>${fmtN(total.queued)}</b><span>Schon auf der Warteliste</span><b>${fmtN(total.inQueue || 0)}</b><span>Schon blockiert</span><b>${fmtN(total.known)}</b>` +
-        (total.notQueued ? `<span>Nicht eingereiht (nur einfärben)</span><b>${fmtN(total.notQueued)}</b>` : '') +
-        (total.unclear ? `<span>Unklar (Alter unbekannt)</span><b>${fmtN(total.unclear)}</b>` : '') +
-        `<span>Whitelist</span><b>${fmtN(total.white)}</b><span>Vorgemerkt (knapp unter der Grenze)</span><b>${fmtN(total.near)}</b>` +
-        (total.whitelisted || total.unblocked ? `<span>Gruppen-Whitelist neu / entsperrt</span><b>${fmtN(total.whitelisted)} / ${fmtN(total.unblocked)}</b>` : '') +
-        (total.kicked ? `<span>Besonders böse entfernt</span><b>${fmtN(total.kicked)}</b>` : '') +
-        // XXL-Zeilen nur bei „Benutzer ist Moppel-Liebhaber“ (beim Anzeigen geprüft)
-        (mopOn() && (total.xxlFound || total.xxlKnown || total.xxlNew) ?
-          `<span>Plus-Size gefunden</span><b>${fmtN(total.xxlFound || 0)}</b>` +
-          `<span>Bereits vermessen</span><b>${fmtN(total.xxlKnown || 0)}</b>` +
-          `<span>Neu vermessen</span><b>${fmtN(total.xxlNew || 0)}</b>` +
-          [1, 2, 3].map((k) => `<span>Neue ${esc(mopLabel(k, true))}</span><b>${fmtN(total['xxlNew' + k] || 0)}</b>`).join('') +
-          (total.xxlQueries ? `<span>${esc(xxlName())}-Suche: Suchabfragen</span><b>${fmtN(total.xxlQueries)}</b>` : '') : '');
-    }
 
     async function statusLine() {
       const q = await Queue.count().catch(() => 0);
@@ -31409,7 +31180,6 @@ const __scGM = (() => {
     const SMILEY_MAP = SC.Smileys.MAP;   // 0.18 (Framework 54): Kern (auch EroNity braucht die Listen)
     const SM = SMILEY_MAP;
     // 0.18 (Framework 55): Übersetzen und Kürzel → Unicode im Kern (SC.Smileys)
-    const emojiRe = SC.Smileys.EMOJI_ANFANG;
     const translateSmileys = (text, from, to) => SC.Smileys.uebersetzen(text, from, to);
     const smileysToUnicode = (text) => SC.Smileys.zuUnicode(text);
     // Kommentare und Gruppen-Beiträge: Kürzel vor dem Absenden in Unicode umwandeln
@@ -32807,7 +32577,6 @@ const __scGM = (() => {
       wrap.innerHTML = '<h3 class="vaf-gr-h">Nach Regeln akzeptierte Geschlechter</h3><div class="vaf-gr-note">Eigene Annahme-/Ablehnregeln, je Geschlecht ein Block.</div>';
       const body = grEl('div'); wrap.appendChild(body);
       const renderAll = () => renderGrEditor(wrap, cms);
-      const configured = Object.keys(draft).filter((g) => draft[g]);
       for (const g of GR_GENDERS.map((x) => x[0])) if (draft[g]) body.appendChild(grRenderBlock(cms, g, draft, renderAll));
       // kaskadierende Chips: noch nicht belegte Geschlechter
       const avail = GR_GENDERS.filter(([g]) => !draft[g]);
@@ -36075,7 +35844,6 @@ const __scGM = (() => {
     // =====================================================================
     const R = SC.Regeln;
     const POP_SRC = R.LIM_KEYS;
-    const POP_DEFAULTS = R.DEFAULTS;
     const AGE_MAX = R.AGE_MAX;
     const clone = (o) => JSON.parse(JSON.stringify(o));
     function popRules() {
@@ -40474,11 +40242,6 @@ const __scGM = (() => {
     const OPA_PATH = SC.Gfx.OPA_PATH;
     const OPA_SVG = (h, extra = '') => `<svg class="ern-opa-ic" viewBox="0 0 640 1280" width="${Math.round(h * 0.5)}" height="${h}" style="fill:currentColor;flex:none" aria-hidden="true"${extra}>` +
       `${OPA_G()}</svg>`;
-    // Symbole wie auf Poppen: Figur mit Stift (Einstellungen) und Figur im Kreis (Schalter; an = mit Schrägstrich)
-    const PEN_PATH_E = 'M21.988 2.514C21.14 1.698 19.395.258 18.273.057c-1.873-.328-3.069.826-4.222 1.938-1.82 1.758-3.62 3.6-5.365 5.38-2.19 2.244-4.455 4.553-6.794 6.734-.836.922-.846 1.673-.857 2.626 0 .202 0 .403-.01.625-.053 1.165-.085 2.542 0 3.908.116 1.99.687 2.541 2.74 2.658A42 42 0 0 0 6.326 24c.836 0 1.661-.021 2.392-.074.952-.064 1.534-.307 2.158-.868 2.074-1.885 4.085-3.993 6.032-6.026 2.064-2.16 4.19-4.395 6.413-6.375 1.069-.964 1.63-2.001 1.65-3.092.032-1.906-1.565-3.707-2.973-5.051zm-1.778 8.672-9.789 9.732-.127-.052c-1.598-2.097-3.576-4.078-6.2-6.238l9.745-9.838c.37.138 2.074 1.494 2.54 1.896 1.249 1.112 2.35 2.33 3.196 3.516l.137.2s.085.107.138.17c.106.127.423.52.37.604zM15.194 3.52a7 7 0 0 1 .444-.52c1.037-1.111 1.937-1.408 2.847-.931.444.233 1.185.826 1.735 1.302l.477.435c.846.815 2.18 2.53 2.338 3.61.127.9-.624 1.578-1.29 2.182-.075.064-.149.138-.223.201l-1.714-2.181c-1.45-1.567-2.91-2.88-4.487-4.024a.6.6 0 0 0-.138-.074zM8.982 22.062h-.37c-1.418.074-2.89.127-4.318.064-.074 0-.137-.021-.211-.032-.074-.021-.149-.032-.223-.043h-.306c-.35.022-.604.022-.635-.137-.106-2.298-.117-4.183-.011-5.93.064.042.148.106.275.211 1.905 1.515 3.556 3.145 5.185 5.126l.096.116s.042.053.084.096c.212.243.36.413.445.53h-.01Z';
-    const OPA_STIFT_SVG = (h) => `<span style="position:relative;display:inline-flex;vertical-align:-3px;margin-right:6px;width:${h}px;height:${h}px;justify-content:center">` +
-      `<svg viewBox="0 0 640 1280" width="${h / 2}" height="${h}" fill="currentColor">${OPA_G()}</svg>` +
-      `<svg viewBox="0 0 25 24" width="${Math.round(h * 0.62)}" height="${Math.round(h * 0.62)}" style="position:absolute;right:-3px;bottom:-2px;overflow:visible"><path d="${PEN_PATH_E}" fill="none" stroke="#24262b" stroke-width="5" stroke-linejoin="round"/><path d="${PEN_PATH_E}" fill="currentColor"/></svg></span>`;
     // eigenes Männerprofil: Oma-Schutz (Symbol und Texte), wie bei JOYclub
     const OMA_PARTS = SC.Gfx.OMA_PARTS;
     // 0.8.15: eigenes Geschlecht je Konto (vorher eins für alle – nach einem Kontowechsel stand im Männerprofil weiter „Opa“)
@@ -40500,11 +40263,6 @@ const __scGM = (() => {
       SC.OpaText.nachziehen('[id^="ern"], [class*="ern-"]', omaT, '__ernOma');   // 0.18: Kern
       if (/Opa/.test(document.title)) document.title = omaT(document.title);
     }
-    // "Opa mit Lupe" (Mitgliedersuche)
-    const OPA_LUPE_SVG = (s) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" style="fill:currentColor;flex:none" aria-hidden="true"><defs><mask id="ernml" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">` +
-      '<rect width="24" height="24" fill="white"/><circle cx="15.5" cy="15" r="6.6" fill="black"/><line x1="18.81" y1="18.31" x2="21.8" y2="21.6" stroke="black" stroke-width="4.9" stroke-linecap="round"/></mask></defs>' +
-      `<g mask="url(#ernml)"><svg x="0" y="0" width="12" height="24" viewBox="0 0 640 1280">${OPA_G()}</svg></g>` +
-      '<circle cx="15.5" cy="15" r="4.6" fill="none" stroke="currentColor" stroke-width="1.8"/><line x1="18.81" y1="18.31" x2="21.8" y2="21.6" stroke="currentColor" stroke-width="2.7" stroke-linecap="round"/></svg>';
     const OPA_FARBE = { gruen: '#43a047', hell: '#ffb74d', dunkel: '#ef6c00', rot: '#e53935', grau: '#616161' };
     const X_SVG = '<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4">' +
       '<line x1="4" y1="4" x2="96" y2="96" stroke="#e53935" stroke-width="7" stroke-linecap="round"/><line x1="96" y1="4" x2="4" y2="96" stroke="#e53935" stroke-width="7" stroke-linecap="round"/></svg>';
@@ -40946,7 +40704,6 @@ const __scGM = (() => {
     const K_SCAN = 'ern_oscan';
     const K_SCAN_ALLE = 'ern_oscan_alle';   // 0.15.1: abgebrochener Lauf über „Alle Mitglieder“, bis er fortgesetzt wird
     const K_TREFFER = 'ern_oscan_treffer';
-    const K_BLOCK_FREI = 'ern_block_frei';   // 0.8.15: freigegeben (Probelauf-Treffer am 01.12.2026 geprüft); false = gesperrt
     const QUELLEN_E = [['interaktionen', 'Interaktionen', 'Posteingang, Fans, Ereignisse'], ['party', 'Events', ''], ['gruppen', 'Gruppen', ''], ['suche', 'Mitgliedersuche', 'auch „Alle Mitglieder“ und Online-Liste']];
     const TYPEN_E = [['m', 'Mann'], ['w', 'Frau'], ['p', 'Paar'], ['ts', 'Transsexuell'], ['tv', 'Transvestit']];
     const STUFE_FARBE = SC.Gfx.STUFE_FARBE;
@@ -41118,7 +40875,7 @@ const __scGM = (() => {
     //  („Gruppen-Leitung“); in Gruppen, die ich selbst leite („Verwaltete Gruppen“), auf Wunsch alle Mitglieder.
     //  EroNity: mygroups.php (Karten mit „Besitzer“), groupmember.php?grid=…&start=… (h6 „N Moderatoren“ und
     //  „N Mitglieder der Gruppe“, je 120 je Seite)
-    const K_GR = 'ern_gruppen', K_GR_MITGL = 'ern_gruppen_mitgl', K_GR_WL = 'ern_gruppen_wl', K_GR_SCHUTZ = 'ern_gruppen_schutz', K_GR_SCAN = 'ern_gruppen_scan';
+    const K_GR = 'ern_gruppen', K_GR_MITGL = 'ern_gruppen_mitgl', K_GR_WL = 'ern_gruppen_wl', K_GR_SCHUTZ = 'ern_gruppen_schutz';
     const nickAus = (a) => { try { return new URLSearchParams((a.getAttribute('href') || '').split('?')[1] || '').get('n') || a.textContent.trim(); } catch (e) { return a.textContent.trim(); } };
     function gruppenSchutz() {
       const g = SC.gm('ern_gruppen', {}) || {}, mg = SC.gm('ern_gruppen_mitgl', {}) || {}, wl = SC.gm('ern_gruppen_wl', {}) || {}, m = {};   // Namen statt Konstanten: kann vor deren Zeile laufen

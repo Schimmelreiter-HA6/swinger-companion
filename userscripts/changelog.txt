@@ -1,6 +1,11 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.22.8 (22.12.2026)
+- Aufgeräumt: 24 Funktionen und Werte entfernt, die nirgends mehr benutzt wurden (rund 20 KB, darunter die alte Fassung der
+  JOYclub-Archivansicht). Am Verhalten ändert sich nichts.
+- Sicherungsskript 1.0.3: gleiches Symbol in Tampermonkey wie das Hauptskript.
+
 0.22.7 (22.12.2026)
 - Fehler behoben: Änderungen konnten Home Assistant nie erreichen. Alle Tabs schrieben die Liste „wartet auf Home Assistant“
   als einen gemeinsamen Wert; ein Tab, der den Eintrag eines anderen noch nicht gesehen hatte, schrieb ihn weg. Jetzt legt jede

@@ -1,8 +1,9 @@
 // ==UserScript==
 // @name         Swinger Companion – Sicherung
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      1.0.2
+// @version      1.0.3
 // @description  Keeps the backup copies of Swinger Companion (measurements, anchors) so they are not handed to every page. / Hält die Sicherungskopien von Swinger Companion, damit sie nicht jeder Seite mitgegeben werden.
+// @icon         https://raw.githubusercontent.com/Schimmelreiter-HA6/swinger-companion/main/custom_components/swinger_companion/brand/icon.png
 // @match        https://www.joyclub.de/sc-sicherung*
 // @match        https://www.eronity.com/sc-sicherung*
 // @match        https://eronity.com/sc-sicherung*
