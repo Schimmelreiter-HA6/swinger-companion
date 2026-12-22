@@ -37,7 +37,7 @@
     GM_addStyle: (css) => { const s = document.createElement('style'); s.textContent = css; document.head.appendChild(s); return s; },
     GM_registerMenuCommand: () => 0, GM_openInTab: () => null, GM_setClipboard: () => {}, GM_notification: () => {}, GM_download: () => {},
   });
-  const r = await of(`https://cdn.jsdelivr.net/gh/Schimmelreiter/swinger-companion@${COMMIT}/userscripts/swinger-companion.user.js`);
+  const r = await of(`https://cdn.jsdelivr.net/gh/Schimmelreiter-HA6/swinger-companion@${COMMIT}/userscripts/swinger-companion.user.js`);
   if (!r.ok) return 'Laden fehlgeschlagen ' + r.status;
   const code = await r.text();
   const s = document.createElement('script');

@@ -9,4 +9,4 @@ Modul des Gesamtskripts [Swinger Companion](../README.md).
   einen größeren Bereich), zurückholen über „Ausgeblendete Elemente“; je Seite oder für alle Seiten
 - „Dunkles Design an/aus“ im Tampermonkey-Menü
 
-Installation: [Gesamtskript](https://raw.githubusercontent.com/Schimmelreiter/swinger-companion/main/userscripts/swinger-companion.user.js)
+Installation: [Gesamtskript](https://raw.githubusercontent.com/Schimmelreiter-HA6/swinger-companion/main/userscripts/swinger-companion.user.js)

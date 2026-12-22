@@ -9,7 +9,7 @@ Stand: Modul des Gesamtskripts [Swinger Companion](../README.md), Änderungen in
 
 1. [Tampermonkey](https://www.tampermonkey.net/) im Browser installieren.
 2. Das Gesamtskript öffnen und auf „Installieren“ klicken:
-   https://raw.githubusercontent.com/Schimmelreiter/swinger-companion/main/userscripts/swinger-companion.user.js
+   https://raw.githubusercontent.com/Schimmelreiter-HA6/swinger-companion/main/userscripts/swinger-companion.user.js
 3. Updates holt Tampermonkey automatisch (`@updateURL`), standardmäßig einmal täglich – sofort über *Dashboard → Nach Updates suchen*.
 
 ## Was es tut

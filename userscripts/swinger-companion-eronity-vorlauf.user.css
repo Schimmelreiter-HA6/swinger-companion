@@ -1,10 +1,10 @@
 /* ==UserStyle==
 @name         Swinger Companion – EroNity Vorlauf
 @namespace    github.com/Schimmelreiter/swinger-companion
-@version      1.0.0
+@version      1.0.1
 @description  Hält EroNity unsichtbar, bis Swinger Companion die Seite umgebaut hat (kein Aufblitzen des Originals). Höchstens 3 s, danach erscheint die Seite auch ohne Skript.
 @author       Swinger Companion
-@updateURL    https://raw.githubusercontent.com/Schimmelreiter/swinger-companion/main/userscripts/swinger-companion-eronity-vorlauf.user.css
+@updateURL    https://raw.githubusercontent.com/Schimmelreiter-HA6/swinger-companion/main/userscripts/swinger-companion-eronity-vorlauf.user.css
 ==/UserStyle== */
 /* 0.18 (Nutzer 15.12.): Tampermonkey startet bei Nutzer jedes Skript erst nach dem ersten Bild (gemessen 1,1–1,6 s), auch ein
    winziges Vorskript. Stylus spielt CSS früher ein. Die Seite bleibt dunkel, bis das Hauptskript html.ern-bereit setzt;

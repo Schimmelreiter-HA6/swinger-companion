@@ -4,7 +4,7 @@ Stand: Version 0.12.4 – Änderungen siehe [changelog.txt](changelog.txt)
 
 Ein Tampermonkey-Userscript für JOYclub, poppen.de, xHamster und eroNity:
 [`swinger-companion.user.js`](swinger-companion.user.js)
-([installieren](https://raw.githubusercontent.com/Schimmelreiter/swinger-companion/main/userscripts/swinger-companion.user.js)).
+([installieren](https://raw.githubusercontent.com/Schimmelreiter-HA6/swinger-companion/main/userscripts/swinger-companion.user.js)).
 Updates holt Tampermonkey automatisch.
 
 | Seite | Anleitung | Verlauf als Einzelskript |

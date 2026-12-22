@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.22.3
+// @version      0.22.4
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -11,7 +11,7 @@
 // @match        https://identity.joyclub.com/*
 // @match        https://www.eronity.com/*
 // @match        https://eronity.com/*
-// @icon         https://raw.githubusercontent.com/Schimmelreiter/swinger-companion/main/custom_components/swinger_companion/brand/icon.png
+// @icon         https://raw.githubusercontent.com/Schimmelreiter-HA6/swinger-companion/main/custom_components/swinger_companion/brand/icon.png
 // @exclude      https://*/sc-sicherung*
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -26,10 +26,10 @@
 // @grant        unsafeWindow
 // @connect      *
 // @run-at       document-start
-// @homepageURL  https://github.com/Schimmelreiter/swinger-companion
-// @supportURL   https://github.com/Schimmelreiter/swinger-companion/issues
-// @updateURL    https://raw.githubusercontent.com/Schimmelreiter/swinger-companion/main/userscripts/swinger-companion_debug.user.js
-// @downloadURL  https://raw.githubusercontent.com/Schimmelreiter/swinger-companion/main/userscripts/swinger-companion_debug.user.js
+// @homepageURL  https://github.com/Schimmelreiter-HA6/swinger-companion
+// @supportURL   https://github.com/Schimmelreiter-HA6/swinger-companion/issues
+// @updateURL    https://raw.githubusercontent.com/Schimmelreiter-HA6/swinger-companion/main/userscripts/swinger-companion_debug.user.js
+// @downloadURL  https://raw.githubusercontent.com/Schimmelreiter-HA6/swinger-companion/main/userscripts/swinger-companion_debug.user.js
 // ==/UserScript==
 
 // 0.15.1: Tampermonkey liefert bei jedem GM_getValue eine vollständige Kopie. Viele Stellen lesen je Mitglied auf der
@@ -9915,7 +9915,7 @@ const __scGM = (() => {
         NOTE_OPEN_TEXTS: ['notiz'],
         NOTE_SAVE_TEXTS: ['speichern', 'übernehmen', 'fertig', 'ok'],
       };
-      const REPO_URL = 'https://github.com/Schimmelreiter/swinger-companion';
+      const REPO_URL = 'https://github.com/Schimmelreiter-HA6/swinger-companion';
       const norm = SC.norm;   // 0.18: Kern
       const normType = (t) => norm(t).replace(/[-\s]/g, '');
       const SCAN_SOURCES = ['Likes', 'Besucher', 'Party', 'Gruppen', 'Suche'];
@@ -24023,7 +24023,7 @@ const __scGM = (() => {
   SC.seite('poppen', 'Poppen', (host) => /(^|\.)poppen\.de$/.test(host), function () {
     if (window.top !== window) return;
     const VERSION = (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '2.49';
-    const REPO_URL = 'https://github.com/Schimmelreiter/swinger-companion';
+    const REPO_URL = 'https://github.com/Schimmelreiter-HA6/swinger-companion';
     const W = (typeof unsafeWindow !== 'undefined' && unsafeWindow) || window;
     // Eingebaute Funktionen gleich beim Start festhalten (das Skript läuft in der Seitenwelt; spätere Veränderungen
     // durch Seitenskripte an crypto/indexedDB wirken so nicht mehr auf Verschlüsselung und Datenbank)

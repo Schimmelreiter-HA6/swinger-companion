@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion – Sicherung
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      1.0.1
+// @version      1.0.2
 // @description  Keeps the backup copies of Swinger Companion (measurements, anchors) so they are not handed to every page. / Hält die Sicherungskopien von Swinger Companion, damit sie nicht jeder Seite mitgegeben werden.
 // @match        https://www.joyclub.de/sc-sicherung*
 // @match        https://www.eronity.com/sc-sicherung*
@@ -15,8 +15,8 @@
 // @grant        GM_deleteValue
 // @grant        GM_listValues
 // @run-at       document-start
-// @updateURL    https://raw.githubusercontent.com/Schimmelreiter/swinger-companion/main/userscripts/swinger-companion-sicherung.user.js
-// @downloadURL  https://raw.githubusercontent.com/Schimmelreiter/swinger-companion/main/userscripts/swinger-companion-sicherung.user.js
+// @updateURL    https://raw.githubusercontent.com/Schimmelreiter-HA6/swinger-companion/main/userscripts/swinger-companion-sicherung.user.js
+// @downloadURL  https://raw.githubusercontent.com/Schimmelreiter-HA6/swinger-companion/main/userscripts/swinger-companion-sicherung.user.js
 // ==/UserScript==
 
 // Swinger Companion opens <site>/sc-sicherung in a hidden frame of the same site and talks to this script with postMessage.

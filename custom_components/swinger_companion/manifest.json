@@ -9,10 +9,10 @@
     "http",
     "webhook"
   ],
-  "documentation": "https://github.com/Schimmelreiter/swinger-companion",
+  "documentation": "https://github.com/Schimmelreiter-HA6/swinger-companion",
   "integration_type": "service",
   "iot_class": "local_push",
-  "issue_tracker": "https://github.com/Schimmelreiter/swinger-companion/issues",
+  "issue_tracker": "https://github.com/Schimmelreiter-HA6/swinger-companion/issues",
   "requirements": [
     "segno>=1.5"
   ],

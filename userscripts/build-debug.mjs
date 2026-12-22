@@ -13,8 +13,8 @@ export function debugAus(src) {
   const ersetzen = [
     ['  const SC_DEBUG = false;', '  const SC_DEBUG = true;'],
     ['/main/userscripts/swinger-companion.user.js\n// @downloadURL', '/main/userscripts/swinger-companion_debug.user.js\n// @downloadURL'],
-    ['// @downloadURL  https://raw.githubusercontent.com/Schimmelreiter/swinger-companion/main/userscripts/swinger-companion.user.js',
-      '// @downloadURL  https://raw.githubusercontent.com/Schimmelreiter/swinger-companion/main/userscripts/swinger-companion_debug.user.js'],
+    ['// @downloadURL  https://raw.githubusercontent.com/Schimmelreiter-HA6/swinger-companion/main/userscripts/swinger-companion.user.js',
+      '// @downloadURL  https://raw.githubusercontent.com/Schimmelreiter-HA6/swinger-companion/main/userscripts/swinger-companion_debug.user.js'],
   ];
   let out = src;
   for (const [a, b] of ersetzen) {
