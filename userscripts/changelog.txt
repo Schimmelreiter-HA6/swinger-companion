@@ -1,6 +1,12 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.22.5 (22.12.2026)
+- Fehler behoben: Gelöschte Profile auf poppen wurden nie als gelöscht erkannt (poppen meldet sie mit Code 21505 und leerem
+  Text). Die Lebendprüfung wertet den Code jetzt aus und fragt vorher über die Mitgliedsnummer nach: Hat das Profil nur
+  einen neuen Namen, wird der Name der Fickliste angepasst.
+- Fehlermeldungen beim Lesen von poppen-Profilen im Klartext (hat Dich ignoriert, von poppen gesperrt …) statt Codenummer.
+
 0.22.4 (22.12.2026)
 - Das Repo liegt jetzt in der Organisation Schimmelreiter-HA6: Update-, Hilfe- und Projektadressen zeigen dorthin
   (die alten leiten weiter). @namespace bleibt, damit Tampermonkey das Skript nicht für ein neues hält.

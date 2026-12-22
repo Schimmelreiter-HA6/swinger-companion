@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.22.4
+// @version      0.22.5
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -24436,6 +24436,11 @@ const __scGM = (() => {
     }   // Ende if (ON_POPPEN): Seiten-Hooks nur auf Poppen
 
     // ---------- eigene Abfragen ----------
+    // 0.22.5: codes of user/info/<nick>, named after poppen's own profile page (UserNotExist, IgnoredByUser, IgnoredUser,
+    //  BlockUser, ForceFakecheckUser, TgUser, LoginRequired)
+    const PROFIL_WEG = 21505;
+    const PROFIL_CODES = Object.freeze({ [PROFIL_WEG]: 'Profil gibt es nicht (mehr)', 21524: 'hat Dich ignoriert', 21525: 'steht auf Deiner Ignorierliste',
+      21526: 'von poppen gesperrt', 21527: 'von poppen bis zum Fakecheck gesperrt', 21528: 'Profil nicht einsehbar', 21553: 'Anmeldung nötig' });
     class ApiError extends Error { constructor(msg, code, status) { super(msg); this.code = code; this.status = status; } }
     let apiCount = 0;
     const API_GET_TIMEOUT_MS = 45000;
@@ -24457,7 +24462,8 @@ const __scGM = (() => {
         let j = null;
         try { j = await res.json(); } catch { throw new ApiError(`Antwort ist kein JSON (HTTP ${res.status})`, -1, res.status); }
         if (!res.ok && (!j || j.code === undefined)) throw new ApiError(`HTTP ${res.status}`, -1, res.status);
-        if (!j || j.code !== 0) throw new ApiError((j && (j.msg || j.message || j.error)) || `Fehlercode ${j && j.code}`, j && j.code, res.status);
+        // 0.22.5: message can be an object ({ friend, favourite }) or empty – then the text belonging to the code
+        if (!j || j.code !== 0) throw new ApiError((j && [j.msg, j.message, j.error].find((x) => typeof x === 'string' && x)) || (j && PROFIL_CODES[j.code]) || `Fehlercode ${j && j.code}`, j && j.code, res.status);
         return j.data;
       };
       try { return await attempt(); }
@@ -29747,24 +29753,46 @@ const __scGM = (() => {
       neu.forEach((n) => c.appendChild(n));
       return { knoten: c, ersetzt: root };   // 0.20.11: in the page itself
     });
+    // 0.22.5: the nick is unknown to poppen – ask by the member number: new nick (string), false = gone, null = unclear
+    async function popNeuerNick(k) {
+      if (!/^\d+$/.test(String(k.uid || ''))) return null;
+      try {
+        if (!(await Resolver.ensureTested())) return null;
+        const d = await Resolver.raw(k.uid), gd = d && d.group_data;
+        if (!gd || !gd.nickname || DELETED_NICK.test(gd.nickname)) return false;
+        if (String(gd.uid) !== String(k.uid) || norm(gd.nickname) === norm(k.nick)) return null;
+        return String(gd.nickname);
+      } catch (e) { warn('Lebendprüfung: Nummer', k.nick, e.message); return null; }
+    }
+    async function popPruefen(k) {
+      if (!k.nick) return '';
+      let d;
+      try { d = await Footprint.userInfo(k.nick); }
+      catch (e) {
+        // 0.22.5: poppen reports a missing profile as code 21505 with an empty message – it was never recognized as gone
+        if (e && e.code === PROFIL_WEG) {
+          const neu = await popNeuerNick(k);
+          if (neu === false) return 'dead';
+          if (!neu) return '';
+          SC.F3.aendern([{ unit: `f3/konto/${k.id}/nick`, value: neu }, { unit: `f3/konto/${k.id}/url`, value: `https://www.poppen.de/p/${encodeURIComponent(neu)}` }], `script ${SC.VER} Poppen`);
+          log(`${k.nick} heißt jetzt ${neu}`);
+          return '';   // the next check reads the profile under its new name
+        }
+        // ignored (either way), blocked by poppen, fake check pending: the profile exists
+        if (e && PROFIL_CODES[e.code]) return '';
+        return e && (e.status === 404 || /not.?found|nicht gefunden|gelöscht|deleted|existiert nicht/i.test(String(e.message))) ? 'dead' : '';
+      }
+      if (!d || !(d.userInfo || d.user_trait)) return 'dead';
+      let daten = popStandDaten(d) || {};
+      if (JSON.stringify(daten).length > 24000) daten = popStandDaten(d.userInfo || d) || {};
+      const ui = d.userInfo || {};
+      const av = String(ui.avatar || ui.image || ui.profile_image || (ui.avatar_urls && Object.values(ui.avatar_urls)[0]) || '');
+      // 0.17: Alter mit ablegen (Poppen liefert es als Liste, bei Paaren je Person)
+      const alter = [].concat(ui.age != null ? ui.age : ((d.user_trait || {}).age || [])).map(Number).filter((a) => a > 0).slice(0, 2);
+      return { st: 'ok', daten: { typ: popProfilTyp(ui), alter: alter.length ? alter : undefined, bildUrl: /^https:\/\//.test(av) ? av.replace(/_\d+_sq(?=\.[a-z]+)/, '') : '', daten: { api: daten } } };
+    }
     if (ON_POPPEN) {
-      SC.FL.lebendWaechter('poppen', {
-        darf: () => isOn() && !scanActive(),
-        pruefen: async (k) => {
-          if (!k.nick) return '';
-          let d;
-          try { d = await Footprint.userInfo(k.nick); }
-          catch (e) { return e && (e.status === 404 || /not.?found|nicht gefunden|gelöscht|deleted|existiert nicht/i.test(String(e.message))) ? 'dead' : ''; }
-          if (!d || !(d.userInfo || d.user_trait)) return 'dead';
-          let daten = popStandDaten(d) || {};
-          if (JSON.stringify(daten).length > 24000) daten = popStandDaten(d.userInfo || d) || {};
-          const ui = d.userInfo || {};
-          const av = String(ui.avatar || ui.image || ui.profile_image || (ui.avatar_urls && Object.values(ui.avatar_urls)[0]) || '');
-          // 0.17: Alter mit ablegen (Poppen liefert es als Liste, bei Paaren je Person)
-          const alter = [].concat(ui.age != null ? ui.age : ((d.user_trait || {}).age || [])).map(Number).filter((a) => a > 0).slice(0, 2);
-          return { st: 'ok', daten: { typ: popProfilTyp(ui), alter: alter.length ? alter : undefined, bildUrl: /^https:\/\//.test(av) ? av.replace(/_\d+_sq(?=\.[a-z]+)/, '') : '', daten: { api: daten } } };
-        },
-      });
+      SC.FL.lebendWaechter('poppen', { darf: () => isOn() && !scanActive(), pruefen: popPruefen });
       // Videos der Fickliste: source_url ist nur kurz gültig – frisch holen und die Datei nach HA schicken
       SC.M.videoWaechter('poppen', async (k, m) => {
         if (!m.vid || !k.nick) return null;
@@ -35040,7 +35068,7 @@ const __scGM = (() => {
             zurueck: async (p, info) => { if (info && info.mod) { await apiPost('group/moderator/promote', { cms_id: PRUEF_GRUPPE(), nickname: p.nick }, { _version: 2 }); return 'wieder Moderator'; } return 'nichts zu tun'; } },
         ],
       });
-      if (typeof W.__scPopTest === 'function') W.__scPopTest({ autoWhitelistCount, projection, readExportFile, tplImport, tplExportPayload, classify, profilDeko, popFeed, feedMark, leafText, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue, renderSettings });   // nur für die Tests
+      if (typeof W.__scPopTest === 'function') W.__scPopTest({ popPruefen, autoWhitelistCount, projection, readExportFile, tplImport, tplExportPayload, classify, profilDeko, popFeed, feedMark, leafText, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue, renderSettings });   // nur für die Tests
       if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits: R.shift, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
       log(`Version ${VERSION} bereit.`);
     }

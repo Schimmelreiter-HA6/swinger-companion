@@ -56,3 +56,43 @@ test('Poppen-Warteliste über den Kern-Lauf: blockiert mit Notiz, überspringt F
   assert.deepEqual(r.rest, [['77', 1]], 'Fehlschlag bleibt mit einem Versuch stehen');
   assert.deepEqual(calls.filter((c) => c[1] === '11'), [['add', '11'], ['note', '11']]);
 });
+
+test('0.22.5: Lebendprüfung wertet poppens Codes aus – gelöscht, umbenannt, ignoriert, gesperrt', async () => {
+  const b2 = await launch();
+  const ok = (data) => ({ json: { code: 0, data, msg: '' } });
+  const err = (code, message = '') => ({ json: { code, message, errors: [], extra: [] } });
+  const INFO = { weg: err(21505), altername: err(21505), unklar: err(21505), ignoriertmich: err(21524), ignoriert: err(21525), gesperrt: err(21526, { friend: 0, favourite: 0 }), fakecheck: err(21527, { friend: 0, favourite: 0 }) };
+  const api = (path, req) => {
+    if (!path.startsWith('/v2-api/')) return null;
+    const p = path.slice(8);
+    if (p === 'user/session/info') return ok({ account: { uid: 1001, nickname: 'TestNick', gender: ['m'], age: [50], membership: 'basic' } });
+    if (p.startsWith('user/info/')) return INFO[p.slice(10)] || ok({ userInfo: { uid: 9, nickname: 'Da', gender: 'Mann', age: [50] } });
+    if (p === 'messenger/group/item/p2p') {
+      const u = String(req.body.group_id);
+      if (u === '12') return ok({ group_data: { uid: 12, nickname: 'NeuerName', user_status: 1 } });
+      if (u === '13') return { status: 500, json: { code: 1, msg: 'kaputt' } };
+      return ok(null);
+    }
+    return ok({});
+  };
+  const { page: p2, ctx: c2 } = await openPage(b2, { url: 'https://www.poppen.de/', html: '<html><head></head><body><main></main></body></html>', api,
+    gm: { vaf2_owner: { uid: '1001', nick: 'TestNick', seit: 1 }, vaf2_idres_test: { ok: true, at: Date.now() } }, init: 'window.__scPopTest = (x) => { window.__pop = x; }; window.__scTest = (SC) => { window.__SC = SC; };' });
+  try {
+    for (let i = 0; i < 80 && !(await p2.evaluate(() => !!(window.__pop && window.__SC))); i++) await wait(100);
+    const r = await p2.evaluate(async () => {
+      const f = window.__pop.popPruefen, k = (nick, uid) => ({ id: 'poppen:' + uid, uid: String(uid), nick });
+      const out = {}, F = window.__SC.F3;
+      F.aendern([['f3/person/p:x', true], ['f3/konto/poppen:12', true], ['f3/konto/poppen:12/nick', 'AlterName'], ['f3/konto/poppen:12/person/p:x', true]].map(([unit, value]) => ({ unit, value })), 'Test');
+      for (const [n, u] of [['Weg', 11], ['AlterName', 12], ['Unklar', 13], ['IgnoriertMich', 14], ['Ignoriert', 15], ['Gesperrt', 16], ['Fakecheck', 17]]) out[n] = await f(k(n, u));
+      const da = await f(k('Da', 9));
+      let text = ''; try { await window.__pop.Footprint.userInfo('Gesperrt'); } catch (e) { text = e.message; }
+      const kt = F.view().konto['poppen:12'] || {};
+      return { out, da: da && da.st, text, nick: kt.nick, url: kt.url };
+    });
+    assert.deepEqual(r.out, { Weg: 'dead', AlterName: '', Unklar: '', IgnoriertMich: '', Ignoriert: '', Gesperrt: '', Fakecheck: '' });
+    assert.equal(r.da, 'ok');
+    assert.equal(r.text, 'von poppen gesperrt');
+    assert.equal(r.nick, 'NeuerName');
+    assert.equal(r.url, 'https://www.poppen.de/p/NeuerName');
+  } finally { await c2.close(); await b2.close(); }
+});
