@@ -223,6 +223,9 @@ class SyncHub:
         path = db_path or (hass.config.path(SYNC_DB) if hass is not None else None)
         self._db: SyncDb | None = SyncDb(path) if path else None
         self._dirty: set[tuple[str, str]] = set()
+        self._f3_dirty: set[str] = set()
+        self._f3_index: f3.Index | None = None
+        self._f3_gen = 0
         self._drop: set[str] = set()
         self._flush_task: asyncio.Task | None = None
         self._flushes = 0
@@ -259,6 +262,8 @@ class SyncHub:
 
     def _mark(self, pid: str, unit: str) -> None:
         self._dirty.add((pid, unit))
+        if pid == f3.F3_PID:
+            self._f3_dirty.add(unit)   # 0.27.4: die Ansicht baut nur diese Datensätze neu
 
     def _save(self) -> None:
         """Geänderte Einheiten sofort festschreiben (eine Transaktion; läuft schon eine, gleich danach die nächste)."""
@@ -483,21 +488,36 @@ def fick_unit(unit: str) -> tuple[str, str] | None:
     return (m.group(1), m.group(2) or "") if m else None
 
 
+def _f3_index(hub: SyncHub) -> f3.Index:
+    units = hub.persons.get(f3.F3_PID)
+    if units is None:
+        units = hub.persons.setdefault(f3.F3_PID, {}) if hub._f3_dirty else {}
+    idx = hub._f3_index
+    if idx is not None and idx.units is units:
+        dirty, hub._f3_dirty = hub._f3_dirty, set()
+        if idx.anwenden(dirty):
+            return idx
+        _LOGGER.debug("Format 3: Ansicht passt nicht mehr zum Bestand – wird neu aufgebaut")
+    hub._f3_dirty = set()
+    hub._f3_gen += 1
+    idx = hub._f3_index = f3.Index(units)
+    return idx
+
+
 def f3_view(hub: SyncHub) -> dict[str, dict[str, Any]]:
     """Format 3: alle Sammlungen als Datensätze (docs/FORMAT3.md).
 
-    0.27.1: einmal je Stand (``hub.seq``) gebaut und wiederverwendet – vorher baute jede Entität bei jedem Abgleich die
-    ganze Ansicht neu (über zwei Millionen Mal ``parse`` in 20 s, Hauptprozess bei 100 % CPU). Das Ergebnis ist nur
-    zum Lesen da; wer es ändern will, kopiert es.
+    0.27.1: einmal je Stand gebaut und wiederverwendet. 0.27.4: nach einer Änderung werden nur die betroffenen
+    Datensätze neu gebaut (``f3.Index``) – vorher die ganze Ansicht, ein bis zwei Sekunden im Hauptprozess.
+    Das Ergebnis ist nur zum Lesen da; wer es ändern will, kopiert es.
     """
-    units = hub.persons.get(f3.F3_PID) or {}
-    key = (hub.seq, id(units), len(units))
-    cache = getattr(hub, "_f3_view_cache", None)
-    if cache is not None and cache[0] == key:
-        return cache[1]
-    v = f3.view(units)
-    hub._f3_view_cache = (key, v)
-    return v
+    return _f3_index(hub).out
+
+
+def f3_rev(hub: SyncHub) -> tuple[int, int]:
+    """Stand der Ansicht, soweit er eine Fickliste betreffen kann (Messwerte fremder Konten und Scan-Stände zählen nicht)."""
+    idx = _f3_index(hub)
+    return hub._f3_gen, idx.fl_rev
 
 
 def sync_of(hass: HomeAssistant) -> SyncHub:

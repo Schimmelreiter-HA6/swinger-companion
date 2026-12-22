@@ -290,6 +290,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
         if pid != f3mod.F3_PID or not any(u.startswith(("f3/eintrag/", "f3/treffen/", "f3/bezug/", "f3/konto/", "f3/person/", "f3/ich/")) for u in units):
             return
+        # 0.27.4: Messwerte fremder Konten und Scan-Stände ändern keine Fickliste – dann weder Sensoren noch Geräte anfassen
+        #  (vorher lief das bei jedem Messwert, den ein Gerät schickte)
+        from .app_sync import f3_rev  # noqa: PLC0415
+
+        rev = f3_rev(hub)
+        if hass.data[DOMAIN].get("f3_rev") == rev:
+            return
+        hass.data[DOMAIN]["f3_rev"] = rev
         for e in hass.config_entries.async_loaded_entries(DOMAIN):
             if getattr(getattr(e, "runtime_data", None), "fick", None) is not None:
                 async_dispatcher_send(hass, SIGNAL_UPDATE.format(e.entry_id))
@@ -774,6 +782,22 @@ def rec_file(hass: HomeAssistant, entry: ConfigEntry, platform: str, nick: str, 
     return pic_dir(hass, entry) / ".rekorder" / f"{now.strftime('%Y%m%d-%H%M%S')}_{safe(platform)}_{safe(nick)}.json"
 
 
+REC_KEEP = 10
+
+
+def _rec_prune(path: Path) -> None:
+    """0.27.4: keep the newest REC_KEEP recorder files per platform and account (the folder had grown to 16 GB)."""
+    m = re.match(r"^\d{8}-\d{6}_(.+)$", path.name)
+    if not m:
+        return
+    try:
+        alle = sorted(f for f in path.parent.iterdir() if f.is_file() and re.match(r"^\d{8}-\d{6}_", f.name) and f.name[16:] == m.group(1))
+        for f in alle[:-REC_KEEP]:
+            f.unlink(missing_ok=True)
+    except OSError as err:
+        _LOGGER.debug("Swinger Companion: recorder files not pruned: %s", err)
+
+
 async def _handle_rec(hass: HomeAssistant, entry: SCConfigEntry, payload: dict[str, Any]) -> web.Response:
     """Recorder data of a script (page structures and requests, already reduced by the script), kept as a file for analysis."""
     key = entry.data[CONF_KEY]
@@ -785,6 +809,7 @@ async def _handle_rec(hass: HomeAssistant, entry: SCConfigEntry, payload: dict[s
     raw = json.dumps({"script": str(payload.get("script") or ""), "platform": str(payload.get("platform") or ""), "account": acc, "data": data},
                      ensure_ascii=False, indent=1).encode()
     await hass.async_add_executor_job(_write, path, raw)
+    await hass.async_add_executor_job(_rec_prune, path)
     _LOGGER.info("Swinger Companion %s: recorder data stored (%d KB)", entry.title, len(raw) // 1024)
     return web.json_response(encrypt(key, {"ok": True, "file": path.name, "size": len(raw)}))
 

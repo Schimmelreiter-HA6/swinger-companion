@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.22.5
+// @version      0.22.6
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -20487,7 +20487,8 @@ const __scGM = (() => {
           };
           const st2 = txt('', 'jaf-st');
           const st2f = () => { st2.textContent = SC.haStatus('joyclub', ['msg', 'cal']).map((x) => ({ msg: 'ClubMail-Zähler', cal: 'Eigene Partys' }[x.kind] + ': ' + x.text)).join(' · '); };
-          st2f(); setInterval(st2f, 30000);
+          // 0.22.6: ends with its element (one more timer stayed behind for every time the settings were opened)
+          st2f(); const st2T = setInterval(() => { if (!st2.isConnected) { clearInterval(st2T); return; } st2f(); }, 30000);
           // 0.18 (Nutzer 14.12.): zwei Zeilen wie auf allen Plattformen – Adresse, Stand der Meldungen (Kern)
           void st2;
           const standEl = document.createElement('div'); standEl.style.cssText = 'display:flex;flex-direction:column;gap:2px';
@@ -24504,7 +24505,9 @@ const __scGM = (() => {
       await SC.Rekorder.senden({ pf: 'poppen', version: VERSION, manuell: manual, konto: { uid: String(me.uid || ''), nick: me.nick || '' },
         merk: { get: (k) => G.get('rec_ha_' + k, k === 'at' ? 0 : ''), set: (k, v) => G.set('rec_ha_' + k, v) },
         daten: () => Recorder.export(),
-        signatur: (exp) => `${exp.entries.length}:${exp.entries.reduce((n, e) => n + (e.n || 0), 0)}:${JSON.stringify(exp.xxlDiag || {}).length}:${(exp.scanLog || []).length}`,
+        // 0.22.6: sent again only when there is something new – a new kind of call, a new example (request shape or
+        //  answer code) or a new scan log; the call counters alone changed it on every page before
+        signatur: (exp) => `v2:${exp.entries.length}:${exp.entries.reduce((n, e) => n + (e.examples || []).length, 0)}:${(exp.scanLog || []).length}:${(exp.idresFailed || []).length}`,
         keineAdresse: () => toast('Zuerst die Home-Assistant-Adresse eintragen (Menü „Rekorder: Home-Assistant-Adresse“).'),
         ok: (ans) => toast(esc(SC.Rekorder.gesendet(ans))),
         fehler: (e, m) => { warn('Rekorder an HA', e); if (m) toast(esc('Senden fehlgeschlagen: ' + (e && e.message || e))); } });
@@ -24594,7 +24597,14 @@ const __scGM = (() => {
       return '';
     }
     const EX_CAP = 12;
-    const exSig = (q, b) => JSON.stringify([q, b]);
+    // 0.22.6 (user 22.12.: 16 GB of recordings): one entry per kind of call – the name or number at the end of a profile
+    //  call is not part of the pattern (every visited profile was a "new endpoint" before)
+    const recPfad = (path) => String(path || '')
+      .replace(/^(user\/info|quiz\/get\/user\/result|matching\/detail)\/[^/]+$/, '$1/*')
+      .split('/').map((t) => (/^\d{3,}$/.test(t) ? '*' : t)).join('/');
+    const exCode = (r) => (r && typeof r === 'object' && typeof r.code === 'number' ? r.code : 0);
+    // one example per request shape and per answer code (a new error code is a new example)
+    const exSig = (q, b, r) => JSON.stringify([q, b, exCode(r)]);
     // Zwei Recorder-Stände mischen (mehrtab-sicher): Einträge vereinen, Beispiele pro Body behalten.
     function mergeRec(dst, src) {
       dst = dst || {};
@@ -24609,26 +24619,47 @@ const __scGM = (() => {
         de.pages = de.pages || []; de.examples = de.examples || [];
         for (const p of (se.pages || [])) if (!de.pages.includes(p) && de.pages.length < 10) de.pages.push(p);
         for (const ex of (se.examples || [])) {
-          const sig = exSig(ex.query, ex.body);
-          if (de.examples.length < EX_CAP && !de.examples.some((x) => exSig(x.query, x.body) === sig)) de.examples.push(ex);
+          const sig = exSig(ex.query, ex.body, ex.response);
+          if (de.examples.length < EX_CAP && !de.examples.some((x) => exSig(x.query, x.body, x.response) === sig)) de.examples.push(ex);
         }
       }
       return dst;
     }
     const Recorder = (() => {
       let data = null, saveT = null, loading = null;
-      const load = async () => { if (data) return data; if (!loading) loading = KV.get('recorder', {}).then((d) => (data = d || {})); return loading; };
+      // 0.22.6: entries recorded per profile name fold into one per kind of call (once)
+      const falten = (d) => {
+        const out = {};
+        for (const [k, e] of Object.entries(d || {})) {
+          if (!e || !e.path) continue;
+          const np = recPfad(e.path);
+          const nk = np === e.path ? k : k.replace(` ${e.path} `, ` ${np} `);
+          if (np !== e.path) { e.path = np; e.known = KNOWN_API.includes(np); }
+          if (out[nk]) mergeRec(out, { [nk]: e }); else out[nk] = e;
+        }
+        return out;
+      };
+      const load = async () => {
+        if (data) return data;
+        if (!loading) loading = KV.get('recorder', {}).then(async (d) => {
+          d = d || {};
+          if (!G.get('rec_gefaltet', 0)) { const n0 = Object.keys(d).length; d = falten(d); G.set('rec_gefaltet', now()); if (Object.keys(d).length !== n0) await KV.set('recorder', d).catch(() => {}); }
+          return (data = d);
+        });
+        return loading;
+      };
       return {
         add(info, json) {
           if (!S().expert.recorder && !recGate()) return;
           load().then(() => {
-            const key = `${info.method} ${info.path} ?${shapeOf(info.query)} ${shapeOf(info.body)}${recVariant(info)}`;
-            const e = data[key] || (data[key] = { method: info.method, path: info.path, known: KNOWN_API.includes(info.path), first: now(), n: 0, examples: [], pages: [] });
+            const pfad = recPfad(info.path);
+            const key = `${info.method} ${pfad} ?${shapeOf(info.query)} ${shapeOf(info.body)}${recVariant(info)}`;
+            const e = data[key] || (data[key] = { method: info.method, path: pfad, known: KNOWN_API.includes(pfad), first: now(), n: 0, examples: [], pages: [] });
             e.n++; e.last = now();
             if (!e.pages.includes(info.page) && e.pages.length < 10) e.pages.push(info.page);
             // pro unterschiedlichem Body/Query ein Beispiel (nicht nur die ersten zwei)
-            const rq = redact(info.query), rb = redact(info.body), sig = exSig(rq, rb);
-            if (e.examples.length < EX_CAP && !e.examples.some((x) => exSig(x.query, x.body) === sig)) e.examples.push({ page: info.page, query: rq, body: rb, response: redact(json) });
+            const rq = redact(info.query), rb = redact(info.body), sig = exSig(rq, rb, json);
+            if (e.examples.length < EX_CAP && !e.examples.some((x) => exSig(x.query, x.body, x.response) === sig)) e.examples.push({ page: info.page, query: rq, body: rb, response: redact(json) });
             // Hinweis nur für seitenbezogene Abfragen, nicht für allgemeine (Smileys, Übersetzungen, Zähler …)
             const general = /^(i18n|global|dino|egg-hunt|feedback|fakecheck|fsk18|wio|user\/gaclient|messenger\/(status|irc|backend)|browser-notification|tooltip|points)\b/.test(info.path);
             const hint = !general && API_HINTS.find(([re]) => re.test(info.page));
@@ -35068,7 +35099,7 @@ const __scGM = (() => {
             zurueck: async (p, info) => { if (info && info.mod) { await apiPost('group/moderator/promote', { cms_id: PRUEF_GRUPPE(), nickname: p.nick }, { _version: 2 }); return 'wieder Moderator'; } return 'nichts zu tun'; } },
         ],
       });
-      if (typeof W.__scPopTest === 'function') W.__scPopTest({ popPruefen, autoWhitelistCount, projection, readExportFile, tplImport, tplExportPayload, classify, profilDeko, popFeed, feedMark, leafText, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue, renderSettings });   // nur für die Tests
+      if (typeof W.__scPopTest === 'function') W.__scPopTest({ popPruefen, Recorder, recPfad, recToHa, KV, autoWhitelistCount, projection, readExportFile, tplImport, tplExportPayload, classify, profilDeko, popFeed, feedMark, leafText, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue, renderSettings });   // nur für die Tests
       if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits: R.shift, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
       log(`Version ${VERSION} bereit.`);
     }

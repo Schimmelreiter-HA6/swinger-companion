@@ -256,3 +256,60 @@ def test_view_cached_per_seq() -> None:
     _put(hub, "entryC", ("f3/person/p:d", True, NOW - 4000))
     b = f3_view(hub)
     assert b is not a and "p:d" in b["person"], "neuer Stand → neu gebaut"
+
+
+def test_index_matches_view() -> None:
+    """0.27.4: the view kept up to date per changed record equals the view built from scratch, after every change."""
+    import random
+
+    rnd = random.Random(7)
+    pool = ["f3/ich/i:a", "f3/ich/i:a/konten", "f3/ich/i:a/scan/joyclub", "f3/treffen/t:1", "f3/treffen/t:1/person/p:a",
+            "f3/treffen/t:1/datum", "f3/treffen/t:1/ich", "f3/bezug/p:a|p:b", "f3/bezug/p:a|p:b/art", "f3/party/joyclub:9",
+            "f3/party/joyclub:9/konto/joyclub:1", "quatsch"]
+    for p in "abc":
+        pool += [f"f3/person/p:{p}", f"f3/person/p:{p}/ext", f"f3/person/p:{p}/medium/m1", f"f3/person/p:{p}/medium/m1/personen",
+                 f"f3/eintrag/i:a/p:{p}", f"f3/eintrag/i:a/p:{p}/status", f"f3/eintrag/i:a/p:{p}/verlauf/100",
+                 f"f3/eintrag/i:a/p:{p}/verlauf/50"]
+    for k in range(4):
+        pool += [f"f3/konto/joyclub:{k}", f"f3/konto/joyclub:{k}/nick", f"f3/konto/joyclub:{k}/person/p:a",
+                 f"f3/konto/joyclub:{k}/stand/200", f"f3/konto/joyclub:{k}/stand/100", f"f3/konto/joyclub:{k}/medium/m2"]
+
+    def val(u: str):
+        p = f3.parse(u)
+        if p and not p[2]:
+            return rnd.choice([True, True, False])
+        if u.endswith("/konten"):
+            return rnd.choice([["joyclub:0"], ["joyclub:1", "joyclub:2"], []])
+        return rnd.choice([{"a": rnd.randint(0, 3)}, "x", ["p:a"], None])
+
+    units: dict = {}
+    idx = f3.Index(units)
+    for step in range(1500):
+        dirty = set()
+        for _ in range(rnd.randint(0, 4)):
+            u = rnd.choice(pool)
+            r = rnd.random()
+            if r < 0.1:
+                units.pop(u, None)
+            elif r < 0.25:
+                units[u] = {"ts": step, "by": "t", "del": True}
+            else:
+                units[u] = {"ts": step, "by": "t", "v": val(u)}
+            dirty.add(u)
+        assert idx.anwenden(dirty)
+        assert idx.out == f3.view(units), step
+    units["f3/person/p:zz"] = {"ts": 1, "by": "t", "v": True}   # changed without a mark: must be noticed
+    assert not idx.anwenden(set())
+
+
+def test_fickliste_rev_ignores_foreign_accounts() -> None:
+    """0.27.4: readings of accounts that belong to nobody do not rebuild the lists; a list entry does."""
+    from custom_components.swinger_companion.app_sync import f3_rev
+
+    hub = SyncHub(None)
+    _put(hub, "entryC", ("f3/konto/joyclub:777", True, NOW - 5000), ("f3/konto/joyclub:777/nick", "X", NOW - 5000))
+    a = f3_rev(hub)
+    _put(hub, "entryC", ("f3/konto/joyclub:777/stand/1", {"at": 1}, NOW - 4000))
+    assert f3_rev(hub) == a
+    _put(hub, "entryC", ("f3/person/p:q", True, NOW - 3000))
+    assert f3_rev(hub) != a

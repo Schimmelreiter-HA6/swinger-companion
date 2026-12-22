@@ -67,7 +67,9 @@ class F3Liste:
         return ich_fuer(self._V(), konten_des_eintrags(self.entry))
 
     def _bauen(self) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-        if self._cache is not None and self._cache[0] == self.hub.seq:
+        from .app_sync import f3_rev   # 0.27.4: nur neu bauen, wenn sich etwas für eine Fickliste geändert hat
+        rev = f3_rev(self.hub)
+        if self._cache is not None and self._cache[0] == rev:
             return self._cache[1], self._cache[2]
         V = self._V()
         ich = ich_fuer(V, konten_des_eintrags(self.entry))
@@ -94,7 +96,7 @@ class F3Liste:
                 persons.append(self._person(V, ich, pid, e, konten_von.get(pid) or [], treffen_von.get(pid) or [],
                                             bezug_von.get(pid) or []))
         index = {p["id"]: p for p in persons}
-        self._cache = (self.hub.seq, persons, index)
+        self._cache = (rev, persons, index)
         return persons, index
 
     def _person(self, V: dict, ich: str, pid: str, e: dict, konten: list, treffen: list, bezug: list) -> dict[str, Any]:

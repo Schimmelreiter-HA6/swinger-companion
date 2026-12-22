@@ -96,3 +96,44 @@ test('0.22.5: Lebendprüfung wertet poppens Codes aus – gelöscht, umbenannt, 
     assert.equal(r.url, 'https://www.poppen.de/p/NeuerName');
   } finally { await c2.close(); await b2.close(); }
 });
+
+test('0.22.6: Rekorder fasst Profilaufrufe zusammen, je Antwortcode ein Beispiel, alte Einträge werden gefaltet', async () => {
+  const b2 = await launch();
+  const ok = (data) => ({ json: { code: 0, data, msg: '' } });
+  const api = (path) => (path === '/v2-api/user/session/info' ? ok({ account: { uid: 1001, nickname: 'TestNick', gender: ['m'], age: [50], membership: 'basic' } }) : path.startsWith('/v2-api/') ? ok({}) : null);
+  const alt = (nick, code) => ({ method: 'GET', path: 'user/info/' + nick, known: false, first: 5, n: 2, last: 9, pages: ['/p/' + nick], examples: [{ page: '/p/' + nick, query: { _version: '2' }, body: null, response: { code, message: '' } }] });
+  const { page: p2, ctx: c2 } = await openPage(b2, { url: 'https://www.poppen.de/', html: '<html><head></head><body><main></main></body></html>', api,
+    gm: { vaf2_owner: { uid: '1001', nick: 'TestNick', seit: 1 }, vaf2_rec_gate: true }, init: 'window.__scPopTest = (x) => { window.__pop = x; }; window.__scTest = (SC) => { window.__SC = SC; };' });
+  try {
+    for (let i = 0; i < 80 && !(await p2.evaluate(() => !!(window.__pop && window.__SC))); i++) await wait(100);
+    const r = await p2.evaluate(async (ALT) => {
+      const P = window.__pop;
+      await P.Recorder.clear();
+      await P.KV.set('recorder', ALT); window.__SC.gs('vaf2_rec_gefaltet', 0);
+      const pfade = [P.recPfad('user/info/hans'), P.recPfad('matching/detail/13075476'), P.recPfad('quiz/get/user/result/Abc'), P.recPfad('group/attendee/list'), P.recPfad('groups/153/requests')];
+      return { pfade };
+    }, { 'GET user/info/a ?_version object': alt('a', 0), 'GET user/info/b ?_version object': alt('b', 0), 'GET user/info/c ?_version object': alt('c', 21505) });
+    assert.deepEqual(r.pfade, ['user/info/*', 'matching/detail/*', 'quiz/get/user/result/*', 'group/attendee/list', 'groups/*/requests']);
+  } finally { await c2.close(); await b2.close(); }
+  // a fresh page loads the old store and folds it
+  const b3 = await launch();
+  const { page: p3, ctx: c3 } = await openPage(b3, { url: 'https://www.poppen.de/', html: '<html><head></head><body><main></main></body></html>', api,
+    gm: { vaf2_owner: { uid: '1001', nick: 'TestNick', seit: 1 }, vaf2_rec_gate: true }, init: 'window.__scPopTest = (x) => { window.__pop = x; }; window.__scTest = (SC) => { window.__SC = SC; };' });
+  try {
+    for (let i = 0; i < 80 && !(await p3.evaluate(() => !!(window.__pop && window.__SC))); i++) await wait(100);
+    const r = await p3.evaluate(async (ALT) => {
+      const P = window.__pop;
+      await P.KV.set('recorder', ALT); P.G.set('rec_gate', true);
+      const info = (nick) => ({ method: 'GET', path: 'user/info/' + nick, query: { _version: '2' }, body: null, page: '/p/' + nick });
+      P.Recorder.add(info('d'), { code: 0, data: {} });
+      P.Recorder.add(info('e'), { code: 21524, message: '' });
+      P.Recorder.add(info('f'), { code: 21524, message: '' });
+      await new Promise((z) => setTimeout(z, 2200));
+      const exp = await P.Recorder.export();
+      const ui = exp.entries.filter((e) => /^user\/info/.test(e.path));
+      return { n: ui.length, pfad: ui[0] && ui[0].path, codes: ui[0] && ui[0].examples.map((x) => x.response.code).sort(), aufrufe: ui[0] && ui[0].n };
+    }, { 'GET user/info/a ?_version object': alt('a', 0), 'GET user/info/b ?_version object': alt('b', 0), 'GET user/info/c ?_version object': alt('c', 21505) });
+    assert.equal(r.n, 1); assert.equal(r.pfad, 'user/info/*');
+    assert.deepEqual(r.codes, [0, 21505, 21524]);
+  } finally { await c3.close(); await b3.close(); }
+});

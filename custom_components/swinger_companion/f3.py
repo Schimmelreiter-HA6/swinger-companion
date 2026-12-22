@@ -424,6 +424,158 @@ def scan_uebernommen(unit: str, value: Any, cur: Any) -> str:
 
 # ---------- Lesen: Datensätze aus den Einheiten ----------
 
+def record(col: str, rid: str, group: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+    """0.27.4: ein Datensatz aus seinen Einheiten (``group``: Einheit → Eintrag) – dasselbe Ergebnis wie ``view`` für
+    diesen Datensatz; None, wenn er nicht (mehr) gilt."""
+    root = group.get(f"f3/{col}/{rid}")
+    if root is None or root.get("del") or root.get("v") is not True:
+        return None
+    rec: dict[str, Any] = {"id": rid}
+    pre = len(f"f3/{col}/{rid}")
+    for u in sorted(group):
+        x = group[u]
+        if x.get("del"):
+            continue
+        rest = u[pre:].lstrip("/")
+        rec.setdefault("_ts", {})[rest or "."] = x.get("ts", 0)
+        rec.setdefault("_by", {})[rest or "."] = x.get("by") or ""
+        if not rest:
+            continue
+        v = x.get("v")
+        parts = rest.split("/")
+        if col == "konto" and parts[0] == "person":
+            rec.setdefault("personen", []).append(parts[1])
+        elif col in ("konto", "person") and parts[0] == "medium":
+            m = rec.setdefault("medien", {}).setdefault(parts[1], {"k": parts[1]})
+            if len(parts) == 3:
+                m["personen"] = v
+            elif isinstance(v, dict):
+                m.update(v)
+        elif col == "konto" and parts[0] == "stand":
+            rec.setdefault("staende", []).append(dict(v, at=int(parts[1])) if isinstance(v, dict) else {"at": int(parts[1])})
+        elif col == "ich" and parts[0] == "fortsetzen" and len(parts) == 3:
+            if v is not None:
+                rec.setdefault("fortsetzen", {}).setdefault(parts[1], {})[parts[2]] = v
+        elif col == "ich" and parts[0] in ("scan", "moppel"):
+            if v is not None:
+                rec.setdefault(parts[0], {})[parts[1]] = v
+        elif col == "party" and parts[0] == "konto":
+            if v is not None:
+                rec.setdefault("konten", {})[parts[1]] = v
+        elif col == "treffen" and parts[0] == "person":
+            rec.setdefault("personen", []).append(parts[1])
+        elif col == "eintrag" and parts[0] == "medien":
+            rec.setdefault("medien", {})[parts[1]] = v
+        elif col == "eintrag" and parts[0] == "verlauf":
+            rec.setdefault("verlauf", []).append({"at": int(parts[1]), "was": v})
+        elif v is not None:
+            rec[parts[0]] = v
+    if col == "konto":
+        rec["medien"] = list(rec.get("medien", {}).values())
+        if "staende" in rec:
+            rec["staende"].sort(key=lambda x: x["at"])
+    elif col == "person":
+        if "medien" in rec:
+            rec["medien"] = list(rec["medien"].values())
+    elif col == "eintrag":
+        rec["verlauf"] = sorted(rec.get("verlauf", []), key=lambda x: x["at"])
+    return rec
+
+
+_ICH_NEBEN = ("scan/", "moppel/", "fortsetzen/")
+
+
+class Index:
+    """0.27.4: die Ansicht (wie ``view``) wird nur für geänderte Datensätze neu gebaut.
+
+    Vorher entstand sie nach jeder Änderung komplett neu – bei über 300.000 Einheiten ein bis zwei Sekunden im
+    Hauptprozess von Home Assistant, und das bei jedem Messwert, den ein Gerät schickte.
+    ``fl_rev`` zählt nur Änderungen, die eine Fickliste betreffen können (nicht: Messwerte fremder Konten, Scan-Stände).
+    """
+
+    def __init__(self, units: dict[str, dict[str, Any]]) -> None:
+        self.units = units
+        self.groups: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
+        self.fremd: set[str] = set()   # Einheiten, die nicht vorgesehen sind (zählen nur mit)
+        self.n = 0
+        self.rev = 0
+        self.fl_rev = 0
+        self.out: dict[str, dict[str, Any]] = {c: {} for c in COLLECTIONS}
+        for u, x in units.items():
+            self._eintragen(u, x)
+        for (col, rid), g in self.groups.items():
+            rec = record(col, rid, g)
+            if rec is not None:
+                self.out[col][rid] = rec
+
+    def _eintragen(self, u: str, x: dict[str, Any]) -> tuple[str, str, str] | None:
+        p = parse(u)
+        if p is None:
+            if u not in self.fremd:
+                self.fremd.add(u); self.n += 1
+            return None
+        g = self.groups.setdefault((p[0], p[1]), {})
+        if u not in g:
+            self.n += 1
+        g[u] = x
+        return p
+
+    def _eigene_konten(self) -> set[str]:
+        return {k for i in self.out["ich"].values() for k in (i.get("konten") or [])}
+
+    def anwenden(self, dirty: set[str]) -> bool:
+        """Geänderte Einheiten einarbeiten; False = Bestand passt nicht mehr (dann neu aufbauen)."""
+        if not dirty:
+            return self.n == len(self.units)
+        betroffen: dict[tuple[str, str], bool] = {}
+        for u in dirty:
+            x = self.units.get(u)
+            if x is None:
+                p = parse(u)
+                if p is None:
+                    if u in self.fremd:
+                        self.fremd.discard(u); self.n -= 1
+                    continue
+                g = self.groups.get((p[0], p[1]))
+                if g is not None and g.pop(u, None) is not None:
+                    self.n -= 1
+                    if not g:
+                        del self.groups[(p[0], p[1])]
+            else:
+                p = self._eintragen(u, x)
+                if p is None:
+                    continue
+            key = (p[0], p[1])
+            neben = p[0] == "ich" and p[2].startswith(_ICH_NEBEN)
+            betroffen[key] = betroffen.get(key, False) or not neben
+        if self.n != len(self.units):
+            return False
+        eigen = self._eigene_konten()
+        out = dict(self.out)
+        kopiert: set[str] = set()
+        fl = False
+        for (col, rid), wichtig in betroffen.items():
+            alt = self.out[col].get(rid)
+            neu = record(col, rid, self.groups.get((col, rid)) or {})
+            if col not in kopiert:
+                out[col] = dict(out[col]); kopiert.add(col)
+            if neu is None:
+                out[col].pop(rid, None)
+            else:
+                out[col][rid] = neu
+            if col in ("eintrag", "treffen", "bezug", "person"):
+                fl = True
+            elif col == "ich":
+                fl = fl or wichtig
+            elif col == "konto":
+                fl = fl or rid in eigen or bool((alt or {}).get("personen")) or bool((neu or {}).get("personen"))
+        self.out = out
+        self.rev += 1
+        if fl:
+            self.fl_rev += 1
+        return True
+
+
 def view(units: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Alle Sammlungen aus den gültigen Einheiten (ohne gelöschte Datensätze und ohne Löschmarken)."""
     out: dict[str, dict[str, Any]] = {c: {} for c in COLLECTIONS}

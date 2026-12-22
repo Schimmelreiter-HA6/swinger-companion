@@ -1,6 +1,15 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.22.6 (22.12.2026)
+- Rekorder (poppen): Aufrufe werden je Art zusammengefasst – der Name oder die Nummer am Ende eines Profilaufrufs gehört
+  nicht mehr zum Muster (vorher galt jedes besuchte Profil als neuer Endpunkt). Je Antwortcode ein Beispiel. Gesendet wird
+  nur noch, wenn etwas Neues dazukam (vorher bis zu alle 30 Minuten der ganze Bestand).
+- JOYclub-Einstellungen: ein Zeitgeber blieb bei jedem Öffnen der Einstellungen zurück – er endet jetzt mit dem Fenster.
+- JOY+: Speicher der Skriptwerte wird nicht mehr bei jedem Seitenaufruf komplett geladen (nur noch die gebrauchten Werte),
+  Schreiben blockiert das Lesen nicht mehr, eine beschädigte Datei wird aus der Sicherung ersetzt; Fenster geben beim
+  Schließen ihren Speicher frei; Anfragen an Home Assistant gehen unterwegs gleich an die erreichbare Adresse.
+
 0.22.5 (22.12.2026)
 - Fehler behoben: Gelöschte Profile auf poppen wurden nie als gelöscht erkannt (poppen meldet sie mit Code 21505 und leerem
   Text). Die Lebendprüfung wertet den Code jetzt aus und fragt vorher über die Mitgliedsnummer nach: Hat das Profil nur
