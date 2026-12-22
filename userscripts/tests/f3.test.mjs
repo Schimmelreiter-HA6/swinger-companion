@@ -201,3 +201,43 @@ test('0.19.0-fix22: Medium ohne Inhalt fehlt in der Sicht', async () => {
   assert.deepEqual(r, ['joyclub-2']);
   await c.close(); await b.close();
 });
+
+// 0.22.7: what waits for Home Assistant is no longer one value that every tab rewrites
+test('0.22.7: pending changes – one value per change, other tabs\' values are sent, a change during the request keeps waiting', async () => {
+  const b = await launch();
+  const U = 'f3/eintrag/i:anna/p:x/status', N = 'f3/eintrag/i:anna/p:x/notiz', Y = 'f3/eintrag/i:anna/p:y/status';
+  const gm = { sc_f3_units: FIX.units, sc_f3_v: 1,
+    sc_f3_pend: { [U]: 20 },                               // written by a tab with an older script
+    sc_f3_pend_anderertab_3: { [N]: 10 },                  // another tab's change
+    sc_f3_pend_anderertab_4: { [Y]: Date.now() } };        // a change this page does not know yet (its state is older)
+  const { page: p, ctx: c, store } = await openPage(b, { url: 'https://xhamster.com/', gm, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  for (let i = 0; i < 50 && !(await p.evaluate(() => !!window.__SC)); i++) await wait(100);
+  const r = await p.evaluate(([U, N, Y]) => {
+    const F = window.__SC.F3, keys = () => window.GM_listValues().filter((k) => k.startsWith('sc_f3_pend')).sort();
+    const a0 = F.ausstehend();
+    F.quittiert(a0.map((x) => x.unit), Object.fromEntries(a0.map((x) => [x.unit, x.ts])));
+    const k1 = keys();
+    const t1 = F.aendern([{ unit: U, value: 'want' }], 'test');
+    const gesendet = F.ausstehend().filter((x) => x.unit === U);
+    const t2 = F.aendern([{ unit: U, value: 'no' }], 'test');          // changed again while the request is on its way
+    F.quittiert([U], { [U]: t1 });
+    const rest = F.ausstehend().filter((x) => x.unit === U);
+    F.quittiert([U], { [U]: rest[0] && rest[0].ts });
+    const k2 = keys();
+    for (let i = 0; i < 80; i++) F.aendern([{ unit: 'f3/person/p:b' + i, value: true }], 'test');
+    const viele = F.ausstehend(400).filter((x) => /^f3\/person\/p:b\d+$/.test(x.unit)).length;
+    return { a0: a0.map((x) => x.unit).sort(), k1, t1, t2, gesendet, rest, k2, viele, k3: keys().length, offen: F.stand ? F.stand().offen : null };
+  }, [U, N, Y]);
+  assert.deepEqual(r.a0, [N, U], 'the shared value and the other tab\'s value are sent; the unknown change waits');
+  assert.deepEqual(r.k1, ['sc_f3_pend_anderertab_4'], 'confirmed values are deleted, the waiting one stays');
+  assert.equal(r.gesendet[0].ts, r.t1);
+  assert.ok(r.t2 > r.t1);
+  assert.equal(r.rest.length, 1, 'the second change still waits after the first was confirmed');
+  assert.equal(r.rest[0].ts, r.t2); assert.equal(r.rest[0].value, 'no');
+  assert.deepEqual(r.k2, ['sc_f3_pend_anderertab_4']);
+  assert.equal(r.viele, 80, 'nothing is lost when small values are put together');
+  assert.ok(r.k3 <= 30, `small values are put together (${r.k3})`);
+  await wait(300);
+  assert.equal(store.sc_f3_pend, undefined, 'the shared value is gone once confirmed');
+  await c.close(); await b.close();
+});

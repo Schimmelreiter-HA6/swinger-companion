@@ -140,7 +140,7 @@ test('Moppel-Gedächtnis: Tatsache 14 Tage gültig, Einstufung je Ich nur bei Ä
   assert.deepEqual([r.e1, r.e2], [true, false]);
   assert.deepEqual([r.frisch, r.noch, r.alt], [true, true, false]);
   assert.deepEqual(r.liste, [['77', 3, 46.1, 'Test77']]);
-  assert.equal(Object.keys(store.sc_f3_pend || {}).some((u) => u === 'f3/ich/i:a/moppel/joyclub:77'), true, 'geht an Home Assistant');
+  assert.equal(Object.entries(store).some(([k, v]) => k.startsWith('sc_f3_pend') && v && 'f3/ich/i:a/moppel/joyclub:77' in v), true, 'geht an Home Assistant');
 });
 
 test('Scan-Auswahl: gleicher Aufbau, Farben der Plattform, Auswahl und Wahlknopf', async () => {

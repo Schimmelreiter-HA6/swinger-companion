@@ -21,6 +21,7 @@ Bereiche (erster Teil der Einheit):
 from __future__ import annotations
 
 import asyncio
+import collections
 import copy
 import json
 import logging
@@ -47,6 +48,7 @@ CLOCK_TOLERANCE_MS = 5000
 MAX_UNIT_BYTES = 16 * 1024    # docs/SYNC.md: darüber ankündigen
 MAX_CHANGES = 2000            # je Anfrage
 MAX_ITEMS = 1000              # je Antwort, Rest mit ``more``
+SINCE_LOG = 20000             # so many of the last changes are kept in order for since()
 TOMBSTONE_DAYS = 90
 _UNIT_RE = re.compile(r"^(cfg|fick|ign|white|f3)/[^\s]{1,400}$")
 _FICK_RE = re.compile(r"^fick/([^/]{1,80})(?:/(status|note|alias|create|meet/[A-Za-z0-9_.:-]{1,40}|media/[0-9a-f]{64}|bezug/[^/]{1,80}))?$")
@@ -226,6 +228,11 @@ class SyncHub:
         self._f3_dirty: set[str] = set()
         self._f3_index: f3.Index | None = None
         self._f3_gen = 0
+        # 0.27.5: the last changes in order (seq, pid, unit) – a device that is (almost) up to date gets its answer from here
+        #  instead of from a pass over all units (see since)
+        self._log: collections.deque[tuple[int, str, str]] = collections.deque()
+        self._log_from = 0          # every change with a higher seq is in _log …
+        self._log_for: Any = None   # … as long as this is the store (self.persons) it was kept for
         self._drop: set[str] = set()
         self._flush_task: asyncio.Task | None = None
         self._flushes = 0
@@ -330,18 +337,38 @@ class SyncHub:
         hits = []
         if pids is not None and (not prefixes or any(p.startswith(f3.F3_PREFIX) for p in prefixes)):
             pids = set(pids) | {f3.F3_PID}   # Format 3 gehört allen eigenen Personen
-        for pid, units in self.persons.items():
+
+        def passt(pid: str, u: str) -> bool:
             if pids is not None and pid not in pids:
-                continue
-            for u, x in units.items():
-                if x.get("seq", 0) <= seq:
+                return False
+            if prefixes and not any(u == p.rstrip("/") or u.startswith(p) for p in prefixes):
+                return False
+            return not (exclude and any(u == p.rstrip("/") or u.startswith(p) for p in exclude))
+
+        if self._log_for is self.persons and seq >= self._log_from:
+            # 0.27.5: every device asks at least once a minute, and nearly always there is nothing or little new. Before, each
+            #  question went through all units (180,000 here) on the event loop.
+            neu: list[tuple[int, str, str]] = []
+            for s, pid, u in reversed(self._log):
+                if s <= seq:
+                    break
+                neu.append((s, pid, u))
+            for s, pid, u in reversed(neu):
+                x = (self.persons.get(pid) or {}).get(u)
+                if x is not None and x.get("seq", 0) == s and passt(pid, u):   # not the latest state of the unit: it comes later in the log
+                    hits.append((s, pid, u, x))
+        else:
+            if self._log_for is not self.persons:   # the store was loaded or replaced: the log starts here
+                self._log.clear()
+                self._log_from = self.seq
+                self._log_for = self.persons
+            for pid, units in self.persons.items():
+                if pids is not None and pid not in pids:
                     continue
-                if prefixes and not any(u == p.rstrip("/") or u.startswith(p) for p in prefixes):
-                    continue
-                if exclude and any(u == p.rstrip("/") or u.startswith(p) for p in exclude):
-                    continue
-                hits.append((x.get("seq", 0), pid, u, x))
-        hits.sort(key=lambda h: h[0])
+                for u, x in units.items():
+                    if x.get("seq", 0) > seq and passt(pid, u):
+                        hits.append((x.get("seq", 0), pid, u, x))
+            hits.sort(key=lambda h: h[0])
         more = len(hits) > limit
         hits = hits[:limit]
         new_seq = hits[-1][0] if more else max(self.seq, seq)
@@ -357,6 +384,10 @@ class SyncHub:
             x["v"] = copy.deepcopy(value)
         self.persons.setdefault(pid, {})[unit] = x
         self._mark(pid, unit)
+        if self._log_for is self.persons:
+            self._log.append((self.seq, pid, unit))
+            if len(self._log) > SINCE_LOG:
+                self._log_from = self._log.popleft()[0]
         return x
 
     def put(self, pid: str, changes: Any, by: str, offset: int = 0, server_ms: int | None = None) -> list[dict[str, Any]]:

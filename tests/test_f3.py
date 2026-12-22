@@ -313,3 +313,42 @@ def test_fickliste_rev_ignores_foreign_accounts() -> None:
     assert f3_rev(hub) == a
     _put(hub, "entryC", ("f3/person/p:q", True, NOW - 3000))
     assert f3_rev(hub) != a
+
+
+def test_since_from_log_equals_full_pass(monkeypatch) -> None:
+    """0.27.5: answers taken from the log of the last changes are the same as those from a pass over all units."""
+    import random
+
+    import custom_components.swinger_companion.app_sync as sy
+
+    monkeypatch.setattr(sy, "SINCE_LOG", 40)   # small, so the log runs over and the full pass is used as well
+    rnd = random.Random(3)
+    hub = SyncHub(None)
+    units = [f"f3/person/p:s{i}" for i in range(12)] + [f"f3/person/p:s{i}/kommentar" for i in range(12)]
+
+    def full(seq, pids, prefixes):
+        ref = SyncHub(None)
+        ref.persons, ref.seq = hub.persons, hub.seq
+        try:
+            return ref.since(seq, pids, prefixes, limit=7)
+        finally:
+            ref.persons = {}
+
+    t = NOW - 500000
+    used = {"log": 0, "full": 0}
+    for step in range(600):
+        for _ in range(rnd.randint(0, 3)):
+            u = rnd.choice(units)
+            t += 1
+            ch = {"unit": u, "ts": t, "deleted": True} if rnd.random() < 0.15 else {"unit": u, "ts": t, "value": True if u.count("/") == 2 else f"k{step}"}
+            hub.put(rnd.choice(["entryA", "entryB"]), [ch], "t")
+        if rnd.random() < 0.02:
+            hub.persons.get(f3.F3_PID, {}).pop(rnd.choice(units), None)   # a unit removed (clean-up)
+        seq = max(0, hub.seq - rnd.choice([0, 0, 1, 2, 5, 30, 100, 10 ** 6]))
+        pids = rnd.choice([None, {"entryA"}, {"entryB"}])
+        prefixes = rnd.choice([(), ("f3/",), ("f3/person/p:s1",), ("cfg/",)])
+        used["log" if hub._log_for is hub.persons and seq >= hub._log_from else "full"] += 1
+        assert hub.since(seq, pids, prefixes, limit=7) == full(seq, pids, prefixes), step
+    assert used["log"] > 100 and used["full"] > 20, used
+    assert hub.since(hub.seq) == ([], hub.seq, False)
+    assert hub.since(hub.seq + 5) == ([], hub.seq + 5, False)

@@ -1,6 +1,32 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.22.7 (22.12.2026)
+- Fehler behoben: Änderungen konnten Home Assistant nie erreichen. Alle Tabs schrieben die Liste „wartet auf Home Assistant“
+  als einen gemeinsamen Wert; ein Tab, der den Eintrag eines anderen noch nicht gesehen hatte, schrieb ihn weg. Jetzt legt jede
+  Änderung einen eigenen kleinen Wert an, den niemand überschreibt; wer abgleicht, liest alle und löscht einen Wert, sobald
+  Home Assistant alles darin bestätigt hat.
+- Fehler behoben: Wurde eine Angabe geändert, während ihr voriger Stand gerade zu Home Assistant unterwegs war, galt mit der
+  Bestätigung auch die neue Änderung als erledigt und wurde nie gesendet. Ebenso wurde ein alter Stand gesendet (und die
+  Änderung abgehakt), wenn der Tab die Änderung eines anderen Tabs noch nicht kannte.
+- Fehler behoben: Die Warteschlange zum Hochladen von Bildern wurde nach jedem Bild so zurückgeschrieben, wie sie zu Beginn
+  des Laufs war – inzwischen vorgemerkte Dateien fielen heraus. Einmal je Woche (statt nur einmal) werden hier liegende
+  Dateien der Fickliste, die Home Assistant fehlen, erneut vorgemerkt.
+- Fehler behoben: Starteten zwei Tabs zum allerersten Mal gleichzeitig, legte jeder einen eigenen Schlüssel für das
+  verschlüsselte Gedächtnis an; was der eine Tab damit speicherte, war danach nicht mehr lesbar. Jetzt legt nur einer an.
+- xHamster: Beim Abgleich der Ignorierliste (dauert bei vielen Seiten Minuten) fiel, wer währenddessen vom Skript blockiert
+  wurde, wieder aus der Liste und aus dem Vermerk „vom Skript blockiert“. „Regeln gelockert“ und das Aufräumen schrieben die
+  Listen so zurück, wie sie zu Beginn waren.
+- JOYclub: Auf Profilseiten wurde alle 2 Sekunden das ganze Konten-Gedächtnis zusammengesetzt, nur um einen Eintrag zu lesen,
+  und alle 1,5 Sekunden die ganze Ignorierliste, nur um sie zu zählen. Auf dem Note 10 war das der größte Teil der Rechenzeit
+  einer Seite, die niemand anfasst (Skriptzeit dort jetzt 2,2 % statt 5,2 %).
+- JOYclub: Eine Einstellung, die genau während der Übertragung an Home Assistant geändert wurde, galt als gesendet und kam
+  erst bis zu 30 Minuten später an.
+- JOY+: Das Menü wird nur noch geordnet, wenn es sich geändert hat (vorher alle 1,5 Sekunden). Die gepackte Fickliste (ein Text
+  von mehreren MB) wird nicht mehr bei jedem Lesen neu zerlegt. Offline-Medien: das Verzeichnis wird gesammelt geschrieben
+  (vorher die ganze Datei für jede einzelne Datei), im Fehlerfall bleibt keine Datei mehr offen, und nur eine wirklich
+  fehlende Datei fällt aus dem Verzeichnis.
+
 0.22.6 (22.12.2026)
 - Rekorder (poppen): Aufrufe werden je Art zusammengefasst – der Name oder die Nummer am Ende eines Profilaufrufs gehört
   nicht mehr zum Muster (vorher galt jedes besuchte Profil als neuer Endpunkt). Je Antwortcode ein Beispiel. Gesendet wird

@@ -1,5 +1,6 @@
 """0.11.0: Fickliste und Medien für JOY+ (fickliste_v1, media_v1, media_thumbs)."""
 
+import asyncio
 import hashlib
 from io import BytesIO
 
@@ -61,7 +62,11 @@ async def test_fickliste_and_media(hass: HomeAssistant, hass_client_no_auth) -> 
     assert lisa["person_id"] == entry.entry_id and lisa["status"] == "want" and lisa["note"] == "Alt"
     assert lisa["meets"][0]["club"] == "Club Y" and lisa["source"] == "joyclub"
     assert lisa["media"] == []  # Prüfsumme wird erst im Hintergrund gerechnet
-    await hass.async_block_till_done()
+    for _ in range(300):   # the checksum is computed in a worker thread: wait for it (the test failed now and then)
+        await hass.async_block_till_done()
+        if d.pics["j:1"]["joyclub-1"].get("sha"):
+            break
+        await asyncio.sleep(0.01)
     r = await client.get(f"{API}/fickliste", headers=auth, params={"since": first["rev"]})
     second = await r.json()
     assert [i["id"] for i in second["items"]] == ["j:1"]  # nur der geänderte Eintrag

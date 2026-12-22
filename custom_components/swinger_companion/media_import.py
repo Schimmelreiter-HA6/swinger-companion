@@ -32,7 +32,7 @@ def _dhash(path: Path) -> tuple[int, int] | None:
             im = ImageOps.exif_transpose(im)
             pixels = im.width * im.height
             g = im.convert("L").resize((9, 8))
-            px = list(g.getdata())
+            px = list(g.tobytes())   # mode L: one byte per pixel (getdata is deprecated in Pillow)
     except Exception:  # noqa: BLE001
         return None
     bits = 0

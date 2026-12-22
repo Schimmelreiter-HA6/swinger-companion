@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.22.6
+// @version      0.22.7
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -2086,8 +2086,58 @@ const __scGM = (() => {
       SC.gs(K_V, neuV);
     }
     // lokale Änderungen: [{ unit, value } | { unit, deleted: true }] – je Einheit mit der Zeit jetzt
+    // ---- 0.22.7: what still waits for Home Assistant ----
+    //  Until 0.22.6 every tab and frame rewrote one shared value (sc_f3_pend). Tampermonkey hands a change to the other tabs
+    //  with a delay, so a tab that had not yet seen another one's entry wrote it away – that change then never reached Home
+    //  Assistant. Now every change writes a small value of its own that nobody rewrites (sc_f3_pend_<page>_<n>); whoever
+    //  syncs reads them all and deletes a value once Home Assistant has confirmed everything in it. Every mistake this can
+    //  still make sends something twice, never not at all.
+    const PEND_PRE = K_P + '_', PEND_INST = SC.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    let pendNr = 0;
+    const erledigt = new Map();   // unit → ts Home Assistant has confirmed (as far as this page knows)
+    function pendWerte() {
+      const out = [];
+      let ks = [];
+      try { ks = (GM_listValues() || []).filter((k) => k.startsWith(PEND_PRE)); } catch (e) { /* no list: the shared value only */ }
+      for (const k of ks) { const p = SC.gm(k, null); if (p && typeof p === 'object') out.push([k, p]); }
+      const alt = SC.gm(K_P, null);   // tabs still running an older script write here
+      if (alt && typeof alt === 'object' && Object.keys(alt).length) out.push([K_P, alt]);
+      return out;
+    }
+    const pendWeg = (k) => { try { GM_deleteValue(k); } catch (e) { SC.gs(k, {}); } };
+    let pendSeit = 0;
+    function pendMerken(neu, je = 200, buendeln = true) {
+      const us = Object.entries(neu || {});
+      for (let i = 0; i < us.length; i += je) { SC.gs(PEND_PRE + PEND_INST + '_' + (++pendNr), Object.fromEntries(us.slice(i, i + je))); pendSeit++; }
+      if (buendeln && pendSeit >= 25) { pendSeit = 0; pendBuendeln(); }
+    }
+    // many small values (Home Assistant not reachable for a long time, or not set up): put them together
+    function pendBuendeln() {
+      const klein = pendWerte().filter(([k, p]) => k !== K_P && Object.keys(p).length <= 200);
+      if (klein.length <= 60) return;
+      const alle = {};
+      for (const [, p] of klein) for (const [u, ts] of Object.entries(p)) if (!(alle[u] >= ts)) alle[u] = ts;
+      pendMerken(alle, 2000, false);
+      for (const [k] of klein) pendWeg(k);
+    }
+    const pendOffen = (u, ts) => !(erledigt.get(u) >= ts);
+    function pendAlle() {
+      const out = {};
+      for (const [, p] of pendWerte()) for (const [u, ts] of Object.entries(p)) if (pendOffen(u, ts) && !(out[u] >= ts)) out[u] = ts;
+      return out;
+    }
+    function pendAufraeumen() {
+      const noch = new Set();
+      for (const [k, p] of pendWerte()) {
+        const offen = Object.entries(p).filter(([u, ts]) => pendOffen(u, ts));
+        if (!offen.length) { pendWeg(k); continue; }
+        if (k === K_P && offen.length < Object.keys(p).length) { SC.gs(K_P, Object.fromEntries(offen)); for (const [u] of offen) noch.add(u); continue; }
+        for (const u of Object.keys(p)) noch.add(u);   // a value that stays keeps its confirmed units too: remember them
+      }
+      for (const u of [...erledigt.keys()]) if (!noch.has(u)) erledigt.delete(u);
+    }
     function aendern(liste, quelle) {
-      const us = einheiten(), pend = SC.gm(K_P, {}) || {}, neu = {};
+      const us = einheiten(), pend = {}, neu = {};
       let ts = SC.now();
       const by = String(quelle || `script ${SC.VER}`).slice(0, 80);
       for (const c of liste || []) {
@@ -2101,7 +2151,7 @@ const __scGM = (() => {
       const t = teilenNeu(neu, us);
       if (Object.keys(t.mess).length) messAnwenden(t.mess);
       if (Object.keys(t.haupt).length) { ablegen(t.haupt); weiterzaehlen(Object.keys(t.haupt)); }
-      SC.gs(K_P, pend);
+      pendMerken(pend);
       if (!M.bereit || Object.keys(t.haupt).some((u) => /^f3\/konto\//.test(u))) flZurueckBald();
       bald();
       return ts;
@@ -2109,43 +2159,50 @@ const __scGM = (() => {
     // Stände aus Home Assistant (oder einem anderen Exemplar): { unit, ts, by, value | deleted }; der jüngere gewinnt
     // senden: true = übernommene Stände auch an HA schicken (Import einer Datei)
     function empfangen(items, { senden = false } = {}) {
-      const us = einheiten(), pend = SC.gm(K_P, {}) || {}, neu = {};
-      let n = 0;
+      const us = einheiten(), wartet = (items || []).length ? pendAlle() : {}, pend = {}, neu = {};
+      let n = 0, ueberholt = false;
       for (const it of items || []) {
         if (!it || !parse(String(it.unit || ''))) continue;
         const ts = Number(it.ts) || 0, alt = us[it.unit] || messEinheit(it.unit);
         if (alt && alt.ts >= ts) continue;
         neu[it.unit] = it.deleted ? { ts, by: it.by || '', del: true } : { ts, by: it.by || '', v: it.value };
-        if (senden) pend[it.unit] = ts; else if (pend[it.unit] && pend[it.unit] <= ts) delete pend[it.unit];
+        if (senden) pend[it.unit] = ts; else if (wartet[it.unit] && wartet[it.unit] <= ts) { erledigt.set(it.unit, ts); ueberholt = true; }   // Home Assistant has something newer
         n++;
       }
       if (n) {
         const t = teilenNeu(neu, us);
         if (Object.keys(t.mess).length) messAnwenden(t.mess);
         if (Object.keys(t.haupt).length) { ablegen(t.haupt); weiterzaehlen(Object.keys(t.haupt)); }
-        SC.gs(K_P, pend); if (senden) bald();
+        if (senden) { pendMerken(pend); bald(); } else if (ueberholt) pendAufraeumen();
         if (!M.bereit || Object.keys(t.haupt).some((u) => /^f3\/konto\//.test(u))) flZurueckBald();
       }
       return n;
     }
     function ausstehend(max = 400) {
-      const us = einheiten(), pend = SC.gm(K_P, {}) || {};
+      const us = einheiten(), pend = pendAlle();
       // 0.19.0-fix20: eine Einheit, die es hier (noch) nicht gibt, nie als „null“ schicken – das löschte in HA einen Status;
       //  ausstehend bleibt sie 5 Minuten (ein anderer Tab trägt sie nach), danach wird sie vergessen
+      // 0.22.7: the same for a unit this page still knows in an older state only (the change was made in another tab and is on
+      //  its way): sending the old state and ticking the change off lost it
       const out = [], weg = [];
       for (const u of Object.keys(pend)) {
         if (out.length >= max) break;
         const x = us[u] || messEinheit(u);
-        if (!x) { if (M.bereit && SC.now() - (pend[u] || 0) > 5 * 60000) weg.push(u); continue; }
+        if (!x || (x.ts || 0) < pend[u]) { if (M.bereit && SC.now() - (pend[u] || 0) > 5 * 60000) weg.push(u); continue; }
         out.push(x.del ? { unit: u, ts: x.ts, deleted: true } : { unit: u, ts: x.ts, value: x.v });
       }
-      if (weg.length) { const p2 = SC.gm(K_P, {}) || {}; for (const u of weg) delete p2[u]; SC.gs(K_P, p2); }
+      if (weg.length) { for (const u of weg) if (pendOffen(u, pend[u])) erledigt.set(u, pend[u]); pendAufraeumen(); }
       return out;
     }
-    function quittiert(units) {
-      const pend = SC.gm(K_P, {}) || {};
-      for (const u of units || []) delete pend[u];
-      SC.gs(K_P, pend);
+    // gesendet: { unit: ts } as sent. A unit changed again while the request was on its way keeps waiting (0.22.7; before,
+    //  the confirmation of the old state ticked off the new one as well)
+    function quittiert(units, gesendet) {
+      const pend = gesendet ? null : pendAlle();
+      for (const u of units || []) {
+        const ts = gesendet ? gesendet[u] : pend[u];
+        if (ts !== undefined && pendOffen(u, ts)) erledigt.set(u, ts);
+      }
+      pendAufraeumen();
     }
     const neueId = (prefix) => prefix + ':' + SC.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
@@ -2261,7 +2318,7 @@ const __scGM = (() => {
             if (r.error) console.warn('[Swinger Companion] Format 3: von Home Assistant abgelehnt', r.unit, r.error);
             if (r.ts !== undefined && r.error !== 'Eintrag gelöscht') back.push({ unit: r.unit, ts: Number(r.ts) - st.off, by: r.by, value: r.value, deleted: !!r.deleted });
           }
-          quittiert(fertig);
+          quittiert(fertig, Object.fromEntries(changes.map((c) => [c.unit, c.ts])));
           for (const it of ans.items || []) if (it && String(it.unit || '').startsWith('f3/')) back.push({ unit: it.unit, ts: Number(it.ts) - st.off, by: it.by, value: it.value, deleted: !!it.deleted });
           rein += empfangen(back);
           st.seq = Number(ans.seq) || st.seq || 0; st.at = SC.now(); delete st.err;
@@ -2275,7 +2332,7 @@ const __scGM = (() => {
         throw e;
       } finally { busy = false; SC.gs(K_L, 0); }
     }
-    const stand = () => Object.assign({ seq: 0 }, SC.gm(K_S, null) || {}, { offen: Object.keys(SC.gm(K_P, {}) || {}).length });
+    const stand = () => Object.assign({ seq: 0 }, SC.gm(K_S, null) || {}, { offen: Object.keys(pendAlle()).length });
     function standText() {
       const st = stand(), de = (t) => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
       if (!SC.haAdresse(SC.haUrl())) return 'Fickliste: nur in diesem Browser (keine Home-Assistant-Adresse)';
@@ -2298,7 +2355,7 @@ const __scGM = (() => {
       if (window.top !== window) return;
       bald(3000);
       setInterval(() => bald(0), 60000);
-      beiAenderung(() => { if (Object.keys(SC.gm(K_P, {}) || {}).length) bald(); });
+      beiAenderung(() => { if (Object.keys(pendAlle()).length) bald(); });
     }
     return Object.freeze({ ansichtZaehler: () => Object.assign({}, zaehler), parse, view, aendern, empfangen, ausstehend, quittiert, neueId, alle: () => Object.assign({}, messAlle(), einheiten()), bereit, messBereit: () => M.bereit, messFertig: () => messFertig, messKonten, flZurueck, messSichern: () => sicherungPruefen(), packJetzt, gepackt, kontenVon, eintrag, anzeigename, fickliste, bezuegeVon, treffenVon, medienFuer, markieren, abgleichen, stand, standText, beiAenderung, bald, startAbgleich });
   })();
@@ -2436,7 +2493,10 @@ const __scGM = (() => {
         //  website (they stay queued there) could keep this website's newer files from ever being sent
         const have = new Set();
         for (let i = 0; i < up.length; i += 500) for (const x of (((await SC.haFrage(adr, { kind: 'f3have', shas: up.slice(i, i + 500) })) || {}).have || [])) have.add(x);
-        up = up.filter((x) => !have.has(x)); SC.gs(K_UP, up);
+        // 0.22.7: only take out what is done – the queue is read again each time. Before, the list as read at the start was
+        //  written back after every file, minutes later; files queued in the meantime (here or in another tab) were dropped
+        const raus = (weg) => { const w = new Set(weg); if (w.size) SC.gs(K_UP, (SC.gm(K_UP, []) || []).filter((x) => !w.has(x))); };
+        raus(have); up = up.filter((x) => !have.has(x));
         for (const sha of [...up]) {
           if (n >= 200) break;
           const l = await lokal(sha);
@@ -2454,25 +2514,25 @@ const __scGM = (() => {
           }
           if (abgelehnt) console.warn('[Swinger Companion] Datei nicht hochgeladen', sha.slice(0, 12), abgelehnt);
           up = up.filter((x) => x !== sha); n++;
-          SC.gs(K_UP, up);
+          raus([sha]);
         }
-        SC.gs(K_UP, up);
       } finally { upBusy = false; }
       return n;
     }
     // 0.22.3: once per website – files of the list kept here but missing in Home Assistant (dropped by the old type check)
     //  go back into the queue; f3have sorts out what Home Assistant has
     async function nachreichen() {
+      // 0.22.7: once a week instead of once – a file whose entry in the queue was lost gets there again
       const K = 'sc_m_nachgereicht_' + location.hostname;
-      if (SC.gm(K, 0) >= 1 || window.top !== window || !SC.haAdresse(SC.haUrl())) return 0;
+      if (SC.now() - (SC.gm(K, 0) || 0) < 7 * 864e5 || window.top !== window || !SC.haAdresse(SC.haUrl())) return 0;
       const V = F.view(), shas = new Set();
       for (const k of Object.values(V.konto)) for (const m of k.medien || []) if (m.sha) shas.add(m.sha);
       for (const pr of Object.values(V.person)) for (const m of pr.medien || []) if (m.sha) shas.add(m.sha);
-      const up = SC.gm(K_UP, []) || [], da = new Set(up);
-      let n = 0;
-      for (const sha of shas) { if (da.has(sha)) continue; const l = await lokal(sha); if (l && l.blob) { up.push(sha); da.add(sha); n++; } }
-      if (n) SC.gs(K_UP, up.slice(-5000));
-      SC.gs(K, 1);
+      const da = new Set(SC.gm(K_UP, []) || []), neu = [];
+      for (const sha of shas) { if (da.has(sha)) continue; const l = await lokal(sha); if (l && l.blob) { neu.push(sha); da.add(sha); } }
+      const n = neu.length;
+      if (n) { const up = SC.gm(K_UP, []) || [], d2 = new Set(up); for (const sha of neu) if (!d2.has(sha)) up.push(sha); SC.gs(K_UP, up.slice(-5000)); }   // read again: the search above takes a while
+      SC.gs(K, SC.now());
       if (n) { console.info(`[Swinger Companion] ${n} Dateien erneut zum Hochladen vorgemerkt`); setTimeout(() => hochladen().catch(() => {}), 2000); }
       return n;
     }
@@ -5424,6 +5484,29 @@ const __scGM = (() => {
   //  Lebenszeichen; wer sie hält, frischt sie alle 5 s auf (gehalten). Gleichzeitiges Nehmen: wer zuletzt schrieb, gewinnt
   //  (nach kurzer Wartezeit gegengeprüft). Gespeichert als { tab, ts, info, page }.
   //  SC.Sperre(schluessel, { ttl }) → { nehmen(info) → bool, freigeben(), fremd() → Sperre eines anderen Tabs | null, meine() }
+  // 0.22.7: a value that must be made exactly once per website (the key of an encrypted store). Two tabs starting for the very
+  //  first time at the same moment each made a key; the one written last stayed, and what the other tab had stored with its own
+  //  could never be read again. Now the first tab makes it (without waiting) and holds a browser lock until the other tabs have
+  //  received the value; a tab that finds the lock taken waits for it and takes that value.
+  SC.einmalAnlegen = async (name, lesen, anlegen) => {
+    const L = typeof navigator !== 'undefined' && navigator.locks;
+    if (!L) return lesen() || anlegen();
+    let wert = null;
+    const hatte = await new Promise((fertig) => {
+      try {
+        Promise.resolve(L.request(name, { ifAvailable: true }, (lock) => {
+          if (!lock) { fertig(false); return undefined; }
+          try { wert = lesen() || anlegen(); } catch (e) { wert = null; }
+          fertig(true);
+          return new Promise((r) => setTimeout(r, 1500));
+        })).catch(() => fertig(false));
+      } catch (e) { fertig(false); }
+    });
+    if (hatte && wert) return wert;
+    try { await L.request(name, () => {}); } catch (e) { /* ohne Sperre weiter */ }
+    return lesen() || anlegen();
+  };
+
   SC.Sperre = (() => {
     const gehalten = new Map();   // schluessel → true
     setInterval(() => {
@@ -5515,8 +5598,8 @@ const __scGM = (() => {
             const n = await reqP(d.transaction(PHYS.members).objectStore(PHYS.members).count()).catch(() => 0);
             if (n > 0) { locked = 'Schlüssel fehlt (Skript neu installiert?)'; throw new Error(locked); }
             const u = SUB.rnd(new Uint8Array(64));
-            raw = B64.enc(u);
-            GM_setValue(o.schluessel, raw);
+            // 0.22.7: only one tab makes the key (SC.einmalAnlegen)
+            raw = await SC.einmalAnlegen('sc-key-' + o.schluessel, () => GM_getValue(o.schluessel, null), () => { const r = B64.enc(u); GM_setValue(o.schluessel, r); return r; });
           }
           await importRaw(raw);
           return true;
@@ -6400,7 +6483,7 @@ const __scGM = (() => {
           }
           GM_setValue(K_DBK, key || '');
         }
-        if (!key) { key = memB64(crypto.getRandomValues(new Uint8Array(32))); GM_setValue(K_DBK, key); }
+        if (!key) key = await SC.einmalAnlegen('sc-key-' + K_DBK, () => GM_getValue(K_DBK, ''), () => { const k = memB64(crypto.getRandomValues(new Uint8Array(32))); GM_setValue(K_DBK, k); return k; });   // 0.22.7
         MEM.step = 'Schlüssel'; await memKeys(memUnB64(key));
         MEM.step = 'entschlüsseln';
         for (const name of MEM_NAMES) memSt(name);
@@ -14623,7 +14706,9 @@ const __scGM = (() => {
         if (isMemberSearchPage()) return 'Suche';
         const mj = myJoyPage();
         if (mj) return mj.src;
-        const acc = path ? (getAccounts()[path] || {}) : {};
+        // 0.22.7: one entry instead of the whole memory – every 2 s on a profile, all accounts were put together for this (40 ms
+        //  each time on a Note 10: most of what the script cost on a page nobody touched)
+        const acc = path ? (bigGet1(K_ACCOUNTS, path) || {}) : {};
         const seen = Object.keys(acc.srcs || {}).filter((q) => SCAN_SOURCES.includes(q));
         return seen.sort((x, y) => srcRankOf(x) - srcRankOf(y))[0] || ALTBESTAND;
       }
@@ -16326,7 +16411,7 @@ const __scGM = (() => {
       //     (Gleichstand → Paar zuerst); Sugar Daddys nicht
       //  3. neuer Sugar Daddy: jüngster Sugar Daddy (Mann), falls der neue älter ist bzw. gleich alt mit größerem Unterschied
       // =====================================================================
-      const ignCount = () => Object.keys(getIgnored()).length;
+      const ignCount = () => { try { return bigLoad(K_IGNORED).strs.size; } catch (e) { return Object.keys(getIgnored()).length; } };   // 0.22.7: counted, not put together (every 1.5 s for the button in the title bar)
       const fillText = () => {
         const n = ignCount();
         return `Ignorierliste: ${n.toLocaleString('de-DE')}/${CONFIG.IGNORE_LIMIT.toLocaleString('de-DE')} (${Math.max(0, CONFIG.IGNORE_LIMIT - n).toLocaleString('de-DE')} frei)`;
@@ -16336,7 +16421,7 @@ const __scGM = (() => {
       const KIND_ORDER = ['oma', 'sm', 'geronto', 'opa', 'sd'];
       const kindRank = (k) => { const i = KIND_ORDER.indexOf(k); return i < 0 ? 3 : i; };
       function personsOf(path, e) {
-        const acc = getAccounts()[path];
+        const acc = bigGet1(K_ACCOUNTS, path);
         if (acc && acc.persons && acc.persons.length) return acc.persons;
         const t = e && e.ts ? new Date(e.ts) : new Date();
         return ((e && e.ages) || []).map((a) => birthRange(a, t));
@@ -23539,7 +23624,9 @@ const __scGM = (() => {
           const ap = ans.apply || {};
           if (Object.keys(ap).length) cfgApply(ap);
           // 0.8.36: Änderungen der Fickliste aus Home Assistant/JOY+ warten → gleich abholen statt erst beim nächsten Abgleich
-          GM_setValue(K_CFG_HA, { sig: JSON.stringify(cfgSnapshot()), at: Date.now(), rev: ans.rev || 0 });
+          // 0.22.7: without changes from Home Assistant, note what was sent – a setting changed while the request was on its way
+          //  counted as sent and reached Home Assistant up to 30 minutes late
+          GM_setValue(K_CFG_HA, { sig: Object.keys(ap).length ? JSON.stringify(cfgSnapshot()) : sig, at: Date.now(), rev: ans.rev || 0 });
         } catch (e) {
           console.warn('[Alter-Filter] Einstellungen an Home Assistant', e);
           GM_setValue(K_CFG_HA, Object.assign({}, meta, { lock: 0, at: Date.now(), err: String(e && e.message || e) }));
@@ -25749,26 +25836,26 @@ const __scGM = (() => {
       const uids = [...new Set(((d && d.list) || []).map(String).filter((u) => /^\d+$/.test(u)))];
       G.set('evil_at', now());
       G.set('evil_ids', uids);
-      const names = evilNames();
+      const names = evilNames(), neu = {};
       let changed = false;
       for (const uid of uids) {
         if (names[uid]) continue;                          // TM-Speicher hat bereits eine Zuordnung → Gedächtnis nicht nötig
         const m = Members.cached().get(uid) || await Members.get(uid).catch(() => null);
-        if (m && m.nick) { names[uid] = m.nick; changed = true; }
+        if (m && m.nick) { neu[uid] = m.nick; changed = true; }
       }
-      if (changed) G.set('evil_names', names);
+      if (changed) G.set('evil_names', { ...evilNames(), ...neu });   // 0.22.7: read again – looking the names up takes a while
       buildEvilList();
       log(`Besonders böse Popsters aus Blockierer-Liste ersetzt: ${uids.length} Einträge.`);
     }
     // Umgekehrt: TM-Speicher aus dem Profilgedächtnis nachführen, falls sich ein Nick geändert hat, die ID aber gleich blieb.
     async function syncEvilNames() {
-      const names = evilNames();
+      const names = evilNames(), neu = {};
       let changed = false;
       for (const uid of G.get('evil_ids', [])) {
         const m = Members.cached().get(uid) || await Members.get(uid).catch(() => null);
-        if (m && m.nick && m.nick !== names[uid]) { names[uid] = m.nick; changed = true; }
+        if (m && m.nick && m.nick !== names[uid]) { neu[uid] = m.nick; changed = true; }
       }
-      if (changed) { G.set('evil_names', names); buildEvilList(); log('Besonders böse Popsters: Nicknames aus dem Gedächtnis nachgeführt.'); }
+      if (changed) { G.set('evil_names', { ...evilNames(), ...neu }); buildEvilList(); log('Besonders böse Popsters: Nicknames aus dem Gedächtnis nachgeführt.'); }
     }
 
     // ---------- Gruppen-Leitung (Besitzer + Moderatoren) ----------
@@ -37722,6 +37809,7 @@ const __scGM = (() => {
     }
     const blockedOf = (ini) => xhSeitenListe(ini, 'blocked');
     async function blockSync(quiet = false, { schnell = false, fortschritt = null } = {}) {
+      const beginn = now();
       if (schnell && now() - (gm('xh_blocksync_voll_at', 0) || 0) > 864e5) schnell = false;
       const bekannt = new Set((gm(K.lists, {}) || {}).blocked || []);
       const ids = new Set(), info = {};
@@ -37776,7 +37864,12 @@ const __scGM = (() => {
         recEvent('Ignorierliste: Stichprobe', { info: `${fehlend.length} fehlen · Stichprobe ${probe.length}: ${weiter} weiter blockiert, ${frei} nicht mehr, ${unklar} unklar` });
         if (unvollstaendig) for (const id of fehlend) { ids.add(id); if (!info[id] && altInfo[id]) info[id] = altInfo[id]; }
       }
-      lists.blocked = [...ids]; gs(K.lists, lists);
+      // 0.22.7: reading the list (and the check above) takes a while. Who was blocked by the script meanwhile is not in what was
+      //  read – he was struck from the list and from the script's own record again. And the other lists (friends, subscriptions)
+      //  are written as they are now, not as they were when reading began.
+      { const b0 = gm(BYME_K, {}) || {}, l2 = gm(K.lists, {}) || {};
+        for (const id of l2.blocked || []) if (!ids.has(id) && b0[id] && (b0[id].at || 0) >= beginn) ids.add(id);
+        l2.blocked = [...ids]; gs(K.lists, l2); }
       const altI = gm(BINFO_K, {}) || {};
       gs(BINFO_K, info);
       const b = gm(BYME_K, {}) || {};
@@ -37826,15 +37919,12 @@ const __scGM = (() => {
     }
     async function relaxRun(todo) {
       let ok = 0, bad = 0;
-      const lists = gm(K.lists, {}) || {};
-      const blocked = new Set(lists.blocked || []);
-      const b = gm(BYME_K, {}) || {};
       for (const p of todo) {
         uiStatus(`Entsperren: ${ok + bad + 1} von ${todo.length} – ${p.nick}`);
         let r;
         try { r = await blockUser(p.id, false); } catch (e) { r = { ok: false, msg: e.message }; }
-        if (r.ok) { ok++; blocked.delete(p.id); delete b[p.id]; } else { bad++; recEvent('Entsperren fehlgeschlagen', { info: `${r.status || ''} ${r.msg || ''}`.trim(), resp: r.text || '' }); if (bad >= 3 && !ok) break; }
-        lists.blocked = [...blocked]; gs(K.lists, lists); gs(BYME_K, b);
+        // 0.22.7: both lists read again for every entry (the run takes minutes; the lists as read at its start were written back)
+        if (r.ok) { ok++; const l = gm(K.lists, {}) || {}; l.blocked = (l.blocked || []).filter((i) => i !== p.id); gs(K.lists, l); const b = gm(BYME_K, {}) || {}; delete b[p.id]; gs(BYME_K, b); } else { bad++; recEvent('Entsperren fehlgeschlagen', { info: `${r.status || ''} ${r.msg || ''}`.trim(), resp: r.text || '' }); if (bad >= 3 && !ok) break; }
         await sleep(2000 + Math.random() * 3000);
       }
       uiStatus(`Entsperrt: ${ok}${bad ? ` · ${bad} fehlgeschlagen` : ''}.`);
@@ -38484,9 +38574,13 @@ const __scGM = (() => {
       }
       // 4. Freunde und Abos vollständig (ersetzt die gespeicherten Listen)
       text('Freunde und Abos abgleichen …');
+      // 0.22.7: fetch first, then read the stored lists (fetching takes a while; who was blocked meanwhile was dropped)
+      let freunde = null, abos = null;
+      try { const f = await xhListeAlle('friendsUsersCollectionFetch', { type: 'all' }); freunde = f.filter((u) => !u.retired).map((u) => String(u.id)); erg.freunde = freunde.length; } catch (e) { erg.freunde = 'Fehler'; }
+      try { const a = await xhListeAlle('subscriptionsUsersCollectionFetch', {}); abos = a.filter((u) => !u.retired).map((u) => String(u.id)); erg.abos = abos.length; } catch (e) { erg.abos = 'Fehler'; }
       const lists = gm(K.lists, {}) || {};
-      try { const f = await xhListeAlle('friendsUsersCollectionFetch', { type: 'all' }); lists.friends = f.filter((u) => !u.retired).map((u) => String(u.id)); erg.freunde = lists.friends.length; } catch (e) { erg.freunde = 'Fehler'; }
-      try { const a = await xhListeAlle('subscriptionsUsersCollectionFetch', {}); lists.subs = a.filter((u) => !u.retired).map((u) => String(u.id)); erg.abos = lists.subs.length; } catch (e) { erg.abos = 'Fehler'; }
+      if (freunde) lists.friends = freunde;
+      if (abos) lists.subs = abos;
       gs(K.lists, lists); rulesCache = null;
       gs('xh_listen_at', now());
       if (!nurAnzeigen) gs(K_AUFR, { at: now(), ergebnis: erg });

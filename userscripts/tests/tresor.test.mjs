@@ -4,7 +4,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import { wait } from './harness.mjs';
+import { wait, openPage } from './harness.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const HAUPT = fs.readFileSync(new URL('../swinger-companion.user.js', import.meta.url), 'utf8');
@@ -136,4 +136,28 @@ test('0.22.3: file type from the first bytes when a server answers application/o
     });
     assert.deepEqual(t, ['image/jpeg', 'image/webp', 'image/png', 'video/mp4', 'image/jpeg']);
   } finally { await r.ctx.close(); }
+});
+
+// 0.22.7: two tabs starting for the first time at the same moment must end up with one key
+test('0.22.7: a key is made once – a second tab starting at the same moment takes the first one\'s', async () => {
+  const { page, ctx } = await openPage(browser, { url: 'https://xhamster.com/', gm: {}, init: 'window.__scTest = (SC) => { window.__SC = SC; };' });
+  for (let i = 0; i < 50 && !(await page.evaluate(() => !!window.__SC)); i++) await wait(100);
+  const r = await page.evaluate(async () => {
+    const SC = window.__SC;
+    // two tabs: each has its own copy of the store and sees the other one's write 300 ms late (as with Tampermonkey)
+    const kopie = { a: null, b: null }; let gemacht = 0;
+    const tab = (ich, anderer) => SC.einmalAnlegen('sc-key-test', () => kopie[ich], () => { gemacht++; const k = 'key-' + ich; kopie[ich] = k; setTimeout(() => { kopie[anderer] = k; }, 300); return k; });
+    const t0 = performance.now();
+    const pa = tab('a', 'b').then((k) => ({ k, ms: performance.now() - t0 }));
+    const pb = tab('b', 'a').then((k) => ({ k, ms: performance.now() - t0 }));
+    const [a, b] = await Promise.all([pa, pb]);
+    const allein0 = performance.now();
+    const c = await SC.einmalAnlegen('sc-key-test2', () => null, () => 'solo');
+    return { a, b, gemacht, c, alleinMs: performance.now() - allein0 };
+  });
+  assert.equal(r.gemacht, 1, 'made once');
+  assert.equal(r.a.k, r.b.k, 'both tabs use the same key');
+  assert.ok(Math.min(r.a.ms, r.b.ms) < 300, 'the first tab does not wait');
+  assert.equal(r.c, 'solo'); assert.ok(r.alleinMs < 300, 'a tab on its own does not wait');
+  await ctx.close();
 });
