@@ -110,10 +110,22 @@ def anreichern(t: Termin, andere: Termin) -> Termin:
     return replace(t, **neu)
 
 
-def zusammenfuehren(staende: list[Stand]) -> dict[str, Termin] | None:
+def platzhalter_ende(platform: str, start: datetime, end: datetime | None) -> bool:
+    """0.27.6: JOYclub's event page names 23:59 of the first day as the end when the organiser gave none.
+
+    That is no end: taken as one, it kept the better end (text, club's opening hours) out of the calendar entry."""
+    if platform != "joyclub" or end is None:
+        return False
+    e = dt_util.as_local(end)
+    return (e.hour, e.minute) == (23, 59) and e.date() == dt_util.as_local(start).date()
+
+
+def zusammenfuehren(staende: list[Stand], ort: Stand | None = None) -> dict[str, Termin] | None:
     """Die neueste vollständige Übertragung, ergänzt um neuere unvollständige; None, solange keine vollständige da ist.
 
-    0.24.2: Lücken eines Termins (Club, Anschrift, Ende) füllen die anderen Quellen."""
+    0.24.2: Lücken eines Termins (Club, Anschrift, Ende) füllen die anderen Quellen.
+    0.27.6: ``ort`` is Home Assistant's own query: where it knows the address of an event, that one is used, so the
+    place does not change with the source that happened to report last (the scripts send club and address too now)."""
     voll = [s for s in staende if s.complete]
     if not voll:
         teile = sorted(staende, key=lambda s: s.at)
@@ -132,6 +144,15 @@ def zusammenfuehren(staende: list[Stand]) -> dict[str, Termin] | None:
         for s in sorted(staende, key=lambda s: s.at, reverse=True):
             if (x := s.events.get(eid)) is not None:
                 out[eid] = anreichern(out[eid], x)
+    if ort is not None:
+        from dataclasses import replace
+        for eid, t in out.items():
+            x = ort.events.get(eid)
+            if x is None or x is t or not x.address or (t.address, t.location) == (x.address, x.location or t.location):
+                continue
+            out[eid] = replace(t, address=x.address, location=x.location or t.location, city=x.city or t.city,
+                               latitude=t.latitude if x.latitude is None else x.latitude,
+                               longitude=t.longitude if x.longitude is None else x.longitude)
     return out
 
 
@@ -156,6 +177,8 @@ def termin_aus_push(platform: str, raw: dict[str, Any], default_hours: int, abk:
     end, source = None, END_PLATFORM
     if raw.get("end") and (e := dt_util.parse_datetime(str(raw["end"]))) and e > start:
         end = dt_util.as_local(e)
+        if platzhalter_ende(platform, start, end):
+            end = None
     if end is None and (e := parser.end_from_description(desc, start)):
         end, source = e, END_DESCRIPTION
     if end is None and (rule := rules.get(parser.rule_key(title, location or city))):

@@ -135,6 +135,71 @@ test('JOYclub: eigene Events für den Kalender über GraphQL (GetEventsOfUserQue
   await ctx.close();
 });
 
+test('JOYclub: Club und Anschrift einer Party aus der Event-Seite, für den Kalender in Home Assistant (0.22.9)', async () => {
+  const { page, ctx } = await openPage(browser, { url: 'https://www.joyclub.de/', html: JOY_HTML, api: joyApi(() => ({ data: null })), init: HOOK_JOY });
+  assert.ok(await waitFor(page, () => !!window.__joy));
+  const ld = (o) => `<html><head><script type="application/ld+json">{"@type":"BreadcrumbList","itemListElement":[]}</script>
+    <script type="application/ld+json">${JSON.stringify(o)}</script></head><body></body></html>`;
+  const ev = { '@context': 'https://schema.org', '@type': 'Event', name: 'Party  im Club', startDate: '2027-02-19T19:30:00+01:00', endDate: '2027-02-19T23:59:00+01:00',
+    location: { '@type': 'Place', name: 'Club 12', address: { '@type': 'PostalAddress', streetAddress: 'Am Feld 4a', postalCode: '58454', addressRegion: 'de' }, geo: { latitude: '51.44', longitude: 7.33 } } };
+  const r = await page.evaluate(([seite, ohne, kaputt]) => {
+    const j = window.__joy, a = j.jcPartyAusSeite(seite), b = j.jcPartyAusSeite(ohne), c = j.jcPartyAusSeite(kaputt);
+    return { a, ort: j.jcPartyOrt(Object.assign({ location: 'Witten' }, a)), b, ortB: j.jcPartyOrt(Object.assign({ location: 'Witten' }, b)), c,
+      nurStadt: j.jcPartyOrt({ location: 'Witten' }), ohneStrasse: j.jcPartyOrt({ location: 'Witten', club: 'Club 12' }) };
+  }, [ld(ev), ld({ '@graph': [Object.assign({}, ev, { location: { '@type': 'Place', name: 'Privat' } })] }),
+    '<script type="application/ld+json">{"@type":"Event", kaputt</script> "@type": "Event", "name": "Nur Zeiten", "startDate": "2027-03-01T20:00:00+01:00"']);
+  assert.deepEqual(r.a, { start: '2027-02-19T19:30:00+01:00', end: '2027-02-19T23:59:00+01:00', name: 'Party im Club', club: 'Club 12', strasse: 'Am Feld 4a', plz: '58454', ort: '', lat: 51.44, lon: 7.33 });
+  // the page names no town: it comes from the list of registrations; the club is first, the way the club zones are found
+  assert.deepEqual(r.ort, { location: 'Club 12', city: 'Witten', address: 'Club 12, Am Feld 4a, 58454 Witten', lat: 51.44, lon: 7.33 });
+  assert.equal(r.b.club, 'Privat'); assert.equal(r.b.strasse, '');
+  assert.deepEqual(r.ortB, { location: 'Privat', city: 'Witten' }, 'ohne Straße keine Anschrift');
+  assert.deepEqual(r.c, { start: '2027-03-01T20:00:00+01:00', end: '', name: 'Nur Zeiten' }, 'Block nicht lesbar: Zeiten wie bisher');
+  assert.deepEqual(r.nurStadt, { location: 'Witten' }, 'ohne Club wie bisher nur die Stadt');
+  assert.deepEqual(r.ohneStrasse, { location: 'Club 12', city: 'Witten' });
+  await ctx.close();
+});
+
+test('JOYclub: neu angemeldete Party geht mit Club und Anschrift an Home Assistant, nicht nur mit der Stadt (0.22.9)', { timeout: 60000 }, async () => {
+  const tag = (n) => { const d = new Date(Date.now() + n * 864e5); d.setHours(19, 30, 0, 0); return d; };
+  const seite = (club) => `<html><head><script type="application/ld+json">${JSON.stringify({ '@type': 'Event', name: 'Party', startDate: tag(9).toISOString(), endDate: tag(9).toISOString().replace(/T.*/, 'T22:59:00.000Z'),
+    location: club ? { '@type': 'Place', name: club, address: { '@type': 'PostalAddress', streetAddress: 'Am Feld 4a', postalCode: '58454', addressRegion: 'de' } } : { '@type': 'Place', name: '' } })}</script></head><body></body></html>`;
+  const liste = { data: { eventAttendeeAdministration: { getProfileEvents: { __typename: 'ProfileEventList', list: [{ eventId: 555 }, { eventId: 556 }, { eventId: 557 }] } } } };
+  const graph = joyApi((b) => (b.operationName === 'GetEventsOfUserQuery' ? liste : { data: null }));
+  const api = (path, req) => {
+    const m = path.match(/^\/event\/(\d+)\./);
+    if (m) return { contentType: 'text/html', body: seite(m[1] === '555' ? 'Club 12' : m[1] === '557' ? 'Club 9' : '') };
+    return graph(path, req);
+  };
+  const gm = { sc_ha_url: 'https://ha.test/api/webhook/abc#' + 'A'.repeat(43),
+    jaf_cal: { at: Date.now(), complete: true, ids: [{ id: '555', st: 'registered' }, { id: '556', st: 'bookmarked' }, { id: '557', st: 'registered' }] },
+    jaf_events: {
+      555: { url: 'https://www.joyclub.de/event/555.party.html', start: tag(9).toISOString(), name: 'Party', location: 'Witten' },             // start known: before 0.22.9 the page was not read again
+      556: { url: 'https://www.joyclub.de/event/556.privat.html', start: tag(12).toISOString(), name: 'Privat', location: 'Essen' },            // no club on the page
+      557: { url: 'https://www.joyclub.de/event/557.alt.html', start: tag(20).toISOString(), name: 'Alt', location: 'Herne', ortAt: Date.now() - 3600000, club: 'Club 9', strasse: 'Weg 1', plz: '44623' },   // read before
+    } };
+  const { page, ctx, calls, errors } = await openPage(browser, { url: 'https://www.joyclub.de/', html: JOY_HTML, api, gm, init: HOOK_JOY + HOOK_SC });
+  assert.ok(await waitFor(page, () => !!window.__joy && !!window.__SC));
+  const p = await page.evaluate(async () => {
+    const out = [];
+    window.__SC.haMelden = async (url, platform, account, kind, payload) => { out.push({ kind, payload }); return { ok: true }; };
+    await window.__joy.jcKalender();
+    return out;
+  });
+  assert.equal(p.length, 1, errors.join('\n')); assert.equal(p[0].kind, 'cal');
+  const ev = Object.fromEntries(p[0].payload.events.map((e) => [e.id, e]));
+  assert.deepEqual([ev[555].location, ev[555].address, ev[555].city], ['Club 12', 'Club 12, Am Feld 4a, 58454 Witten', 'Witten']);
+  assert.deepEqual([ev[556].location, ev[556].address, ev[556].city], ['Essen', undefined, undefined], 'Seite ohne Club: wie bisher die Stadt');
+  assert.deepEqual([ev[557].location, ev[557].address], ['Club 9', 'Club 9, Weg 1, 44623 Herne']);
+  const gelesen = calls.filter((c) => c.path.startsWith('/event/')).map((c) => c.path.match(/\d+/)[0]).sort();
+  assert.deepEqual(gelesen, ['555', '556'], 'bekannte Orte werden nicht erneut gelesen');
+  assert.equal(ev[555].start, new Date(gm.jaf_events[555].start).toISOString(), 'der bekannte Beginn bleibt');
+  // second run: nothing is read again (the page without a club only after a day)
+  const n0 = calls.length;
+  await page.evaluate(() => window.__joy.jcKalender());
+  assert.equal(calls.slice(n0).filter((c) => c.path.startsWith('/event/')).length, 0);
+  await ctx.close();
+});
+
 test('JOYclub: Profilbesucher über GraphQL, Namen über getUserListByIdList, nichts als gelesen markiert', async () => {
   const graph = (b) => {
     if (b.operationName === 'GetMyJoyVisitors') return { data: { profileVisiting: { visitors: { list: { __typename: 'ProfileVisitorList', items: { edges: [

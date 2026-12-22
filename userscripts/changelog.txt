@@ -1,6 +1,24 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.22.9 (22.12.2026)
+- Fehler behoben (JOYclub, Kalender in Home Assistant): Eine neu angemeldete Party stand nur mit der Stadt im Kalender
+  („Witten“ statt „Treff 83, Salinger Feld 42a, 58454 Witten“); ohne den Club am Anfang findet „Club-Besuche“ keine
+  Club-Zone. Das Skript las von der Event-Seite nur Beginn und Ende, obwohl Club, Straße und Postleitzahl im selben Block
+  stehen, und schickte als Ort die Stadt aus der Liste der Anmeldungen. Jetzt liest es den Club und die Anschrift mit und
+  schickt sie an Home Assistant. Für schon bekannte Partys wird der Ort einmal nachgelesen (höchstens 8 Seiten je Lauf);
+  nennt die Seite keinen Club (private Partys), frühestens nach einem Tag wieder.
+- Home Assistant (Integration 0.27.6):
+  - Schickt ein Skript eine Party, die die eigene Abfrage von Home Assistant noch nicht kennt (neu angemeldet), fragt
+    Home Assistant sofort ab. Bisher lief die Abfrage nur im eingestellten Abstand (bis zu 6 Stunden später); so lange
+    fehlten Club, Anschrift und das richtige Ende.
+  - JOYclub nennt als Ende 23:59 Uhr des ersten Tages, wenn der Veranstalter keines angegeben hat. Das galt als echtes
+    Ende und hielt das bessere Ende (aus dem Text oder aus den Öffnungszeiten des Clubs) aus dem Kalender heraus – auch
+    nachträglich. Jetzt zählt es nicht mehr als Ende, und Einträge, die damit angelegt wurden, werden berichtigt, solange
+    das Ende im Kalender nicht von Hand geändert wurde.
+  - Kennt die eigene Abfrage die Anschrift einer Party, gilt ihre; der Ort wechselt nicht mit der Quelle, die zuletzt
+    gemeldet hat.
+
 0.22.8 (22.12.2026)
 - Aufgeräumt: 24 Funktionen und Werte entfernt, die nirgends mehr benutzt wurden (rund 20 KB, darunter die alte Fassung der
   JOYclub-Archivansicht). Am Verhalten ändert sich nichts.

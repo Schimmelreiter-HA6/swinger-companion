@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.22.8
+// @version      0.22.9
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -23687,14 +23687,47 @@ const __scGM = (() => {
           setTimeout(() => jcKalender().catch((e) => console.warn('[Swinger Companion] Partys an HA', e)), 1500);
         } catch (e) { console.warn('[Swinger Companion] Partys merken', e); }
       }
+      // 0.22.9: the club and its address as well – they are in the same block of the event page. Before, only the times were
+      //  read: a newly registered party went to Home Assistant with its town only, and the calendar entry had no club (no
+      //  club zone, no lead time) until Home Assistant's own query ran, up to six hours later.
+      function jcPartyAusSeite(t) {
+        const such = (o) => {
+          if (!o || typeof o !== 'object') return null;
+          if (Array.isArray(o)) { for (const x of o) { const r = such(x); if (r) return r; } return null; }
+          if (/Event$/.test(String(o['@type'] || '')) && o.startDate) return o;
+          return o['@graph'] ? such(o['@graph']) : null;
+        };
+        let ev = null;
+        for (const m of String(t || '').matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/g)) {
+          try { ev = such(JSON.parse(m[1])); } catch (e) { ev = null; }
+          if (ev) break;
+        }
+        if (!ev) {   // block not readable as a whole: the times as before
+          const st = (t.match(/"startDate"\s*:\s*"([^"]+)"/) || [])[1] || '';
+          const en = (t.match(/"endDate"\s*:\s*"([^"]+)"/) || [])[1] || '';
+          const nm = (t.match(/"@type"\s*:\s*"Event"[\s\S]{0,400}?"name"\s*:\s*"([^"]+)"/) || [])[1] || '';
+          return st ? { start: st, end: en, name: nm } : null;
+        }
+        const txt = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
+        const loc = (Array.isArray(ev.location) ? ev.location[0] : ev.location) || {}, adr = (loc && typeof loc.address === 'object' && loc.address) || {}, geo = (loc && loc.geo) || {};
+        const zahl = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
+        return { start: txt(ev.startDate), end: txt(ev.endDate), name: txt(ev.name), club: txt(loc.name), strasse: txt(adr.streetAddress), plz: txt(adr.postalCode),
+          ort: txt(adr.addressLocality), lat: zahl(geo.latitude), lon: zahl(geo.longitude) };
+      }
       async function jcPartyZeit(id, url) {
         const r = await fetch(url || `https://www.joyclub.de/event/${id}.html`, { credentials: 'include' });
         if (r.status && (r.status < 200 || r.status >= 300)) return null;
-        const t = await r.text();
-        const st = (t.match(/"startDate"\s*:\s*"([^"]+)"/) || [])[1] || '';
-        const en = (t.match(/"endDate"\s*:\s*"([^"]+)"/) || [])[1] || '';
-        const nm = (t.match(/"@type"\s*:\s*"Event"[\s\S]{0,400}?"name"\s*:\s*"([^"]+)"/) || [])[1] || '';
-        return st ? { start: st, end: en, name: nm } : null;
+        return jcPartyAusSeite(await r.text());
+      }
+      // what Home Assistant gets about the place: the club first (the calendar's club zones are found by it), then street and town
+      function jcPartyOrt(e) {
+        const stadt = e.location || '', o = { location: e.club || stadt };
+        if (e.club) {
+          o.city = stadt || e.ort || '';
+          if (e.strasse) o.address = [e.club, e.strasse, [e.plz, e.ort || stadt].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+        }
+        if (e.lat != null && e.lon != null) { o.lat = e.lat; o.lon = e.lon; }
+        return o;
       }
       // 0.13.6: eigene Events laut GraphQL (getProfileEvents) – nur diese kommen in den Kalender; null = nicht lesbar
       const EIGENE_EVENTS_Q = `query GetEventsOfUserQuery($userId: Int!, $ageRestriction: EventAgeRestriction!, $timezone: String!) { eventAttendeeAdministration {
@@ -23752,11 +23785,19 @@ const __scGM = (() => {
           let m = getEvents(), geholt = 0, fehlt = 0;
           for (const x of c.ids) {
             const e = m[x.id] || {};
-            if (e.start || geholt >= 8) continue;
+            // 0.22.9: also parties whose place was not read yet; without a club (private parties name it later) again after a day
+            const ortDa = e.ortAt && (e.club || Date.now() - e.ortAt < 864e5);
+            if ((e.start && ortDa) || geholt >= 8) continue;
             geholt++;
             try {
               const z = await jcPartyZeit(x.id, e.url);
-              if (z) { m = getEvents(); m[x.id] = Object.assign(m[x.id] || {}, { start: z.start, end: z.end || (m[x.id] || {}).end, name: (m[x.id] || {}).name || z.name }); gmSet(K_EVENTS, m); }
+              if (z) {
+                m = getEvents();
+                const alt = m[x.id] || {};
+                m[x.id] = Object.assign(alt, { start: alt.start || z.start, end: alt.end || z.end, name: alt.name || z.name, ortAt: Date.now() },
+                  z.club ? { club: z.club, strasse: z.strasse || '', plz: z.plz || '', ort: z.ort || '' } : {}, z.lat != null && z.lon != null ? { lat: z.lat, lon: z.lon } : {});
+                gmSet(K_EVENTS, m);
+              }
             } catch (err) { /* nächstes Mal */ }
             await sleep(700);
           }
@@ -23773,7 +23814,7 @@ const __scGM = (() => {
             const start = e.start ? new Date(Date.parse(e.start)) : null;
             if (!start || isNaN(start)) { fehlt++; continue; }
             if (start.getTime() < Date.now() - 36 * 3600000) continue;   // vorbei
-            const o = { id: x.id, url: e.url || `https://www.joyclub.de/event/${x.id}.html`, status: x.st, title: e.name || '', start: start.toISOString(), location: e.location || '' };
+            const o = Object.assign({ id: x.id, url: e.url || `https://www.joyclub.de/event/${x.id}.html`, status: x.st, title: e.name || '', start: start.toISOString() }, jcPartyOrt(e));
             const end = e.end ? new Date(Date.parse(e.end)) : null;
             if (end && !isNaN(end) && end > start) o.end = end.toISOString();
             events.push(o);
@@ -23885,7 +23926,7 @@ const __scGM = (() => {
             } },
         ],
       });
-      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ memBereit: () => MEM.mode !== 'idb' || MEM.ready, partyBereinigen, gedaechtnisVerwerfen, mkSlider, jafMem: () => getMem(), jafSetze: (k, v) => gmSet(k, v), jafAcc: () => getAccounts(), jafLog: () => getLog(), jafEv: () => getEvents(), nurAngemeldet, readRegistrations, partyVerfallen, PI_MEM, LISTEN_MEM, LISTEN_SPIEGEL, spiegelStart, piLaden, piGet, piNote, fullBackup, planRules, judge, groupOfType: (t) => groupOfType(t), bigSet, memFlush, memReady: () => MEM.ready, renderSettingsSicher: () => renderSettingsSicher(), tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
+      if (typeof unsafeWindow.__scJoyTest === 'function') unsafeWindow.__scJoyTest({ memBereit: () => MEM.mode !== 'idb' || MEM.ready, partyBereinigen, gedaechtnisVerwerfen, mkSlider, jafMem: () => getMem(), jafSetze: (k, v) => gmSet(k, v), jafAcc: () => getAccounts(), jafLog: () => getLog(), jafEv: () => getEvents(), nurAngemeldet, readRegistrations, partyVerfallen, PI_MEM, LISTEN_MEM, LISTEN_SPIEGEL, spiegelStart, piLaden, piGet, piNote, fullBackup, planRules, judge, groupOfType: (t) => groupOfType(t), bigSet, memFlush, memReady: () => MEM.ready, renderSettingsSicher: () => renderSettingsSicher(), tplParse, tplMerge, smToJoy, parseGroupStart, computeAwo, gaesteGesamt, autoWhiteApply, getDynWhite, getEv, bgEvStart, getLock, lockedByOther, acquireLock, releaseLock, ownsLock, BS, shTplSync, uiAvatarUrl, apiGuests, apiMyJoy, apiClubMail, jcEigeneEvents, jcPartyAusSeite, jcPartyOrt, jcKalender: () => jcKalender(), gvKreiseHtml, readGroupMembers, parseGuest, htmlToItems, scrollGuests, shCheckOwner, personDialog: (id) => SC.Person.dialog(id, 'JOYclub'), joyMoppelScan, joyBedarf, sichtSperreZeigen, joyAufraeumen, joyAusblenden, listenAnfang, clubmailZaehlerPruefen, comboOrder, syFirstTs, judge, guestStage, knownType, cfgJetzt: () => JSON.parse(JSON.stringify(CONFIG)), isWhiteMember, whiteReason, saveSettings, updateWatch, getWatch, dueFromWatch });   // nur für die Tests
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __jafMain, { once: true });
       else __jafMain();

@@ -61,6 +61,7 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 DETAILS_MAX_AGE = timedelta(hours=24)
+DETAILS_NACHFRAGE = timedelta(hours=6)   # a pushed event the query does not know: ask again after this at the earliest
 CLUB_MAX_AGE = timedelta(days=7)
 ISSUE_COOKIE = "cookie_abgelaufen_{}"
 # A rejected login is often transient (e.g. right after a restart): retry
@@ -142,6 +143,7 @@ class Konto:
         self._login_fehlschlaege = 0
         self._login_retry = None
         self._on_change: list = []
+        self._details_gefragt: dict[str, datetime] = {}   # 0.27.6: event → when the query was last asked for it
 
     # ---------- Form für Kalender und Abgleich ----------
     @property
@@ -152,7 +154,7 @@ class Konto:
     def data(self) -> dict[str, Termin] | None:
         push_ok, pull_ok = quellen_fuer(self.mode)
         staende = [s for s, ok in ((self.push, push_ok), (self.pull, pull_ok)) if ok and s is not None]
-        out = zusammenfuehren(staende)
+        out = zusammenfuehren(staende, self.pull if pull_ok else None)
         if out is None:
             return None
         now = dt_util.now()
@@ -163,7 +165,7 @@ class Konto:
         """0.22: wie ``data``, aber auch Termine, deren Ende schon vorbei ist (für die Event-Historie)."""
         push_ok, pull_ok = quellen_fuer(self.mode)
         staende = [s for s, ok in ((self.push, push_ok), (self.pull, pull_ok)) if ok and s is not None]
-        return zusammenfuehren(staende) or {}
+        return zusammenfuehren(staende, self.pull if pull_ok else None) or {}
 
     @property
     def last_update_success(self) -> bool:
@@ -219,8 +221,28 @@ class Konto:
                 events[t.event_id] = t
         self.push = Stand(now, complete, events)
         self.diag_push = Diagnose(now, True, "", complete, len(events), now)
+        self._details_holen(events, now)
         self.geaendert()
         return len(events)
+
+    @callback
+    def _details_holen(self, events: dict[str, Termin], now: datetime) -> None:
+        """0.27.6: a script sent an event that Home Assistant's own query does not know yet (newly registered): query now.
+
+        Club, address and the end from the text come from the query, which otherwise runs only every few hours – until
+        then the calendar entry had the town only (no club zone, no lead time). At most once per event in six hours."""
+        if self.events is None or self.login_problem:
+            return
+        bekannt = self.pull.events if self.pull else {}
+        self._details_gefragt = {k: v for k, v in self._details_gefragt.items() if k in events}
+        neu = [eid for eid, t in events.items()
+               if eid not in bekannt and t.end >= now and now - self._details_gefragt.get(eid, now - DETAILS_NACHFRAGE * 2) >= DETAILS_NACHFRAGE]
+        if not neu:
+            return
+        for eid in neu:
+            self._details_gefragt[eid] = now
+        _LOGGER.debug("%s: %s new from the script, querying details now", self.title, neu)
+        self.hass.async_create_task(self.events.async_request_refresh())
 
     @callback
     def push_nachrichten(self, counts: dict, now: datetime) -> None:

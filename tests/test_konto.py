@@ -255,3 +255,125 @@ async def test_gedaechtnis(hass: HomeAssistant, hass_client_no_auth) -> None:
     for f in (path, path + "-wal", path + "-shm"):
         if os.path.exists(f):
             os.remove(f)
+
+
+async def test_push_with_unknown_event_queries_details(hass: HomeAssistant, hass_client_no_auth) -> None:
+    """0.27.6: a pushed event that the own query does not know yet triggers the query (once per event in six hours)."""
+    from unittest.mock import AsyncMock
+
+    from custom_components.swinger_companion.konto import DETAILS_NACHFRAGE
+
+    entry = await _entry(hass)
+    client = await hass_client_no_auth()
+    await _post(client, entry, _base(kind="cal", complete=True, events=[_ev("10")]))
+    await hass.async_block_till_done()
+    entry = hass.config_entries.async_get_entry(entry.entry_id)
+    konto = next(iter(entry.runtime_data.konten.values()))
+    now = dt_util.utcnow()
+    known = termin_aus_push("joyclub", _ev("10"), 7, {}, True, {})
+    konto.pull = Stand(now, True, {"10": known})
+
+    class Abruf:
+        async_request_refresh = AsyncMock()
+
+    konto.events = Abruf()
+    # known to the query: nothing to ask
+    konto.push_termine([_ev("10")], True, now)
+    await hass.async_block_till_done()
+    assert Abruf.async_request_refresh.await_count == 0
+    # new: ask once, not again with the next push
+    konto.push_termine([_ev("10"), _ev("11", days=9)], True, now)
+    konto.push_termine([_ev("10"), _ev("11", days=9)], True, now + timedelta(minutes=5))
+    await hass.async_block_till_done()
+    assert Abruf.async_request_refresh.await_count == 1
+    # still unknown after six hours: once more
+    konto.push_termine([_ev("10"), _ev("11", days=9)], True, now + DETAILS_NACHFRAGE + timedelta(minutes=1))
+    await hass.async_block_till_done()
+    assert Abruf.async_request_refresh.await_count == 2
+    # no query while the login is refused
+    konto.login_problem = True
+    konto.push_termine([_ev("10"), _ev("12", days=3)], True, now)
+    await hass.async_block_till_done()
+    assert Abruf.async_request_refresh.await_count == 2
+    konto.events = None
+
+
+def test_joyclub_placeholder_end_is_no_end() -> None:
+    """0.27.6: JOYclub names 23:59 of the first day when the organiser gave no end – the better end must still win."""
+    from dataclasses import replace
+
+    from custom_components.swinger_companion.termine import END_CLUB, END_DEFAULT, END_PLATFORM, platzhalter_ende
+
+    raw = _ev("7")
+    start = dt_util.parse_datetime(raw["start"])
+    raw["end"] = start.replace(hour=23, minute=59).isoformat()
+    push = termin_aus_push("joyclub", raw, 7, None, False, {})
+    assert (push.end, push.end_source) == (start + timedelta(hours=7), END_DEFAULT)
+    assert platzhalter_ende("joyclub", start, start.replace(hour=23, minute=59))
+    assert not platzhalter_ende("joyclub", start, start.replace(hour=23, minute=30))
+    assert not platzhalter_ende("joyclub", start, start.replace(hour=23, minute=59) + timedelta(days=1))
+    # a real end of the page stays, and so does 23:59 on a platform that names its ends itself
+    assert termin_aus_push("joyclub", dict(raw, end=(start + timedelta(hours=5)).isoformat()), 7, None, False, {}).end_source == END_PLATFORM
+    assert termin_aus_push("poppen", raw, 7, None, False, {}).end_source == END_PLATFORM
+    # with the query's end known, that one is used although the script reported last
+    now = dt_util.utcnow()
+    pull = replace(push, end=start + timedelta(hours=6, minutes=30), end_source=END_CLUB)
+    out = zusammenfuehren([Stand(now - timedelta(hours=1), True, {"7": pull}), Stand(now, True, {"7": push})])["7"]
+    assert (out.end, out.end_source) == (pull.end, END_CLUB)
+
+
+def test_zusammenfuehren_place_of_the_query_wins() -> None:
+    """0.27.6: the scripts send club and address too; where the own query knows the address, that one is used."""
+    from dataclasses import replace
+
+    now = dt_util.utcnow()
+    push = termin_aus_push("joyclub", _ev("8", location="Club X", address="Club X, Weg 1, 44866 Bochum", city="Bochum"), 7, None, False, {})
+    assert (push.location, push.address, push.city) == ("Club X", "Club X, Weg 1, 44866 Bochum", "Bochum")
+    pull = replace(push, address="Club X, Weg 1, 44866 Bochum-Wattenscheid", latitude=51.4, longitude=7.2)
+    alt, neu = Stand(now - timedelta(hours=1), True, {"8": pull}), Stand(now, True, {"8": push})
+    # without the query the script's place stands
+    assert zusammenfuehren([neu])["8"].address == push.address
+    # script last, query last: the same place both times
+    a = zusammenfuehren([alt, neu], alt)["8"]
+    b = zusammenfuehren([Stand(now - timedelta(hours=2), True, {"8": push}), alt], alt)["8"]
+    assert a.address == b.address == pull.address and (a.latitude, a.longitude) == (51.4, 7.2)
+    # the query does not know the event yet (newly registered): the script's place bridges the gap
+    leer = Stand(now - timedelta(hours=1), True, {})
+    assert zusammenfuehren([leer, neu], leer)["8"].address == push.address
+
+
+async def test_calendar_entry_with_placeholder_end_is_corrected(hass: HomeAssistant) -> None:
+    """0.27.6: an entry made from the script's data alone (town, 23:59) gets club, address and the real end later."""
+    from dataclasses import replace
+
+    from homeassistant.components.calendar import CalendarEvent
+
+    from custom_components.swinger_companion.sync import CalendarSync
+    from custom_components.swinger_companion.termine import END_CLUB, END_PLATFORM
+
+    raw = _ev("9", location="Witten")
+    start = dt_util.parse_datetime(raw["start"])
+    ende = start.replace(hour=23, minute=59)
+    ev = replace(termin_aus_push("joyclub", raw, 7, None, False, {}), location="Treff X", city="Witten",
+                 address="Treff X, Feld 4, 58454 Witten", end=start + timedelta(hours=6, minutes=30), end_source=END_CLUB)
+    item = CalendarEvent(start=start, end=ende, summary="Party 9", location="Witten", uid="u9")
+    record = {"start": start.isoformat(), "end": ende.isoformat(), "end_source": END_PLATFORM, "location": "Witten"}
+    acts = []
+
+    def act(kind, eid, title, begin, **extra):
+        acts.append({"action": kind, **extra})
+        return acts[-1]
+
+    await CalendarSync._nachbessern(None, None, None, item, ev, record, act, "9", True)
+    assert acts == [{"action": "update", "changes": ["end", "location"]}]
+    # an end the user set himself stays (the entry no longer shows what was written)
+    acts.clear()
+    item2 = CalendarEvent(start=start, end=start + timedelta(hours=3), summary="Party 9", location="Witten", uid="u9")
+    await CalendarSync._nachbessern(None, None, None, item2, ev, record, act, "9", True)
+    assert acts == [{"action": "update", "changes": ["location"]}]
+    # a real end from a page (not 23:59) is not replaced
+    acts.clear()
+    echt = start + timedelta(hours=5)
+    item3 = CalendarEvent(start=start, end=echt, summary="Party 9", location="Treff X, Feld 4, 58454 Witten", uid="u9")
+    await CalendarSync._nachbessern(None, None, None, item3, ev, dict(record, end=echt.isoformat()), act, "9", True)
+    assert acts == []

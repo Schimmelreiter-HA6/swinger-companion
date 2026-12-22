@@ -39,7 +39,7 @@ from .const import (
 )
 from .joy import parser
 from .joy.google import GoogleError, GoogleTarget, google_target
-from .termine import END_CLUB, END_DEFAULT
+from .termine import END_CLUB, END_DEFAULT, END_PLATFORM, platzhalter_ende
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -459,7 +459,10 @@ class CalendarSync:
         if ort and (item.location or "") != ort and (item.location or "") in (alt_ort, ev.city, "") and ev.address:
             neu["location"] = ort
         end = dt_util.as_local(item.end) if isinstance(item.end, datetime) else None
-        if (end is not None and ev.end_source != END_DEFAULT and record.get("end_source", END_DEFAULT) == END_DEFAULT
+        # 0.27.6: an entry made with JOYclub's placeholder end (23:59, see platzhalter_ende) counts like the default end
+        schwach = record.get("end_source", END_DEFAULT) == END_DEFAULT or (
+            record.get("end_source") == END_PLATFORM and platzhalter_ende(ev.platform, ev.start, end))
+        if (end is not None and ev.end_source != END_DEFAULT and schwach
                 and record.get("end") == end.isoformat() and ev.end != end and item.start == ev.start):
             neu["end"] = ev.end
         if not neu:
