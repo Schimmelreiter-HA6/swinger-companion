@@ -597,6 +597,36 @@ test('Poppen /groups/feed: ein Rahmen über dem Foto, Alter nur als Pille', asyn
   await ctx.close();
 });
 
+// 0.22.11 (Nutzer 23.12.): „A und B hat einen Kommentar geschrieben“ – Alter und Bezeichnung des Kommentators hingen am Verfasser
+for (const eigen of [true, false]) test(`Poppen Startseite: Kommentator in der Überschrift verändert den Verfasser nicht (${eigen ? 'eigener' : 'fremder'} Beitrag)`, async () => {
+  const api = poppenApi({ 'user/session/info': () => sessionInfo('free') });
+  const autor = eigen ? 'TestNick' : 'Autorin';
+  const bild = (n) => `<a href="/p/${n}"><img src="data:," style="width:45px;height:45px;border-radius:50%"></a>`, name = (n) => `<a href="/p/${n}"><span>${n}</span></a>`;
+  const html = `<html><head><meta charset="utf-8"></head><body><header><a href="/inbox">Post</a></header><main><div data-index="0"><div class="post" style="border-radius:16px">
+    <h3 id="titel">${name('Alt_Eins')} und ${name('Opa_Zwei')} hat einen Kommentar geschrieben</h3>
+    <div id="kopf"><div id="kb">${bild(autor)}</div><div><div>${name(autor)}</div><span id="info">Frau · 48 Jahre · 1 km</span></div></div>
+    <div><img src="data:," style="width:300px;height:200px"></div>
+    <div id="kom"><div id="cb">${bild('Opa_Zwei')}</div><div><div id="blase"><div>${name('Opa_Zwei')}</div><span>Wow <img id="emo" src="data:," style="width:27px;height:27px"></span></div></div></div>
+  </div></div></main></body></html>`;
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/', html, gm: POP_GM, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop && window.__pop.Owner.state === 'ok'));
+  await page.evaluate(async () => {
+    for (const [u, n, alt] of [['771', 'Alt_Eins', 71], ['772', 'Opa_Zwei', 72]]) await window.__pop.Members.update(u, (x) => { x.uid = u; x.nick = n; x.ages = [alt]; x.g = ['m']; });
+    document.querySelectorAll('main a').forEach((a) => { delete a.dataset.scFeed; }); document.querySelectorAll('.sc-feed-pillen').forEach((e) => e.remove());
+    document.body.appendChild(document.createElement('i'));
+  });
+  assert.ok(await waitFor(page, () => document.querySelectorAll('#titel .sc-feed-pillen').length === 2 && !!document.querySelector('#blase .sc-feed-pillen')), 'Pillen an Überschrift und Kommentar');
+  await wait(600);
+  const r = await page.evaluate(() => ({ titel: [...document.querySelectorAll('#titel .sc-feed-pillen')].map((e) => e.textContent.replace(/\s/g, ' ')), kom: document.querySelector('#blase .sc-feed-pillen').textContent.replace(/\s/g, ' '),
+    info: document.querySelector('#info').textContent.replace(/\s/g, ' '), kopfRing: !!document.querySelector('#kopf .sc-ring'), komRing: !!document.querySelector('#cb .sc-ring, #cb.sc-ring'), emoRing: !!document.querySelector('#emo').closest('.sc-ring'), rahmen: document.querySelectorAll('.post > .sc-rahmen').length }));
+  assert.deepEqual(r.titel, ['71 J.', '72 J.']); assert.equal(r.kom, '72 J.');
+  if (eigen) { assert.equal(r.info, 'Frau · 48 Jahre · 1 km', 'eigene Zeile unverändert'); assert.equal(r.kopfRing, false); assert.equal(r.rahmen, 0); }
+  else assert.match(r.info, /48/);
+  assert.doesNotMatch(r.info, /7[12]/);
+  assert.equal(r.komRing, true, 'Ring am Bild des Kommentators'); assert.equal(r.emoRing, false, 'nicht am Emoji');
+  await ctx.close();
+});
+
 // 0.18 (Grundsatz 13.12.): von Hand Blockierte werden beim Abgleich nur im Gedächtnis vermerkt
 test('Poppen: Synchronisieren vermerkt von Hand Blockierte, ohne sie als Skript-Sperre zu zählen', async () => {
   const A = { user: { uid: 601, nickname: 'Alpha' }, note: 'Opa (Suche) geblockt am 01.12.2026 um 10:00' }, H = { user: { uid: 603, nickname: 'Hand' }, note: 'privat' };

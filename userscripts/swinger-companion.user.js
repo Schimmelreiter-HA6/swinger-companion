@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.22.10
+// @version      0.22.11
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -26964,6 +26964,24 @@ const __scGM = (() => {
       if (p) { p.style.setProperty('height', '16px'); p.style.setProperty('padding', '0 6px'); p.style.setProperty('font-size', '11px', 'important'); }
       SC.Karte.stapel(box.parentElement || box, [p], { ecke: 'um', abstand: -6, klasse: 'sc-st-rund', z: POP_Z.pillen });
     }
+    // 0.22.11 (Nutzer 23.12.): the line a name in a post belongs to: { row, img } with the person's own picture, or null when the
+    //  name only stands in the heading („A und B hat einen Kommentar geschrieben“) – climbing up from there ended at the author
+    //  of the post, whose age, word and ring were then those of the commenter. Pictures link to the profile like the names do.
+    function feedReihe(a) {
+      const slug = slugOf(a.getAttribute('href'));
+      const fremd = (l) => slugOf(l.getAttribute('href')) !== slug;
+      let ohneLink = null, row = a.parentElement;
+      for (let k = 0; k < 6 && row && row.tagName !== 'MAIN'; k++, row = row.parentElement) {
+        const links = [...row.querySelectorAll('a[href^="/p/"]')], bilder = links.filter((l) => l.querySelector('img'));
+        if (bilder.some(fremd)) break;                                  // someone else's picture: this is no longer the person's line
+        if (bilder.length) return { row, img: bilder[0].querySelector('img') };
+        if (!ohneLink && !links.some(fremd)) {                          // picture without a link; emojis in a comment are smaller
+          const img = [...row.querySelectorAll('img')].find((i) => { const w = i.getBoundingClientRect().width; return w >= 28 && w < 90; });
+          if (img) ohneLink = { row, img };
+        }
+      }
+      return ohneLink;
+    }
     async function popFeed() {
       if (!(location.pathname === '/' || /^\/(group|groups|gruppe|event)/.test(location.pathname))) return;
       const s = S();
@@ -26975,10 +26993,8 @@ const __scGM = (() => {
         a.dataset.scFeed = '1';
         const nick = (a.getAttribute('title') || a.textContent || '').trim();
         if (!nick || norm(nick) === me) continue;
-        let row = a.parentElement;
-        for (let k = 0; k < 5 && row && !row.querySelector('img'); k++) row = row.parentElement;
-        if (!row) continue;
-        const meta = leafText(row, META_RE);
+        const { row, img } = feedReihe(a) || {};
+        const meta = row ? leafText(row, META_RE) : null;
         const m = await Members.byNick(nick);
         // nur der passende Teil („Mann · 41 Jahre“) – davor kann „vor 4 Minuten ·“ stehen
         const mt = meta ? (META_RE.exec(meta.children.length ? eigenText(meta) : meta.textContent) || [''])[0] : '';
@@ -26990,13 +27006,12 @@ const __scGM = (() => {
         const visual = !!(c.gk && s.on !== false && s.groups[c.gk].visual);
         if (!visual && !c.white) continue;
         const farb = SC.Karte.farben(c.stage || 0, { weiss: !!c.white, rot: !c.white && !!(c.ignore || (m && m.blk && !m.unblk)) });
-        const img = [...row.querySelectorAll('img')].find((i) => { const w = i.getBoundingClientRect().width; return w > 16 && w < 90; });
         const box = rundBild(img);
         if (box) SC.Karte.ring(box, c.white ? farb.alter : farb.rahmen, { weiss: !!c.white, z: POP_Z.pillen, innen: 'auto' });
         const w = SC.Karte.wissen('poppen', x.uid);
         const pl = [];
         const metaRoot = meta && (meta.children.length ? meta : meta.parentElement);
-        if (meta && row.contains(meta)) { SC.Karte.alterImText(metaRoot, farb, c.reason || c.label || ''); if (visual) SC.Karte.wortErsetzen(metaRoot, popStufenWort(c, s)); }
+        if (meta) { SC.Karte.alterImText(metaRoot, farb, c.reason || c.label || ''); if (visual) SC.Karte.wortErsetzen(metaRoot, popStufenWort(c, s)); }
         else pl.push(SC.Karte.pille(ages.join('/') + ' J.', farb.alter, farb.alterText, c.reason || c.label || ''));
         pl.push(SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon), SC.Karte.fickPille(w.fick));
         const l = pl.filter(Boolean);
@@ -34732,7 +34747,7 @@ const __scGM = (() => {
         for (const it of document.querySelectorAll('main [data-index]')) {
           const sub = [...it.querySelectorAll('span.ant-typography-secondary')].find((s) => s.querySelector(':scope > a[href^="/p/"]') && s.querySelector('a[href^="/groups/"]'));
           // ohne Gruppen-Zeile (Startseite): der erste Namens-Link oben im Beitrag ist der Urheber
-          const kopfName = !sub && location.pathname === '/' ? [...it.querySelectorAll('a[href^="/p/"]')].find((x) => !x.querySelector('img') && (x.textContent || '').trim()) : null;
+          const kopfName = !sub && location.pathname === '/' ? [...it.querySelectorAll('a[href^="/p/"]')].find((x) => !x.querySelector('img') && (x.textContent || '').trim() && feedReihe(x)) : null;   // 0.22.11: not a commenter named in the heading
           if (!sub && !kopfName) continue;
           it.setAttribute('data-vaf-skip', '1');                       // nicht von der allgemeinen Listen-Markierung erfassen
           it.setAttribute('data-vaf-feed', '1');                       // 0.18: Pillen und Ringe setzt popFeed (wie Startseite/Gruppen)

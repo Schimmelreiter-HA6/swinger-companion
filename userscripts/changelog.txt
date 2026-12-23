@@ -1,6 +1,11 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.22.11 (23.12.2026)
+- Fehler behoben (Poppen, Startseite): Bei „A und B hat einen Kommentar geschrieben“ standen Alter, Bezeichnung und Ring des
+  Kommentators am Verfasser des Beitrags. Jetzt bekommt jeder Name nur sein eigenes Bild und seine eigene Infozeile; die
+  Namen in der Überschrift bekommen nur ihre Pillen. Auch der Rahmen um den Beitrag richtet sich wieder nach dem Verfasser.
+
 0.22.10 (23.12.2026)
 - Fehler behoben („Älteste ausblenden“, xHamster, Poppen und JOYclub): Bei „Freundschaftsanfragen“ gab es nur „Ausblenden“
   und „Ablehnen“. Jetzt gibt es auch „Aus“: Die Liste bleibt, wie sie ist. Das Ablehnen durch den Scan bei aktivem
