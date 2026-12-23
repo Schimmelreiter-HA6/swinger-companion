@@ -293,6 +293,38 @@ test('Nachrichten: nur „nur ausblenden“ blendet aus, Lesen+Papierkorb nicht'
   await ctx.close();
 });
 
+// 0.22.10 (Nutzer 23.12.): „Aus“ fehlte bei den Freundschaftsanfragen
+test('Freundschaftsanfragen: „Aus“ ist wählbar, blendet nichts aus und lehnt nichts ab', async () => {
+  const { page, ctx } = await openPage(browser, { url: 'https://xhamster.com/', init: HOOK, gm: { sc_umst_visuell: 1, vaf2_settings: { 'groups.p.visual': { v: true, src: false } } } });
+  assert.ok(await waitFor(page, () => !!window.__SC));
+  const t = await page.evaluate(() => {
+    const A = window.__SC.Ausblenden;
+    const wahl = {};
+    for (const pf of ['joyclub', 'poppen', 'xhamster']) {
+      const sel = [...A.abschnitt(pf).querySelectorAll('select')].find((x) => [...x.options].some((o) => o.value === 'ablehnen'));
+      wahl[pf] = [...sel.options].map((o) => o.textContent);
+    }
+    // one list, switched while the page is open: hide → off (shown again) → decline
+    document.body.innerHTML = '<main><ul id="l"><li>a <button>Decline</button></li><li>b <button>Decline</button></li></ul></main>';
+    let klicks = 0;
+    document.querySelectorAll('#l button').forEach((b) => b.addEventListener('click', () => { klicks++; }));
+    const lis = [...document.querySelectorAll('#l li')];
+    const lauf = (wert) => {
+      const sel = [...A.abschnitt('xhamster').querySelectorAll('select')].find((x) => [...x.options].some((o) => o.value === 'ablehnen'));
+      sel.value = wert; sel.dispatchEvent(new Event('change'));
+      const n = A.liste('xhamster', 'anfragen', lis.map((el, i) => ({ el, gk: 'p', weg: i === 0 })), { ort: document.getElementById('l') });
+      const lb = document.getElementById('sc-ab-anfragen');
+      return { wert: A.einstellung('xhamster').anfragen, n, zu: lis[0].style.display === 'none', leiste: !!lb && lb.style.display !== 'none', klicks };
+    };
+    return { wahl, an: lauf('ausblenden'), aus: lauf('aus'), ab: lauf('ablehnen') };
+  });
+  for (const pf of ['joyclub', 'poppen', 'xhamster']) assert.deepEqual(t.wahl[pf], ['Aus', 'Ausblenden', 'Ablehnen']);
+  assert.deepEqual(t.an, { wert: 'ausblenden', n: 1, zu: true, leiste: true, klicks: 0 });
+  assert.deepEqual(t.aus, { wert: 'aus', n: 0, zu: false, leiste: false, klicks: 0 });
+  assert.deepEqual([t.ab.wert, t.ab.klicks], ['ablehnen', 1]);
+  await ctx.close();
+});
+
 test('Poppen: Kommentar löschen mit der Art des Kommentars (Bild = 1), mit Antworten einklappen', async () => {
   const geloescht = [];
   const ok = (data) => ({ json: { code: 0, data, msg: '' } });

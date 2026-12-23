@@ -1,6 +1,11 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.22.10 (23.12.2026)
+- Fehler behoben („Älteste ausblenden“, xHamster, Poppen und JOYclub): Bei „Freundschaftsanfragen“ gab es nur „Ausblenden“
+  und „Ablehnen“. Jetzt gibt es auch „Aus“: Die Liste bleibt, wie sie ist. Das Ablehnen durch den Scan bei aktivem
+  Ignorieren ist davon unabhängig und bleibt wie bisher.
+
 0.22.9 (22.12.2026)
 - Fehler behoben (JOYclub, Kalender in Home Assistant): Eine neu angemeldete Party stand nur mit der Stadt im Kalender
   („Witten“ statt „Treff 83, Salinger Feld 42a, 58454 Witten“); ohne den Club am Anfang findet „Club-Besuche“ keine

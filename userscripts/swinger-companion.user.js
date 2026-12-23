@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.22.9
+// @version      0.22.10
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -8965,7 +8965,7 @@ const __scGM = (() => {
     // 0.19 (Nutzer 16.12.): Freundschaftsanfragen – mit aktivem Ignorieren lehnt der Scan sie ohnehin ab; bei nur visueller
     //  Einstufung wählt man hier: ausblenden oder ablehnen (wo eine Plattform Kommentare nicht löschen lässt, wirkt
     //  „Löschen“ wie „nur ausblenden“)
-    const ANFRAGE = [['ausblenden', 'Ausblenden'], ['ablehnen', 'Ablehnen']];
+    const ANFRAGE = [['aus', 'Aus'], ['ausblenden', 'Ausblenden'], ['ablehnen', 'Ablehnen']];   // 0.22.10: „Aus“ fehlte
     // so heißt „Papierkorb“ auf der Plattform; EroNity hat keinen (dort wie Löschen). Poppen löscht immer die ganze Unterhaltung.
     const PAPIERKORB = { joyclub: 'Papierkorb', poppen: 'Ausblenden', xhamster: 'Remove', eronity: '' };
     const LOESCHEN = { joyclub: 'Löschen', poppen: 'Löschen', xhamster: 'Delete', eronity: 'Löschen' };
