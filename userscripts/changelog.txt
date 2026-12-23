@@ -1,6 +1,16 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.22.12 (23.12.2026)
+- Fehler behoben (Poppen, Benachrichtigung „… hat einen Kommentar geschrieben“, Seite /notifications/detail): Bezeichnung und
+  Ring des Kommentators standen am Verfasser des Beitrags („Schwanz · 48 Jahre“ statt „Frau · 48 Jahre“ am eigenen Video).
+  Der Name im Kommentar suchte seine Zeile nach oben, bis ein Bild und ein Infotext da waren – das war der ganze Beitrag.
+  Jetzt gilt nie ein Bereich, der noch jemand anderen zeigt, und das Bild einer Person ist das, das zu ihrem Profil führt.
+  War der Kommentator unbekannt, konnte ihm auf dieselbe Weise Alter und Geschlecht des Verfassers zugeschrieben werden.
+- Dadurch bekommen Kommentare (auch in „Alle ansehen“) und die Zeilen der Benachrichtigungsliste jetzt den Ring ums Bild,
+  der dort seit 0.17 vorgesehen war, aber nie erschien.
+- 0.22.11 hat diesen Fehler nicht behoben (die Änderung betraf die Startseite und bleibt als Absicherung).
+
 0.22.11 (23.12.2026)
 - Fehler behoben (Poppen, Startseite): Bei „A und B hat einen Kommentar geschrieben“ standen Alter, Bezeichnung und Ring des
   Kommentators am Verfasser des Beitrags. Jetzt bekommt jeder Name nur sein eigenes Bild und seine eigene Infozeile; die

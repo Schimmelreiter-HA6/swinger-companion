@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.22.11
+// @version      0.22.12
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -26743,8 +26743,11 @@ const __scGM = (() => {
       let gk = null, ages = [];
       if (m && (m.ages || []).length) { ages = m.ages; gk = classify({ ...m, nick }, 'Benachrichtigungen', s).gk; }
       // Zeilen-Container hochklettern, bis die poppen-Meta (Alter/Entfernung) im Text steht
+      // 0.22.12: never a block that shows someone else – from a comment the search ended at the whole post and read the
+      //  author's line („Frau · 48 Jahre“) as the commenter's
       let row = a;
-      for (let k = 0; k < 6 && row.parentElement; k++) { row = row.parentElement; if (/\d+\s*Jahre|·\s*[\d.,]+\s*km/.test(row.textContent || '')) break; }
+      const slug = notifSlugVon(a, nick);
+      for (let k = 0; k < 6 && row.parentElement && !notifZeigtAndere(row.parentElement, slug); k++) { row = row.parentElement; if (/\d+\s*Jahre|·\s*[\d.,]+\s*km/.test(row.textContent || '')) break; }
       const rtxt = row ? (row.textContent || '') : '';
       let dist = ''; const dm = rtxt.match(/·\s*([\d.,]+)\s*km/); if (dm) dist = ` · ${dm[1]} km`;
       if (!gk || !ages.length) {                       // Fallback: poppens eigene Meta-Zeile parsen
@@ -26766,14 +26769,28 @@ const __scGM = (() => {
     }
     // 0.17 (Plan A): Benachrichtigungen und Glocken-Liste – Ring ums Bild (Stufenfarbe; Whitelist zweifarbig), Pillen hinter dem
     //  Nick: Alter, Moppel, Fickliste. Kein Rahmen um die Zeile. false = nicht einstufbar (dann die alte Textmarke)
-    function notifZeile(a) {
-      let row = a;
-      for (let k = 0; k < 8 && row.parentElement; k++) { row = row.parentElement; if (row.querySelector('img') && /\d+\s*Jahre|·/.test(row.textContent || '')) return row; }
+    // 0.22.12 (Nutzer 23.12.): whose block is it? A name link carries the profile; a bare name (<strong>) is compared by its text.
+    const notifSlug = (h) => norm(slugOf(String(h || '').replace(/[?#].*$/, '')));
+    const notifSlugVon = (a, nick) => { const h = (a.getAttribute && a.getAttribute('href')) || ''; return /^\/p\//.test(h) ? notifSlug(h) : norm(nick); };
+    const notifZeigtAndere = (el, slug) => [...el.querySelectorAll('a[href^="/p/"]')].some((l) => notifSlug(l.getAttribute('href')) !== slug);
+    // The block a name belongs to: { row, img }. Before 0.22.12 the search went up until a block had any picture and an info
+    //  text. From a comment under a post (/notifications/detail) that was the whole post: the commenter's ring went to the first
+    //  picture (the author's) and the commenter's term replaced the author's „Frau“. Now a block that shows someone else (a link
+    //  to another profile, the own one included) is never taken, and the person's picture is the one linked to the same profile.
+    function notifZeile(a, nick) {
+      const slug = notifSlugVon(a, nick);
+      for (let k = 0, row = a.parentElement; k < 8 && row && row !== document.body; k++, row = row.parentElement) {
+        const links = [...row.querySelectorAll('a[href^="/p/"]')];
+        if (links.some((l) => notifSlug(l.getAttribute('href')) !== slug)) break;
+        const eigen = links.find((l) => l.querySelector('img'));
+        if (eigen) return { row, img: eigen.querySelector('img') };
+        if (row.querySelector('img') && /\d+\s*Jahre|·/.test(row.textContent || '')) return { row, img: row.querySelector('img') };   // as before: a line without profile links
+      }
       // ohne Bild in der Zeile: der Absatz um den Nick (Pillen dahinter, kein Ring)
-      return a.closest('p, li, [class]') || a.parentElement;
+      return { row: a.closest('p, li, [class]') || a.parentElement, img: null };
     }
     function notifDeko(a, nick, m) {
-      const row = notifZeile(a);
+      const { row, img } = notifZeile(a, nick);
       const rtxt = (row && row.textContent) || '';
       let x = m && (m.ages || []).length ? { ...m, nick } : null;
       if (!x) {
@@ -26787,7 +26804,7 @@ const __scGM = (() => {
       const visual = s.on !== false && s.groups[c.gk].visual;
       if (!visual && !c.white) return false;
       const farb = SC.Karte.farben(c.stage || 0, { weiss: !!c.white, rot: !c.white && !!(c.ignore || (m && m.blk && !m.unblk)) });
-      const box = rundBild(row && row.querySelector('img'));
+      const box = rundBild(img);
       if (box) SC.Karte.ring(box, c.white ? farb.alter : farb.rahmen, { weiss: !!c.white, z: POP_Z.pillen });
       const w = SC.Karte.wissen('poppen', x.uid);
       const pillen = [SC.Karte.pille(x.ages.join('/'), farb.alter, farb.alterText, c.reason || c.label), SC.Karte.moppelPille(w.moppel, undefined, w.moppelVon), SC.Karte.fickPille(w.fick)].filter(Boolean);
@@ -26797,7 +26814,8 @@ const __scGM = (() => {
       g.append(...pillen.map((p) => { p.style.setProperty('height', '18px'); p.style.setProperty('padding', '0 7px'); return p; }));
       a.after(g);
       const wort = popStufenWort(c, s);
-      if (wort && row) SC.Karte.wortErsetzen(row, wort);
+      // 0.22.12: only where the person's info line („Mann · 41 Jahre“) is in the block – not a „Frau“ in the text of a comment
+      if (wort && row && /(Mann|Frau|Paar|Trans\w*|Nicht[- ]binär)\s*·/.test(rtxt)) SC.Karte.wortErsetzen(row, wort);
       return true;
     }
     function notifScopes() {
@@ -26838,8 +26856,6 @@ const __scGM = (() => {
           if (!nick || nick.length > 40 || /\s/.test(nick)) continue;
           bEl.dataset.vafNotif = '1';
           if (norm(nick) === meL) continue;
-          const row = notifZeile(bEl);
-          if (!row) continue;
           try { const m = await Members.byNick(nick); notifDeko(bEl, nick, m); } catch {}
         }
       }

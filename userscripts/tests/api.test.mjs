@@ -627,6 +627,66 @@ for (const eigen of [true, false]) test(`Poppen Startseite: Kommentator in der �
   await ctx.close();
 });
 
+// 0.22.12 (Nutzer 23.12.): /notifications/detail – Kommentar unter einem Beitrag. Aufbau wie auf der echten Seite (am Note 10 gelesen):
+//  Überschrift als reiner Text, Kopf mit Bild-Link, Kommentar mit eigenem Bild-Link, „Alle ansehen“ öffnet eine Schublade außerhalb von <main>
+const NL = 'class="ant-typography ant-typography-link"';
+const ndKopf = (slug, name, info) => `<div id="kopf"><div><div id="kb" style="border-radius:50%;width:45px;height:45px"><a ${NL} href="/p/${slug}"><img src="data:," style="width:45px;height:45px"></a></div><div><div><a ${NL} href="/p/${slug}"><span class="ant-typography">${name}</span></a></div><span class="ant-typography ant-typography-secondary" id="info">${info}</span></div></div></div>`;
+const ndKomm = (id, slug, name, text) => `<div id="${id}"><a ${NL} href="/p/${slug}"><img class="bild" src="data:," style="width:36px;height:36px;border-radius:50%"></a><div><div><div class="blase"><a ${NL} href="/p/${slug}"><span class="ant-typography">${name}</span></a><div><div><div class="ant-typography">${text}</div></div></div></div></div><div><div><span>vor etwa 9 Stunden</span><button><span>Antworten</span></button></div></div></div></div>`;
+const ndSeite = (autor, info) => `<div><div><h2>Alt_Eins und Opa_Zwei hat einen Kommentar geschrieben</h2></div>${ndKopf(autor.toLowerCase(), autor, info)}
+  <div><div><img src="data:," style="width:393px;height:200px"></div></div><div><button><span>224 Likes</span></button></div><span class="ant-typography">Kommentare</span>
+  ${ndKomm('kom2', 'fremd_drei', 'Fremd_Drei', 'Wow')}${ndKomm('kom', 'opa_zwei', 'Opa_Zwei', 'Was für eine Frau <img class="emo" src="data:," style="width:20px;height:20px">')}<button><span>Alle ansehen</span></button></div>`;
+const ND_LADE = `<div><div class="ant-drawer ant-drawer-bottom ant-drawer-open"><div class="ant-drawer-content-wrapper"><div class="ant-drawer-section"><div class="ant-drawer-body"><div><div><div><div><div>
+  ${ndKomm('d1', 'alt_eins', 'Alt_Eins', 'Sehr schön')}<div>${ndKomm('d2', 'opa_zwei', 'Opa_Zwei', 'Wow')}</div><div>${ndKomm('d3', 'fremd_drei', 'Fremd_Drei', 'Wow')}</div></div></div></div></div><form><img id="formbild" src="data:," style="width:45px;height:45px;border-radius:50%"></form></div></div></div></div></div></div>`;
+const ndLesen = () => { const t = (e) => (e ? e.textContent.replace(/\s+/g, ' ').trim() : null), q = (x) => document.querySelector(x), ring = (id) => !!q(`#${id} > a.sc-ring, #${id} > a .sc-ring`);
+  const pillen = (id) => [...document.querySelectorAll(`#${id} .sc-notif-pillen .sc-pille`)].map((p) => t(p)).join(',');
+  return { info: t(q('#info')), wort: q('#info .sc-wort') ? q('#info .sc-wort').dataset.alt : null, kopfRing: !!q('#kopf .sc-ring'), kopfPillen: [...document.querySelectorAll('#kopf .sc-notif-pillen .sc-pille')].map((p) => t(p)).join(','),
+    kom: [pillen('kom'), ring('kom')], kom2: [pillen('kom2'), ring('kom2'), document.querySelectorAll('#kom2 .vaf-notif-mark').length], text: t(q('#kom .blase .ant-typography:not(a):not(span)')), emo: !!q('.emo').closest('.sc-ring'),
+    d1: [pillen('d1'), ring('d1')], d2: [pillen('d2'), ring('d2')], d3: [pillen('d3'), ring('d3'), document.querySelectorAll('#d3 .vaf-notif-mark').length], form: !!q('#formbild').closest('.sc-ring'), ringe: document.querySelectorAll('.sc-ring').length }; };
+for (const eigen of [true, false]) test(`Poppen /notifications/detail: Kommentator verändert den Kopf des Beitrags nicht (${eigen ? 'eigener' : 'fremder'} Beitrag)`, async () => {
+  const api = poppenApi({ 'user/session/info': () => sessionInfo('free') });
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/notifications/detail?item_type=video&item_id=1&comment_id=2&type=comment', html: POP_HTML.replace('<head>', '<head><meta charset="utf-8">'), gm: POP_GM, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop && window.__pop.Owner.state === 'ok' && !!(window.__pop.Me.get() || {}).nick));
+  await page.evaluate(async ([seite, lade]) => {
+    for (const [u, n, alt] of [['771', 'Alt_Eins', 71], ['772', 'Opa_Zwei', 72], ['773', 'Autor_X', 30]]) await window.__pop.Members.update(u, (x) => { x.uid = u; x.nick = n; x.ages = [alt]; x.g = ['m']; });
+    document.querySelector('main').innerHTML = seite; document.body.insertAdjacentHTML('beforeend', lade);
+  }, [ndSeite(eigen ? 'TestNick' : 'Autor_X', eigen ? 'Frau · 48 Jahre · 1 km' : 'Mann · 30 Jahre · 1 km'), ND_LADE]);
+  assert.ok(await waitFor(page, () => document.querySelectorAll('.sc-notif-pillen').length >= 3 && document.querySelectorAll('[data-vaf-notif]').length >= 6), 'Pillen gesetzt');
+  await wait(500);
+  const r = await page.evaluate(ndLesen);
+  // the commenter: age behind the own name, ring at the own picture – and nothing else on the page
+  assert.deepEqual(r.kom, ['72', true]); assert.equal(r.emo, false, 'kein Ring am Emoji');
+  assert.equal(r.text, 'Was für eine Frau', 'Text des Kommentars bleibt');
+  // unknown commenter: nothing, above all not the author's line read as his
+  assert.deepEqual(r.kom2, ['', false, 0]);
+  if (eigen) {
+    assert.equal(r.info, 'Frau · 48 Jahre · 1 km', 'eigene Zeile unverändert'); assert.equal(r.wort, null); assert.equal(r.kopfRing, false); assert.equal(r.kopfPillen, '');
+  } else {
+    assert.equal(r.kopfPillen, '30', 'Alter des Verfassers'); assert.equal(r.kopfRing, true, 'Ring am Bild des Verfassers'); assert.ok(r.wort === null || r.wort === 'Mann'); assert.match(r.info, /30 Jahre · 1 km$/);
+  }
+  // drawer „Alle ansehen“: every comment for itself
+  assert.deepEqual(r.d1, ['71', true]); assert.deepEqual(r.d2, ['72', true]); assert.deepEqual(r.d3, ['', false, 0]); assert.equal(r.form, false);
+  assert.equal(r.ringe, eigen ? 3 : 4);
+  await ctx.close();
+});
+
+// 0.22.12: Liste der Benachrichtigungen (Aufbau wie auf der echten Seite): Name als <strong>, Bild als Profil-Link
+test('Poppen /notifications: Pillen hinter dem Namen, Ring nur am Bild derselben Person', async () => {
+  const api = poppenApi({ 'user/session/info': () => sessionInfo('free') });
+  const zeile = (i, bild, inhalt) => `<div data-index="${i}" id="z${i}"><div><div><a ${NL} href="/p/${bild}"><img src="data:," style="width:45px;height:45px;border-radius:50%"></a></div><div><div><div><div><p>${inhalt}</p></div></div><div class="ant-typography ant-typography-secondary"><span>vor 3 Monaten</span></div></div></div></div></div>`;
+  const liste = `<div><div><div><div>${zeile(0, 'alt_eins', 'Neuigkeiten von Poppen')}${zeile(1, 'opa_zwei', '<strong>Opa_Zwei</strong> hat dein Bild kommentiert')}${zeile(2, 'alt_eins', '<strong>Alt_Eins</strong> gefällt dein Bild')}${zeile(3, 'alt_eins', '<strong>Opa_Zwei</strong> hat auch kommentiert')}</div></div></div></div>`;
+  const { page, ctx } = await openPage(browser, { url: 'https://www.poppen.de/notifications', html: POP_HTML.replace('<head>', '<head><meta charset="utf-8">'), gm: POP_GM, api, init: HOOK_POP });
+  assert.ok(await waitFor(page, () => !!window.__pop && window.__pop.Owner.state === 'ok' && !!(window.__pop.Me.get() || {}).nick));
+  await page.evaluate(async (l) => {
+    for (const [u, n, alt] of [['771', 'Alt_Eins', 71], ['772', 'Opa_Zwei', 72]]) await window.__pop.Members.update(u, (x) => { x.uid = u; x.nick = n; x.ages = [alt]; x.g = ['m']; });
+    document.querySelector('main').innerHTML = l;
+  }, liste);
+  assert.ok(await waitFor(page, () => document.querySelectorAll('.sc-notif-pillen').length === 3), 'Pillen gesetzt');
+  await wait(400);
+  const r = await page.evaluate(() => [0, 1, 2, 3].map((i) => [[...document.querySelectorAll(`#z${i} .sc-notif-pillen .sc-pille`)].map((p) => p.textContent.trim()).join(','), document.querySelectorAll(`#z${i} .sc-ring`).length]));
+  assert.deepEqual(r, [['', 0], ['72', 1], ['71', 1], ['72', 0]], 'Zeile 3 zeigt das Bild eines anderen: kein Ring');
+  await ctx.close();
+});
+
 // 0.18 (Grundsatz 13.12.): von Hand Blockierte werden beim Abgleich nur im Gedächtnis vermerkt
 test('Poppen: Synchronisieren vermerkt von Hand Blockierte, ohne sie als Skript-Sperre zu zählen', async () => {
   const A = { user: { uid: 601, nickname: 'Alpha' }, note: 'Opa (Suche) geblockt am 01.12.2026 um 10:00' }, H = { user: { uid: 603, nickname: 'Hand' }, note: 'privat' };
