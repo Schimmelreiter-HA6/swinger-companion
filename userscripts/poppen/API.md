@@ -2,7 +2,7 @@
 
 Inoffizielle Beschreibung der Schnittstellen, die die Weboberfläche von poppen.de selbst benutzt, soweit sie beim Bau des Opa-Schutz-Skripts bekannt geworden sind. Grundlage sind API-Rekorder-Aufnahmen, gespeicherte Seiten und das Verhalten der Seite. **Nichts davon ist von poppen.de dokumentiert oder zugesagt**; Felder und Pfade können sich jederzeit ändern.
 
-Stand: Skript-Version 2.9, 25.10.2026; Fehlercodes (Abschnitt 1), Endpunkt-Listen (Abschnitt 9) und Rekorder (Abschnitt 11) auf dem Stand von Swinger Companion 0.22.13, 24.12.2026.
+Stand: Skript-Version 2.9, 25.10.2026; Fehlercodes (Abschnitt 1), Endpunkt-Listen (Abschnitt 9) und Rekorder (Abschnitt 11) auf dem Stand von Swinger Companion 0.23.0, 24.12.2026.
 
 Legende:
 - ✅ **genutzt**: Das Skript ruft den Endpunkt selbst auf (Felder geprüft).
@@ -365,7 +365,6 @@ Diese Liste steht auch im Skript (`DOC_API`). Was dort und in `USED_API` fehlt, 
 
 | Endpunkt | Anfrage | Antwort (`data`) | Zweck |
 |---|---|---|---|
-| `POST feed/homepage` | Query `_version`; Body `age_max, age_min, age_range, category, distance, enable_search_gender, exid, genders, lat, location, lon, next…` | `next, exid, feed_list[]{…}, page` | Beiträge der Startseite; Filter wie `feed/homepage/search/arguments`, blättern mit `next`/`exid` 👥 `feed_list[].cms_data.creator`, `feed_list[].cms_data.preview_image.owner`, `feed_list[].creator` |
 | `GET feed/homepage/search/arguments` | Query `_version` | `genders[], location{city}, lat, lon, distance, age_min, age_max, enable_search_gender, single, category[], …` | gemerkter Filter der Startseite |
 | `POST feed/profile` | Query `_version`; Body `nickname` | `next, exid, feed_list[]{…}, page` | Beiträge eines Profils 👥 `feed_list[].cms_data.creator`, `feed_list[].cms_data.preview_image.owner`, `feed_list[].creator` |
 | `POST feed/group` | Query `_version`; Body `exid, group_id, next` | `next, exid, feed_list[]{…}, page` | Beiträge einer Gruppe 👥 `feed_list[].cms_data.creator`, `feed_list[].cms_data.preview_image.owner`, `feed_list[].creator` |
@@ -434,11 +433,8 @@ Diese Liste steht auch im Skript (`DOC_API`). Was dort und in `USED_API` fehlt, 
 
 | Endpunkt | Anfrage | Antwort (`data`) | Zweck |
 |---|---|---|---|
-| `POST v2/comment/preview` | Body `comment_id, item_id, item_type, msg_id, type` | `comment{…}, item{…}, creator, comments{count,item_id,item_type,can_comment}, …` | der Kommentar, auf den eine Benachrichtigung zeigt, samt Beitrag (Seite `/notifications/detail`) 👥 `comment.creator`, `creator`, `item.owner` |
-| `POST v2/like/preview` | Body `comment_id, item_id, item_type, msg_id, type` | `comment{…}, item{…}, creator, comments{count,item_id,item_type,can_comment}, …` | der Like, auf den eine Benachrichtigung zeigt, samt Beitrag 👥 `comment.creator`, `comment.sub_comment.creator`, `creator` |
 | `POST v2/comment/add` | Query `_version`; Body `content, item_id, item_type, parent_id` | `status, comment_id, likes{item_type,count,liked,can_like,item_id}, creator, item_type, item_id, content, parent_id, …` | Kommentar schreiben 👥 `creator` |
 | `POST v2/like/do` | Body `item_id, item_type, like` | – | Like setzen oder entfernen |
-| `POST v2/like/list` | Body `item_id, item_type, page` | `users[], next, total` | wer einen Beitrag geliked hat 👥 `users[]` |
 | `POST comment/list` | Body `category, id, item_id, page` | `[]` | ältere Kommentar-Abfrage der Bilder-Verwaltung (`/images/settings/user`) |
 | `POST notification/msg/delete` | Body `id` | `[]` | Benachrichtigung löschen |
 
@@ -446,7 +442,6 @@ Diese Liste steht auch im Skript (`DOC_API`). Was dort und in `USED_API` fehlt, 
 
 | Endpunkt | Anfrage | Antwort (`data`) | Zweck |
 |---|---|---|---|
-| `POST friends/requests/pending/in` | Body `page` | `users[], next_page, total_count` | eingegangene Freundschaftsanfragen 👥 `users[]` |
 | `POST friends/decline` | Body `sid` | – | Freundschaftsanfrage ablehnen |
 
 #### Nachrichten und Chat
@@ -561,6 +556,11 @@ Diese Liste steht auch im Skript (`DOC_API`). Was dort und in `USED_API` fehlt, 
 | `POST messenger/group/delete` | ✅ | nicht aufgezeichnet | nicht aufgezeichnet | Unterhaltung löschen |
 
 ---
+| `POST feed/homepage` | 👁 | Query `_version`; Body `age_max, age_min, age_range, category, distance, enable_search_gender, exid, genders, lat, location, lon, next…` | `next, exid, feed_list[]{…}, page` | Beiträge der Startseite; Filter wie `feed/homepage/search/arguments`, blättern mit `next`/`exid`. **Mitgelesen seit 0.23.0:** Wer mit einem Beitrag (`feed_list[].creator`) oder in einem Kasten (`feed_data.list`) erscheint, zählt als Quelle „Startseite“ (Grenzen der Spalte Gruppen); alle anderen Mitglieder der Antwort werden nur gemerkt |
+| `POST v2/comment/preview` | 👁 | Body `comment_id, item_id, item_type, msg_id, type` | `comment{…}, item{…}, creator, comments{count,item_id,item_type,can_comment}, …` | der Kommentar, auf den eine Benachrichtigung zeigt, samt Beitrag (Seite `/notifications/detail`). **Mitgelesen seit 0.23.0:** `comment.creator` zählt als Quelle „Benachrichtigungen“; `actor_usernames` nennt bei zusammengefassten Benachrichtigungen alle Namen |
+| `POST v2/like/preview` | 👁 | Body `comment_id, item_id, item_type, msg_id, type` | `comment{…}, item{…}, creator, comments{count,item_id,item_type,can_comment}, …` | der Like, auf den eine Benachrichtigung zeigt, samt Beitrag. Wer geliked hat, steht nur als Name in `actor_usernames`. **Mitgelesen seit 0.23.0:** nur fürs Gedächtnis |
+| `POST v2/like/list` | 👁 | Body `item_id, item_type, page` | `users[], next, total` | wer einen Beitrag geliked hat. **Mitgelesen seit 0.23.0:** Bei einem eigenen Beitrag zählen die Mitglieder als Quelle „Likes“, sonst werden sie nur gemerkt. Eigen ist ein Beitrag, wenn `item_type`/`item_id` zuvor als `likes` eines Objekts mit dem eigenen Konto als `owner`/`creator` kamen, oder auf den Seiten `/images/settings` und `/video/settings` |
+| `POST friends/requests/pending/in` | 👁 | Body `page` | `users[], next_page, total_count` | eingegangene Freundschaftsanfragen. **Mitgelesen seit 0.23.0:** zählt als Quelle „Freundschaftsanfragen“ (Grenzen der Spalte Interaktionen) |
 
 ## 10. Seiten ohne API-Weg
 

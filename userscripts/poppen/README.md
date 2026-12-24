@@ -74,16 +74,19 @@ Alle Quellen laufen über die Schnittstellen von poppen.de (`/v2-api/…`), ohne
 
 | Quelle | Woher | Notiz-Quelle |
 |---|---|---|
-| Interaktionen | Likes (`rates`), Sticker (`my/received/gift`), Unterhaltungen (`messenger/group/list`, ohne Nachrichtentexte) | Likes / Sticker / Nachrichten |
+| Interaktionen | Likes (`rates`), Sticker (`my/received/gift`), Unterhaltungen (`messenger/group/list`, ohne Nachrichtentexte), Benachrichtigungen (`notification/msg/list`); mitgelesen: Kommentar einer Benachrichtigung, Like-Liste eines eigenen Beitrags, eingegangene Freundschaftsanfragen | Likes / Sticker / Nachrichten / Benachrichtigungen / Freundschaftsanfragen |
 | Profilbesucher | Besucherliste (`profile/visitors`) | Besucher |
 | Gruppen (Whitelist) | Leitung aller Gruppen, Mitglieder verwalteter Gruppen (`group/attendee/manage/list`, siehe Whitelist); entfernt besonders böse Popsters aus verwalteten Gruppen; bei „Alle Scans“ standardmäßig an | Gruppen |
 | Gruppen (Blacklist) | Mitglieder der Gruppen, in denen du Mitglied bist (`group/attendee/list`), nach den Regeln; bei „Alle Scans“ standardmäßig aus, Auswahl wird gemerkt | Gruppen |
+| Startseite (nur mitgelesen) | wer mit einem Beitrag oder in einem Kasten auf deiner Startseite erscheint (`feed/homepage`); es gelten die Grenzen der Gruppen | Startseite |
 | Mitgliedersuche | ganz Deutschland, Alter für Alter ab der Grenze (`user/search`) | Suche |
 | Partygäste (Events) | alle Events weltweit (`event/search`), je Liste „Gehe“ (`event/attendee/list`) und „Vielleicht“ (`event/bookmark/list`); vorerst **nur einlesen und einfärben** (keine Warteliste, keine Whitelist) und den AWO-Faktor berechnen | Events |
 
 **Opa-Scan** (Profil-Menü → *Opa-Scan*): Popup mit allen Scans, zwei Fortschrittsbalken, Statistik und Zusammenfassung.
 
 **Auf den Seiten selbst** (Besucher, Likes, Sticker, Posteingang, Suche, Gruppen-Mitglieder, Event-Teilnehmer) werden die Karten markiert. Ist der Schalter *Opa-Schutz* an und die Automatik der Seite eingeschaltet, kommen Treffer auf die Warteliste.
+
+**Mitlesen** (seit 0.23.0): Lädt die Seite selbst Mitgliederdaten – die Startseite, eine geöffnete Benachrichtigung, die Like-Liste eines Beitrags, die Freundschaftsanfragen –, liest das Skript sie mit. Es stellt dafür keine eigenen Anfragen. Die Mitglieder kommen ins Gedächtnis (Alter und Geschlecht stehen dann überall an ihrem Namen), und wer dich damit erreicht hat (Kommentar, Like auf einen eigenen Beitrag, Freundschaftsanfrage) oder auf deiner Startseite erscheint, wird wie bei einem Scan nach den Regeln geprüft: Ist der Schalter *Opa-Schutz* an, kommen Treffer auf die Warteliste. Mitglieder, die in einer Antwort nur am Rand vorkommen (Besitzer einer Gruppe, Verfasser eines fremden Beitrags, Likes fremder Beiträge), werden nur gemerkt.
 
 Nebenbei merkt sich das Skript zu jedem Mitglied uid, Nick (und frühere Nicks), Alter, Geschlecht, Geburtszeitraum (aus Alter, Geburtsjahr und Sternzeichen) und – bei Likes, Stickern, Nachrichten, Besuchern und selbst geöffneten Profilen – eine kleine Kopie des Profilbilds.
 

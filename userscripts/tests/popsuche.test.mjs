@@ -144,7 +144,7 @@ test('0.22.13: Rekorder – bekannt ist, was genutzt oder beschrieben ist; alte 
   const quelle = readFileSync(new URL('../swinger-companion.user.js', import.meta.url), 'utf8'), doku = readFileSync(new URL('../poppen/API.md', import.meta.url), 'utf8');
   const liste = (name) => [...quelle.match(new RegExp(`const ${name} = \\[([\\s\\S]*?)\\];`))[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
   const genutzt = liste('USED_API'), beschrieben = liste('DOC_API');
-  assert.ok(genutzt.length >= 59 && beschrieben.length >= 120);
+  assert.ok(genutzt.length >= 64 && genutzt.length + beschrieben.length >= 179);   // 0.23.0: five endpoints moved from described to used
   assert.deepEqual(beschrieben.filter((x) => genutzt.includes(x)), [], 'kein Endpunkt in beiden Listen');
   assert.equal(new Set([...genutzt, ...beschrieben]).size, genutzt.length + beschrieben.length, 'keine doppelten Einträge');
   assert.deepEqual([...genutzt, ...beschrieben].filter((x) => !doku.includes(x.replace(/\/\*$/, '/'))), [], 'jeder bekannte Endpunkt steht in poppen/API.md');

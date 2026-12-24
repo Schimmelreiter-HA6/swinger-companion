@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.22.14
+// @version      0.23.0
 // @description  Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -24057,10 +24057,10 @@ const __scGM = (() => {
     const LIM_KEYS = R.LIM_KEYS;
     const AGE_MAX = R.AGE_MAX;    // 99 = offenes Ende; Regler „Ignorieren ab“ bis 100 = aus
     const SOURCES = {
-      interaktionen: { label: 'Interaktionen', avail: true, tip: 'Mitglieder, die dir ein Like, einen Sticker oder eine Nachricht geschickt haben' },
+      interaktionen: { label: 'Interaktionen', avail: true, tip: 'Mitglieder, die dir ein Like, einen Sticker, eine Nachricht oder eine Freundschaftsanfrage geschickt haben' },
       besucher: { label: 'Profilbesucher', avail: true, tip: 'Mitglieder, die dein Profil besucht haben' },
       party: { label: 'Partygäste', avail: true, tip: 'Mitglieder, die bei Events auf „Gehe“ oder „Vielleicht“ stehen' },
-      gruppen: { label: 'Gruppen', avail: true, tip: 'Mitglieder deiner Gruppen' },
+      gruppen: { label: 'Gruppen', avail: true, tip: 'Mitglieder deiner Gruppen und Mitglieder, die auf deiner Startseite erscheinen' },
       suche: { label: 'Mitgliedersuche', avail: true, tip: 'Alle Poppen-Mitglieder, die auf die Einstellungen passen' },
     };
     // Quelle in der Notiz → Spalte der Altersgrenzen
@@ -24068,6 +24068,9 @@ const __scGM = (() => {
       Likes: 'interaktionen', Sticker: 'interaktionen', Nachrichten: 'interaktionen', Benachrichtigungen: 'interaktionen', Interaktionen: 'interaktionen',
       Besucher: 'besucher', Profilbesucher: 'besucher', Gruppen: 'gruppen', Suche: 'suche', Mitgliedersuche: 'suche',
       Vorgemerkt: 'suche', Sync: 'sync', Events: 'party', Partygäste: 'party', Profil: 'besucher', Warteliste: 'suche',
+      // 0.23.0 (Nutzer 24.12.): read along. A friend request is an interaction; the start page counts like the groups'
+      //  news feed, whose posts it shows and whose limits already colour it (popFeed)
+      Freundschaftsanfragen: 'interaktionen', Startseite: 'gruppen',
     };
     // nur Poppen: Whitelist (Namen, Präfixe), Gruppen, Wartung, Experten-Werte (globale Werte: SC.Regeln.DEFAULTS)
     const POP_EXTRA = {
@@ -24481,31 +24484,31 @@ const __scGM = (() => {
       'feed/groups', 'global/counter', 'messenger/p2p/permission', 'secret/approved', 'secret/approved/list', 'secret/approved/operate',
       'secret/grant', 'secret/pending', 'secret/pending/operate', 'user/info/*', 'user/search/detailed/arguments', 'video/user/preview-list',
       'comment/delete', 'v2/comment/delete', 'geo/country/all', 'group/attendee/approve', 'group/moderator/promote', 'messenger/group/delete',
-      'messenger/group/hide/toggle', 'messenger/group/item/p2p', 'messenger/group/read/toggle', 'profile/hidefootprint'];
+      'messenger/group/hide/toggle', 'messenger/group/item/p2p', 'messenger/group/read/toggle', 'profile/hidefootprint', 'feed/homepage',
+      'v2/comment/preview', 'v2/like/preview', 'v2/like/list', 'friends/requests/pending/in'];
     // 0.22.13: seen by the recorder and described in poppen/API.md, not used by the script (📼). Before, only the list above
     //  counted as known – it dated from October, so nine of ten recorded endpoints were reported as new, including ones the
     //  script had been using for weeks. "New" now means: not described yet.
     const DOC_API = [
       'access/gift', 'announcement/website/show', 'av/acl-resolve', 'birthday/presents', 'browser-notification/register-device',
       'club/bookmark/list', 'comment/list', 'dino/get-token', 'egg-hunt/campaign', 'egg-hunt/draw', 'egg-hunt/home', 'egg-hunt/map', 'egg-hunt/peek',
-      'egg-hunt/tour', 'event/categories', 'event/gallery', 'fakecheck/status', 'favourite/delete', 'feed/group', 'feed/homepage',
-      'feed/homepage/search/arguments', 'feed/news/detail', 'feed/profile', 'feedback/web/survey', 'forum/channels', 'forum/easter-egg/posts',
-      'forum/posts/by-likes', 'forum/session/sync', 'forum/topics', 'friends/decline', 'friends/get', 'friends/requests/pending/in',
-      'fsk18/kyc/invite', 'fsk18/kyc/state', 'global/reminder', 'group-feed/gallery', 'group-feed/video/gallery', 'group/attend', 'group/categories',
-      'group/cover-image', 'group/search', 'group/similar-magazines', 'group/similar-topics', 'group/suggest/category', 'group/suggest/popular',
-      'group/suggest/similar', 'group/update', 'location/categories', 'location/search', 'matching/detail/*', 'messenger/attachment/list',
-      'messenger/group/peer_last_read', 'messenger/group/sync', 'messenger/irc/backend-settings', 'messenger/irc/my-rooms',
-      'messenger/irc/users-count', 'messenger/message/react', 'messenger/message/sync', 'messenger/p2p/highlight/check', 'messenger/p2p/send/json',
-      'messenger/p2p/settings', 'messenger/status', 'notification/msg/delete', 'personal/categories', 'personal/from/user', 'personal/search',
-      'place/bookmark/list', 'points/count', 'poke/list', 'preference/list', 'profile/myvisits', 'profile/note/add', 'profile/visitors/arguments',
-      'public/smartbanner/guest', 'quiz/get/user/result/*', 'received/gift', 'report/reason', 'search/preference', 'send/gift', 'seo/lp',
-      'settings/app/safe', 'settings/get/privacy', 'show/gift', 'smartbanner/user', 'speed/dating/play', 'tooltip/tour/desktop',
-      'tooltip/tour/mobile', 'top100/members/active', 'top100/search/arguments', 'user/cover-image', 'user/editinfo', 'user/extra/info',
-      'user/gaclient', 'user/image/settings', 'user/login/option/list', 'user/riseup/statistics', 'user/search/riseup', 'user/search/similar',
-      'user/update/description', 'v2/comment/add', 'v2/comment/preview', 'v2/competition/overview', 'v2/event/search/arguments', 'v2/favourite/add',
-      'v2/group/search/arguments', 'v2/like/do', 'v2/like/list', 'v2/like/preview', 'v2/location/search/arguments', 'v2/personal/search/arguments',
-      'v2/speed/dating/search/arguments', 'v2/user/completion', 'video/user/delete-my-video', 'video/user/my-videos', 'video/user/prepare-upload',
-      'video/user/set-comment', 'videocall/stop', 'wio/heartbeat', 'wio/last-online', 'wio/states'];
+      'egg-hunt/tour', 'event/categories', 'event/gallery', 'fakecheck/status', 'favourite/delete', 'feed/group', 'feed/homepage/search/arguments',
+      'feed/news/detail', 'feed/profile', 'feedback/web/survey', 'forum/channels', 'forum/easter-egg/posts', 'forum/posts/by-likes',
+      'forum/session/sync', 'forum/topics', 'friends/decline', 'friends/get', 'fsk18/kyc/invite', 'fsk18/kyc/state', 'global/reminder',
+      'group-feed/gallery', 'group-feed/video/gallery', 'group/attend', 'group/categories', 'group/cover-image', 'group/search',
+      'group/similar-magazines', 'group/similar-topics', 'group/suggest/category', 'group/suggest/popular', 'group/suggest/similar', 'group/update',
+      'location/categories', 'location/search', 'matching/detail/*', 'messenger/attachment/list', 'messenger/group/peer_last_read',
+      'messenger/group/sync', 'messenger/irc/backend-settings', 'messenger/irc/my-rooms', 'messenger/irc/users-count', 'messenger/message/react',
+      'messenger/message/sync', 'messenger/p2p/highlight/check', 'messenger/p2p/send/json', 'messenger/p2p/settings', 'messenger/status',
+      'notification/msg/delete', 'personal/categories', 'personal/from/user', 'personal/search', 'place/bookmark/list', 'points/count', 'poke/list',
+      'preference/list', 'profile/myvisits', 'profile/note/add', 'profile/visitors/arguments', 'public/smartbanner/guest', 'quiz/get/user/result/*',
+      'received/gift', 'report/reason', 'search/preference', 'send/gift', 'seo/lp', 'settings/app/safe', 'settings/get/privacy', 'show/gift',
+      'smartbanner/user', 'speed/dating/play', 'tooltip/tour/desktop', 'tooltip/tour/mobile', 'top100/members/active', 'top100/search/arguments',
+      'user/cover-image', 'user/editinfo', 'user/extra/info', 'user/gaclient', 'user/image/settings', 'user/login/option/list',
+      'user/riseup/statistics', 'user/search/riseup', 'user/search/similar', 'user/update/description', 'v2/comment/add', 'v2/competition/overview',
+      'v2/event/search/arguments', 'v2/favourite/add', 'v2/group/search/arguments', 'v2/like/do', 'v2/location/search/arguments',
+      'v2/personal/search/arguments', 'v2/speed/dating/search/arguments', 'v2/user/completion', 'video/user/delete-my-video', 'video/user/my-videos',
+      'video/user/prepare-upload', 'video/user/set-comment', 'videocall/stop', 'wio/heartbeat', 'wio/last-online', 'wio/states'];
     const KNOWN_API = new Set([...USED_API, ...DOC_API]);
     const API_HINTS = [
       [/^\/connection\/visitors/, '#1 Profilbesucher'], [/^\/groups\/\d+\/requests/, '#2/#3 Gruppenanfragen'],
@@ -25138,7 +25141,7 @@ const __scGM = (() => {
 
     // Treffer einer Quelle verarbeiten: einstufen, vormerken, ggf. auf die Warteliste
     // Ergebnis: { hits, white, near, unclear, queued }
-    async function judge(list, src, { enqueue = true } = {}) {
+    async function judge(list, src, { enqueue = true, live = true } = {}) {
       // 0.18 (Framework): Sichtung im Kern (SC.Blockieren.sichten); hier nur, was Poppen ausmacht
       const mm = new Map();
       const res = await SC.Blockieren.sichten(list, {
@@ -25148,7 +25151,7 @@ const __scGM = (() => {
         einreihenAn: enqueue,                                            // z. B. Events: nur einfärben
         einreihen: (x) => Queue.add(x, src),                             // false: stand schon auf der Warteliste
       });
-      scanLiveAdd(res);
+      if (live) scanLiveAdd(res);   // 0.23.0: read-along hits (mitlesen) are not part of a scan that happens to run
       return res;
     }
 
@@ -26885,7 +26888,7 @@ const __scGM = (() => {
             const m = await Members.byNick(nick);
             if (!notifDeko(a, nick, m)) {
               const tag = notifTag(nick, m, a);
-              if (!tag) continue;
+              if (!tag) { if (!m || !(m.ages || []).length) a.dataset.scOhne = '1'; continue; }   // 0.23.0
               const span = document.createElement('span');
               span.className = 'vaf-mark vaf-notif-mark';
               span.textContent = tag.text;
@@ -26901,7 +26904,7 @@ const __scGM = (() => {
           if (!nick || nick.length > 40 || /\s/.test(nick)) continue;
           bEl.dataset.vafNotif = '1';
           if (norm(nick) === meL) continue;
-          try { const m = await Members.byNick(nick); notifDeko(bEl, nick, m); } catch {}
+          try { const m = await Members.byNick(nick); if (!notifDeko(bEl, nick, m) && (!m || !(m.ages || []).length)) bEl.dataset.scOhne = '1'; } catch {}
         }
       }
     }
@@ -27012,7 +27015,7 @@ const __scGM = (() => {
       // 0.18 (Nutzer 14.12.): das eigene Bild (z. B. neben „Was denkst du gerade?“) bleibt unmarkiert
       { const ich = Me.get() || {}; if (slug && ((ich.nick && norm(slug) === norm(ich.nick)) || (ich.slug && norm(slug) === norm(ich.slug)))) return; }
       const m = slug ? await Members.byNick(slug) : null;
-      if (!m || !(m.ages || []).length) return;
+      if (!m || !(m.ages || []).length) { a.dataset.scOhne = '1'; return; }   // 0.23.0
       { const ich = Me.get() || {}; if (ich.uid && String(m.uid) === String(ich.uid)) return; }
       const c = classify({ ...m, nick: m.nick || slug }, 'Gruppen', s);
       const visual = !!(c.gk && s.on !== false && s.groups[c.gk].visual);
@@ -27060,7 +27063,7 @@ const __scGM = (() => {
         // nur der passende Teil („Mann · 41 Jahre“) – davor kann „vor 4 Minuten ·“ stehen
         const mt = meta ? (META_RE.exec(meta.children.length ? eigenText(meta) : meta.textContent) || [''])[0] : '';
         const ages = m && m.ages && m.ages.length ? m.ages : mt ? agesFromText(mt) : [];
-        if (!ages.length) continue;
+        if (!ages.length) { a.dataset.scOhne = '1'; continue; }   // 0.23.0: drawn again once the member is known (mlNachzeichnen)
         const x = { ...(m || {}), nick, ages, g: (m && m.g && m.g.length ? m.g : mt ? genderFromText(mt) : []) };
         a.dataset.scAlter = ages.join('/'); a.dataset.scG = (x.g || []).join(',');   // für den Rahmen um den Beitrag (feedMark)
         const c = classify(x, 'Gruppen', s);
@@ -27115,6 +27118,7 @@ const __scGM = (() => {
       const run = () => { clearTimeout(t); const jetzt = Date.now(); if (!seit) seit = jetzt; t = setTimeout(() => { seit = 0; SC.Langsam.mess('Poppen markPage', markPage); SC.Langsam.mess('Poppen decorateNotifications', decorateNotifications); if (location.pathname.startsWith('/inbox')) { fixDeletedChatHeader(); chatSpalte().catch((e) => warn('Chat-Spalte', e)); } popFeed().catch((e) => warn('Beiträge', e)); }, jetzt - seit >= 800 ? 0 : 250); };
       new MutationObserver((recs) => { if (recs.some((r) => r.removedNodes.length)) dekoSofort(); run(); }).observe(document.body, { childList: true, subtree: true });   // nur wenn etwas verschwand (Neuzeichnen)
       Bus.on('settings', () => { dekoMerk.clear(); run(); });
+      Bus.on('gesehen', run);   // 0.23.0: a member became known after its name was drawn
       run();
     }
 
@@ -34796,7 +34800,78 @@ const __scGM = (() => {
     //    wie auf Startseite und in Gruppen (0.18: vorher eigener Text „· Bezeichnung · Alter“ – Alter stand doppelt)
     // =====================================================================================
     onApi(/^feed\/groups$/, (d) => seenMany(((d && d.feed_list) || []).map((f) => f && f.creator).filter(validUid), 'Gruppen', { images: false }));
-    onApi(/^v2\/comment\/list$/, (d) => seenMany((Array.isArray(d) ? d : []).map((c) => c && c.creator).filter(validUid), 'Gruppen', { images: false }));
+    onApi(/^v2\/comment\/list$/, (d) => seenMany((Array.isArray(d) ? d : []).map((c) => c && c.creator).filter(validUid), 'Gruppen', { images: false }).then(mlNachzeichnen));
+
+    // =====================================================================================
+    // 0.23.0 (Nutzer 24.12.: „Ja, für alles“): Mitlesen. Mitglieder in Antworten, die die Seite ohnehin lädt – Startseite,
+    //  Benachrichtigung, Like-Liste, Freundschaftsanfragen – kommen ins Gedächtnis (Alter, Geschlecht: Pille und Ring auch für
+    //  Leute, die das Skript noch nie gesehen hat) und zählen als Quelle für den Opa-Schutz wie die Listen-Seiten: Ist der
+    //  Opa-Schutz an, gehen Treffer auf die Warteliste. Eigene Abfragen stellt das Skript dafür keine.
+    //  Wer in einer Antwort nur vorkommt (Besitzer der Gruppe eines Beitrags, Verfasser des kommentierten Beitrags), wird
+    //  gemerkt, aber nicht beurteilt.
+    // =====================================================================================
+    const ML_EIGEN = new Set();   // „Art:Nummer“ der Like-Listen eigener Beiträge, so weit auf dieser Seite gesehen
+    const mlIch = () => String((Me.get() || {}).uid || '');
+    // like lists of own posts: every object with likes { item_type, item_id } whose owner or creator is the own account
+    function mlEigeneMerken(d, ich = mlIch(), tiefe = 0) {
+      if (!ich || !d || typeof d !== 'object' || tiefe > 7) return;
+      if (Array.isArray(d)) { for (const x of d) mlEigeneMerken(x, ich, tiefe + 1); return; }
+      const wer = d.owner || d.creator;
+      if (d.likes && d.likes.item_id != null && wer && String(wer.uid) === ich) { ML_EIGEN.add(`${d.likes.item_type}:${d.likes.item_id}`); if (ML_EIGEN.size > 2000) ML_EIGEN.delete(ML_EIGEN.values().next().value); }
+      for (const v of Object.values(d)) if (v && typeof v === 'object') mlEigeneMerken(v, ich, tiefe + 1);
+    }
+    // quelle: name of the source in notes ('' = remember only); urteilen: members who count for the source; nurMerken: the rest
+    async function mitlesen(quelle, urteilen, nurMerken) {
+      const ich = mlIch(), da = new Set();
+      const sauber = (l) => (l || []).map((u) => (u && u.uid && Array.isArray(u.g) ? u : normUser(u))).filter((u) => u && /^\d+$/.test(String(u.uid)) && String(u.uid) !== ich && !da.has(String(u.uid)) && da.add(String(u.uid)));
+      const a = quelle ? sauber(urteilen) : [], b = sauber([...(quelle ? [] : urteilen || []), ...(nurMerken || [])]);
+      if (a.length) await seenMany(a, quelle, { images: false });
+      for (const u of b) await seen(u, '', { images: false });
+      // without the own account known nobody is judged (it could be the own one)
+      const res = a.length && ich && isOn() ? await judge(a, quelle, { live: false }) : null;
+      if (res && res.queued) log(`Mitlesen (${quelle}): ${res.queued} auf die Warteliste`);
+      mlNachzeichnen([...a, ...b]);
+      return res;
+    }
+    // Names that were drawn before their member was known get their pills now
+    function mlNachzeichnen(users) {
+      const nicks = new Set((users || []).map((u) => norm(u && u.nick)).filter(Boolean));
+      if (!nicks.size) return;
+      let n = 0;
+      for (const e of document.querySelectorAll('[data-sc-ohne]')) {
+        const h = e.getAttribute('href') || '';
+        if (!nicks.has(/^\/p\//.test(h) ? notifSlug(h) : norm((e.getAttribute('title') || e.textContent || '').trim()))) continue;
+        delete e.dataset.scOhne; delete e.dataset.vafNotif; delete e.dataset.scFeed; n++;
+      }
+      if (n) Bus.emit('gesehen');
+    }
+    // Startseite: wer dort mit einem Beitrag oder in einem Kasten („Mach dich bemerkbar“ …) erscheint
+    onApi(/^feed\/homepage$/, (d) => {
+      const l = (d && d.feed_list) || [], dabei = [];
+      mlEigeneMerken(l);
+      for (const f of l) {
+        if (!f) continue;
+        if (f.creator) dabei.push(f.creator);
+        const kasten = f.feed_type === 'feed_box' && f.feed_data && f.feed_data.list;
+        for (const x of (Array.isArray(kasten) ? kasten : (kasten && kasten.users) || [])) if (x) dabei.push(x.creator || x);
+      }
+      return mitlesen('Startseite', dabei, findUsers(l, null));
+    });
+    // Benachrichtigung („… hat einen Kommentar geschrieben“, „… gefällt …“): der Kommentator zählt wie im Benachrichtigungs-Scan;
+    //  bei einem Like nennt poppen die Mitglieder nur mit Namen
+    onApi(/^v2\/(comment|like)\/preview$/, (d, info) => {
+      if (!d || typeof d !== 'object') return;
+      mlEigeneMerken(d);
+      const kommentar = String((info.body && info.body.type) || '') === 'comment' && d.comment && d.comment.creator;
+      return mitlesen('Benachrichtigungen', kommentar ? [kommentar] : [], findUsers(d, null));
+    });
+    // Like-Liste: bei einem eigenen Beitrag sind es Likes an einen selbst, sonst nur Leute, die man gesehen hat
+    onApi(/^v2\/like\/list$/, (d, info) => {
+      const b = info.body || {};
+      const eigen = ML_EIGEN.has(`${b.item_type}:${b.item_id}`) || /^\/(images|video)\/settings(\/|$)/.test(location.pathname);
+      return mitlesen(eigen ? 'Likes' : '', (d && d.users) || []);
+    });
+    onApi(/^friends\/requests\/pending\/in$/, (d) => mitlesen('Freundschaftsanfragen', (d && d.users) || []));
 
     let feedBusy = false;
     async function feedMark() {
@@ -35072,7 +35147,7 @@ const __scGM = (() => {
             zurueck: async (p, info) => { if (info && info.mod) { await apiPost('group/moderator/promote', { cms_id: PRUEF_GRUPPE(), nickname: p.nick }, { _version: 2 }); return 'wieder Moderator'; } return 'nichts zu tun'; } },
         ],
       });
-      if (typeof W.__scPopTest === 'function') W.__scPopTest({ popPruefen, Recorder, recPfad, recToHa, recSignatur, KV, autoWhitelistCount, projection, readExportFile, tplImport, tplExportPayload, classify, profilDeko, popFeed, feedMark, leafText, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue, renderSettings });   // nur für die Tests
+      if (typeof W.__scPopTest === 'function') W.__scPopTest({ popPruefen, Recorder, recPfad, recToHa, recSignatur, mitlesen, ML_EIGEN, KV, autoWhitelistCount, projection, readExportFile, tplImport, tplExportPayload, classify, profilDeko, popFeed, feedMark, leafText, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue, renderSettings });   // nur für die Tests
       if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits: R.shift, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
       log(`Version ${VERSION} bereit.`);
     }

@@ -1,6 +1,20 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.23.0 (24.12.2026)
+- Neu (Poppen): Mitlesen. Mitgliederdaten, die die Seite ohnehin lädt, wertet das Skript jetzt aus – ohne eigene Anfragen:
+  · Startseite: wer mit einem Beitrag oder in einem Kasten erscheint (Quelle „Startseite“, es gelten die Grenzen der Gruppen)
+  · geöffnete Benachrichtigung: wer den Kommentar geschrieben hat (Quelle „Benachrichtigungen“)
+  · Like-Liste eines eigenen Beitrags (Quelle „Likes“)
+  · eingegangene Freundschaftsanfragen (Quelle „Freundschaftsanfragen“)
+  Die Mitglieder kommen ins Gedächtnis, Alter und Geschlecht stehen dann sofort an ihrem Namen – auch bei Mitgliedern, die
+  bisher „unbekannt“ blieben, bis ein Scan sie fand. Für den Opa-Schutz zählen sie wie ein Scan-Treffer: Ist der Schalter an
+  und liegt jemand über der Grenze seiner Quelle, kommt er auf die Warteliste. Ist der Schalter aus, wird nur gemerkt.
+- Nur gemerkt (keine Quelle) werden Mitglieder, die in einer Antwort bloß am Rand vorkommen: Besitzer einer Gruppe, Verfasser
+  eines fremden Beitrags, Likes fremder Beiträge. Bei einer Like-Benachrichtigung nennt Poppen die Likenden nur beim Namen,
+  ohne Alter – dort gibt es nichts zu prüfen; die Liste der Likes selbst zählt, sobald sie geöffnet wird.
+- Einstellungen: Die Hinweise an den Quellen „Interaktionen“ und „Gruppen“ nennen die neuen Wege.
+
 0.22.14 (24.12.2026)
 - Rekorder (Poppen): Die neue Einstufung aus 0.22.13 geht auch an Home Assistant. Gesendet wird nur, wenn sich etwas
   geändert hat – die Einstufung zählte dabei nicht mit, die Stände in Home Assistant hätten also die alte behalten, bis
