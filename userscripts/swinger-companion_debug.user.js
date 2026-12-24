@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.22.12
+// @version      0.22.13
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -24467,10 +24467,43 @@ const __scGM = (() => {
     }
     // ---------- API-Rekorder ----------
     // Schneidet Abfragen der Seite mit (nur neue Muster, je 2 Beispiele, Listen gekürzt, Sensibles geschwärzt).
-    const KNOWN_API = ['v2/ignore/list', 'ignore/uid/list', 'ignore/add', 'ignore/delete', 'ignore/comment/add', 'user/search', 'rates',
-      'my/received/gift', 'group/my', 'group/attendee/list', 'messenger/group/list', 'messenger/p2p/profile/display', 'user/session/info',
-      'wio/state', 'messenger/message/list', 'messenger/backend/settings', 'v2/comment/list', 'friends/list', 'favourite/list', 'group/moderator/list',
-      'group/profile', 'group/attendee/manage/list', 'group/attendee/kick', 'group/attendee/note', 'profile/visitors', 'group/attendee/specific/pending/list', 'group/attendee/deny', 'v3/profile/gallery', 'ignore/be-ignored/uid/list', 'global/emojis', 'i18n/pull', 'notification/msg/list', 'user/list/relationship'];
+    // Endpoints the script calls itself or reads along (✅/👁 in poppen/API.md).
+    const USED_API = [
+      'v2/ignore/list', 'ignore/uid/list', 'ignore/add', 'ignore/delete', 'ignore/comment/add', 'user/search', 'rates', 'my/received/gift',
+      'group/my', 'group/attendee/list', 'messenger/group/list', 'messenger/p2p/profile/display', 'user/session/info', 'wio/state',
+      'messenger/message/list', 'messenger/backend/settings', 'v2/comment/list', 'friends/list', 'favourite/list', 'group/moderator/list',
+      'group/profile', 'group/attendee/manage/list', 'group/attendee/kick', 'group/attendee/note', 'profile/visitors',
+      'group/attendee/specific/pending/list', 'group/attendee/deny', 'v3/profile/gallery', 'ignore/be-ignored/uid/list', 'global/emojis',
+      'i18n/pull', 'notification/msg/list', 'user/list/relationship', 'event/attendee/list', 'event/bookmark/list', 'event/profile', 'event/search',
+      'feed/groups', 'global/counter', 'messenger/p2p/permission', 'secret/approved', 'secret/approved/list', 'secret/approved/operate',
+      'secret/grant', 'secret/pending', 'secret/pending/operate', 'user/info/*', 'user/search/detailed/arguments', 'video/user/preview-list',
+      'comment/delete', 'v2/comment/delete', 'geo/country/all', 'group/attendee/approve', 'group/moderator/promote', 'messenger/group/delete',
+      'messenger/group/hide/toggle', 'messenger/group/item/p2p', 'messenger/group/read/toggle', 'profile/hidefootprint'];
+    // 0.22.13: seen by the recorder and described in poppen/API.md, not used by the script (📼). Before, only the list above
+    //  counted as known – it dated from October, so nine of ten recorded endpoints were reported as new, including ones the
+    //  script had been using for weeks. "New" now means: not described yet.
+    const DOC_API = [
+      'access/gift', 'announcement/website/show', 'av/acl-resolve', 'birthday/presents', 'browser-notification/register-device',
+      'club/bookmark/list', 'comment/list', 'dino/get-token', 'egg-hunt/campaign', 'egg-hunt/draw', 'egg-hunt/home', 'egg-hunt/map', 'egg-hunt/peek',
+      'egg-hunt/tour', 'event/categories', 'event/gallery', 'fakecheck/status', 'favourite/delete', 'feed/group', 'feed/homepage',
+      'feed/homepage/search/arguments', 'feed/news/detail', 'feed/profile', 'feedback/web/survey', 'forum/channels', 'forum/easter-egg/posts',
+      'forum/posts/by-likes', 'forum/session/sync', 'forum/topics', 'friends/decline', 'friends/get', 'friends/requests/pending/in',
+      'fsk18/kyc/invite', 'fsk18/kyc/state', 'global/reminder', 'group-feed/gallery', 'group-feed/video/gallery', 'group/attend', 'group/categories',
+      'group/cover-image', 'group/search', 'group/similar-magazines', 'group/similar-topics', 'group/suggest/category', 'group/suggest/popular',
+      'group/suggest/similar', 'group/update', 'location/categories', 'location/search', 'matching/detail/*', 'messenger/attachment/list',
+      'messenger/group/peer_last_read', 'messenger/group/sync', 'messenger/irc/backend-settings', 'messenger/irc/my-rooms',
+      'messenger/irc/users-count', 'messenger/message/react', 'messenger/message/sync', 'messenger/p2p/highlight/check', 'messenger/p2p/send/json',
+      'messenger/p2p/settings', 'messenger/status', 'notification/msg/delete', 'personal/categories', 'personal/from/user', 'personal/search',
+      'place/bookmark/list', 'points/count', 'poke/list', 'preference/list', 'profile/myvisits', 'profile/note/add', 'profile/visitors/arguments',
+      'public/smartbanner/guest', 'quiz/get/user/result/*', 'received/gift', 'report/reason', 'search/preference', 'send/gift', 'seo/lp',
+      'settings/app/safe', 'settings/get/privacy', 'show/gift', 'smartbanner/user', 'speed/dating/play', 'tooltip/tour/desktop',
+      'tooltip/tour/mobile', 'top100/members/active', 'top100/search/arguments', 'user/cover-image', 'user/editinfo', 'user/extra/info',
+      'user/gaclient', 'user/image/settings', 'user/login/option/list', 'user/riseup/statistics', 'user/search/riseup', 'user/search/similar',
+      'user/update/description', 'v2/comment/add', 'v2/comment/preview', 'v2/competition/overview', 'v2/event/search/arguments', 'v2/favourite/add',
+      'v2/group/search/arguments', 'v2/like/do', 'v2/like/list', 'v2/like/preview', 'v2/location/search/arguments', 'v2/personal/search/arguments',
+      'v2/speed/dating/search/arguments', 'v2/user/completion', 'video/user/delete-my-video', 'video/user/my-videos', 'video/user/prepare-upload',
+      'video/user/set-comment', 'videocall/stop', 'wio/heartbeat', 'wio/last-online', 'wio/states'];
+    const KNOWN_API = new Set([...USED_API, ...DOC_API]);
     const API_HINTS = [
       [/^\/connection\/visitors/, '#1 Profilbesucher'], [/^\/groups\/\d+\/requests/, '#2/#3 Gruppenanfragen'],
       [/^\/p\//, '#4/#8/#11 Profil'], [/^\/search\/member/, '#10 Suchseite'],
@@ -24518,6 +24551,13 @@ const __scGM = (() => {
       .replace(/^(user\/info|quiz\/get\/user\/result|matching\/detail)\/[^/]+$/, '$1/*')
       .split('/').map((t) => (/^\d{3,}$/.test(t) ? '*' : t)).join('/');
     const exCode = (r) => (r && typeof r === 'object' && typeof r.code === 'number' ? r.code : 0);
+    // 0.22.13: the answer as it is recorded. The text of an error answer (code ≠ 0) is poppen's own and says what the code
+    //  means – it was blacked out like a private message, so codes such as 22605 could not be explained from a recording.
+    function recAntwort(json) {
+      const r = redact(json);
+      if (r && json && typeof json === 'object' && !Array.isArray(json) && exCode(json) !== 0) for (const k of ['message', 'msg', 'error']) if (typeof json[k] === 'string' && json[k]) r[k] = redact(json[k].slice(0, 300));
+      return r;
+    }
     // one example per request shape and per answer code (a new error code is a new example)
     const exSig = (q, b, r) => JSON.stringify([q, b, exCode(r)]);
     // Zwei Recorder-Stände mischen (mehrtab-sicher): Einträge vereinen, Beispiele pro Body behalten.
@@ -24549,17 +24589,19 @@ const __scGM = (() => {
           if (!e || !e.path) continue;
           const np = recPfad(e.path);
           const nk = np === e.path ? k : k.replace(` ${e.path} `, ` ${np} `);
-          if (np !== e.path) { e.path = np; e.known = KNOWN_API.includes(np); }
+          if (np !== e.path) { e.path = np; e.known = KNOWN_API.has(np); }
           if (out[nk]) mergeRec(out, { [nk]: e }); else out[nk] = e;
         }
         return out;
       };
+      // 0.22.13: "known" follows the current list (it was fixed when an entry was first recorded)
+      const bekannt = (d) => { for (const e of Object.values(d || {})) if (e && e.path) { e.known = KNOWN_API.has(e.path); if (e.known) delete e.hint; } return d; };
       const load = async () => {
         if (data) return data;
         if (!loading) loading = KV.get('recorder', {}).then(async (d) => {
           d = d || {};
           if (!G.get('rec_gefaltet', 0)) { const n0 = Object.keys(d).length; d = falten(d); G.set('rec_gefaltet', now()); if (Object.keys(d).length !== n0) await KV.set('recorder', d).catch(() => {}); }
-          return (data = d);
+          return (data = bekannt(d));
         });
         return loading;
       };
@@ -24569,12 +24611,12 @@ const __scGM = (() => {
           load().then(() => {
             const pfad = recPfad(info.path);
             const key = `${info.method} ${pfad} ?${shapeOf(info.query)} ${shapeOf(info.body)}${recVariant(info)}`;
-            const e = data[key] || (data[key] = { method: info.method, path: pfad, known: KNOWN_API.includes(pfad), first: now(), n: 0, examples: [], pages: [] });
+            const e = data[key] || (data[key] = { method: info.method, path: pfad, known: KNOWN_API.has(pfad), first: now(), n: 0, examples: [], pages: [] });
             e.n++; e.last = now();
             if (!e.pages.includes(info.page) && e.pages.length < 10) e.pages.push(info.page);
             // pro unterschiedlichem Body/Query ein Beispiel (nicht nur die ersten zwei)
             const rq = redact(info.query), rb = redact(info.body), sig = exSig(rq, rb, json);
-            if (e.examples.length < EX_CAP && !e.examples.some((x) => exSig(x.query, x.body, x.response) === sig)) e.examples.push({ page: info.page, query: rq, body: rb, response: redact(json) });
+            if (e.examples.length < EX_CAP && !e.examples.some((x) => exSig(x.query, x.body, x.response) === sig)) e.examples.push({ page: info.page, query: rq, body: rb, response: recAntwort(json) });
             // Hinweis nur für seitenbezogene Abfragen, nicht für allgemeine (Smileys, Übersetzungen, Zähler …)
             const general = /^(i18n|global|dino|egg-hunt|feedback|fakecheck|fsk18|wio|user\/gaclient|messenger\/(status|irc|backend)|browser-notification|tooltip|points)\b/.test(info.path);
             const hint = !general && API_HINTS.find(([re]) => re.test(info.page));
@@ -24587,7 +24629,7 @@ const __scGM = (() => {
           });
         },
         async stats() { await load(); const v = Object.values(data); return { total: v.length, fresh: v.filter((x) => !x.known).length }; },
-        async export() { await load(); const cur = await KV.get('recorder', {}); data = mergeRec(cur, data); let valuemap; try { valuemap = grValueTableSnapshot(); } catch {} const idres = G.get('idres_test', null); const searchDistances = G.get('search_distances', null); let idresFailed = null; try { idresFailed = idresFails(); } catch {} return { version: VERSION, at: new Date().toISOString(), valuemap, idres, idresFailed, searchDistances, xxlDiag: G.get('xxl_diag', null), scanLog: G.get('rec_scan_log', []), entries: Object.values(data).sort((a, b) => (a.known - b.known) || a.path.localeCompare(b.path)) }; },
+        async export() { await load(); const cur = await KV.get('recorder', {}); data = bekannt(mergeRec(cur, data)); let valuemap; try { valuemap = grValueTableSnapshot(); } catch {} const idres = G.get('idres_test', null); const searchDistances = G.get('search_distances', null); let idresFailed = null; try { idresFailed = idresFails(); } catch {} return { version: VERSION, at: new Date().toISOString(), valuemap, idres, idresFailed, searchDistances, xxlDiag: G.get('xxl_diag', null), scanLog: G.get('rec_scan_log', []), entries: Object.values(data).sort((a, b) => (a.known - b.known) || a.path.localeCompare(b.path)) }; },
         async clear() { data = {}; await KV.set('recorder', {}); Bus.emit('recorder'); },
       };
     })();

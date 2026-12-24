@@ -137,3 +137,52 @@ test('0.22.6: Rekorder fasst Profilaufrufe zusammen, je Antwortcode ein Beispiel
     assert.deepEqual(r.codes, [0, 21505, 21524]);
   } finally { await c3.close(); await b3.close(); }
 });
+
+test('0.22.13: Rekorder – bekannt ist, was genutzt oder beschrieben ist; alte Einstufungen folgen der Liste; Fehlertexte bleiben', async () => {
+  // the lists in the script and the description belong together
+  const { readFileSync } = await import('node:fs');
+  const quelle = readFileSync(new URL('../swinger-companion.user.js', import.meta.url), 'utf8'), doku = readFileSync(new URL('../poppen/API.md', import.meta.url), 'utf8');
+  const liste = (name) => [...quelle.match(new RegExp(`const ${name} = \\[([\\s\\S]*?)\\];`))[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const genutzt = liste('USED_API'), beschrieben = liste('DOC_API');
+  assert.ok(genutzt.length >= 59 && beschrieben.length >= 120);
+  assert.deepEqual(beschrieben.filter((x) => genutzt.includes(x)), [], 'kein Endpunkt in beiden Listen');
+  assert.equal(new Set([...genutzt, ...beschrieben]).size, genutzt.length + beschrieben.length, 'keine doppelten Einträge');
+  assert.deepEqual([...genutzt, ...beschrieben].filter((x) => !doku.includes(x.replace(/\/\*$/, '/'))), [], 'jeder bekannte Endpunkt steht in poppen/API.md');
+  assert.match(doku, /\| 24500 \|/);
+
+  const b2 = await launch();
+  const ok = (data) => ({ json: { code: 0, data, msg: '' } });
+  const api = (path) => (path === '/v2-api/user/session/info' ? ok({ account: { uid: 1001, nickname: 'TestNick', gender: ['m'], age: [50], membership: 'basic' } }) : path.startsWith('/v2-api/') ? ok({}) : null);
+  const alt = (path) => ({ method: 'GET', path, known: false, hint: 'Kandidat für #4/#8/#11 Profil', first: 5, n: 2, last: 9, pages: ['/'], examples: [] });
+  const { page: p2, ctx: c2 } = await openPage(b2, { url: 'https://www.poppen.de/', html: '<html><head></head><body><main></main></body></html>', api,
+    gm: { vaf2_owner: { uid: '1001', nick: 'TestNick', seit: 1 }, vaf2_rec_gate: true, vaf2_rec_gefaltet: 1 }, init: 'window.__scPopTest = (x) => { window.__pop = x; }; window.__scTest = (SC) => { window.__SC = SC; };' });
+  try {
+    for (let i = 0; i < 80 && !(await p2.evaluate(() => !!(window.__pop && window.__SC))); i++) await wait(100);
+    await p2.evaluate(async (ALT) => { await window.__pop.KV.set('recorder', ALT); }, { 'GET feed/homepage ? o': alt('feed/homepage'), 'GET user/info/* ? o': alt('user/info/*'), 'GET ganz/neu ? o': alt('ganz/neu') });
+  } finally { await c2.close(); }
+  // a fresh page reads the stored recording
+  const { page: p3, ctx: c3 } = await openPage(b2, { url: 'https://www.poppen.de/', html: '<html><head></head><body><main></main></body></html>', api,
+    gm: { vaf2_owner: { uid: '1001', nick: 'TestNick', seit: 1 }, vaf2_rec_gate: true, vaf2_rec_gefaltet: 1 }, init: 'window.__scPopTest = (x) => { window.__pop = x; }; window.__scTest = (SC) => { window.__SC = SC; };' });
+  try {
+    for (let i = 0; i < 80 && !(await p3.evaluate(() => !!(window.__pop && window.__SC))); i++) await wait(100);
+    const r = await p3.evaluate(async (ALT) => {
+      const P = window.__pop;
+      await P.KV.set('recorder', ALT); P.G.set('rec_gate', true);
+      const info = (path) => ({ method: 'POST', path, query: {}, body: { cms_id: 7 }, page: '/groups/x' });
+      P.Recorder.add(info('group/attend'), { code: 22605, message: 'Du bist bereits Mitglied. Fragen an hilfe@example.org' });
+      P.Recorder.add(info('group/attend'), { code: 0, data: { attendee_status: 1, message: 'privater Text' }, message: 'privat' });
+      P.Recorder.add(info('noch/nie/gesehen'), { code: 24500, message: '', extra: { announcement_id: 1236 } });
+      await new Promise((z) => setTimeout(z, 2200));
+      const exp = await P.Recorder.export();
+      const e = (pf) => exp.entries.find((x) => x.path === pf) || {};
+      const bsp = (pf, code) => ((e(pf).examples || []).find((x) => x.response.code === code) || {}).response;
+      return { bekannt: ['feed/homepage', 'user/info/*', 'ganz/neu', 'group/attend', 'noch/nie/gesehen'].map((pf) => [pf, e(pf).known, !!e(pf).hint]),
+        fehler: bsp('group/attend', 22605), gut: bsp('group/attend', 0), ank: bsp('noch/nie/gesehen', 24500), zuerstNeu: exp.entries.slice(0, 2).map((x) => x.path).sort() };
+    }, { 'GET feed/homepage ? o': alt('feed/homepage'), 'GET user/info/* ? o': alt('user/info/*'), 'GET ganz/neu ? o': alt('ganz/neu') });
+    assert.deepEqual(r.bekannt, [['feed/homepage', true, false], ['user/info/*', true, false], ['ganz/neu', false, true], ['group/attend', true, false], ['noch/nie/gesehen', false, false]]);
+    assert.equal(r.fehler.message, 'Du bist bereits Mitglied. Fragen an «E-Mail»', 'Text der Fehlerantwort bleibt, Adressen nicht');
+    assert.equal(r.gut.message, '«entfernt»'); assert.equal(r.gut.data.message, '«entfernt»');
+    assert.deepEqual(r.ank, { code: 24500, message: '', extra: { announcement_id: 1236 } });
+    assert.deepEqual(r.zuerstNeu, ['ganz/neu', 'noch/nie/gesehen'], 'Neues steht im Export vorn');
+  } finally { await c3.close(); await b2.close(); }
+});

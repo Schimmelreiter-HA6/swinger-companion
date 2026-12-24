@@ -1,6 +1,18 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.22.13 (24.12.2026)
+- Rekorder (Poppen): „Neu“ heißt jetzt „noch nicht beschrieben“. Bisher galt nur eine Liste vom Oktober als bekannt; deshalb
+  wurden neun von zehn aufgezeichneten Endpunkten als neu gemeldet, auch solche, die das Skript längst selbst nutzt. Alle
+  172 aufgezeichneten Endpunkte sind jetzt eingeordnet (59 genutzt, 120 nur beschrieben, siehe poppen/API.md Abschnitt 9);
+  die Einstufung älterer Aufnahmen folgt der aktuellen Liste.
+- Rekorder: Der Text einer Fehlerantwort von Poppen wird nicht mehr geschwärzt (er erklärt den Fehlercode); E-Mail-Adressen
+  und Telefonnummern darin weiterhin.
+- Beschreibung der Poppen-Schnittstellen ergänzt: Tabelle der Fehlercodes. Code 24500 (bei global/reminder und
+  v2/user/completion) ist kein Fehler, sondern heißt „eine Ankündigung steht an“ – das ist der Auslöser der Zwischenseite
+  „Du hast die Regie!“, die das Skript schon überspringt.
+- Am Verhalten auf den Seiten ändert sich nichts.
+
 0.22.12 (23.12.2026)
 - Fehler behoben (Poppen, Benachrichtigung „… hat einen Kommentar geschrieben“, Seite /notifications/detail): Bezeichnung und
   Ring des Kommentators standen am Verfasser des Beitrags („Schwanz · 48 Jahre“ statt „Frau · 48 Jahre“ am eigenen Video).

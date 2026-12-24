@@ -2,7 +2,7 @@
 
 Inoffizielle Beschreibung der Schnittstellen, die die Weboberfläche von poppen.de selbst benutzt, soweit sie beim Bau des Opa-Schutz-Skripts bekannt geworden sind. Grundlage sind API-Rekorder-Aufnahmen, gespeicherte Seiten und das Verhalten der Seite. **Nichts davon ist von poppen.de dokumentiert oder zugesagt**; Felder und Pfade können sich jederzeit ändern.
 
-Stand: Skript-Version 2.9, 25.10.2026.
+Stand: Skript-Version 2.9, 25.10.2026; Fehlercodes (Abschnitt 1), Endpunkt-Listen (Abschnitt 9) und Rekorder (Abschnitt 11) auf dem Stand von Swinger Companion 0.22.13, 24.12.2026.
 
 Legende:
 - ✅ **genutzt**: Das Skript ruft den Endpunkt selbst auf (Felder geprüft).
@@ -30,6 +30,24 @@ Legende:
 
 - `code: 0` heißt Erfolg, sonst Fehler mit `msg` (bzw. `message` oder `error`).
 - Ein HTTP-Fehler kann trotzdem eine solche Hülle tragen.
+- Der Text ist oft leer; dann sagt nur der Code, was los ist.
+
+**Fehlercodes** (so weit aufgezeichnet):
+
+| Code | bei | Bedeutung |
+|---|---|---|
+| 20903 | `messenger/p2p/permission` | Nachrichtenfilter des Mitglieds: Man kann nur einen Sticker senden |
+| 21505 | `user/info/<nickname>`, `v3/profile/gallery` | Profil gibt es nicht (mehr); ohne Text |
+| 21524 | `user/info/<nickname>` | das Mitglied hat einen ignoriert |
+| 21525 | `user/info/<nickname>` | das Mitglied steht auf der eigenen Ignorierliste |
+| 21526 | `user/info/<nickname>` | von poppen gesperrt |
+| 21527 | `user/info/<nickname>` | von poppen bis zum Fakecheck gesperrt |
+| 21528 | `user/info/<nickname>` | Profil nicht einsehbar |
+| 21553 | `user/info/<nickname>` | Anmeldung nötig |
+| 22603 | `group/profile` | ❔ einmal aufgezeichnet, ohne Text; vermutlich Gruppe nicht (mehr) verfügbar |
+| 22605 | `group/attend` | Beitritt nicht möglich; poppen liefert dazu einen Text |
+| 24500 | `global/reminder`, `v2/user/completion` | **kein Fehler: Eine Ankündigung steht an.** Statt `data` kommt `extra: { announcement_id }`, der Text ist leer. Die Seite wechselt daraufhin auf `/view/announcement/page/<id>` und holt den Inhalt mit `announcement/website/show?id=<id>`. Aufgezeichnet mit der Ankündigung 1236 „Du hast die Regie!“ (bei poppen als „For Female Users“ geführt, kam nur beim Frauen-Konto) – die Zwischenseite, die das Skript ohnehin überspringt (Abschnitt 10) |
+| 26201 | `fsk18/kyc/state` | ❔ ohne Text; vermutlich gibt es keinen Verifikationsvorgang |
 
 **Blättern:** Es gibt drei Varianten.
 
@@ -337,6 +355,211 @@ Die Seite ruft außerdem laufend allgemeine Endpunkte auf, die nichts mit einzel
 
 Weitere Endpunkte lassen sich mit dem API-Rekorder finden (Abschnitt 11): Die gesuchte Funktion einmal von Hand auslösen und danach den Rekorder exportieren.
 
+### Vom Rekorder aufgenommene Endpunkte, die das Skript nicht nutzt 📼
+
+Stand 24.12.2026, aus den Aufnahmen zweier Konten seit Ende Oktober. Anfrage und Antwort nennen nur die Feldnamen der Aufnahmen; der Zweck ist aus Namen, Feldern und der Seite erschlossen, auf der die Abfrage lief (❔ = nicht belegt). 👥 heißt: Die Antwort enthält Mitglieds-Objekte (Abschnitt 1) an der genannten Stelle – das Skript liest sie dort bisher nicht mit.
+
+Diese Liste steht auch im Skript (`DOC_API`). Was dort und in `USED_API` fehlt, meldet der Rekorder als neu.
+
+#### Startseite und Allgemeines
+
+| Endpunkt | Anfrage | Antwort (`data`) | Zweck |
+|---|---|---|---|
+| `POST feed/homepage` | Query `_version`; Body `age_max, age_min, age_range, category, distance, enable_search_gender, exid, genders, lat, location, lon, next…` | `next, exid, feed_list[]{…}, page` | Beiträge der Startseite; Filter wie `feed/homepage/search/arguments`, blättern mit `next`/`exid` 👥 `feed_list[].cms_data.creator`, `feed_list[].cms_data.preview_image.owner`, `feed_list[].creator` |
+| `GET feed/homepage/search/arguments` | Query `_version` | `genders[], location{city}, lat, lon, distance, age_min, age_max, enable_search_gender, single, category[], …` | gemerkter Filter der Startseite |
+| `POST feed/profile` | Query `_version`; Body `nickname` | `next, exid, feed_list[]{…}, page` | Beiträge eines Profils 👥 `feed_list[].cms_data.creator`, `feed_list[].cms_data.preview_image.owner`, `feed_list[].creator` |
+| `POST feed/group` | Query `_version`; Body `exid, group_id, next` | `next, exid, feed_list[]{…}, page` | Beiträge einer Gruppe 👥 `feed_list[].cms_data.creator`, `feed_list[].cms_data.preview_image.owner`, `feed_list[].creator` |
+| `POST feed/news/detail` | Query `_version`; Body `news_id, type` | `feed{…}` | ein einzelner News-Beitrag |
+| `GET global/reminder` | Query `_version` | `birthday{status,extra}, tr_payment{status,extra}, chargeback{status,extra}` | Hinweise beim Seitenstart (Geburtstag, Zahlung, Rückbuchung). **Code 24500**, wenn eine Ankündigung ansteht (Abschnitt 1, Fehlercodes) |
+| `GET v2/user/completion` | – | `percentage, tasks[]{status,name}` | Vollständigkeit des eigenen Profils (Prozent, offene Aufgaben). Kann ebenfalls **Code 24500** liefern |
+| `GET announcement/website/show` | Query `_version, id` | `title, description, image, image_mobile, image_show, announcement_id, announcement_name` | Inhalt einer Ankündigung (`id`); die Seite ruft das auf `/view/announcement/page/<id>` ab |
+| `GET seo/lp` | Query `_version` | `regIsTop, showSmartbanner, hideFooter, noPopup, showHeader, metaTitle, metaDescription, hreflang[], canonical, …` | Bausteine der Startseite für nicht angemeldete Besucher 👥 `blocks[].data.users[]` |
+| `GET smartbanner/user` | Query `_version` | `url` | Link für das App-Banner |
+| `GET public/smartbanner/guest` | Query `_version` | `url` | Link für das App-Banner (nicht angemeldet) |
+| `GET tooltip/tour/desktop` | – | `show` | ob die Einführungstour gezeigt wird |
+| `GET tooltip/tour/mobile` | – | `show` | ob die Einführungstour gezeigt wird (mobile Ansicht) |
+| `GET feedback/web/survey` | Query `_version, placement` | – | Umfrage-Einblendung (bisher immer leer) |
+| `GET points/count` | – | `global, today, limit, unread_income` | Punktestand |
+| `POST birthday/presents` | – | `payclass, number` | Geburtstagsgeschenk der Seite (`/happybirthday`) |
+
+#### Profile
+
+| Endpunkt | Anfrage | Antwort (`data`) | Zweck |
+|---|---|---|---|
+| `GET user/cover-image` | Query `nickname` | `category, cover_image_url, cover_image_crop_url, offset_y, offset_x, scale, owner_nickname` | Titelbild eines Profils |
+| `POST user/search/similar` | Query `_version`; Body `limit, nickname, page` | `total, next_page, users[]` | „Ähnliche Mitglieder“ auf einer Profilseite 👥 `users[]` |
+| `GET personal/from/user` | Query `_version, limit, nickname, page` | `total, next_page, cms_list[]{…}` | Kontaktanzeigen eines Mitglieds 👥 `cms_list[].cms_location.preview_image.owner`, `cms_list[].creator` |
+| `GET received/gift` | Query `limit, uid` | `count, days, list[], nextPage` | Sticker, die ein Mitglied erhalten hat (das eigene Gegenstück ist `my/received/gift`) 👥 `list[]`, `list[].user` |
+| `GET show/gift` | Query `_version` | `[]{…}` | Sticker-Katalog (Preis, Bestand) |
+| `POST send/gift` | Body `gid, uid` | – | Sticker senden |
+| `GET access/gift` | – | – | ❔ Antwort ohne Daten; vermutlich die Erlaubnis, Sticker zu senden |
+| `GET matching/detail/*` | – | `compatibilities[], user_compatibility{score,match_level,match_description}, shared_attr[]{content,image}` | Übereinstimmung mit einem Mitglied (`matching/detail/<uid>`): Punkte, gemeinsame Merkmale |
+| `GET quiz/get/user/result/*` | Query `_version, ignore_settings` | `box_type, result{…}` | Quiz-Ergebnis eines Mitglieds (`quiz/get/user/result/<nickname>`) |
+| `POST friends/get` | Query `_version`; Body `tid` | `private_comment, see_private_image, know_personally, sid_visible, tid_visible` | eigene Freundschaftsangaben zu einem Mitglied: Notiz, Freigabe privater Bilder |
+| `POST v2/favourite/add` | Body `tid` | `friend` | Favorit setzen |
+| `POST favourite/delete` | Body `tid` | – | Favorit entfernen |
+| `POST profile/note/add` | Body `note, tid` | – | Notiz zu einem Mitglied speichern |
+| `GET profile/myvisits` | Query `gender[], limit, page, sort_by` | `next_page, users[], can_see_max_record, page_unread_count` | Profile, die man selbst besucht hat 👥 `users[]` |
+| `GET profile/visitors/arguments` | – | `genders[]` | gemerkter Filter der Besucherliste |
+| `POST poke/list` | Body `last, page` | `list[], unread_count, is_tail` | erhaltene Flirts 👥 `list[]` |
+| `GET club/bookmark/list` | Query `_version, cms_id, limit` | `total, next_page, invisible_count, users[]` | Mitglieder, die sich einen Club gemerkt haben 👥 `users[]` |
+| `GET place/bookmark/list` | Query `_version, cms_id, limit` | `total, next_page, invisible_count, users[]` | Mitglieder, die sich einen Ort gemerkt haben 👥 `users[]` |
+
+#### Eigenes Konto und Einstellungen
+
+| Endpunkt | Anfrage | Antwort (`data`) | Zweck |
+|---|---|---|---|
+| `POST user/editinfo` | Query `_version` | `aboutMe{interested,lookingFor,description,wishes}, userInfo, relationship{…}, …` | eigenes Profil zum Bearbeiten (Aufbau wie `user/info`) 👥 `userInfo` |
+| `POST user/update/description` | Body `description` | – | Profiltext speichern |
+| `GET user/extra/info` | – | `status{fsk18_checked,is_bounce_email}, info{email,phone}, extra{new_email}` | Kontoangaben (E-Mail, Telefon, FSK-18-Status); der Rekorder schwärzt die Werte |
+| `GET user/login/option/list` | Query `key` | `{<Nummer>: Text}` | Auswahllisten für Profilfelder (`key`) |
+| `POST user/image/settings` | Body `id, operate` | – | Einstellung eines eigenen Bildes ändern |
+| `GET settings/app/safe` | Query `_version` | `app_safe` | Einstellung „App-Sicherheit“ |
+| `GET settings/get/privacy` | – | `show_profile_feed, hide_message_statistic, vhistory_visible, guest_image_visible, google_visible, guest_visible` | Sichtbarkeits-Einstellungen |
+| `GET fakecheck/status` | – | `status, loading, verify_type, reason` | Stand des Fake-Checks |
+| `GET fsk18/kyc/state` | Query `is_main` | `state` | Stand der Altersverifikation. Code 26201 kam ohne Text; vermutlich „kein Vorgang“ (nicht belegt) |
+| `POST fsk18/kyc/invite` | Body `media_id, owner_id, resource_type` | – | ❔ zu einem FSK-18-Medium eines anderen Mitglieds; vermutlich die Bitte um Altersverifikation |
+| `GET preference/list` | Query `type` | `[]{id,name,category_id,category_name}` | Liste der Vorlieben (`type`) |
+| `GET search/preference` | Query `_version, keyword, limit` | `[]{…}` | Vorlieben nach Stichwort suchen |
+| `GET video/user/my-videos` | Query `_version, nickname, order, page, sort` | `items[]{…}, total, next_page, require_age_check` | eigene Videos 👥 `items[].owner` |
+| `POST video/user/prepare-upload` | Query `_version`; Body `extension, is_private` | `uuid, video_id, connection_info{httpEndpoint,maxSize,chunkSize}` | Video-Upload vorbereiten (liefert Ziel und Stückgröße) |
+| `POST video/user/set-comment` | Body `comment, video_id` | – | Beschreibung eines eigenen Videos setzen |
+| `POST video/user/delete-my-video` | Body `video_id` | – | eigenes Video löschen |
+| `POST av/acl-resolve` | Body `application, media_id` | `url` | Abspiel-Adresse für ein Video holen |
+| `POST browser-notification/register-device` | Body `fcm_token` | – | Browser für Push-Benachrichtigungen anmelden |
+| `POST user/gaclient` | Body `client_id, session_id` | – | Statistik-Kennung melden |
+| `POST dino/get-token` | – | `uid, uname, token, dino_addr_url, dino_addr_path` | Zugang zum Echtzeit-Dienst der Seite (Token; der Rekorder schwärzt ihn) |
+
+#### Kommentare, Likes, Benachrichtigungen
+
+| Endpunkt | Anfrage | Antwort (`data`) | Zweck |
+|---|---|---|---|
+| `POST v2/comment/preview` | Body `comment_id, item_id, item_type, msg_id, type` | `comment{…}, item{…}, creator, comments{count,item_id,item_type,can_comment}, …` | der Kommentar, auf den eine Benachrichtigung zeigt, samt Beitrag (Seite `/notifications/detail`) 👥 `comment.creator`, `creator`, `item.owner` |
+| `POST v2/like/preview` | Body `comment_id, item_id, item_type, msg_id, type` | `comment{…}, item{…}, creator, comments{count,item_id,item_type,can_comment}, …` | der Like, auf den eine Benachrichtigung zeigt, samt Beitrag 👥 `comment.creator`, `comment.sub_comment.creator`, `creator` |
+| `POST v2/comment/add` | Query `_version`; Body `content, item_id, item_type, parent_id` | `status, comment_id, likes{item_type,count,liked,can_like,item_id}, creator, item_type, item_id, content, parent_id, …` | Kommentar schreiben 👥 `creator` |
+| `POST v2/like/do` | Body `item_id, item_type, like` | – | Like setzen oder entfernen |
+| `POST v2/like/list` | Body `item_id, item_type, page` | `users[], next, total` | wer einen Beitrag geliked hat 👥 `users[]` |
+| `POST comment/list` | Body `category, id, item_id, page` | `[]` | ältere Kommentar-Abfrage der Bilder-Verwaltung (`/images/settings/user`) |
+| `POST notification/msg/delete` | Body `id` | `[]` | Benachrichtigung löschen |
+
+#### Freunde
+
+| Endpunkt | Anfrage | Antwort (`data`) | Zweck |
+|---|---|---|---|
+| `POST friends/requests/pending/in` | Body `page` | `users[], next_page, total_count` | eingegangene Freundschaftsanfragen 👥 `users[]` |
+| `POST friends/decline` | Body `sid` | – | Freundschaftsanfrage ablehnen |
+
+#### Nachrichten und Chat
+
+| Endpunkt | Anfrage | Antwort (`data`) | Zweck |
+|---|---|---|---|
+| `POST messenger/group/sync` | Body `filter, offset` | `expired, list[]{…}, removes[]{…}, next` | laufender Abgleich der Unterhaltungsliste (geänderte und entfernte Unterhaltungen) 👥 `list[].group_data`, `removes[].group_data` |
+| `POST messenger/message/sync` | Body `group_id, offset` | `expired, list[]{…}, next` | laufender Abgleich der Nachrichten einer Unterhaltung 👥 `list[].message_data.receiver` |
+| `POST messenger/group/peer_last_read` | Body `group_id` | `peer_last_read` | bis wohin das Gegenüber gelesen hat |
+| `POST messenger/attachment/list` | Body `group_id` | `list[]{…}, next` | Anhänge einer Unterhaltung |
+| `POST messenger/message/react` | Body `author_id, created_time, emoji, group_id, message_id` | `message_id, group_id, author, message_type, message_data{content,mention,whisper,style}, recall, created_at, …` | Reaktion (Emoji) auf eine Nachricht |
+| `POST messenger/p2p/send/json` | Body `client_id, data, group_id, nickname, quote, type` | `message_id, group_id, author, message_type, message_data{content,mention,whisper,style}, recall, created_at, …` | Nachricht senden |
+| `POST messenger/p2p/highlight/check` | Body `group_id, nickname` | `status, points` | ob und für wie viele Punkte eine Nachricht hervorgehoben werden kann |
+| `GET messenger/p2p/settings` | Query `_version` | `age_min, age_max, genders[], message_length, is_single, has_image, has_fakecheck, flood_protect, video_call, …` | eigener Nachrichtenfilter |
+| `POST messenger/p2p/settings` | Query `_version`; Body `age, attach_fsk18_perm, flood_protect, genders, group_join_perm, group_whisper, has_fakecheck, has_image, hide_gif, is_single, locations, message_length…` | – | Nachrichtenfilter speichern |
+| `POST messenger/status` | Body `uid` | `messenger_status, messenger_disabled_reason, create_group_status, chat_status, chat_disabled_reason` | ob Nachrichten und Chat für das Konto freigeschaltet sind |
+| `GET messenger/status` | – | `messenger_status, messenger_disabled_reason, create_group_status, chat_status, chat_disabled_reason` | wie `POST messenger/status` |
+| `POST messenger/irc/backend-settings` | Body `csrfKey` | `msg_sound, fast_submit, dino_client, room_invisible, max_room_create, max_room_join, room_filters[], …` | Einstellungen der Chaträume |
+| `GET messenger/irc/my-rooms` | – | `room_list[]` | eigene Chaträume |
+| `GET messenger/irc/users-count` | – | `users_count` | Anzahl der Mitglieder im Chat |
+| `POST videocall/stop` | Body `callee_uid, caller_uid, channel, reason[code], reason[orig]` | – | Videoanruf beenden oder abweisen |
+| `POST wio/heartbeat` | – | – | Lebenszeichen („online“) |
+| `POST wio/last-online` | Body `uid` | `last_online` | letzter Online-Zeitpunkt eines Mitglieds |
+| `POST wio/states` | – | `{<uid>: Zustand}` | Online-Zustand mehrerer Mitglieder |
+| `GET report/reason` | – | `[]{1}` | Gründe für eine Meldung |
+
+#### Gruppen
+
+| Endpunkt | Anfrage | Antwort (`data`) | Zweck |
+|---|---|---|---|
+| `POST group/search` | Query `_version`; Body `keyword, lat, limit, location, lon, page` | `total, next_page, cms_list[]{…}` | Gruppen suchen 👥 `cms_list[].creator`, `cms_list[].preview_image.owner` |
+| `POST group/suggest/category` | Query `_version`; Body `category_id, limit` | `total, next_page, cms_list[]{…}, category{…}` | Gruppenvorschläge einer Kategorie 👥 `cms_list[].creator`, `cms_list[].preview_image.owner` |
+| `POST group/suggest/popular` | Query `_version`; Body `limit, page` | `total, next_page, cms_list[]{…}` | beliebte Gruppen 👥 `cms_list[].creator`, `cms_list[].preview_image.owner` |
+| `POST group/suggest/similar` | Query `_version`; Body `cms_id, limit, page` | `total, next_page, cms_list[]{…}` | ähnliche Gruppen 👥 `cms_list[].creator`, `cms_list[].preview_image.owner` |
+| `POST group/similar-magazines` | Query `_version`; Body `group_id` | `magazine_list[]{…}` | passende Magazin-Artikel zu einer Gruppe |
+| `POST group/similar-topics` | Query `_version`; Body `group_id, sex_channel` | `topic_list[]{…}` | passende Forenthemen zu einer Gruppe |
+| `GET group/categories` | Query `_version` | `categories[]{…}` | Kategorien |
+| `GET group/cover-image` | Query `cms_id` | `category, cover_image_url, cover_image_crop_url, offset_y, offset_x, scale, owner_nickname` | Titelbild einer Gruppe |
+| `POST group/attend` | Query `_version`; Body `cms_id, ignore_newsfeed, visible` | `attendee_status` | einer Gruppe beitreten. Code 22605, wenn der Beitritt nicht möglich ist (Text von poppen vorhanden) |
+| `POST group/update` | Query `_version`; Body `auto_approve_genders, auto_approve_has_fakecheck, auto_approve_has_preview, category, description, has_location, id, name, privacy, private_description, target_groups` | `cms_id, cms_type, profile_url, status, status_string, name, description, private_description, category{…}, …` | Gruppe bearbeiten (Beschreibung, Beitrittsregeln) 👥 `creator`, `moderators[]`, `preview_image.owner` |
+| `GET group-feed/gallery` | Query `_version, group_id, page` | `total, next_page, items[]{…}` | Bilder einer Gruppe 👥 `items[].owner` |
+| `GET group-feed/video/gallery` | Query `_version, group_id, page` | `total, next_page, items[]{…}` | Videos einer Gruppe 👥 `items[].owner` |
+| `GET v2/group/search/arguments` | – | `location{city}, lat, lon, distance, is_default` | gemerkter Suchfilter |
+
+#### Suche und Entdecken
+
+| Endpunkt | Anfrage | Antwort (`data`) | Zweck |
+|---|---|---|---|
+| `POST user/search/riseup` | Query `_version`; Body `limit, page` | `total, next_page, users[]` | hervorgehobene Mitglieder über der Suche („Nach oben“) 👥 `users[]` |
+| `GET user/riseup/statistics` | – | `has_free_riseup, cost_points, user_points, city, position` | eigener Stand bei „Nach oben“ (Punkte, Position) |
+| `POST speed/dating/play` | Query `_version`; Body `genders, limit, max_age, min_age, single` | `users[], remain_count, buy_poke{count,point,likes}` | Vorschläge im Speed-Dating 👥 `users[]` |
+| `GET v2/speed/dating/search/arguments` | Query `_version` | `genders[], age_min, age_max, single` | gemerkter Filter des Speed-Datings |
+| `POST top100/members/active` | Body `age_max, age_min, distance, genders, has_image, lat, limit, location, lon, page, period, tg_status` | `total, next_page, users[], position{period,all}` | Top 100 der aktivsten Mitglieder 👥 `users[]` |
+| `GET top100/search/arguments` | – | `genders[], location{city}, lat, lon, distance, age_min, age_max, has_image, tg_status, period` | gemerkter Filter der Top 100 |
+| `POST personal/search` | Query `_version`; Body `distance, genders, lat, limit, location, log, page, sort` | `total, next_page, cms_list[]{…}` | Kontaktanzeigen suchen 👥 `cms_list[].cms_event.preview_image.owner`, `cms_list[].cms_location.preview_image.owner`, `cms_list[].creator` |
+| `GET personal/categories` | – | `categories[]{id,name}` | Kategorien der Kontaktanzeigen |
+| `GET v2/personal/search/arguments` | – | `genders[], location{city}, lat, lon, distance, age_min, age_max, has_image, is_default` | gemerkter Suchfilter der Kontaktanzeigen |
+| `POST location/search` | Query `_version`; Body `limit, location, order, sort` | `total, next_page, cms_list[]{…}` | Clubs und Orte suchen 👥 `cms_list[].creator`, `cms_list[].preview_image.owner` |
+| `GET location/categories` | – | `categories[]{id,name}` | Kategorien der Clubs und Orte |
+| `GET v2/location/search/arguments` | – | `location{city}, lat, lon, distance, is_default` | gemerkter Suchfilter der Clubs und Orte |
+| `GET event/categories` | – | `categories[]{id,name}` | Kategorien der Veranstaltungen |
+| `GET event/gallery` | Query `_version, cms_id, page` | `total, images[]{…}` | Bilder einer Veranstaltung 👥 `images[].owner` |
+| `GET v2/event/search/arguments` | – | `location{city}, lat, lon, distance, category[], is_default` | gemerkter Suchfilter der Veranstaltungen |
+| `POST v2/competition/overview` | Query `_version`; Body `gender` | `competition{…}, image{…}, myUpload[], my_upload_count` | Fotowettbewerb 👥 `image.owner` |
+
+#### Forum
+
+| Endpunkt | Anfrage | Antwort (`data`) | Zweck |
+|---|---|---|---|
+| `GET forum/channels` | Query `_version` | `[]{…}` | Bereiche des Forums |
+| `POST forum/topics` | Query `_version`; Body `page, sort` | `topic_list[]{…}, total_count, page_size` | Themenliste |
+| `POST forum/session/sync` | – | `action` | Anmeldung am Forum abgleichen |
+| `POST forum/posts/by-likes` | Body `lang, target_id, type_magazine` | `posts[]{…}` | beliebteste Forenbeiträge eines Mitglieds (Profilseite) 👥 `posts[].creator` |
+| `POST forum/easter-egg/posts` | Query `_version`; Body `egg_publish_time, page` | `posts[]{…}, page, topic{topic_id,title}` | Forenbeiträge zum Aktions-Spiel 👥 `posts[].creator`, `posts[].quote_content[].creator` |
+
+#### Aktions-Spiel (egg-hunt)
+
+| Endpunkt | Anfrage | Antwort (`data`) | Zweck |
+|---|---|---|---|
+| `GET egg-hunt/campaign` | – | `campaign_running, discovered_amount, total_amount, title, title_desc` | ob eine Aktion läuft, eigener Fortschritt |
+| `POST egg-hunt/draw` | Body `page_name, profile_nickname` | `image, impression` | prüft bei jedem Seitenaufruf, ob ein Fundstück erscheint |
+| `GET egg-hunt/peek` | Query `uid` | `i18n{…}` | Hinweis auf einer Profilseite (`uid`) |
+| `GET egg-hunt/home` | Query `_version` | `forum_topic, news_topic, total_amount, discovered_amount, gifted_amount, top_hunters[], …` | Übersicht der Aktion mit Bestenlisten 👥 `top_givers[].user`, `top_hunters[]` |
+| `GET egg-hunt/map` | Query `_version, impression` | `forum_topic, news_topic, total_amount, discovered_amount, gifted_amount, eggs[]{…}, i18n{…}` | Karte der Fundstücke |
+| `GET egg-hunt/tour` | – | `show, steps[]` | Einführung in die Aktion |
+| `POST egg-hunt/tour` | – | – | Einführung als gesehen merken |
+
+### Vom Skript genutzte Endpunkte, die oben noch nicht beschrieben sind
+
+| Endpunkt | | Anfrage | Antwort (`data`) | Zweck |
+|---|---|---|---|---|
+| `GET event/attendee/list` | ✅ 👁 | Query `_version, cms_id, limit, page` | `total, next_page, invisible_count, users[]` | Teilnehmer einer Veranstaltung (Party-Scan; mitgelesen für das Gedächtnis) |
+| `GET event/bookmark/list` | ✅ 👁 | Query `_version, cms_id, limit, page` | `total, next_page, invisible_count, users[]` | Mitglieder, die sich eine Veranstaltung gemerkt haben |
+| `GET event/profile` | ✅ | Query `_version, cms_id` | `cms_id, cms_type, profile_url, status, status_string, name, description, category{…}, created_at, updated_at, …` | Angaben zu einer Veranstaltung |
+| `POST event/search` | ✅ | Query `_version`; Body `category, distance, exclude, lat, limit, location, lon, order, sort` | `total, next_page, cms_list[]{…}` | Veranstaltungen suchen |
+| `POST feed/groups` | 👁 | Query `_version` | `next, exid, feed_list[]{…}, page` | Beiträge aller eigenen Gruppen (Gruppen-Newsfeed) |
+| `GET global/counter` | 👁 | Query `_version` | `rate, visitor, poke, friend_request, inbox, chat, system, secret_access_request, matches, zendesk, …` | Zähler der Seite (neue Besucher, Nachrichten, Anfragen …) |
+| `POST messenger/p2p/permission` | ✅ 👁 | Body `group_id, nickname` | `type, list[]` | ob man einem Mitglied schreiben darf; **Code 20903** = Nachrichtenfilter |
+| `POST messenger/group/hide/toggle` | ✅ | Body `group_id, status` | – | Unterhaltung ausblenden / einblenden |
+| `POST messenger/group/read/toggle` | ✅ | Body `group_id, status` | – | Unterhaltung als gelesen / ungelesen markieren |
+| `GET secret/pending` | ✅ 👁 | Query `_version, page` | `page, total_page, next_page, amount, list[]{sender,request}` | offene Anfragen auf private Bilder |
+| `POST secret/pending/operate` | ✅ 👁 | Body `accept, id, ignore` | `act` | Anfrage auf private Bilder annehmen oder ablehnen |
+| `GET secret/approved` | 👁 | Query `_version, limit, page` | `page, total_page, next_page, amount, list[]{sender,access}` | erteilte Freigaben privater Bilder (das Skript liest auch die Form `secret/approved/list` mit, die bisher nicht aufgezeichnet wurde) |
+| `POST secret/approved/operate` | 👁 | Body `accept, id` | – | erteilte Freigabe ändern oder entziehen |
+| `GET video/user/preview-list` | ✅ 👁 | Query `_version, limit, nickname, page` | `items[]{…}, total, next_page` | Videos eines Profils (Vorschau) |
+| `GET geo/country/all` | ✅ | – | `countries[]{iso,status,developing,name,translations}` | Länderliste |
+| `POST group/moderator/promote` | ✅ | Query `_version`; Body `cms_id, nickname` | `total, next_page, users[]` | Mitglied zum Moderator machen |
+| `POST user/list/relationship` | ✅ | Query `_version` | `pending_list[], category[]{…}, list[]{…}, friend[], max_num, single` | eigene Beziehungen („Wir gehören zusammen“) |
+| `POST secret/grant` | ✅ | nicht aufgezeichnet | nicht aufgezeichnet | private Bilder von sich aus freigeben |
+| `POST comment/delete` | ✅ | nicht aufgezeichnet | nicht aufgezeichnet | Kommentar löschen (ältere Form) |
+| `POST v2/comment/delete` | ✅ | nicht aufgezeichnet | nicht aufgezeichnet | Kommentar löschen |
+| `POST messenger/group/delete` | ✅ | nicht aufgezeichnet | nicht aufgezeichnet | Unterhaltung löschen |
+
 ---
 
 ## 10. Seiten ohne API-Weg
@@ -347,13 +570,18 @@ Weitere Endpunkte lassen sich mit dem API-Rekorder finden (Abschnitt 11): Die ge
 | Sperren ohne uid | Formular auf `/setting/privacy/ignore-list` |
 | Beitrittsanfragen annehmen | Knopf „Akzeptieren“ auf `/groups/<id>/requests` |
 | Ort des Zweitwohnsitzes | Seite `/setting/profile` |
-| Zwischenseite „Du hast die Regie!“ | `/view/announcement/page/1236` wird übersprungen |
+| Zwischenseite „Du hast die Regie!“ | `/view/announcement/page/1236` wird übersprungen. Ausgelöst wird sie durch den Code 24500 (Abschnitt 1) |
 
 ---
 
 ## 11. Rekorder
 
-Mit *Experten-Einstellungen → API-Rekorder* schneidet das Skript die Abfragen der Seite mit: je Muster aus Pfad und Parametern zwei Beispiele, Listen auf zwei Einträge gekürzt.
+Mit *Experten-Einstellungen → API-Rekorder* schneidet das Skript die Abfragen der Seite mit.
+
+- **Ein Eintrag je Art von Abfrage:** Methode, Pfad und die Namen der Parameter. Namen und Nummern am Ende eines Profil-Aufrufs gehören nicht zum Pfad (`user/info/*`, `matching/detail/*`, `quiz/get/user/result/*`), Zahlen im Pfad werden zu `*`.
+- **Beispiele:** je Eintrag bis zu 12, eines je Form der Anfrage und je Antwort-Code. Ein neuer Fehlercode ist also ein neues Beispiel. Listen sind auf 50 Einträge gekürzt.
+- **Bekannt oder neu:** Bekannt ist, was das Skript nutzt (`USED_API`) oder was in Abschnitt 9 beschrieben ist (`DOC_API`). Alles andere ist neu. Die Einstufung folgt immer der aktuellen Liste, auch für ältere Aufnahmen.
+- **An Home Assistant:** Mit eingetragener Adresse geht die Aufnahme alle 30 Minuten dorthin, aber nur, wenn es etwas Neues gibt (neuer Eintrag, neues Beispiel, neues Scan-Protokoll). Home Assistant behält je Plattform und Konto die letzten 10 Stände im Ordner `swinger_companion/<Eintrag>/.rekorder`.
 
 Vor dem Speichern wird geschwärzt:
 - E-Mail-Adressen, Passwörter, Token, Sitzungs-IDs, Telefonnummern
@@ -361,7 +589,9 @@ Vor dem Speichern wird geschwärzt:
 - genaue Koordinaten und Postleitzahl (die Stadt bleibt)
 - beim Geburtstag alles außer dem Jahr
 
-Unbekannte Endpunkte werden markiert. So lassen sich neue Funktionen einmal von Hand auslösen und danach nachbauen.
+Nicht geschwärzt wird seit 0.22.13 der Text einer Fehlerantwort (`code` ≠ 0): Er stammt von poppen und erklärt den Code.
+
+Neue Funktionen lassen sich so einmal von Hand auslösen und danach nachbauen.
 
 ## Ergänzungen 2.29
 
@@ -375,4 +605,4 @@ Liefert die auf dem Server gemerkte letzte Suche (dieselben Felder wie der Body 
 Body `{ cms_id, uid }`. Annehmen bzw. Ablehnen einer Beitrittsanfrage (Hintergrund-Bearbeitung).
 
 ### `POST notification/msg/list` – `msg_type: "cms_private_request_group"`
-`data { name, sender, link, link_to_request_page: "/groups/jreqs/<cms>", nicknames }`. Auslöser der Hintergrund-Bearbeitung. Löschen einer Benachrichtigung: Schnittstelle noch nicht mitgeschnitten.
+`data { name, sender, link, link_to_request_page: "/groups/jreqs/<cms>", nicknames }`. Auslöser der Hintergrund-Bearbeitung. Löschen einer Benachrichtigung: `POST notification/msg/delete`, Body `{ id }` (seit 24.12.2026 aufgezeichnet, vom Skript nicht genutzt).
