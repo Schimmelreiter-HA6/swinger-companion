@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Swinger Companion
 // @namespace    https://github.com/Schimmelreiter/swinger-companion
-// @version      0.22.13
+// @version      0.22.14
 // @description  DEBUG-VERSION (schickt alles an den Rekorder in Home Assistant, Prüfläufe im Menü) – Swinger Companion für JOYclub, Poppen, xHamster, EroNity: ein Skript für alle Seiten – Opas markieren und blockieren, gemeinsame Fickliste, Textvorlagen, Termine und Nachrichten für Home Assistant
 // @match        https://xhamster.com/*
 // @match        https://*.xhamster.com/*
@@ -24414,6 +24414,7 @@ const __scGM = (() => {
       SC.Rekorder.menue({ starten: () => recScanStart(), anhalten: () => REC_LAUF.anhalten(), senden: () => recToHa(true),
         exportieren: async () => download(`poppen-api-rekorder-${stamp()}.json`, JSON.stringify(await Recorder.export(), null, 2)), leeren: () => Recorder.clear(), toast: (x) => toast(x) });
     }
+    const recSignatur = (exp) => `v3:${exp.entries.length}:${exp.entries.filter((e) => !e.known).length}:${exp.entries.reduce((n, e) => n + (e.examples || []).length, 0)}:${(exp.scanLog || []).length}:${(exp.idresFailed || []).length}`;
     async function recToHa(manual = false) {
       if (!recGate() || W.top !== W) return;
       const me = Me.get() || {};
@@ -24422,7 +24423,9 @@ const __scGM = (() => {
         daten: () => Recorder.export(),
         // 0.22.6: sent again only when there is something new – a new kind of call, a new example (request shape or
         //  answer code) or a new scan log; the call counters alone changed it on every page before
-        signatur: (exp) => `v2:${exp.entries.length}:${exp.entries.reduce((n, e) => n + (e.examples || []).length, 0)}:${(exp.scanLog || []).length}:${(exp.idresFailed || []).length}`,
+        // 0.22.14: the number of entries not described yet is part of it – a changed classification (0.22.13) is new
+        //  for Home Assistant too, where the stored states would otherwise keep the old one until something else changed
+        signatur: recSignatur,
         keineAdresse: () => toast('Zuerst die Home-Assistant-Adresse eintragen (Menü „Rekorder: Home-Assistant-Adresse“).'),
         ok: (ans) => toast(esc(SC.Rekorder.gesendet(ans))),
         fehler: (e, m) => { warn('Rekorder an HA', e); if (m) toast(esc('Senden fehlgeschlagen: ' + (e && e.message || e))); } });
@@ -35069,7 +35072,7 @@ const __scGM = (() => {
             zurueck: async (p, info) => { if (info && info.mod) { await apiPost('group/moderator/promote', { cms_id: PRUEF_GRUPPE(), nickname: p.nick }, { _version: 2 }); return 'wieder Moderator'; } return 'nichts zu tun'; } },
         ],
       });
-      if (typeof W.__scPopTest === 'function') W.__scPopTest({ popPruefen, Recorder, recPfad, recToHa, KV, autoWhitelistCount, projection, readExportFile, tplImport, tplExportPayload, classify, profilDeko, popFeed, feedMark, leafText, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue, renderSettings });   // nur für die Tests
+      if (typeof W.__scPopTest === 'function') W.__scPopTest({ popPruefen, Recorder, recPfad, recToHa, recSignatur, KV, autoWhitelistCount, projection, readExportFile, tplImport, tplExportPayload, classify, profilDeko, popFeed, feedMark, leafText, markFF, suchSchritte, Etappe, Queue, popAufraeumen, buildEvilList, S, saveSettings, G, Footprint, grProbe, decideRequest, loadSecondHome, Me, Measure, Owner, profileHeaderInfo, xxlPlaceholder, xxlPhDateien, TplSync, getTpls, setTpls, runIgnoreJob, Members, cardsOn, markInfo, sperreAuffrischen, scanZahlen, scanSearch, Queue, renderSettings });   // nur für die Tests
       if (S().expert.debug) W.__opaSchutz = { S, saveSettings, Members, Queue, Etappe, KV, DB, G, api, classify, Recorder, BL, Prio, G, refreshFriendsFavs, ingestUserInfo, getTpls, setTpls, openTemplates, translateSmileys, stripSmileys, tplImport, insertTemplate, bkMergeTemplate, tplTrash, tplRestore, seen, judge, openScanPopup, openScanProgress, openScanOrProgress, Scan, grEval, grDecide, grConflict, grDNF, grSetRules, grRules, grUsedFields, grEditorUi, grReqExtraLine, grProbe, grMetaLine, GR_FIELDS, grOptions, scanVisitors, scanInteractions, scanGroups, scanGroupsWhite, scanGroupsBlack, groupLead, refreshEvilFromBlockers, syncEvilNames, buildEvilList, fillBlockers, privacyBlockersUi, friendsUi, discoverMenuLink, friendsProfileSection, scanSearch, scanVisitors, Me, loadMe, ageWithMe, shiftLimits: R.shift, myAgeNow, projection, limitsOf, SearchGuard, searchAll, grNormRules, grMoveKid, grRuns, grMainGroups, grOpsFor, grField, GrDone, gaProcessGroup, gaSplitNote, gaRemovedNote, gaKick, Resolver, idresSelfTest, resolveMissing, profileStateUi, pstateNote, scanXxl, xxlLoad, xxlFilter, measureGrid, xxlPageOn, scanEvents, evtToFick, tplImportFile, tplExportForFile, HandleStore, readTermFile, termShare, feedMark, sharedOwnerCheck, awoCalc, awoStage, awoBadges, chatSend, insertIntoChat, tplMergeAdd, tplGaps, Owner, evtMeetFrom, evtWhite, autoWhite, pkSelect, pkSlider, blockPageApi, mopOptions, VisAuto, mopSeek, mopPick, bodyInfo, mopStage, msgOf, MsgQ, Crypt, mirrorRun, mirrorRestore, TplSync, ichList, smileysToUnicode, avatarExpired, ingestBlocklist, XxlPics };
       log(`Version ${VERSION} bereit.`);
     }

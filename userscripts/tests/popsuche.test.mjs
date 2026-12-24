@@ -177,12 +177,15 @@ test('0.22.13: Rekorder – bekannt ist, was genutzt oder beschrieben ist; alte 
       const e = (pf) => exp.entries.find((x) => x.path === pf) || {};
       const bsp = (pf, code) => ((e(pf).examples || []).find((x) => x.response.code === code) || {}).response;
       return { bekannt: ['feed/homepage', 'user/info/*', 'ganz/neu', 'group/attend', 'noch/nie/gesehen'].map((pf) => [pf, e(pf).known, !!e(pf).hint]),
-        fehler: bsp('group/attend', 22605), gut: bsp('group/attend', 0), ank: bsp('noch/nie/gesehen', 24500), zuerstNeu: exp.entries.slice(0, 2).map((x) => x.path).sort() };
+        fehler: bsp('group/attend', 22605), gut: bsp('group/attend', 0), ank: bsp('noch/nie/gesehen', 24500), zuerstNeu: exp.entries.slice(0, 2).map((x) => x.path).sort(),
+        // 0.22.14: the classification is part of what counts as changed for Home Assistant
+        sig: [P.recSignatur(exp), P.recSignatur({ entries: exp.entries.map((x) => Object.assign({}, x, { known: true })) })] };
     }, { 'GET feed/homepage ? o': alt('feed/homepage'), 'GET user/info/* ? o': alt('user/info/*'), 'GET ganz/neu ? o': alt('ganz/neu') });
     assert.deepEqual(r.bekannt, [['feed/homepage', true, false], ['user/info/*', true, false], ['ganz/neu', false, true], ['group/attend', true, false], ['noch/nie/gesehen', false, false]]);
     assert.equal(r.fehler.message, 'Du bist bereits Mitglied. Fragen an «E-Mail»', 'Text der Fehlerantwort bleibt, Adressen nicht');
     assert.equal(r.gut.message, '«entfernt»'); assert.equal(r.gut.data.message, '«entfernt»');
     assert.deepEqual(r.ank, { code: 24500, message: '', extra: { announcement_id: 1236 } });
     assert.deepEqual(r.zuerstNeu, ['ganz/neu', 'noch/nie/gesehen'], 'Neues steht im Export vorn');
+    assert.match(r.sig[0], /^v3:5:2:3:/); assert.match(r.sig[1], /^v3:5:0:3:/); assert.notEqual(r.sig[0], r.sig[1]);
   } finally { await c3.close(); await b2.close(); }
 });

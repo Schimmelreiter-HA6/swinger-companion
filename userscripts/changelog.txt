@@ -1,6 +1,11 @@
 Changelog – Swinger Companion (Gesamtskript)
 Neueste Version oben.
 
+0.22.14 (24.12.2026)
+- Rekorder (Poppen): Die neue Einstufung aus 0.22.13 geht auch an Home Assistant. Gesendet wird nur, wenn sich etwas
+  geändert hat – die Einstufung zählte dabei nicht mit, die Stände in Home Assistant hätten also die alte behalten, bis
+  zufällig ein neuer Endpunkt dazukommt.
+
 0.22.13 (24.12.2026)
 - Rekorder (Poppen): „Neu“ heißt jetzt „noch nicht beschrieben“. Bisher galt nur eine Liste vom Oktober als bekannt; deshalb
   wurden neun von zehn aufgezeichneten Endpunkten als neu gemeldet, auch solche, die das Skript längst selbst nutzt. Alle
