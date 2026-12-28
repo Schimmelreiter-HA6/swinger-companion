@@ -1,4 +1,4 @@
-"""Problem je JOYclub-Konto mit Abruf durch Home Assistant: Login-Cookie abgelaufen oder abgelehnt."""
+"""Problem je Konto mit Abruf durch Home Assistant: Login-Cookie abgelaufen oder abgelehnt."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from .termine import quellen_fuer
 
 async def async_setup_entry(hass: HomeAssistant, entry: SCConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     for k in (entry.runtime_data.konten or {}).values():
-        if k.platform == "joyclub":
+        if k.platform == "joyclub" or k.eigene_anmeldung:
             async_add_entities([LoginProblem(entry, k)], config_subentry_id=k.entry_id)
 
 
@@ -27,7 +27,7 @@ class LoginProblem(KontoEntity, BinarySensorEntity):
 
     @property
     def available(self) -> bool:
-        return quellen_fuer(self.konto.mode)[1]
+        return quellen_fuer(self.konto.mode)[1] or (self.konto.platform != "joyclub" and self.konto.eigene_anmeldung)
 
     @property
     def is_on(self) -> bool:

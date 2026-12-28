@@ -163,6 +163,7 @@ def account_device(entry, sub) -> DeviceInfo:
     pf = sub.data.get(CONF_PLATFORM) or ""
     return DeviceInfo(identifiers={(DOMAIN, f"{entry.entry_id}_{sub.subentry_id}")}, name=sub.title,
                       manufacturer=PLATFORM_NAMES.get(pf, pf), model=f"Konto {sub.data.get(CONF_NICK) or ''}".strip(),
+                      model_id="konto",
                       via_device_id=_via(entry), entry_type=DeviceEntryType.SERVICE)
 
 

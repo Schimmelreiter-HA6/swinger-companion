@@ -366,6 +366,7 @@ Diese Liste steht auch im Skript (`DOC_API`). Was dort und in `USED_API` fehlt, 
 | Endpunkt | Anfrage | Antwort (`data`) | Zweck |
 |---|---|---|---|
 | `GET feed/homepage/search/arguments` | Query `_version` | `genders[], location{city}, lat, lon, distance, age_min, age_max, enable_search_gender, single, category[], …` | gemerkter Filter der Startseite |
+| `POST statusupdate/add` | Query `_version`; Body `content` | der neue Beitrag | Statusmeldung auf die eigene Pinnwand (aus dem Code der Seite, 28.12.2026); nutzt die HA-Integration ab 0.28, nicht das Skript |
 | `POST feed/profile` | Query `_version`; Body `nickname` | `next, exid, feed_list[]{…}, page` | Beiträge eines Profils 👥 `feed_list[].cms_data.creator`, `feed_list[].cms_data.preview_image.owner`, `feed_list[].creator` |
 | `POST feed/group` | Query `_version`; Body `exid, group_id, next` | `next, exid, feed_list[]{…}, page` | Beiträge einer Gruppe 👥 `feed_list[].cms_data.creator`, `feed_list[].cms_data.preview_image.owner`, `feed_list[].creator` |
 | `POST feed/news/detail` | Query `_version`; Body `news_id, type` | `feed{…}` | ein einzelner News-Beitrag |

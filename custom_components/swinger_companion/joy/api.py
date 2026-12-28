@@ -58,6 +58,11 @@ Q_GUESTS = """query GetEventGuestListQuery($eventId: Int!, $registrationGenders:
       pageInfo { endCursor hasNextPage } totalCount } } ... on BaseError { message } } } }"""
 
 
+# 0.28: status message on the own wall ("Was machst du gerade?"); only the kind of answer is read
+M_POST = """mutation createStatusMessage($input: StatusMessageCreateInput!) {
+  statusMessage { create(input: $input) { __typename } } }"""
+
+
 class JoyclubError(Exception):
     """JOYclub not reachable or answered unexpectedly."""
 
@@ -276,6 +281,14 @@ class JoyclubClient:
             messages = "; ".join(str(e.get("message", ""))[:120] for e in answer.get("errors") or [] if isinstance(e, dict))
             raise JoyclubError(f"{operation}: HTTP {status} {messages}".strip())
         return answer["data"]
+
+    async def post(self, message: str, visibility: str) -> None:
+        """Write on the own wall; visibility: "all" or "friends"."""
+        data = await self.graph("createStatusMessage", M_POST, {
+            "input": {"visibility": visibility.upper(), "content": message, "upload": None, "directUpload": None}})
+        kind = ((data.get("statusMessage") or {}).get("create") or {}).get("__typename")
+        if kind != "StatusMessageCreateResult":
+            raise JoyclubError(str(kind or "no result"))
 
     async def registrations_graph(self) -> list[parser.Card]:
         """Own events (registered, waiting list, bookmarked) from the GraphQL interface."""

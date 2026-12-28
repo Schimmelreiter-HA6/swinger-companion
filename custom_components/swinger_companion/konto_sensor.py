@@ -26,7 +26,7 @@ def konto_sensoren(entry, k) -> list[SensorEntity]:
     out: list[SensorEntity] = [Nachrichten(entry, k), LetzterPush(entry, k)]
     if k.platform in ("joyclub", "poppen"):
         out.append(NaechsteParty(entry, k))
-    if k.platform == "joyclub":
+    if k.platform == "joyclub" or k.eigene_anmeldung:
         out.append(LetzterPull(entry, k))
     return out
 

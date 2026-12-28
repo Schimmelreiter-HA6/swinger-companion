@@ -54,13 +54,13 @@
         },
         "reconfigure": {
           "title": "Account settings: {konto}",
-          "description": "JOYclub: Push = accept what the userscripts send; Pull = Home Assistant reads JOYclub itself with the login cookie (currently: {cookie}); Push & Pull = both, the latest complete transfer wins. The diagnostic sensors show when each method last worked.\n\nTarget calendar: copy the events into another calendar (e.g. Google) with real end times. Call swinger_companion.preview first to see what would happen.",
+          "description": "JOYclub: Push = accept what the userscripts send; Pull = Home Assistant reads JOYclub itself with the login cookie (currently: {cookie}); Push & Pull = both, the latest complete transfer wins. The diagnostic sensors show when each method last worked.\n\nTarget calendar: copy the events into another calendar (e.g. Google) with real end times. Call swinger_companion.preview first to see what would happen.\n\nPoppen, xHamster and eroNity: with the login cookie Home Assistant reads the unread messages itself and can write on the own wall. Cookies needed for this site: {namen}. The account may appear online on the site because of this.",
           "data": {
             "mode": "Method",
-            "cookies": "New login cookie (cookie export, value of SSOAUTOID/FUP_sso_autologin or path to a cookie file)",
+            "cookies": "New login cookie (cookie export; for JOYclub also the value of SSOAUTOID/FUP_sso_autologin or the path of a cookie file)",
             "flaresolverr": "FlareSolverr URL (optional)",
             "scan_hours": "Read registrations every (hours)",
-            "clubmail_minutes": "Read ClubMails every (minutes)",
+            "clubmail_minutes": "Read messages every (minutes)",
             "sync": "Copy events into the target calendar",
             "target_calendar": "Target calendar",
             "waitlist": "Include waiting lists",
@@ -70,7 +70,8 @@
             "description": "Description",
             "clean_title": "Readable titles",
             "abbreviations": "Abbreviations (one per line: HÜ=H Ü)",
-            "default_hours": "Duration if no end is known (hours)"
+            "default_hours": "Duration if no end is known (hours)",
+            "remove_cookies": "Remove the login"
           },
           "data_description": {
             "cookies": "Leave empty to keep the stored cookie. Only fill in for a new one (the newer FUP_sso_autologin is recognised too)."
@@ -85,11 +86,12 @@
       "error": {
         "cookie_file": "The cookie file cannot be read.",
         "no_cookie": "No SSOAUTOID found.",
-        "invalid_auth": "JOYclub rejected the cookie.",
-        "cannot_connect": "JOYclub could not be reached.",
-        "wrong_account": "The cookie belongs to another JOYclub account.",
+        "invalid_auth": "The site rejected the cookie.",
+        "cannot_connect": "The site cannot be reached or answers unexpectedly.",
+        "wrong_account": "The cookie belongs to another account.",
         "cookie_needed": "Pull needs a login cookie.",
-        "target_needed": "Choose a target calendar."
+        "target_needed": "Choose a target calendar.",
+        "no_web_cookie": "Login cookies of this site are missing ({namen}). They are HttpOnly and have to be exported with a cookie editor."
       }
     },
     "fickliste": {
@@ -104,7 +106,8 @@
       "options": {
         "joyclub": "JOYclub",
         "poppen": "poppen.de",
-        "xhamster": "xHamster"
+        "xhamster": "xHamster",
+        "eronity": "eroNity"
       }
     },
     "status": {
@@ -134,6 +137,12 @@
       "options": {
         "short": "Short (as in “Add to calendar”)",
         "full": "Organiser's full text"
+      }
+    },
+    "visibility": {
+      "options": {
+        "all": "Visible for everyone",
+        "friends": "Friends only (JOYclub only)"
       }
     }
   },
@@ -196,6 +205,11 @@
       "login_problem": {
         "name": "Login cookie"
       }
+    },
+    "notify": {
+      "pinnwand": {
+        "name": "Wall"
+      }
     }
   },
   "exceptions": {
@@ -210,6 +224,27 @@
     },
     "which_own_person": {
       "message": "This person is on the Fickliste of several own persons: choose whose list (field \"Own person\")."
+    },
+    "not_an_account": {
+      "message": "Pick accounts of Swinger Companion (no person, no Fickliste)."
+    },
+    "post_no_login": {
+      "message": "{konto}: Home Assistant is not logged in there. Enter the login cookie in the settings of the account."
+    },
+    "post_empty": {
+      "message": "The post is empty."
+    },
+    "post_too_long": {
+      "message": "{konto}: the text has {laenge} characters, {max} are allowed. Nothing was posted."
+    },
+    "post_title_length": {
+      "message": "{konto}: the title needs 3 to {max} characters. Nothing was posted."
+    },
+    "post_visibility": {
+      "message": "{konto}: this site has no “friends only”. Nothing was posted."
+    },
+    "post_failed": {
+      "message": "Not posted: {fehler}. Posted: {ok}."
     }
   },
   "services": {
@@ -372,12 +407,38 @@
           "description": "Write nothing, only show what would be added."
         }
       }
+    },
+    "post": {
+      "name": "Write on the wall",
+      "description": "Writes a post on the own wall of one or more accounts: status message on JOYclub, Poppen and eroNity (160 characters at most), post on xHamster.",
+      "fields": {
+        "device_id": {
+          "name": "Accounts",
+          "description": "Devices of the accounts that write the post."
+        },
+        "message": {
+          "name": "Text",
+          "description": "Text of the post."
+        },
+        "title": {
+          "name": "Title",
+          "description": "xHamster only (3 to 50 characters); by default the first line of the text."
+        },
+        "visibility": {
+          "name": "Visibility",
+          "description": "“Friends only” exists on JOYclub only."
+        }
+      }
     }
   },
   "issues": {
     "cookie_abgelaufen": {
       "title": "JOYclub login of {konto} failed",
       "description": "Home Assistant cannot read JOYclub for {konto} any more: the login cookie expired or was rejected. Enter a new one in the account settings (Swinger Companion → account → reconfigure), or switch the account to Push."
+    },
+    "web_cookie_abgelaufen": {
+      "title": "Login of {konto} failed",
+      "description": "Home Assistant can no longer read {konto} or post there: the login cookie has expired or was rejected. Enter a new one in the settings of the account (Swinger Companion → account → reconfigure) or remove the login there."
     }
   }
 }

@@ -59,6 +59,11 @@ CONF_ABBREVIATIONS = "abbreviations"
 CONF_DESCRIPTION = "description"
 CONF_INVITE = "invite"
 
+# 0.28: login cookies of poppen.de, xHamster and eroNity (counters, posts on the own wall)
+CONF_WEB_COOKIES = "web_cookies"
+POST_ALL = "all"
+POST_FRIENDS = "friends"
+
 DESCRIPTION_SHORT = "short"
 DESCRIPTION_FULL = "full"
 DEFAULT_ABBREVIATIONS = "HÜ=H Ü"

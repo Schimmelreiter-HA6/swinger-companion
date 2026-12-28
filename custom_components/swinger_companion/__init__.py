@@ -49,6 +49,8 @@ from .const import (
     PIC_DIR,
     PIC_URL,
     PLATFORM_NAMES,
+    POST_ALL,
+    POST_FRIENDS,
     SIGNAL_UPDATE,
     SUBENTRY_ACCOUNT,
     SUBENTRY_FICKLISTE,
@@ -58,6 +60,7 @@ from .const import (
 from .data import PersonData, decrypt, encrypt, parse_part, parse_pic, pic_rel, sign
 from .entity import PERSON_PRE, async_move_to_fickliste, async_person_device, async_remove_stale_devices
 from .konto import Konto
+from .pinnwand import async_pinnwand, pinnwand_erlaubt
 from .sync import CalendarSync
 from . import video_parts
 from .app_config import AWO_MAX_LATEST
@@ -65,7 +68,7 @@ from .app_sync import clock_offset, observe_fick
 from .media_import import _remux_ts, import_dir
 
 _LOGGER = logging.getLogger(__name__)
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.CALENDAR, Platform.SELECT, Platform.SENSOR, Platform.TEXT]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.CALENDAR, Platform.NOTIFY, Platform.SELECT, Platform.SENSOR, Platform.TEXT]
 ANSWERS = {"accept": "yes", "reject": "no", "delete": "delete", "keep": "keep"}
 STORE_VERSION = 1
 
@@ -365,6 +368,32 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                                  supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(DOMAIN, "answer", answer, schema=vol.Schema(
         {vol.Required("event_id"): cv.string, vol.Required("answer"): vol.In(list(ANSWERS))}))
+
+    async def post(call: ServiceCall) -> ServiceResponse:
+        """0.28: one text on the walls of several accounts. Everything is checked first; then each account posts once."""
+        ziele = []
+        for did in dict.fromkeys(call.data["device_id"]):
+            dev = dr.async_get(hass).async_get(did)
+            ids = {i for d, i in (dev.identifiers if dev else set()) if d == DOMAIN}
+            k = next((k for k in alle_konten(hass) if f"{k.entry.entry_id}_{k.entry_id}" in ids), None)
+            if k is None:
+                raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_an_account")
+            ziele.append(k)
+        text, title, sichtbar = call.data["message"].strip(), (call.data.get("title") or "").strip(), call.data["visibility"]
+        for k in ziele:
+            pinnwand_erlaubt(k, text, title, sichtbar)
+        ergebnis = await async_pinnwand(ziele, text, title, sichtbar)
+        fehler = [r for r in ergebnis if not r["ok"]]
+        if fehler and not call.return_response:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="post_failed", translation_placeholders={
+                "fehler": "; ".join(f"{r['account']}: {r['error']}" for r in fehler),
+                "ok": ", ".join(r["account"] for r in ergebnis if r["ok"]) or "–"})
+        return {"results": ergebnis}
+
+    hass.services.async_register(DOMAIN, "post", post, schema=vol.Schema({
+        vol.Required("device_id"): vol.All(cv.ensure_list, [cv.string], vol.Length(min=1)), vol.Required("message"): cv.string,
+        vol.Optional("title"): cv.string, vol.Optional("visibility", default=POST_ALL): vol.In([POST_ALL, POST_FRIENDS])}),
+        supports_response=SupportsResponse.OPTIONAL)
 
     async def _target(call: ServiceCall) -> tuple[SCConfigEntry, str]:
         dev = dr.async_get(hass).async_get(call.data["device_id"])

@@ -54,13 +54,13 @@
         },
         "reconfigure": {
           "title": "Kontoeinstellungen: {konto}",
-          "description": "JOYclub: Push = nimmt an, was die Userscripts schicken; Pull = Home Assistant fragt JOYclub selbst ab, mit dem Login-Cookie (derzeit: {cookie}); Push & Pull = beides, die letzte vollständige Übertragung gewinnt. Die Diagnose-Sensoren zeigen, wann welche Methode zuletzt geklappt hat.\n\nZielkalender: die Termine mit echten Endzeiten in einen anderen Kalender übertragen (z. B. Google). Vorher swinger_companion.preview aufrufen, um zu sehen, was passieren würde.",
+          "description": "JOYclub: Push = nimmt an, was die Userscripts schicken; Pull = Home Assistant fragt JOYclub selbst ab, mit dem Login-Cookie (derzeit: {cookie}); Push & Pull = beides, die letzte vollständige Übertragung gewinnt. Die Diagnose-Sensoren zeigen, wann welche Methode zuletzt geklappt hat.\n\nZielkalender: die Termine mit echten Endzeiten in einen anderen Kalender übertragen (z. B. Google). Vorher swinger_companion.preview aufrufen, um zu sehen, was passieren würde.\n\nPoppen, xHamster und eroNity: Mit dem Login-Cookie fragt Home Assistant die ungelesenen Nachrichten selbst ab und kann auf die eigene Pinnwand schreiben. Nötige Cookies dieser Seite: {namen}. Das Konto kann dadurch auf der Seite als online erscheinen.",
           "data": {
             "mode": "Methode",
-            "cookies": "Neues Login-Cookie (Cookie-Export, Wert von SSOAUTOID/FUP_sso_autologin oder Pfad zu einer Cookie-Datei)",
+            "cookies": "Neues Login-Cookie (Cookie-Export, Wert von SSOAUTOID/FUP_sso_autologin bei JOYclub oder dort Pfad zu einer Cookie-Datei)",
             "flaresolverr": "FlareSolverr-Adresse (optional)",
             "scan_hours": "Anmeldungen lesen alle (Stunden)",
-            "clubmail_minutes": "ClubMails lesen alle (Minuten)",
+            "clubmail_minutes": "Nachrichten lesen alle (Minuten)",
             "sync": "Termine in den Zielkalender übertragen",
             "target_calendar": "Zielkalender",
             "waitlist": "Wartelisten mit übertragen",
@@ -70,7 +70,8 @@
             "description": "Beschreibung",
             "clean_title": "Lesbare Titel",
             "abbreviations": "Abkürzungen (je Zeile: HÜ=H Ü)",
-            "default_hours": "Dauer, wenn kein Ende bekannt ist (Stunden)"
+            "default_hours": "Dauer, wenn kein Ende bekannt ist (Stunden)",
+            "remove_cookies": "Anmeldung entfernen"
           },
           "data_description": {
             "cookies": "Leer lassen, um das eingetragene Cookie zu behalten. Nur für ein neues Cookie ausfüllen (auch das neuere FUP_sso_autologin wird erkannt)."
@@ -85,11 +86,12 @@
       "error": {
         "cookie_file": "Die Cookie-Datei ist nicht lesbar.",
         "no_cookie": "Kein SSOAUTOID gefunden.",
-        "invalid_auth": "JOYclub hat das Cookie abgelehnt.",
-        "cannot_connect": "JOYclub nicht erreichbar.",
-        "wrong_account": "Das Cookie gehört zu einem anderen JOYclub-Konto.",
+        "invalid_auth": "Die Seite hat das Cookie abgelehnt.",
+        "cannot_connect": "Die Seite ist nicht erreichbar oder antwortet unerwartet.",
+        "wrong_account": "Das Cookie gehört zu einem anderen Konto.",
         "cookie_needed": "Pull braucht ein Login-Cookie.",
-        "target_needed": "Bitte einen Zielkalender wählen."
+        "target_needed": "Bitte einen Zielkalender wählen.",
+        "no_web_cookie": "In der Eingabe fehlen Login-Cookies dieser Seite ({namen}). Sie sind als HttpOnly geschützt und brauchen einen Cookie-Editor zum Exportieren."
       }
     },
     "fickliste": {
@@ -104,7 +106,8 @@
       "options": {
         "joyclub": "JOYclub",
         "poppen": "poppen.de",
-        "xhamster": "xHamster"
+        "xhamster": "xHamster",
+        "eronity": "eroNity"
       }
     },
     "status": {
@@ -134,6 +137,12 @@
       "options": {
         "short": "Kurz (wie „Zum Kalender hinzufügen“)",
         "full": "Ganzer Text des Veranstalters"
+      }
+    },
+    "visibility": {
+      "options": {
+        "all": "Für alle sichtbar",
+        "friends": "Nur für Freunde (nur JOYclub)"
       }
     }
   },
@@ -196,6 +205,11 @@
       "login_problem": {
         "name": "Login-Cookie"
       }
+    },
+    "notify": {
+      "pinnwand": {
+        "name": "Pinnwand"
+      }
     }
   },
   "exceptions": {
@@ -210,6 +224,27 @@
     },
     "which_own_person": {
       "message": "Diese Person steht auf der Fickliste mehrerer eigener Personen: bitte wählen, wessen Liste (Feld „Eigene Person“)."
+    },
+    "not_an_account": {
+      "message": "Bitte Konten von Swinger Companion wählen (keine Person und keine Fickliste)."
+    },
+    "post_no_login": {
+      "message": "{konto}: Home Assistant ist dort nicht angemeldet. Bitte in den Kontoeinstellungen das Login-Cookie eintragen."
+    },
+    "post_empty": {
+      "message": "Der Beitrag ist leer."
+    },
+    "post_too_long": {
+      "message": "{konto}: Der Text hat {laenge} Zeichen, erlaubt sind {max}. Es wurde nichts gepostet."
+    },
+    "post_title_length": {
+      "message": "{konto}: Der Titel muss 3 bis {max} Zeichen lang sein. Es wurde nichts gepostet."
+    },
+    "post_visibility": {
+      "message": "{konto}: Diese Seite kennt kein „Nur für Freunde“. Es wurde nichts gepostet."
+    },
+    "post_failed": {
+      "message": "Nicht gepostet: {fehler}. Gepostet: {ok}."
     }
   },
   "services": {
@@ -372,12 +407,38 @@
           "description": "Nichts schreiben, nur zeigen, was übernommen würde."
         }
       }
+    },
+    "post": {
+      "name": "Auf die Pinnwand schreiben",
+      "description": "Schreibt einen Beitrag auf die eigene Pinnwand eines oder mehrerer Konten: Statusmeldung bei JOYclub, Poppen und eroNity (höchstens 160 Zeichen), Post bei xHamster.",
+      "fields": {
+        "device_id": {
+          "name": "Konten",
+          "description": "Geräte der Konten, in deren Namen gepostet wird."
+        },
+        "message": {
+          "name": "Text",
+          "description": "Text des Beitrags."
+        },
+        "title": {
+          "name": "Titel",
+          "description": "Nur xHamster (3 bis 50 Zeichen); ohne Angabe die erste Zeile des Textes."
+        },
+        "visibility": {
+          "name": "Sichtbarkeit",
+          "description": "„Nur für Freunde“ gibt es nur bei JOYclub."
+        }
+      }
     }
   },
   "issues": {
     "cookie_abgelaufen": {
       "title": "JOYclub-Anmeldung von {konto} fehlgeschlagen",
       "description": "Home Assistant kann JOYclub für {konto} nicht mehr abfragen: Das Login-Cookie ist abgelaufen oder wurde abgelehnt. Bitte in den Kontoeinstellungen ein neues eintragen (Swinger Companion → Konto → Neu konfigurieren) oder das Konto auf Push stellen."
+    },
+    "web_cookie_abgelaufen": {
+      "title": "Anmeldung von {konto} fehlgeschlagen",
+      "description": "Home Assistant kann {konto} nicht mehr abfragen und dort nichts posten: Das Login-Cookie ist abgelaufen oder wurde abgelehnt. Bitte in den Kontoeinstellungen ein neues eintragen (Swinger Companion → Konto → Neu konfigurieren) oder die Anmeldung dort entfernen."
     }
   }
 }

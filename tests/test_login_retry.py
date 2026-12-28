@@ -28,6 +28,7 @@ def _konto(hass: HomeAssistant) -> Konto:
     k.login_problem = False
     k._login_fehlschlaege = 0
     k._login_retry = None
+    k._web_unsub = None
     k._on_change = []
     k.geaendert = lambda: None
     return k

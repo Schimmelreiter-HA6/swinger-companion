@@ -49,6 +49,7 @@ from .const import (
     CONF_TARGET,
     CONF_UID,
     CONF_WAITLIST,
+    CONF_WEB_COOKIES,
     CONF_WEBHOOK_ID,
     DEFAULT_ABBREVIATIONS,
     DEFAULT_CLUBMAIL_MINUTES,
@@ -66,6 +67,8 @@ from .const import (
 from .data import new_key
 from .joy.api import JoyclubAuthError, JoyclubClient, JoyclubError
 from .joy.cookies import CookieFileError, async_resolve
+from .konto import gleiches_konto
+from .seiten import CLIENTS, WebAuthError, WebError, parse_cookies
 
 _COOKIES = selector.TextSelector(selector.TextSelectorConfig(multiline=True))
 _EMAILS = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.EMAIL, multiple=True))
@@ -203,8 +206,9 @@ class AccountFlow(ConfigSubentryFlow):
         """0.7: Einstellungen eines Kontos – JOYclub: Push/Pull, Login-Cookie; JOYclub und poppen.de: Zielkalender."""
         entry, sub = self._get_entry(), self._get_reconfigure_subentry()
         pf = sub.data.get(CONF_PLATFORM)
-        if pf not in ("joyclub", "poppen"):
+        if pf not in PLATFORM_NAMES:
             return self.async_abort(reason="nothing_to_configure")
+        termine = pf in ("joyclub", "poppen")
         errors: dict[str, str] = {}
         data = dict(sub.data)
         if user_input is not None:
@@ -229,6 +233,27 @@ class AccountFlow(ConfigSubentryFlow):
                             if sub.data.get(CONF_UID) and uid and str(uid) != str(sub.data[CONF_UID]):
                                 errors["base"] = "wrong_account"
                             data[CONF_SSOAUTOID], data[CONF_COOKIE_FILE] = sso, path or ""
+            if pf in CLIENTS:
+                if ui.pop("remove_cookies", False):
+                    data.pop(CONF_WEB_COOKIES, None)
+                elif cookies:
+                    # 0.28: login cookies of this site: checked once before they are saved
+                    art = CLIENTS[pf]
+                    found = art.pick(parse_cookies(cookies))
+                    if not art.complete(found):
+                        errors[COOKIES_FIELD] = "no_web_cookie"
+                    else:
+                        client = art(async_create_clientsession(self.hass, cookie_jar=aiohttp.CookieJar()), found)
+                        try:
+                            await client.login()
+                        except WebAuthError:
+                            errors["base"] = "invalid_auth"
+                        except WebError:
+                            errors["base"] = "cannot_connect"
+                        else:
+                            if not gleiches_konto(data, client):
+                                errors["base"] = "wrong_account"
+                            data[CONF_WEB_COOKIES] = {**found, **client.cookies()}
             if pf == "joyclub" and ui.get(CONF_MODE) in (MODE_PULL, MODE_BOTH) and not (data.get(CONF_SSOAUTOID) or data.get(CONF_COOKIE_FILE)) \
                     and not errors:
                 errors[COOKIES_FIELD] = "cookie_needed"
@@ -249,19 +274,31 @@ class AccountFlow(ConfigSubentryFlow):
                 vol.Required(CONF_SCAN_HOURS, default=data.get(CONF_SCAN_HOURS, DEFAULT_SCAN_HOURS)): _stunden(1, 48),
                 vol.Required(CONF_CLUBMAIL_MINUTES, default=data.get(CONF_CLUBMAIL_MINUTES, DEFAULT_CLUBMAIL_MINUTES)): _stunden(5, 240),
             }
-        felder |= {
-            vol.Required(CONF_SYNC, default=data.get(CONF_SYNC, False)): bool,
-            vol.Optional(CONF_TARGET, description={"suggested_value": data.get(CONF_TARGET)}): selector.EntitySelector(
-                selector.EntitySelectorConfig(domain="calendar")),
-            vol.Required(CONF_WAITLIST, default=data.get(CONF_WAITLIST, False)): bool,
-            vol.Required(CONF_BOOKMARKED, default=data.get(CONF_BOOKMARKED, ANSWER_NO)): _auswahl([ANSWER_YES, ANSWER_NO, ANSWER_ASK], "answer"),
-            vol.Required(CONF_CANCELLED, default=data.get(CONF_CANCELLED, ANSWER_ASK)): _auswahl([ANSWER_YES, ANSWER_NO, ANSWER_ASK], "answer"),
-            vol.Optional(CONF_INVITE, description={"suggested_value": data.get(CONF_INVITE) or []}): _EMAILS,
-            vol.Required(CONF_DESCRIPTION, default=data.get(CONF_DESCRIPTION, DESCRIPTION_SHORT)): _auswahl([DESCRIPTION_SHORT, DESCRIPTION_FULL], "description"),
-            vol.Required(CONF_CLEAN_TITLE, default=data.get(CONF_CLEAN_TITLE, True)): bool,
-            vol.Optional(CONF_ABBREVIATIONS, default=data.get(CONF_ABBREVIATIONS, DEFAULT_ABBREVIATIONS)): _MULTI,
-            vol.Required(CONF_DEFAULT_HOURS, default=data.get(CONF_DEFAULT_HOURS, DEFAULT_DEFAULT_HOURS)): _stunden(1, 24),
-        }
+        else:
+            felder |= {
+                vol.Optional(COOKIES_FIELD): _COOKIES,
+                vol.Required(CONF_CLUBMAIL_MINUTES, default=data.get(CONF_CLUBMAIL_MINUTES, DEFAULT_CLUBMAIL_MINUTES)): _stunden(5, 240),
+            }
+            if data.get(CONF_WEB_COOKIES):
+                felder[vol.Optional("remove_cookies", default=False)] = bool
+        if termine:
+            felder |= {
+                vol.Required(CONF_SYNC, default=data.get(CONF_SYNC, False)): bool,
+                vol.Optional(CONF_TARGET, description={"suggested_value": data.get(CONF_TARGET)}): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="calendar")),
+                vol.Required(CONF_WAITLIST, default=data.get(CONF_WAITLIST, False)): bool,
+                vol.Required(CONF_BOOKMARKED, default=data.get(CONF_BOOKMARKED, ANSWER_NO)): _auswahl([ANSWER_YES, ANSWER_NO, ANSWER_ASK], "answer"),
+                vol.Required(CONF_CANCELLED, default=data.get(CONF_CANCELLED, ANSWER_ASK)): _auswahl([ANSWER_YES, ANSWER_NO, ANSWER_ASK], "answer"),
+                vol.Optional(CONF_INVITE, description={"suggested_value": data.get(CONF_INVITE) or []}): _EMAILS,
+                vol.Required(CONF_DESCRIPTION, default=data.get(CONF_DESCRIPTION, DESCRIPTION_SHORT)): _auswahl([DESCRIPTION_SHORT, DESCRIPTION_FULL], "description"),
+                vol.Required(CONF_CLEAN_TITLE, default=data.get(CONF_CLEAN_TITLE, True)): bool,
+                vol.Optional(CONF_ABBREVIATIONS, default=data.get(CONF_ABBREVIATIONS, DEFAULT_ABBREVIATIONS)): _MULTI,
+                vol.Required(CONF_DEFAULT_HOURS, default=data.get(CONF_DEFAULT_HOURS, DEFAULT_DEFAULT_HOURS)): _stunden(1, 24),
+            }
+        if pf in CLIENTS:
+            return self.async_show_form(step_id="reconfigure", data_schema=vol.Schema(felder), errors=errors, description_placeholders={
+                "konto": sub.title, "cookie": "eingetragen" if data.get(CONF_WEB_COOKIES) else "fehlt",
+                "namen": ", ".join(" / ".join(g) for g in CLIENTS[pf].needed)})
         return self.async_show_form(step_id="reconfigure", data_schema=vol.Schema(felder), errors=errors,
                                     description_placeholders={"konto": sub.title,
-                                                              "cookie": "eingetragen" if data.get(CONF_SSOAUTOID) else "fehlt"})
+                                                              "cookie": "eingetragen" if data.get(CONF_SSOAUTOID) else "fehlt", "namen": "SSOAUTOID / FUP_sso_autologin"})

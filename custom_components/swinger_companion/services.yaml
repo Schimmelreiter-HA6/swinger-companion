@@ -122,3 +122,27 @@ partys_nachtragen:
       default: false
       selector:
         boolean:
+post:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          multiple: true
+          filter:
+            - integration: swinger_companion
+              model_id: konto
+    message:
+      required: true
+      selector:
+        text:
+          multiline: true
+    title:
+      selector:
+        text:
+    visibility:
+      default: all
+      selector:
+        select:
+          options: ["all", "friends"]
+          translation_key: visibility

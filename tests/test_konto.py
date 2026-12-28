@@ -168,7 +168,8 @@ async def test_reconfigure(hass: HomeAssistant, hass_client_no_auth) -> None:
     subs = {s.data["platform"]: s for s in entry.subentries.values() if s.subentry_type == SUBENTRY_ACCOUNT}
 
     res = await _reconf(hass, entry, subs["xhamster"].subentry_id)
-    assert res["type"] == "abort" and res["reason"] == "nothing_to_configure"
+    # 0.28: xHamster has a login, but no events
+    assert res["type"] == "form" and {str(k) for k in res["data_schema"].schema} == {"cookies", "clubmail_minutes"}
 
     res = await _reconf(hass, entry, subs["poppen"].subentry_id)
     assert res["type"] == "form" and "mode" not in {str(k) for k in res["data_schema"].schema}

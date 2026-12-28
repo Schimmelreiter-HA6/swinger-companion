@@ -3,6 +3,9 @@ JOYclub selbst ab, Code aus ha-joyclub), Diagnose je Methode."""
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
+import json
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
@@ -31,6 +34,8 @@ from .const import (
     CONF_PLATFORM,
     CONF_SCAN_HOURS,
     CONF_SSOAUTOID,
+    CONF_UID,
+    CONF_WEB_COOKIES,
     DEFAULT_ABBREVIATIONS,
     DEFAULT_CLUBMAIL_MINUTES,
     DEFAULT_DEFAULT_HOURS,
@@ -39,6 +44,7 @@ from .const import (
     DESCRIPTION_SHORT,
     DOMAIN,
     MODE_PUSH,
+    POST_ALL,
     SIGNAL_ACCOUNT,
 )
 from .joy import parser
@@ -55,6 +61,8 @@ from .termine import (
     termin_aus_push,
     zusammenfuehren,
 )
+
+from .seiten import CLIENTS, WebAuthError, WebClient, WebError, WebUnclearError, limits
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -137,6 +145,11 @@ class Konto:
             for tag, z in (g.get("zaehler") or {}).items() if isinstance(z, dict)
         }
         self.client: JoyclubClient | None = None
+        # 0.28: poppen.de, xHamster, eroNity with their own session; renewed cookies are kept as long as nobody enters new ones
+        self.web: WebClient | None = None
+        self._web_stand: dict[str, Any] = g.get("web") or {}
+        self._post_lock = asyncio.Lock()
+        self._web_unsub = None
         self.events: EventsCoordinator | None = None
         self.clubmail: ClubmailCoordinator | None = None
         self.login_problem = False
@@ -182,7 +195,7 @@ class Konto:
     def as_dict(self) -> dict[str, Any]:
         return {"push": self.push.as_dict() if self.push else None, "pull": self.pull.as_dict() if self.pull else None,
                 "nachrichten": self.nachrichten, "diag_push": self.diag_push.as_dict(), "diag_pull": self.diag_pull.as_dict(),
-                "zaehler": self.zaehler}
+                "zaehler": self.zaehler, "web": self._web_stand}
 
     def zaehle(self, name: str) -> None:
         """Count one use of a way to read JOYclub (per day, the last ZAEHLER_TAGE days)."""
@@ -254,6 +267,9 @@ class Konto:
 
     # ---------- Pull (Home Assistant fragt JOYclub ab) ----------
     async def async_pull_start(self) -> None:
+        if self.platform in CLIENTS:
+            await self._web_start()
+            return
         _, pull_ok = quellen_fuer(self.mode)
         if self.platform != "joyclub" or not pull_ok:
             return
@@ -287,6 +303,63 @@ class Konto:
         await self.events.async_refresh()
         await self.clubmail.async_refresh()
 
+    # ---------- 0.28: own session on poppen.de, xHamster, eroNity ----------
+    @property
+    def eigene_anmeldung(self) -> bool:
+        """Home Assistant has a login of its own for this account."""
+        if self.platform == "joyclub":
+            return bool(self.options.get(CONF_SSOAUTOID) or self.options.get(CONF_COOKIE_FILE))
+        return self.platform in CLIENTS and bool(self.options.get(CONF_WEB_COOKIES))
+
+    def _web_cookies_merken(self) -> None:
+        if self.web is not None and (neu := self.web.cookies()):
+            self._web_stand = {"von": cookie_kennung(self.options.get(CONF_WEB_COOKIES) or {}), "cookies": {**self._web_stand.get("cookies", {}), **neu}}
+
+    async def _web_start(self) -> None:
+        eingetragen = self.options.get(CONF_WEB_COOKIES) or {}
+        if not eingetragen:
+            return
+        if self._web_stand.get("von") != cookie_kennung(eingetragen):
+            self._web_stand = {}
+        session = async_create_clientsession(self.hass, cookie_jar=aiohttp.CookieJar())
+        self.web = CLIENTS[self.platform](session, {**eingetragen, **self._web_stand.get("cookies", {})})
+        self.clubmail = WebCoordinator(self.hass, self.entry, self)
+        # nobody has to listen: the interval keeps running
+        self._web_unsub = self.clubmail.async_add_listener(lambda: None)
+        await self.clubmail.async_refresh()
+
+    async def async_pinnwand(self, message: str, title: str = "", visibility: str = POST_ALL) -> None:
+        """Write a post on the own wall of this account, once. Raises PostError."""
+        async with self._post_lock:
+            try:
+                if self.platform == "joyclub":
+                    if self.client is None:  # push only: log in for this post
+                        sso = self.options.get(CONF_SSOAUTOID) or ""
+                        if path := self.options.get(CONF_COOKIE_FILE):
+                            sso = await async_read_cookie_file(self.hass, path)
+                        self.client = JoyclubClient(async_create_clientsession(self.hass, cookie_jar=aiohttp.CookieJar()), sso,
+                                                    self.options.get(CONF_FLARESOLVERR) or None)
+                    if not self.client.user_id:
+                        await self.client.login()
+                    await self.client.post(message, visibility)
+                    return
+                if self.web is None:
+                    raise PostError("keine Login-Cookies eingetragen")
+                await self.web.login()
+                if not gleiches_konto(self.options, self.web):
+                    raise PostError("die Login-Cookies gehören zu einem anderen Konto")
+                await self.web.post(message, title, visibility)
+                self._web_cookies_merken()
+            except (JoyclubAuthError, WebAuthError) as err:
+                self._pull_fehler(f"Anmeldung abgelehnt: {err}", login=True)
+                raise PostError(f"Anmeldung abgelehnt ({err})") from err
+            except WebUnclearError as err:
+                raise PostError(f"keine eindeutige Antwort ({err}) – der Beitrag kann trotzdem online sein, bitte vor einem neuen Versuch nachsehen") from err
+            except (JoyclubError, WebError, CookieFileError) as err:
+                if str(err).startswith("POST "):  # JOYclub: connection lost while sending
+                    raise PostError(f"keine eindeutige Antwort ({err}) – der Beitrag kann trotzdem online sein, bitte vor einem neuen Versuch nachsehen") from err
+                raise PostError(POST_FEHLER.get(str(err), str(err))) from err
+
     @callback
     def _login_erneut_versuchen(self) -> None:
         """Start the pull again after the next delay of LOGIN_RETRY_DELAYS."""
@@ -305,6 +378,9 @@ class Konto:
         if self._login_retry is not None:
             self._login_retry()
             self._login_retry = None
+        if self._web_unsub is not None:
+            self._web_unsub()
+            self._web_unsub = None
         for c in (self.events, self.clubmail):
             if c is not None:
                 await c.async_shutdown()
@@ -318,13 +394,17 @@ class Konto:
             self._login_fehlschlaege += 1
         if login and (sofort or self._login_fehlschlaege >= LOGIN_ISSUE_AFTER):
             ir.async_create_issue(self.hass, DOMAIN, ISSUE_COOKIE.format(self.entry_id), is_fixable=False,
-                                  severity=ir.IssueSeverity.WARNING, translation_key="cookie_abgelaufen",
+                                  severity=ir.IssueSeverity.WARNING,
+                                  translation_key="cookie_abgelaufen" if self.platform == "joyclub" else "web_cookie_abgelaufen",
                                   translation_placeholders={"konto": self.title})
         self.geaendert()
 
     @callback
-    def pull_ok(self, events: dict[str, Termin] | None = None, clubmail: dict | None = None) -> None:
+    def pull_ok(self, events: dict[str, Termin] | None = None, clubmail: dict | None = None, counts: dict[str, int] | None = None) -> None:
         now = dt_util.utcnow()
+        if counts is not None:
+            self.nachrichten = {"quelle": "pull", "at": now.isoformat(), **counts}
+            self.diag_pull = Diagnose(now, True, "", self.diag_pull.vollstaendig, self.diag_pull.termine, now)
         if events is not None:
             self.pull = Stand(now, True, events)
             self.diag_pull = Diagnose(now, True, "", True, len(events), now)
@@ -541,6 +621,69 @@ class ClubmailCoordinator(DataUpdateCoordinator[dict]):
             raise UpdateFailed("ClubMail counter not found")
         self.konto.pull_ok(clubmail=state)
         return state
+
+
+class WebCoordinator(DataUpdateCoordinator[dict]):
+    """0.28: unread counters of poppen.de, xHamster and eroNity."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, konto: Konto) -> None:
+        minutes = konto.options.get(CONF_CLUBMAIL_MINUTES, DEFAULT_CLUBMAIL_MINUTES)
+        super().__init__(hass, _LOGGER, name=f"{DOMAIN} {konto.title} counters", update_interval=timedelta(minutes=minutes), config_entry=entry)
+        self.konto = konto
+
+    async def _async_update_data(self) -> dict:
+        k = self.konto
+        try:
+            counts = await k.web.counts()
+        except WebAuthError as err:
+            k._pull_fehler(f"Anmeldung abgelehnt: {err}", login=True)
+            raise UpdateFailed(str(err)) from err
+        except WebError as err:
+            k._pull_fehler(str(err))
+            raise UpdateFailed(str(err)) from err
+        k._web_cookies_merken()
+        k.pull_ok(counts=counts)
+        return counts
+
+
+# Answers of JOYclub to a post
+POST_FEHLER = {
+    "StatusMessageDuplicateContentError": "diesen Text hat das Konto schon gepostet",
+    "StatusMessageContentTooLongError": "der Text ist zu lang",
+    "StatusMessageContentTooShortError": "der Text ist zu kurz",
+    "AccessDenied": "JOYclub erlaubt diesem Konto keine Beiträge",
+}
+
+
+class PostError(Exception):
+    """A post was not written (or nobody knows)."""
+
+
+def cookie_kennung(cookies: dict[str, str]) -> str:
+    """Tells whether the cookies in the settings are still the ones the renewed cookies came from."""
+    return hashlib.sha256(json.dumps(cookies, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def gleiches_konto(daten: dict[str, Any], client: WebClient) -> bool:
+    """The session belongs to this account (by its number, otherwise by its nick)."""
+    uid, nick = str(daten.get(CONF_UID) or ""), str(daten.get(CONF_NICK) or "").strip().lower()
+    if uid and client.uid:
+        return uid == client.uid
+    return not nick or nick == client.nick.strip().lower()
+
+
+def pinnwand_pruefen(platform: str, message: str, title: str, visibility: str) -> str | None:
+    """Why this text cannot go to this site (translation key), or None."""
+    max_text, max_title, sichtbar = limits(platform)
+    if not message.strip():
+        return "post_empty"
+    if max_text and len(message) > max_text:
+        return "post_too_long"
+    if title and max_title and not 3 <= len(title) <= max_title:
+        return "post_title_length"
+    if visibility not in sichtbar:
+        return "post_visibility"
+    return None
 
 
 def konto_name(sub: ConfigSubentry) -> str:
