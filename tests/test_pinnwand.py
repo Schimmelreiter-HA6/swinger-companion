@@ -306,3 +306,41 @@ async def test_poppen_picture(hass: HomeAssistant, aioclient_mock, tmp_path) -> 
     aioclient_mock.post(note, json={"code": 1, "message": "nein"})
     with pytest.raises(HomeAssistantError, match="Foto ist online, aber ohne den Text"):
         await hass.services.async_call(DOMAIN, "post", call, blocking=True)
+
+
+@pytest.mark.parametrize("domain", ["; Domain=.poppen.de", ""])
+async def test_renewed_cookies_are_used_and_kept(hass: HomeAssistant, domain) -> None:
+    """Against a real cookie jar: the site renews its cookie, the new one is sent and survives a restart."""
+    from http.cookies import SimpleCookie
+
+    from yarl import URL
+
+    from custom_components.swinger_companion.konto import Konto
+
+    async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar()) as session:
+        client = web.PoppenClient(session, COOKIES["poppen"])
+        assert client.cookies() == COOKIES["poppen"]
+        renewed = SimpleCookie()
+        renewed.load(f"remember_me=neu; Path=/; Max-Age=999{domain}")
+        session.cookie_jar.update_cookies(renewed, URL(POP + "/v2-api/global/counter"))
+        assert client.cookies() == {"session_id": "s1", "remember_me": "neu"}
+
+        entry = await _entry(hass)
+        sub = ConfigSubentry(data={"platform": "poppen", "nick": "TestNick", "uid": "123", "web_cookies": COOKIES["poppen"]},
+                             subentry_type=SUBENTRY_ACCOUNT, title="T", unique_id="x")
+        k = Konto(hass, entry, sub, None, dict)
+        k.web = client
+        k._web_cookies_merken()
+        stored = json.loads(json.dumps(k.as_dict()))
+
+    async def started(options):
+        again = Konto(hass, entry, ConfigSubentry(data={**sub.data, **options}, subentry_type=SUBENTRY_ACCOUNT, title="T", unique_id="x"), stored, dict)
+        with patch.object(web.PoppenClient, "counts", AsyncMock(return_value={"inbox": 0})):
+            await again.async_pull_start()
+        found = again.web.cookies()
+        await again.async_pull_stop()
+        return found
+
+    assert (await started({}))["remember_me"] == "neu"
+    # newly entered cookies win over renewed old ones
+    assert (await started({"web_cookies": {"session_id": "s2", "remember_me": "r2"}})) == {"session_id": "s2", "remember_me": "r2"}

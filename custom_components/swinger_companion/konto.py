@@ -351,6 +351,7 @@ class Konto:
                     raise PostError("die Login-Cookies gehören zu einem anderen Konto")
                 await self.web.post(message, title, visibility, image)
                 self._web_cookies_merken()
+                self.geaendert()  # saves renewed cookies
             except (JoyclubAuthError, WebAuthError) as err:
                 self._pull_fehler(f"Anmeldung abgelehnt: {err}", login=True)
                 raise PostError(f"Anmeldung abgelehnt ({err})") from err

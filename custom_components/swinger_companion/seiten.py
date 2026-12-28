@@ -12,6 +12,7 @@ import html
 import json
 import re
 import uuid
+from http.cookies import SimpleCookie
 from typing import Any
 from urllib.parse import unquote
 
@@ -109,12 +110,23 @@ class WebClient:
         self._lock = asyncio.Lock()
         self.uid = ""
         self.nick = ""
-        session.cookie_jar.update_cookies(self.pick(cookies), URL(self.base + "/"))
+        # With the domain of the site: a cookie the site renews replaces the entered one. Without it both would stay in the
+        # jar and the old one would be sent.
+        entered = SimpleCookie()
+        for name, value in self.pick(cookies).items():
+            entered[name] = value
+            entered[name]["domain"] = self.site()
+            entered[name]["path"] = "/"
+        session.cookie_jar.update_cookies(entered, URL(self.base + "/"))
+
+    @classmethod
+    def site(cls) -> str:
+        return cls.base.split("//")[1].removeprefix("www.")
 
     @classmethod
     def from_text(cls, text: str) -> dict[str, str]:
         """The cookies of this site that matter, out of everything that was pasted."""
-        return cls.pick(parse_cookies(text, cls.base.split("//")[1].removeprefix("www.")))
+        return cls.pick(parse_cookies(text, cls.site()))
 
     @classmethod
     def pick(cls, cookies: dict[str, str]) -> dict[str, str]:
