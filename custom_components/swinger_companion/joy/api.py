@@ -62,6 +62,12 @@ Q_GUESTS = """query GetEventGuestListQuery($eventId: Int!, $registrationGenders:
 M_POST = """mutation createStatusMessage($input: StatusMessageCreateInput!) {
   statusMessage { create(input: $input) { __typename } } }"""
 
+# Place for a picture in JOYclub's image storage; the file goes there with PUT, the post then names its number
+M_SLOT = """mutation createImageUploadSlotList($input: [String!]!) {
+  imageRegistry { initialUploadSlot { createForList(originalFileNameList: $input) { __typename
+    ... on ImageRegistryInitialUploadSlotCreateForListSuccessResponse {
+      imageUploadSlotList { imageId fileName presignedUploadUrl } } } } } }"""
+
 
 class JoyclubError(Exception):
     """JOYclub not reachable or answered unexpectedly."""
@@ -106,7 +112,7 @@ class JoyclubClient:
         self._session.cookie_jar.update_cookies({name: value}, URL(IDENTITY + "/"))
 
     # ------------------------------------------------------------ transport
-    async def _request(self, method: str, url: str, **kwargs: Any) -> tuple[int, str, str]:
+    async def _request(self, method: str, url: str | URL, **kwargs: Any) -> tuple[int, str, str]:
         headers = {"User-Agent": self._user_agent, "Accept-Language": "de-DE,de;q=0.9", **kwargs.pop("headers", {})}
         try:
             async with self._session.request(
@@ -115,7 +121,7 @@ class JoyclubClient:
                 text = await r.text(errors="replace")
                 status, final = r.status, str(r.url)
         except (aiohttp.ClientError, TimeoutError) as err:
-            raise JoyclubError(f"{method} {url}: {err}") from err
+            raise JoyclubError(f"{method} {str(url).split('?')[0]}: {err}") from err
         if _is_challenge(status, text) and self._flaresolverr:
             await self._solve_challenge(url)
             return await self._request(method, url, headers=headers, **kwargs)
@@ -295,14 +301,34 @@ class JoyclubClient:
         return answer["data"]
 
     async def post(self, message: str, visibility: str, image: tuple[str, bytes, str] | None = None, fsk18: bool = False) -> None:
-        """Write on the own wall; visibility: "all" or "friends"; image: (file name, content, type)."""
+        """Write on the own wall; visibility: "all" or "friends"; image: (file name, content, type).
+
+        Like the website: a picture for everyone goes to the image storage first, one for friends only is sent along
+        (sent along with a public post, JOYclub answers "Internal server error")."""
+        upload = direct = files = None
+        if image and visibility == "all":
+            direct = {"uploadedImageId": await self._store_image(image), "isFsk18": fsk18}
+        elif image:
+            upload, files = {"image": None, "isFsk18": fsk18}, {"variables.input.upload.image": image}
         data = await self.graph("createStatusMessage", M_POST, {
             "input": {"visibility": visibility.upper(), "content": message,
-                      "upload": {"image": None, "isFsk18": fsk18} if image else None, "directUpload": None}},
-            {"variables.input.upload.image": image} if image else None)
+                      "upload": upload, "directUpload": direct}}, files)
         kind = ((data.get("statusMessage") or {}).get("create") or {}).get("__typename")
         if kind != "StatusMessageCreateResult":
             raise JoyclubError(str(kind or "no result"))
+
+    async def _store_image(self, image: tuple[str, bytes, str]) -> str:
+        """Upload a picture; returns its number. Nothing is published by this."""
+        name, raw, mime = image
+        data = await self.graph("createImageUploadSlotList", M_SLOT, {"input": [name]})
+        answer = ((data.get("imageRegistry") or {}).get("initialUploadSlot") or {}).get("createForList") or {}
+        slots = answer.get("imageUploadSlotList") or []
+        if not slots:
+            raise JoyclubError(f"image: {answer.get('__typename')}")
+        status, _, _ = await self._request("PUT", URL(slots[0]["presignedUploadUrl"], encoded=True), data=raw, headers={"Content-Type": mime})
+        if status != 200:
+            raise JoyclubError(f"image storage: HTTP {status}")
+        return str(slots[0]["imageId"])
 
     async def registrations_graph(self) -> list[parser.Card]:
         """Own events (registered, waiting list, bookmarked) from the GraphQL interface."""

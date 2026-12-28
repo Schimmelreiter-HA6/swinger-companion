@@ -253,20 +253,35 @@ async def test_joyclub_picture(hass: HomeAssistant, aioclient_mock, tmp_path) ->
     pic = tmp_path / "karte.jpg"
     pic.write_bytes(b"\xff\xd8\xff" + b"0" * 20)
     hass.config.allowlist_external_dirs = {str(tmp_path)}
-    aioclient_mock.post(api.GRAPH, json={"data": {"statusMessage": {"create": {"__typename": "StatusMessageCreateResult"}}}})
-    call = {"device_id": dev.id, "message": "Hi"}
+    store = "https://images.example/slot?sig=a%2Fb"
+    aioclient_mock.post(api.GRAPH, json={"data": {
+        "statusMessage": {"create": {"__typename": "StatusMessageCreateResult"}},
+        "imageRegistry": {"initialUploadSlot": {"createForList": {"__typename": "X", "imageUploadSlotList": [
+            {"imageId": "i1", "fileName": "karte.jpg", "presignedUploadUrl": store}]}}}}})
+    aioclient_mock.put(store, text="")
+    call = {"device_id": dev.id, "message": "Hi", "image": str(pic)}
     with patch.object(JoyclubClient, "login", AsyncMock()), patch.object(JoyclubClient, "_api_token", AsyncMock(return_value="t")):
-        r = await hass.services.async_call(DOMAIN, "post", {**call, "image": str(pic)}, blocking=True, return_response=True)
+        r = await hass.services.async_call(DOMAIN, "post", call, blocking=True, return_response=True)
         assert r["results"][0]["ok"] and r["results"][0]["image"]
-        fields = {f[0]["name"]: (f[1], f[2]) for f in _bodies(aioclient_mock, api.GRAPH)[0]._fields}
-        ops = json.loads(fields["operations"][1])
-        assert ops["variables"]["input"]["upload"] == {"image": None, "isFsk18": False} and ops["variables"]["input"]["visibility"] == "ALL"
-        assert json.loads(fields["map"][1]) == {"1": ["variables.input.upload.image"]}
-        assert fields["1"][1] == pic.read_bytes()
-        assert "Content-Type" not in aioclient_mock.mock_calls[-1][3]
+        slot, post = (json.loads(b)["variables"]["input"] for b in _bodies(aioclient_mock, api.GRAPH))
+        assert slot == ["karte.jpg"]
+        assert post == {"visibility": "ALL", "content": "Hi", "upload": None, "directUpload": {"uploadedImageId": "i1", "isFsk18": False}}
+        puts = [c for c in aioclient_mock.mock_calls if c[0] == "PUT"]
+        assert len(puts) == 1 and puts[0][2] == pic.read_bytes() and puts[0][3]["Content-Type"] == "image/jpeg"
+        assert "Authorization" not in puts[0][3]
+        # friends only: the file goes along with the post
+        await hass.services.async_call(DOMAIN, "post", {**call, "visibility": "friends"}, blocking=True)
+        fields = {f[0]["name"]: f[2] for f in _bodies(aioclient_mock, api.GRAPH)[2]._fields}
+        assert json.loads(fields["operations"])["variables"]["input"]["upload"] == {"image": None, "isFsk18": False}
+        assert json.loads(fields["map"]) == {"1": ["variables.input.upload.image"]} and fields["1"] == pic.read_bytes()
         for bad in (str(tmp_path / "fehlt.jpg"), "/etc/passwd"):
             with pytest.raises(ServiceValidationError):
                 await hass.services.async_call(DOMAIN, "post", {**call, "image": bad}, blocking=True)
+        # a picture that does not arrive: no post
+        aioclient_mock.clear_requests()
+        aioclient_mock.post(api.GRAPH, json={"data": {"imageRegistry": {"initialUploadSlot": {"createForList": {"__typename": "TooMany"}}}}})
+        with pytest.raises(HomeAssistantError, match="TooMany"):
+            await hass.services.async_call(DOMAIN, "post", call, blocking=True)
     assert len(_bodies(aioclient_mock, api.GRAPH)) == 1
 
 
