@@ -442,7 +442,7 @@
         },
         "message": {
           "name": "Text",
-          "description": "Text of the post."
+          "description": "Text of the post. Emoji are left out on xHamster, the site turns them into question marks."
         },
         "title": {
           "name": "Title",

@@ -94,6 +94,12 @@ def title_from(message: str, limit: int) -> str:
     return (cut.rsplit(" ", 1)[0] if " " in cut[limit // 2:] else cut).rstrip(" ,;:-–") + "…"
 
 
+def without_emoji(text: str) -> str:
+    """Leave out characters beyond U+FFFF (emoji) and what joins them; xHamster stores a question mark for each."""
+    text = re.sub("[\U00010000-\U0010ffff\ufe0e\ufe0f\u200d\u20e3]+", "", text)
+    return "\n".join(re.sub(r"[ \t]{2,}", " ", line).strip() for line in text.split("\n")).strip()
+
+
 class WebClient:
     """One account of one site."""
 
@@ -283,6 +289,9 @@ class XhamsterClient(WebClient):
         return {new: data[old] for old, new in names.items() if isinstance(data.get(old), int)}
 
     async def _post(self, message: str, title: str, visibility: str, image: Image | None) -> None:
+        message, title = without_emoji(message), without_emoji(title)
+        if not message:
+            raise WebError("xHamster kann keine Emojis, und der Text besteht nur daraus")
         await self.login()
         # plain text with line breaks: the site shows markup as it is
         model = {"id": None, "$id": str(uuid.uuid4()), "modelName": "blogpostModel", "itemState": "created",

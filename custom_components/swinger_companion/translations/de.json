@@ -442,7 +442,7 @@
         },
         "message": {
           "name": "Text",
-          "description": "Text des Beitrags."
+          "description": "Text des Beitrags. Bei xHamster ohne Emojis, die Seite macht Fragezeichen daraus."
         },
         "title": {
           "name": "Titel",

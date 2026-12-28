@@ -345,3 +345,9 @@ async def test_renewed_cookies_are_used_and_kept(hass: HomeAssistant, domain) ->
     assert (await started({}))["remember_me"] == "neu"
     # newly entered cookies win over renewed old ones
     assert (await started({"web_cookies": {"session_id": "s2", "remember_me": "r2"}})) == {"session_id": "s2", "remember_me": "r2"}
+
+
+def test_xhamster_without_emoji() -> None:
+    assert web.without_emoji("Frohes Fest. 🎄\n\nBis 2027! 🥂🎆") == "Frohes Fest.\n\nBis 2027!"
+    assert web.without_emoji("Wir ❤️ Euch 👩‍❤️‍👨 sehr – schön für 5 €") == "Wir ❤ Euch ❤ sehr – schön für 5 €"
+    assert web.without_emoji("🎆🎆") == ""
