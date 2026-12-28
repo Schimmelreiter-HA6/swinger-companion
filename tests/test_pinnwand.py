@@ -224,7 +224,8 @@ async def test_reconfigure_checks_the_cookies(hass: HomeAssistant, aioclient_moc
     assert r["type"] == "form"
     conf = hass.config_entries.subentries.async_configure
     r = await conf(r["flow_id"], {"cookies": "_id=a", "clubmail_minutes": 20})
-    assert r["errors"] == {"cookies": "no_web_cookie"}
+    assert r["errors"] == {"cookies": "no_web_cookie"} and r["step_id"] == "web"
+    assert r["description_placeholders"]["gefunden"] == "_id" and r["description_placeholders"]["seite"] == "xHamster"
     aioclient_mock.get(XH + "/upload/post", text="<html>login</html>")
     r = await conf(r["flow_id"], {"cookies": "_id=a; UID=9", "clubmail_minutes": 20})
     assert r["errors"] == {"base": "invalid_auth"}

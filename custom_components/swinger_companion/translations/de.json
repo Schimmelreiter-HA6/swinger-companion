@@ -54,7 +54,7 @@
         },
         "reconfigure": {
           "title": "Kontoeinstellungen: {konto}",
-          "description": "JOYclub: Push = nimmt an, was die Userscripts schicken; Pull = Home Assistant fragt JOYclub selbst ab, mit dem Login-Cookie (derzeit: {cookie}); Push & Pull = beides, die letzte vollständige Übertragung gewinnt. Die Diagnose-Sensoren zeigen, wann welche Methode zuletzt geklappt hat.\n\nZielkalender: die Termine mit echten Endzeiten in einen anderen Kalender übertragen (z. B. Google). Vorher swinger_companion.preview aufrufen, um zu sehen, was passieren würde.\n\nPoppen, xHamster und eroNity: Mit dem Login-Cookie fragt Home Assistant die ungelesenen Nachrichten selbst ab und kann auf die eigene Pinnwand schreiben. Das Konto kann dadurch auf der Seite als online erscheinen.",
+          "description": "JOYclub: Push = nimmt an, was die Userscripts schicken; Pull = Home Assistant fragt JOYclub selbst ab, mit dem Login-Cookie (derzeit: {cookie}); Push & Pull = beides, die letzte vollständige Übertragung gewinnt. Die Diagnose-Sensoren zeigen, wann welche Methode zuletzt geklappt hat.\n\nZielkalender: die Termine mit echten Endzeiten in einen anderen Kalender übertragen (z. B. Google). Vorher swinger_companion.preview aufrufen, um zu sehen, was passieren würde.",
           "data": {
             "mode": "Methode",
             "cookies": "Login-Cookies der Seite",
@@ -70,11 +70,32 @@
             "description": "Beschreibung",
             "clean_title": "Lesbare Titel",
             "abbreviations": "Abkürzungen (je Zeile: HÜ=H Ü)",
+            "default_hours": "Dauer, wenn kein Ende bekannt ist (Stunden)"
+          },
+          "data_description": {
+            "cookies": "Leer lassen, um das eingetragene Cookie zu behalten. Sonst auf JOYclub im Cookie-Editor „Exportieren“ wählen und hier alles einfügen; auch der Pfad zu einer Cookie-Datei geht."
+          }
+        },
+        "web": {
+          "title": "Kontoeinstellungen: {konto}",
+          "description": "Mit dem Login-Cookie liest Home Assistant die ungelesenen Nachrichten von {seite} selbst und kann auf die eigene Pinnwand schreiben (derzeit: {cookie}). Das Konto kann dadurch auf der Seite als online erscheinen.",
+          "data": {
+            "cookies": "Login-Cookies der Seite",
+            "clubmail_minutes": "Nachrichten lesen alle (Minuten)",
+            "sync": "Termine in den Zielkalender übertragen",
+            "target_calendar": "Zielkalender",
+            "waitlist": "Wartelisten mit übertragen",
+            "bookmarked": "Gemerkte Termine",
+            "cancelled": "Abgemeldete Termine löschen",
+            "invite": "Zu neuen Terminen einladen (nur Google)",
+            "description": "Beschreibung",
+            "clean_title": "Lesbare Titel",
+            "abbreviations": "Abkürzungen (je Zeile: HÜ=H Ü)",
             "default_hours": "Dauer, wenn kein Ende bekannt ist (Stunden)",
             "remove_cookies": "Anmeldung entfernen"
           },
           "data_description": {
-            "cookies": "Auf der angemeldeten Seite im Cookie-Editor „Exportieren“ wählen und hier alles einfügen, ohne etwas herauszusuchen – die richtigen Cookies findet Home Assistant selbst, der Rest wird nicht gespeichert. Leer lassen, um die eingetragenen zu behalten. JOYclub: auch Pfad zu einer Cookie-Datei."
+            "cookies": "Im Browser auf {seite} mit „Login merken“ bzw. „Angemeldet bleiben“ einloggen, im Cookie-Editor „Exportieren“ wählen und hier alles einfügen. Die richtigen Cookies findet Home Assistant selbst, der Rest wird nicht gespeichert. Leer lassen, um die eingetragenen zu behalten."
           }
         }
       },
@@ -91,7 +112,7 @@
         "wrong_account": "Das Cookie gehört zu einem anderen Konto.",
         "cookie_needed": "Pull braucht ein Login-Cookie.",
         "target_needed": "Bitte einen Zielkalender wählen.",
-        "no_web_cookie": "Darin ist keine Anmeldung dieser Seite. Bist Du im Browser dort angemeldet? Bitte mit einem Cookie-Editor exportieren (ein Kopieren aus der Browser-Konsole enthält die geschützten Login-Cookies nicht)."
+        "no_web_cookie": "Die dauerhaften Login-Cookies von {seite} fehlen darin. Bitte im Browser abmelden, mit Haken bei „Login merken“ bzw. „Angemeldet bleiben“ neu anmelden und noch einmal mit dem Cookie-Editor exportieren. Gefunden wurde nur: {gefunden}"
       }
     },
     "fickliste": {

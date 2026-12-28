@@ -54,7 +54,7 @@
         },
         "reconfigure": {
           "title": "Account settings: {konto}",
-          "description": "JOYclub: Push = accept what the userscripts send; Pull = Home Assistant reads JOYclub itself with the login cookie (currently: {cookie}); Push & Pull = both, the latest complete transfer wins. The diagnostic sensors show when each method last worked.\n\nTarget calendar: copy the events into another calendar (e.g. Google) with real end times. Call swinger_companion.preview first to see what would happen.\n\nPoppen, xHamster and eroNity: with the login cookie Home Assistant reads the unread messages itself and can write on the own wall. The account may appear online on the site because of this.",
+          "description": "JOYclub: Push = accept what the userscripts send; Pull = Home Assistant reads JOYclub itself with the login cookie (currently: {cookie}); Push & Pull = both, the latest complete transfer wins. The diagnostic sensors show when each method last worked.\n\nTarget calendar: copy the events into another calendar (e.g. Google) with real end times. Call swinger_companion.preview first to see what would happen.",
           "data": {
             "mode": "Method",
             "cookies": "Login cookies of the site",
@@ -70,11 +70,32 @@
             "description": "Description",
             "clean_title": "Readable titles",
             "abbreviations": "Abbreviations (one per line: HÜ=H Ü)",
+            "default_hours": "Duration if no end is known (hours)"
+          },
+          "data_description": {
+            "cookies": "Leave empty to keep the present cookie. Otherwise choose “Export” in the cookie editor on JOYclub and paste everything here; a path to a cookie file works too."
+          }
+        },
+        "web": {
+          "title": "Account settings: {konto}",
+          "description": "With the login cookie Home Assistant reads the unread messages of {seite} itself and can write on the own wall (at present: {cookie}). The account may appear online on the site because of this.",
+          "data": {
+            "cookies": "Login cookies of the site",
+            "clubmail_minutes": "Read messages every (minutes)",
+            "sync": "Copy events into the target calendar",
+            "target_calendar": "Target calendar",
+            "waitlist": "Include waiting lists",
+            "bookmarked": "Bookmarked events",
+            "cancelled": "Delete events you deregistered from",
+            "invite": "Invite to new events (Google only)",
+            "description": "Description",
+            "clean_title": "Readable titles",
+            "abbreviations": "Abbreviations (one per line: HÜ=H Ü)",
             "default_hours": "Duration if no end is known (hours)",
             "remove_cookies": "Remove the login"
           },
           "data_description": {
-            "cookies": "On the site, while logged in, choose “Export” in the cookie editor and paste everything here – Home Assistant finds the right cookies itself and does not store the rest. Leave empty to keep the present ones. JOYclub: a path to a cookie file works too."
+            "cookies": "Log in to {seite} in the browser with “remember login”, choose “Export” in the cookie editor and paste everything here. Home Assistant finds the right cookies itself and does not store the rest. Leave empty to keep the present ones."
           }
         }
       },
@@ -91,7 +112,7 @@
         "wrong_account": "The cookie belongs to another account.",
         "cookie_needed": "Pull needs a login cookie.",
         "target_needed": "Choose a target calendar.",
-        "no_web_cookie": "There is no login of this site in it. Are you logged in there in the browser? Please export with a cookie editor (copying from the browser console leaves out the protected login cookies)."
+        "no_web_cookie": "The lasting login cookies of {seite} are missing. Please log out in the browser, log in again with “remember login” ticked and export once more with the cookie editor. Found only: {gefunden}"
       }
     },
     "fickliste": {

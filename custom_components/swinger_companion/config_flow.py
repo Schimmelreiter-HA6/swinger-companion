@@ -68,7 +68,7 @@ from .data import new_key
 from .joy.api import JoyclubAuthError, JoyclubClient, JoyclubError
 from .joy.cookies import CookieFileError, async_resolve
 from .konto import gleiches_konto
-from .seiten import CLIENTS, WebAuthError, WebError
+from .seiten import CLIENTS, WebAuthError, WebError, parse_cookies
 
 _COOKIES = selector.TextSelector(selector.TextSelectorConfig(multiline=True))
 _EMAILS = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.EMAIL, multiple=True))
@@ -202,6 +202,10 @@ class AccountFlow(ConfigSubentryFlow):
             vol.Optional(CONF_UID, default=""): str,
         }))
 
+    async def async_step_web(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """0.28.5: same settings, texts of their own for poppen.de, xHamster and eroNity."""
+        return await self.async_step_reconfigure(user_input)
+
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """0.7: Einstellungen eines Kontos – JOYclub: Push/Pull, Login-Cookie; JOYclub und poppen.de: Zielkalender."""
         entry, sub = self._get_entry(), self._get_reconfigure_subentry()
@@ -210,6 +214,7 @@ class AccountFlow(ConfigSubentryFlow):
             return self.async_abort(reason="nothing_to_configure")
         termine = pf in ("joyclub", "poppen")
         errors: dict[str, str] = {}
+        gefunden = ""
         data = dict(sub.data)
         if user_input is not None:
             ui = dict(user_input)
@@ -242,6 +247,7 @@ class AccountFlow(ConfigSubentryFlow):
                     found = art.from_text(cookies)
                     if not art.complete(found):
                         errors[COOKIES_FIELD] = "no_web_cookie"
+                        gefunden = ", ".join(sorted(parse_cookies(cookies, art.site()))[:12])  # names only
                     else:
                         client = art(async_create_clientsession(self.hass, cookie_jar=aiohttp.CookieJar()), found)
                         try:
@@ -296,7 +302,8 @@ class AccountFlow(ConfigSubentryFlow):
                 vol.Required(CONF_DEFAULT_HOURS, default=data.get(CONF_DEFAULT_HOURS, DEFAULT_DEFAULT_HOURS)): _stunden(1, 24),
             }
         if pf in CLIENTS:
-            return self.async_show_form(step_id="reconfigure", data_schema=vol.Schema(felder), errors=errors, description_placeholders={
+            return self.async_show_form(step_id="web", data_schema=vol.Schema(felder), errors=errors, description_placeholders={
+                "seite": PLATFORM_NAMES[pf], "gefunden": gefunden or "–",
                 "konto": sub.title, "cookie": "eingetragen" if data.get(CONF_WEB_COOKIES) else "fehlt",
                 "namen": ", ".join(" / ".join(g) for g in CLIENTS[pf].needed)})
         return self.async_show_form(step_id="reconfigure", data_schema=vol.Schema(felder), errors=errors,
