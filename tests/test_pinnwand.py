@@ -148,7 +148,7 @@ async def test_xhamster(hass: HomeAssistant, aioclient_mock) -> None:
     op = json.loads(_bodies(aioclient_mock, XH + "/x-api")[0])[0]
     assert op["name"] == "blogpostModelSync"
     model = op["requestData"]["model"]
-    assert model["title"] == "Erste <Zeile>" and model["fullText"] == "<p>Erste &lt;Zeile&gt;<br>zwei</p><p>Absatz</p>" and model["visibility"] == 3
+    assert model["title"] == "Erste <Zeile>" and model["fullText"] == "Erste <Zeile>\nzwei\n\nAbsatz" and model["visibility"] == 3
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(DOMAIN, "post", {"device_id": dev.id, "message": "x", "title": "ab"}, blocking=True)
 

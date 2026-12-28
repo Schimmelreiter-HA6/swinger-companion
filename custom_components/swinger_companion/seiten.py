@@ -284,10 +284,9 @@ class XhamsterClient(WebClient):
 
     async def _post(self, message: str, title: str, visibility: str, image: Image | None) -> None:
         await self.login()
-        text = "".join(f"<p>{html.escape(p.strip(), quote=False).replace(chr(10), '<br>')}</p>"
-                       for p in re.split(r"\n\s*\n", message) if p.strip())
+        # plain text with line breaks: the site shows markup as it is
         model = {"id": None, "$id": str(uuid.uuid4()), "modelName": "blogpostModel", "itemState": "created",
-                 "title": title or title_from(message, self.max_title or 50), "fullText": text, "categories": None,
+                 "title": title or title_from(message, self.max_title or 50), "fullText": message, "categories": None,
                  "commentsEnabled": True, "visibility": 3, "language": "en"}
         status, _, raw = await self._send("/x-api", data=json.dumps([{"name": "blogpostModelSync", "requestData": {"model": model}}]),
                                           headers={"Content-Type": "text/plain", "X-Requested-With": "XMLHttpRequest",
