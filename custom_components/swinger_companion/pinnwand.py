@@ -12,13 +12,13 @@ from homeassistant.exceptions import ServiceValidationError
 
 from .const import DOMAIN
 from .konto import Konto, PostError, pinnwand_pruefen
-from .seiten import limits
+from .seiten import CLIENTS, limits
 
 _LOGGER = logging.getLogger(__name__)
 
 
 MAX_IMAGE = 20 * 1024 * 1024
-IMAGE_PLATFORMS = ("joyclub",)  # the text fields of the other sites take no picture
+IMAGE_PLATFORMS = ("joyclub", *(pf for pf, c in CLIENTS.items() if c.images))
 
 
 def _read_image(path: str) -> tuple[str, bytes, str] | None:

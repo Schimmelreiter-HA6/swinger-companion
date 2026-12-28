@@ -268,3 +268,26 @@ async def test_joyclub_picture(hass: HomeAssistant, aioclient_mock, tmp_path) ->
             with pytest.raises(ServiceValidationError):
                 await hass.services.async_call(DOMAIN, "post", {**call, "image": bad}, blocking=True)
     assert len(_bodies(aioclient_mock, api.GRAPH)) == 1
+
+
+async def test_poppen_picture(hass: HomeAssistant, aioclient_mock, tmp_path) -> None:
+    _pop_ok(aioclient_mock)
+    up, note = POP + "/v2-api/upload/user/image?_version=2", POP + "/v2-api/user/image/settings?_version=2"
+    aioclient_mock.post(up, json={"code": 0, "data": {"id": 77}})
+    aioclient_mock.post(note, json={"code": 0, "data": {}})
+    _, _, dev = await _konto(hass, "poppen")
+    pic = tmp_path / "karte.jpg"
+    pic.write_bytes(b"\xff\xd8\xff" + b"0" * 20)
+    hass.config.allowlist_external_dirs = {str(tmp_path)}
+    call = {"device_id": dev.id, "message": "Hi", "image": str(pic)}
+    r = await hass.services.async_call(DOMAIN, "post", call, blocking=True, return_response=True)
+    assert r["results"][0]["ok"] and r["results"][0]["image"]
+    assert {f[0]["name"]: f[2] for f in _bodies(aioclient_mock, up)[0]._fields} == {"private": "0", "image": pic.read_bytes()}
+    assert _bodies(aioclient_mock, note) == [{"id": 77, "operate": "edit_comment", "comment": "Hi"}]
+    assert _bodies(aioclient_mock, ADD) == []
+    aioclient_mock.clear_requests()
+    _pop_ok(aioclient_mock)
+    aioclient_mock.post(up, json={"code": 0, "data": {"id": 78}})
+    aioclient_mock.post(note, json={"code": 1, "message": "nein"})
+    with pytest.raises(HomeAssistantError, match="Foto ist online, aber ohne den Text"):
+        await hass.services.async_call(DOMAIN, "post", call, blocking=True)

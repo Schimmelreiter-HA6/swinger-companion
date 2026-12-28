@@ -22,6 +22,8 @@ from .const import POST_ALL, POST_FRIENDS
 
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
 
+Image = tuple[str, bytes, str]  # file name, content, type
+
 
 class WebError(Exception):
     """Site not reachable or an unexpected answer."""
@@ -100,6 +102,7 @@ class WebClient:
     max_text: int | None = None
     max_title: int | None = None     # None: the site knows no titles
     visibilities: tuple[str, ...] = (POST_ALL,)
+    images = False
 
     def __init__(self, session: aiohttp.ClientSession, cookies: dict[str, str]) -> None:
         self._session = session
@@ -160,24 +163,25 @@ class WebClient:
     async def counts(self) -> dict[str, int]:
         raise NotImplementedError
 
-    async def _post(self, message: str, title: str, visibility: str) -> None:
+    async def _post(self, message: str, title: str, visibility: str, image: Image | None) -> None:
         raise NotImplementedError
 
-    async def post(self, message: str, title: str = "", visibility: str = POST_ALL) -> None:
+    async def post(self, message: str, title: str = "", visibility: str = POST_ALL, image: Image | None = None) -> None:
         async with self._lock:
-            await self._post(message, title, visibility)
+            await self._post(message, title, visibility, image)
 
 
 class PoppenClient(WebClient):
     base = "https://www.poppen.de"
     keep = ("session_id", "remember_me")
     needed = (("remember_me", "session_id"),)
+    images = True
     COUNTS = ("inbox", "chat", "system", "visitor", "rate", "poke", "friend_request", "event_attended", "event_bookmarked")
 
-    async def _api(self, method: str, path: str, body: dict | None = None) -> Any:
+    async def _api(self, method: str, path: str, body: dict | aiohttp.FormData | None = None) -> Any:
         kw: dict[str, Any] = {"headers": {"Accept": "application/json", "Origin": self.base, "Referer": self.base + "/"}}
         if body is not None:
-            kw["json"] = body
+            kw["data" if isinstance(body, aiohttp.FormData) else "json"] = body
         call = self._send(f"/v2-api/{path}?_version=2", **kw) if body is not None else self._request(method, f"/v2-api/{path}?_version=2", **kw)
         status, _, text = await call
         if status in (401, 403):
@@ -209,9 +213,23 @@ class PoppenClient(WebClient):
             raise WebError("counter not found")
         return {k: data[k] for k in self.COUNTS if isinstance(data.get(k), int)}
 
-    async def _post(self, message: str, title: str, visibility: str) -> None:
+    async def _post(self, message: str, title: str, visibility: str, image: Image | None) -> None:
         await self.login()
-        await self._api("POST", "statusupdate/add", {"content": message})
+        if image is None:
+            await self._api("POST", "statusupdate/add", {"content": message})
+            return
+        # a status message takes no picture; a photo in the gallery is a post of its own and can carry a text
+        form = aiohttp.FormData()
+        form.add_field("private", "0")
+        form.add_field("image", image[1], filename=image[0], content_type=image[2])
+        data = await self._api("POST", "upload/user/image", form)
+        photo = data.get("id") if isinstance(data, dict) else None
+        try:
+            if not photo:
+                raise WebError("no number of the photo")
+            await self._api("POST", "user/image/settings", {"id": photo, "operate": "edit_comment", "comment": message})
+        except WebError as err:
+            raise WebError(f"Das Foto ist online, aber ohne den Text ({err})") from err
 
 
 class XhamsterClient(WebClient):
@@ -252,7 +270,7 @@ class XhamsterClient(WebClient):
         names = {"messages": "nachrichten", "notifications": "notifications", "friends": "friends", "gifts": "gifts"}
         return {new: data[old] for old, new in names.items() if isinstance(data.get(old), int)}
 
-    async def _post(self, message: str, title: str, visibility: str) -> None:
+    async def _post(self, message: str, title: str, visibility: str, image: Image | None) -> None:
         await self.login()
         text = "".join(f"<p>{html.escape(p.strip(), quote=False).replace(chr(10), '<br>')}</p>"
                        for p in re.split(r"\n\s*\n", message) if p.strip())
@@ -319,7 +337,7 @@ class EronityClient(WebClient):
         n = re.search(r"\d+", re.sub(r"<[^>]+>", " ", box.group(1))) if box else None
         return {"nachrichten": int(n.group(0)) if n else 0}
 
-    async def _post(self, message: str, title: str, visibility: str) -> None:
+    async def _post(self, message: str, title: str, visibility: str, image: Image | None) -> None:
         token = self._token(await self._start())
         status, _, page = await self._send("/doing.php", data={"job": "newtwitter", "csrf_token": token, "twitter": message},
                                         headers={"Origin": self.base, "Referer": self.base + "/start.php"})

@@ -349,7 +349,7 @@ class Konto:
                 await self.web.login()
                 if not gleiches_konto(self.options, self.web):
                     raise PostError("die Login-Cookies gehören zu einem anderen Konto")
-                await self.web.post(message, title, visibility)
+                await self.web.post(message, title, visibility, image)
                 self._web_cookies_merken()
             except (JoyclubAuthError, WebAuthError) as err:
                 self._pull_fehler(f"Anmeldung abgelehnt: {err}", login=True)

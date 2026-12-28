@@ -433,7 +433,7 @@
         },
         "image": {
           "name": "Bild",
-          "description": "JPEG, PNG oder WebP, höchstens 20 MB. Nur bei JOYclub; die anderen Seiten bekommen den Text ohne Bild."
+          "description": "JPEG, PNG oder WebP, höchstens 20 MB. JOYclub und Poppen (dort als Foto im Profil mit dem Text am Bild); xHamster und eroNity bekommen den Text ohne Bild."
         },
         "image_fsk18": {
           "name": "Bild ab 18",

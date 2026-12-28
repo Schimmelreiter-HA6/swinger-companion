@@ -20,7 +20,7 @@ data:
   message: Wir sind heute Abend unterwegs.
   title: Heute Abend      # nur xHamster, sonst die erste Zeile
   visibility: all         # oder friends (nur JOYclub)
-  image: /media/karte.jpg # nur JOYclub (JPEG, PNG, WebP) / JOYclub only
+  image: /media/karte.jpg # JOYclub, poppen.de (JPEG, PNG, WebP)
 ```
 
 *Wall and own login (from 0.28):* Home Assistant can write on the own wall of each account: a status message on JOYclub, poppen.de and eroNity (160 characters at most), a post with a title on xHamster. Use the action `swinger_companion.post` (one text for several accounts, on JOYclub optionally for friends only) or the notify entity "Wall" of the account. The account needs the login cookies of the site in its settings (Swinger Companion → account → reconfigure): export them with a cookie editor and paste everything, Home Assistant finds the right ones itself. With them Home Assistant also reads the unread messages itself. A post is sent exactly once; if no answer comes back, Home Assistant reports that and does not try again.
