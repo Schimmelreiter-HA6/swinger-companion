@@ -60,7 +60,7 @@ from .const import (
 from .data import PersonData, decrypt, encrypt, parse_part, parse_pic, pic_rel, sign
 from .entity import PERSON_PRE, async_move_to_fickliste, async_person_device, async_remove_stale_devices
 from .konto import Konto
-from .pinnwand import async_pinnwand, pinnwand_erlaubt
+from .pinnwand import async_image, async_pinnwand, pinnwand_erlaubt
 from .sync import CalendarSync
 from . import video_parts
 from .app_config import AWO_MAX_LATEST
@@ -382,7 +382,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         text, title, sichtbar = call.data["message"].strip(), (call.data.get("title") or "").strip(), call.data["visibility"]
         for k in ziele:
             pinnwand_erlaubt(k, text, title, sichtbar)
-        ergebnis = await async_pinnwand(ziele, text, title, sichtbar)
+        bild = await async_image(hass, call.data["image"]) if call.data.get("image") else None
+        ergebnis = await async_pinnwand(ziele, text, title, sichtbar, bild, call.data["image_fsk18"])
         fehler = [r for r in ergebnis if not r["ok"]]
         if fehler and not call.return_response:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="post_failed", translation_placeholders={
@@ -392,7 +393,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     hass.services.async_register(DOMAIN, "post", post, schema=vol.Schema({
         vol.Required("device_id"): vol.All(cv.ensure_list, [cv.string], vol.Length(min=1)), vol.Required("message"): cv.string,
-        vol.Optional("title"): cv.string, vol.Optional("visibility", default=POST_ALL): vol.In([POST_ALL, POST_FRIENDS])}),
+        vol.Optional("title"): cv.string, vol.Optional("visibility", default=POST_ALL): vol.In([POST_ALL, POST_FRIENDS]),
+        vol.Optional("image"): vol.Any(cv.string, dict), vol.Optional("image_fsk18", default=False): cv.boolean}),
         supports_response=SupportsResponse.OPTIONAL)
 
     async def _target(call: ServiceCall) -> tuple[SCConfigEntry, str]:

@@ -35,9 +35,20 @@ class WebUnclearError(WebError):
     """The post was sent, but no usable answer came back: it may be online."""
 
 
-def parse_cookies(text: str) -> dict[str, str]:
-    """All cookies in what the user pastes: JSON export of a cookie editor, {"name": "value"}, cookies.txt or a Cookie header."""
-    text = (text or "").strip()
+def parse_cookies(text: str, site: str = "") -> dict[str, str]:
+    """All cookies in what the user pastes, whatever it is: JSON export of a cookie editor, {"name": "value"}, cookies.txt,
+    a Cookie header or the table copied from the developer tools. With site ("poppen.de") cookies of other sites are left
+    out, so an export of the whole browser works too."""
+    text = (text or "").strip().lstrip("\ufeff")
+    out: dict[str, str] = {}
+
+    def add(name: Any, value: Any, domain: Any = "") -> None:
+        host = str(domain or "").removeprefix("#HttpOnly_").lstrip(".").lower()
+        if site and host and host != site and not host.endswith("." + site):
+            return
+        if name and isinstance(value, str) and value:
+            out[str(name)] = value
+
     try:
         data = json.loads(text)
     except ValueError:
@@ -48,21 +59,26 @@ def parse_cookies(text: str) -> dict[str, str]:
         elif "name" in data and "value" in data:
             data = [data]
         else:
-            return {str(k): v for k, v in data.items() if isinstance(v, str) and v}
+            for k, v in data.items():
+                add(k, v)
+            return out
     if isinstance(data, list):
-        return {str(c["name"]): c["value"] for c in data
-                if isinstance(c, dict) and c.get("name") and isinstance(c.get("value"), str) and c["value"]}
-    out: dict[str, str] = {}
-    for line in text.splitlines():  # Netscape: domain flag path secure expiry name value ("#HttpOnly_" is no comment)
+        for c in data:
+            if isinstance(c, dict):
+                add(c.get("name"), c.get("value"), c.get("domain") or c.get("host"))
+        return out
+    for line in text.splitlines():
         parts = line.strip().split("\t")
-        if len(parts) >= 7 and parts[6]:
-            out[parts[5]] = parts[6]
+        if len(parts) >= 7 and parts[1].upper() in ("TRUE", "FALSE"):  # cookies.txt: domain flag path secure expiry name value
+            add(parts[5], parts[6], parts[0])
+        elif len(parts) >= 3:  # developer tools: name value domain path …
+            add(parts[0], parts[1], parts[2])
     if out:
         return out
     for part in re.sub(r"^cookie:\s*", "", text, flags=re.I).replace("\n", ";").split(";"):
         name, sep, value = part.strip().partition("=")
-        if sep and re.fullmatch(r"[\w.\-]+", name) and value.strip():
-            out[name] = value.strip()
+        if sep and re.fullmatch(r"[\w.\-]+", name):
+            add(name, value.strip())
     return out
 
 
@@ -91,6 +107,11 @@ class WebClient:
         self.uid = ""
         self.nick = ""
         session.cookie_jar.update_cookies(self.pick(cookies), URL(self.base + "/"))
+
+    @classmethod
+    def from_text(cls, text: str) -> dict[str, str]:
+        """The cookies of this site that matter, out of everything that was pasted."""
+        return cls.pick(parse_cookies(text, cls.base.split("//")[1].removeprefix("www.")))
 
     @classmethod
     def pick(cls, cookies: dict[str, str]) -> dict[str, str]:

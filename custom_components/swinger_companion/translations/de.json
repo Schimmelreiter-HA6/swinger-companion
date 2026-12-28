@@ -54,10 +54,10 @@
         },
         "reconfigure": {
           "title": "Kontoeinstellungen: {konto}",
-          "description": "JOYclub: Push = nimmt an, was die Userscripts schicken; Pull = Home Assistant fragt JOYclub selbst ab, mit dem Login-Cookie (derzeit: {cookie}); Push & Pull = beides, die letzte vollständige Übertragung gewinnt. Die Diagnose-Sensoren zeigen, wann welche Methode zuletzt geklappt hat.\n\nZielkalender: die Termine mit echten Endzeiten in einen anderen Kalender übertragen (z. B. Google). Vorher swinger_companion.preview aufrufen, um zu sehen, was passieren würde.\n\nPoppen, xHamster und eroNity: Mit dem Login-Cookie fragt Home Assistant die ungelesenen Nachrichten selbst ab und kann auf die eigene Pinnwand schreiben. Nötige Cookies dieser Seite: {namen}. Das Konto kann dadurch auf der Seite als online erscheinen.",
+          "description": "JOYclub: Push = nimmt an, was die Userscripts schicken; Pull = Home Assistant fragt JOYclub selbst ab, mit dem Login-Cookie (derzeit: {cookie}); Push & Pull = beides, die letzte vollständige Übertragung gewinnt. Die Diagnose-Sensoren zeigen, wann welche Methode zuletzt geklappt hat.\n\nZielkalender: die Termine mit echten Endzeiten in einen anderen Kalender übertragen (z. B. Google). Vorher swinger_companion.preview aufrufen, um zu sehen, was passieren würde.\n\nPoppen, xHamster und eroNity: Mit dem Login-Cookie fragt Home Assistant die ungelesenen Nachrichten selbst ab und kann auf die eigene Pinnwand schreiben. Das Konto kann dadurch auf der Seite als online erscheinen.",
           "data": {
             "mode": "Methode",
-            "cookies": "Neues Login-Cookie (Cookie-Export, Wert von SSOAUTOID/FUP_sso_autologin bei JOYclub oder dort Pfad zu einer Cookie-Datei)",
+            "cookies": "Login-Cookies der Seite",
             "flaresolverr": "FlareSolverr-Adresse (optional)",
             "scan_hours": "Anmeldungen lesen alle (Stunden)",
             "clubmail_minutes": "Nachrichten lesen alle (Minuten)",
@@ -74,7 +74,7 @@
             "remove_cookies": "Anmeldung entfernen"
           },
           "data_description": {
-            "cookies": "Leer lassen, um das eingetragene Cookie zu behalten. Nur für ein neues Cookie ausfüllen (auch das neuere FUP_sso_autologin wird erkannt)."
+            "cookies": "Auf der angemeldeten Seite im Cookie-Editor „Exportieren“ wählen und hier alles einfügen, ohne etwas herauszusuchen – die richtigen Cookies findet Home Assistant selbst, der Rest wird nicht gespeichert. Leer lassen, um die eingetragenen zu behalten. JOYclub: auch Pfad zu einer Cookie-Datei."
           }
         }
       },
@@ -91,7 +91,7 @@
         "wrong_account": "Das Cookie gehört zu einem anderen Konto.",
         "cookie_needed": "Pull braucht ein Login-Cookie.",
         "target_needed": "Bitte einen Zielkalender wählen.",
-        "no_web_cookie": "In der Eingabe fehlen Login-Cookies dieser Seite ({namen}). Sie sind als HttpOnly geschützt und brauchen einen Cookie-Editor zum Exportieren."
+        "no_web_cookie": "Darin ist keine Anmeldung dieser Seite. Bist Du im Browser dort angemeldet? Bitte mit einem Cookie-Editor exportieren (ein Kopieren aus der Browser-Konsole enthält die geschützten Login-Cookies nicht)."
       }
     },
     "fickliste": {
@@ -245,6 +245,9 @@
     },
     "post_failed": {
       "message": "Nicht gepostet: {fehler}. Gepostet: {ok}."
+    },
+    "post_image": {
+      "message": "Das Bild ist nicht lesbar: JPEG, PNG oder WebP bis 20 MB, aus der Mediathek oder einem erlaubten Ordner. Es wurde nichts gepostet."
     }
   },
   "services": {
@@ -427,6 +430,14 @@
         "visibility": {
           "name": "Sichtbarkeit",
           "description": "„Nur für Freunde“ gibt es nur bei JOYclub."
+        },
+        "image": {
+          "name": "Bild",
+          "description": "JPEG, PNG oder WebP, höchstens 20 MB. Nur bei JOYclub; die anderen Seiten bekommen den Text ohne Bild."
+        },
+        "image_fsk18": {
+          "name": "Bild ab 18",
+          "description": "Kennzeichnet das Bild als FSK 18."
         }
       }
     }

@@ -72,6 +72,18 @@ def test_parse_cookies() -> None:
     assert web.parse_cookies("") == {}
 
 
+def test_everything_can_be_pasted() -> None:
+    own = {"session_id": "s", "remember_me": "r"}
+    rows = [("session_id", "s", ".poppen.de"), ("_ga", "x", ".poppen.de"), ("remember_me", "r", "www.poppen.de"),
+            ("session_id", "foreign", ".example.com"), ("remember_me", "foreign", "notpoppen.de")]
+    for text in (json.dumps([{"name": n, "value": v, "domain": d, "httpOnly": True} for n, v, d in rows]),
+                 "\n".join(f"{n}\t{v}\t{d}\t/\tSession\t10" for n, v, d in rows),
+                 "\n".join(f"{d}\tTRUE\t/\tTRUE\t0\t{n}\t{v}" for n, v, d in rows),
+                 "Cookie: _ga=x; session_id=s; remember_me=r"):
+        assert web.PoppenClient.from_text(text) == own
+    assert not web.EronityClient.complete(web.EronityClient.from_text(json.dumps(own)))
+
+
 def test_title() -> None:
     assert web.title_from("\n Hallo \nWelt", 50) == "Hallo"
     t = web.title_from("wort " * 30, 50)
@@ -87,7 +99,7 @@ async def test_poppen_counts_and_post(hass: HomeAssistant, aioclient_mock) -> No
     wall = hass.states.async_all("notify")
     assert len(wall) == 1
     r = await hass.services.async_call(DOMAIN, "post", {"device_id": dev.id, "message": " Hallo\nWelt "}, blocking=True, return_response=True)
-    assert r == {"results": [{"account": "TestNick@poppen", "ok": True, "error": None}]}
+    assert r == {"results": [{"account": "TestNick@poppen", "ok": True, "error": None, "image": False}]}
     assert _bodies(aioclient_mock, ADD) == [{"content": "Hallo\nWelt"}]
     await hass.services.async_call("notify", "send_message", {"entity_id": wall[0].entity_id, "message": "Zwei"}, blocking=True)
     assert _bodies(aioclient_mock, ADD)[1:] == [{"content": "Zwei"}]
@@ -233,3 +245,26 @@ async def test_reconfigure_checks_the_cookies(hass: HomeAssistant, aioclient_moc
     await conf(r["flow_id"], {"clubmail_minutes": 20, "remove_cookies": True})
     await hass.async_block_till_done(wait_background_tasks=True)
     assert "web_cookies" not in hass.config_entries.async_get_entry(entry.entry_id).subentries[sub.subentry_id].data
+
+
+async def test_joyclub_picture(hass: HomeAssistant, aioclient_mock, tmp_path) -> None:
+    from custom_components.swinger_companion.joy import api
+    _, _, dev = await _konto(hass, "joyclub", extra={"ssoautoid": "x"})
+    pic = tmp_path / "karte.jpg"
+    pic.write_bytes(b"\xff\xd8\xff" + b"0" * 20)
+    hass.config.allowlist_external_dirs = {str(tmp_path)}
+    aioclient_mock.post(api.GRAPH, json={"data": {"statusMessage": {"create": {"__typename": "StatusMessageCreateResult"}}}})
+    call = {"device_id": dev.id, "message": "Hi"}
+    with patch.object(JoyclubClient, "login", AsyncMock()), patch.object(JoyclubClient, "_api_token", AsyncMock(return_value="t")):
+        r = await hass.services.async_call(DOMAIN, "post", {**call, "image": str(pic)}, blocking=True, return_response=True)
+        assert r["results"][0]["ok"] and r["results"][0]["image"]
+        fields = {f[0]["name"]: (f[1], f[2]) for f in _bodies(aioclient_mock, api.GRAPH)[0]._fields}
+        ops = json.loads(fields["operations"][1])
+        assert ops["variables"]["input"]["upload"] == {"image": None, "isFsk18": False} and ops["variables"]["input"]["visibility"] == "ALL"
+        assert json.loads(fields["map"][1]) == {"1": ["variables.input.upload.image"]}
+        assert fields["1"][1] == pic.read_bytes()
+        assert "Content-Type" not in aioclient_mock.mock_calls[-1][3]
+        for bad in (str(tmp_path / "fehlt.jpg"), "/etc/passwd"):
+            with pytest.raises(ServiceValidationError):
+                await hass.services.async_call(DOMAIN, "post", {**call, "image": bad}, blocking=True)
+    assert len(_bodies(aioclient_mock, api.GRAPH)) == 1

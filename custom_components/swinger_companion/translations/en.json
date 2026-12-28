@@ -54,10 +54,10 @@
         },
         "reconfigure": {
           "title": "Account settings: {konto}",
-          "description": "JOYclub: Push = accept what the userscripts send; Pull = Home Assistant reads JOYclub itself with the login cookie (currently: {cookie}); Push & Pull = both, the latest complete transfer wins. The diagnostic sensors show when each method last worked.\n\nTarget calendar: copy the events into another calendar (e.g. Google) with real end times. Call swinger_companion.preview first to see what would happen.\n\nPoppen, xHamster and eroNity: with the login cookie Home Assistant reads the unread messages itself and can write on the own wall. Cookies needed for this site: {namen}. The account may appear online on the site because of this.",
+          "description": "JOYclub: Push = accept what the userscripts send; Pull = Home Assistant reads JOYclub itself with the login cookie (currently: {cookie}); Push & Pull = both, the latest complete transfer wins. The diagnostic sensors show when each method last worked.\n\nTarget calendar: copy the events into another calendar (e.g. Google) with real end times. Call swinger_companion.preview first to see what would happen.\n\nPoppen, xHamster and eroNity: with the login cookie Home Assistant reads the unread messages itself and can write on the own wall. The account may appear online on the site because of this.",
           "data": {
             "mode": "Method",
-            "cookies": "New login cookie (cookie export; for JOYclub also the value of SSOAUTOID/FUP_sso_autologin or the path of a cookie file)",
+            "cookies": "Login cookies of the site",
             "flaresolverr": "FlareSolverr URL (optional)",
             "scan_hours": "Read registrations every (hours)",
             "clubmail_minutes": "Read messages every (minutes)",
@@ -74,7 +74,7 @@
             "remove_cookies": "Remove the login"
           },
           "data_description": {
-            "cookies": "Leave empty to keep the stored cookie. Only fill in for a new one (the newer FUP_sso_autologin is recognised too)."
+            "cookies": "On the site, while logged in, choose “Export” in the cookie editor and paste everything here – Home Assistant finds the right cookies itself and does not store the rest. Leave empty to keep the present ones. JOYclub: a path to a cookie file works too."
           }
         }
       },
@@ -91,7 +91,7 @@
         "wrong_account": "The cookie belongs to another account.",
         "cookie_needed": "Pull needs a login cookie.",
         "target_needed": "Choose a target calendar.",
-        "no_web_cookie": "Login cookies of this site are missing ({namen}). They are HttpOnly and have to be exported with a cookie editor."
+        "no_web_cookie": "There is no login of this site in it. Are you logged in there in the browser? Please export with a cookie editor (copying from the browser console leaves out the protected login cookies)."
       }
     },
     "fickliste": {
@@ -245,6 +245,9 @@
     },
     "post_failed": {
       "message": "Not posted: {fehler}. Posted: {ok}."
+    },
+    "post_image": {
+      "message": "The picture cannot be read: JPEG, PNG or WebP up to 20 MB, from the media library or an allowed folder. Nothing was posted."
     }
   },
   "services": {
@@ -427,6 +430,14 @@
         "visibility": {
           "name": "Visibility",
           "description": "“Friends only” exists on JOYclub only."
+        },
+        "image": {
+          "name": "Picture",
+          "description": "JPEG, PNG or WebP, 20 MB at most. JOYclub only; the other sites get the text without it."
+        },
+        "image_fsk18": {
+          "name": "Picture is 18+",
+          "description": "Marks the picture as 18+."
         }
       }
     }

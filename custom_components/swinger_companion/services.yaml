@@ -146,3 +146,11 @@ post:
         select:
           options: ["all", "friends"]
           translation_key: visibility
+    image:
+      selector:
+        media:
+          accept: ["image/*"]
+    image_fsk18:
+      default: false
+      selector:
+        boolean:

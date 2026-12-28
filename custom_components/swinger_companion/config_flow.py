@@ -68,7 +68,7 @@ from .data import new_key
 from .joy.api import JoyclubAuthError, JoyclubClient, JoyclubError
 from .joy.cookies import CookieFileError, async_resolve
 from .konto import gleiches_konto
-from .seiten import CLIENTS, WebAuthError, WebError, parse_cookies
+from .seiten import CLIENTS, WebAuthError, WebError
 
 _COOKIES = selector.TextSelector(selector.TextSelectorConfig(multiline=True))
 _EMAILS = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.EMAIL, multiple=True))
@@ -239,7 +239,7 @@ class AccountFlow(ConfigSubentryFlow):
                 elif cookies:
                     # 0.28: login cookies of this site: checked once before they are saved
                     art = CLIENTS[pf]
-                    found = art.pick(parse_cookies(cookies))
+                    found = art.from_text(cookies)
                     if not art.complete(found):
                         errors[COOKIES_FIELD] = "no_web_cookie"
                     else:

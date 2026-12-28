@@ -328,7 +328,8 @@ class Konto:
         self._web_unsub = self.clubmail.async_add_listener(lambda: None)
         await self.clubmail.async_refresh()
 
-    async def async_pinnwand(self, message: str, title: str = "", visibility: str = POST_ALL) -> None:
+    async def async_pinnwand(self, message: str, title: str = "", visibility: str = POST_ALL,
+                             image: tuple[str, bytes, str] | None = None, fsk18: bool = False) -> None:
         """Write a post on the own wall of this account, once. Raises PostError."""
         async with self._post_lock:
             try:
@@ -341,7 +342,7 @@ class Konto:
                                                     self.options.get(CONF_FLARESOLVERR) or None)
                     if not self.client.user_id:
                         await self.client.login()
-                    await self.client.post(message, visibility)
+                    await self.client.post(message, visibility, image, fsk18)
                     return
                 if self.web is None:
                     raise PostError("keine Login-Cookies eingetragen")
@@ -651,6 +652,9 @@ POST_FEHLER = {
     "StatusMessageDuplicateContentError": "diesen Text hat das Konto schon gepostet",
     "StatusMessageContentTooLongError": "der Text ist zu lang",
     "StatusMessageContentTooShortError": "der Text ist zu kurz",
+    "StatusMessageImageResolutionTooHighError": "das Bild hat zu viele Bildpunkte",
+    "StatusMessageImageFileSizeTooLargeError": "die Bilddatei ist zu groß",
+    "StatusMessageImageFormatInvalidError": "JOYclub nimmt dieses Bildformat nicht",
     "AccessDenied": "JOYclub erlaubt diesem Konto keine Beiträge",
 }
 

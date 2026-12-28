@@ -254,19 +254,31 @@ class JoyclubClient:
                     await self.login()
         raise JoyclubError(f"no access token for the interface (HTTP {status})")
 
-    async def graph(self, operation: str, query: str, variables: dict) -> dict:
+    async def graph(self, operation: str, query: str, variables: dict, files: dict[str, tuple[str, bytes, str]] | None = None) -> dict:
         """One GraphQL operation; returns its data, raises JoyclubError if the server reports errors."""
         body = json.dumps({"operationName": operation, "query": query, "variables": variables})
+
+        def payload() -> Any:
+            """JSON, or with files a multipart request (operations, map, files) like the website sends it."""
+            if not files:
+                return body
+            form = aiohttp.FormData()
+            form.add_field("operations", body)
+            form.add_field("map", json.dumps({str(i): [path] for i, path in enumerate(files, 1)}))
+            for i, (name, data, mime) in enumerate(files.values(), 1):
+                form.add_field(str(i), data, filename=name, content_type=mime)
+            return form
+
         for force in (False, True):
             token = await self._api_token(force)
             status, _, text = await self._request(
                 "POST",
                 GRAPH,
-                data=body,
+                data=payload(),
                 headers={
                     "Authorization": f"Bearer {token}",
                     "X-Requested-With": "XMLHttpRequest",
-                    "Content-Type": "application/json",
+                    **({} if files else {"Content-Type": "application/json"}),
                     "Accept": "application/json",
                     "Origin": BASE,
                 },
@@ -282,10 +294,12 @@ class JoyclubClient:
             raise JoyclubError(f"{operation}: HTTP {status} {messages}".strip())
         return answer["data"]
 
-    async def post(self, message: str, visibility: str) -> None:
-        """Write on the own wall; visibility: "all" or "friends"."""
+    async def post(self, message: str, visibility: str, image: tuple[str, bytes, str] | None = None, fsk18: bool = False) -> None:
+        """Write on the own wall; visibility: "all" or "friends"; image: (file name, content, type)."""
         data = await self.graph("createStatusMessage", M_POST, {
-            "input": {"visibility": visibility.upper(), "content": message, "upload": None, "directUpload": None}})
+            "input": {"visibility": visibility.upper(), "content": message,
+                      "upload": {"image": None, "isFsk18": fsk18} if image else None, "directUpload": None}},
+            {"variables.input.upload.image": image} if image else None)
         kind = ((data.get("statusMessage") or {}).get("create") or {}).get("__typename")
         if kind != "StatusMessageCreateResult":
             raise JoyclubError(str(kind or "no result"))
